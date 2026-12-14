@@ -480,3 +480,38 @@ img, svg { max-width: 100%; }
 .apply-bar .btn { flex: 0 0 auto; padding: 0 18px; }
 .setting-summary { margin-bottom: 16px; }
 .setting-summary .card-actions { margin-top: 12px; }
+
+/* ---------- 실거래 단지 상세 시트 ---------- */
+.card-tappable { cursor: pointer; }
+.card-title-btn {
+  min-height: 44px; padding: 0; border: none; background: none;
+  font: inherit; color: inherit; text-align: left; cursor: pointer;
+}
+.detail-table { border-collapse: collapse; width: 100%; min-width: 380px; }
+.detail-table th {
+  text-align: left; font-size: 12px; color: var(--muted); font-weight: 600;
+  padding: 8px 8px 8px 0; border-bottom: 1px solid var(--line); white-space: nowrap;
+}
+.detail-table td {
+  font-size: 14px; padding: 10px 8px 10px 0;
+  border-bottom: 1px solid var(--line); vertical-align: top; white-space: nowrap;
+}
+.trend-bars {
+  display: flex; align-items: flex-end; gap: 10px;
+  overflow-x: auto; padding: 4px 0 8px;
+}
+.trend-bar-col {
+  flex: 1 0 56px; display: flex; flex-direction: column;
+  align-items: center; justify-content: flex-end; gap: 4px;
+}
+.trend-bar-value { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.trend-bar {
+  width: 100%; max-width: 44px; border-radius: 6px 6px 0 0;
+  background: var(--blue); min-height: 8px;
+}
+.trend-bar-label { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.check-list { margin: 0; padding-left: 18px; }
+.check-list li {
+  margin: 0 0 6px; font-size: 14px; line-height: 1.6;
+  word-break: keep-all; color: var(--ink-soft);
+}

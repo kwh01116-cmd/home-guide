@@ -19,14 +19,19 @@ import {
   SEOUL_LAWD_CODES,
 } from "../functions/_lib/api.ts";
 import {
+  areaGroupStats,
   fetchTrades,
   formatGapPct,
   formatTradeDiagnostic,
   isNonApartmentName,
+  medianMan,
+  monthlyTrend,
   pickReferenceTrade,
+  pricePerPyeongMan,
   referenceTradeInfo,
   tradeGapPct,
   tradeMatchWarnings,
+  trendComparison,
   TradesError,
 } from "../src/trades.ts";
 
@@ -161,6 +166,7 @@ test("XML 파싱: CDATA, 콤마 금액, 날짜 패딩, 해제 거래 제외", ()
     aptNm: "무학",
     dong: "봉천동",
     buildYear: 1998,
+    jibun: "",
   });
 });
 
@@ -725,4 +731,91 @@ test("단지 제안 API: 지역 없으면 400, 키 없으면 503", async () => {
     (await handleApiRequest(req({ districts: ["관악구"], budgetMan: 70_000 }), {})).status,
     503,
   );
+});
+
+/* ---------- 단지 상세 집계: 추세·면적형·평당가 ---------- */
+
+const mkTrade = (date, priceMan, areaSqm = 84.9, floor = 5) => ({
+  date,
+  floor,
+  priceMan,
+  areaSqm,
+  aptNm: "테스트단지",
+  dong: "봉천동",
+  buildYear: 2005,
+  jibun: "123-4",
+});
+
+test("중앙값: 빈 배열은 null, 짝수는 평균 반올림", () => {
+  assert.equal(medianMan([]), null);
+  assert.equal(medianMan([50_000]), 50_000);
+  assert.equal(medianMan([50_000, 52_000]), 51_000);
+  assert.equal(medianMan([52_000, 50_000, 60_000]), 52_000);
+});
+
+test("월별 추세: 거래 없는 달은 만들지 않는다", () => {
+  const points = monthlyTrend([
+    mkTrade("2026-11-03", 50_000),
+    mkTrade("2026-11-20", 52_000),
+    mkTrade("2026-09-10", 48_000),
+  ]);
+  assert.deepEqual(points, [
+    { month: "2026-09", count: 1, medianPriceMan: 48_000 },
+    { month: "2026-11", count: 2, medianPriceMan: 51_000 },
+  ]);
+});
+
+test("추세 비교: 구간 표본 2건 미만이면 변화율 없음", () => {
+  const enough = trendComparison([
+    mkTrade("2026-11-03", 55_000),
+    mkTrade("2026-10-03", 55_000),
+    mkTrade("2026-03-03", 50_000),
+    mkTrade("2026-02-03", 50_000),
+  ]);
+  assert.equal(enough.recentCount, 2);
+  assert.equal(enough.previousCount, 2);
+  assert.equal(enough.changePct, 10);
+
+  const thin = trendComparison([
+    mkTrade("2026-11-03", 55_000),
+    mkTrade("2026-03-03", 50_000),
+    mkTrade("2026-02-03", 50_000),
+  ]);
+  assert.equal(thin.recentCount, 1);
+  assert.equal(thin.changePct, null);
+
+  assert.equal(trendComparison([]).changePct, null);
+});
+
+test("면적형별 집계: 정수 ㎡로 묶고 건수·중앙값·최근가·평당가", () => {
+  const groups = areaGroupStats([
+    mkTrade("2026-11-03", 60_000, 84.97),
+    mkTrade("2026-09-03", 58_000, 84.3),
+    mkTrade("2026-10-03", 45_000, 59.9),
+    mkTrade("2026-08-03", 44_000, 0), // 면적 미상은 그룹 제외
+  ]);
+  assert.equal(groups.length, 2);
+  assert.equal(groups[0].areaSqm, 84);
+  assert.equal(groups[0].count, 2);
+  assert.equal(groups[0].medianPriceMan, 59_000);
+  assert.equal(groups[0].latestPriceMan, 60_000);
+  assert.equal(groups[0].latestDate, "2026-11-03");
+  assert.ok(groups[0].medianPerPyeongMan > 0);
+  assert.equal(groups[1].areaSqm, 59);
+});
+
+test("전용 평당가: 면적·가격 없으면 null", () => {
+  // 84.9㎡ ≈ 25.68평, 51,360만원 → 약 2,000만원/평
+  assert.equal(pricePerPyeongMan(51_360, 84.9), 2_000);
+  assert.equal(pricePerPyeongMan(51_360, 0), null);
+  assert.equal(pricePerPyeongMan(0, 84.9), null);
+});
+
+test("실거래 XML 파싱: 지번을 읽는다", () => {
+  const xml = `<response><body><items>${itemXml({}).replace(
+    "<sggCd>11620</sggCd>",
+    "<jibun>123-4</jibun><sggCd>11620</sggCd>",
+  )}</items></body></response>`;
+  const parsed = parseMolitTradesXml(xml);
+  assert.equal(parsed.trades[0].jibun, "123-4");
 });

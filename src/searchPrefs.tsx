@@ -3,6 +3,11 @@
 
 import { formatMan } from "./calc";
 import { AVOID_CHIPS, SEOUL_DISTRICTS, type SearchPrefs } from "./find";
+import {
+  HOUSING_TYPE_LABELS,
+  SELECTABLE_HOUSING_TYPES,
+  type HousingType,
+} from "./housingType";
 
 export interface SearchPrefsEditorProps {
   prefs: SearchPrefs;
@@ -89,6 +94,37 @@ export function SearchPrefsEditor({ prefs, onChange, ceilingMan }: SearchPrefsEd
             onClick={() => onChange({ ...prefs, walkMin: w })}
           >
             {w === 0 ? "도보 무관" : `역 ${w}분`}
+          </button>
+        ))}
+      </div>
+      <p className="section-note" style={{ marginTop: 0 }}>
+        주거 유형 (비우면 전체 · 유형 미확인 단지는 숨기지 않아요)
+      </p>
+      <div className="chip-row" aria-label="주거 유형">
+        <button
+          type="button"
+          className={prefs.housingTypes.length === 0 ? "chip on" : "chip"}
+          aria-pressed={prefs.housingTypes.length === 0}
+          onClick={() => onChange({ ...prefs, housingTypes: [] })}
+        >
+          전체
+        </button>
+        {SELECTABLE_HOUSING_TYPES.map((t: HousingType) => (
+          <button
+            key={t}
+            type="button"
+            className={prefs.housingTypes.includes(t) ? "chip on" : "chip"}
+            aria-pressed={prefs.housingTypes.includes(t)}
+            onClick={() =>
+              onChange({
+                ...prefs,
+                housingTypes: prefs.housingTypes.includes(t)
+                  ? prefs.housingTypes.filter((x) => x !== t)
+                  : [...prefs.housingTypes, t],
+              })
+            }
+          >
+            {HOUSING_TYPE_LABELS[t]}
           </button>
         ))}
       </div>

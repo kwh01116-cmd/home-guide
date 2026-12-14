@@ -1,9 +1,17 @@
 // 실거래 기반 단지 후보 제안: 공공데이터 실거래만 묶어 보여준다.
 // 플랫폼 매물 수집은 하지 않으며, 제안 단지에 지금 매물이 있다는 뜻이 아니다.
 
+import { useState } from "react";
 import { evaluateCandidate, formatMan, type Conditions } from "./calc";
 import type { Candidate } from "./data";
+import { DiscoverDetail } from "./discoverDetail";
 import type { SearchPrefs } from "./find";
+import {
+  classifyHousingType,
+  housingTypeChipText,
+  housingTypeMatches,
+} from "./housingType";
+import { Sheet } from "./ui";
 
 export interface DiscoverSuggestion {
   name: string;
@@ -100,19 +108,31 @@ export function suggestionToCandidate(s: DiscoverSuggestion): Candidate {
 export function DiscoverPanel({
   result,
   conditions,
+  prefs,
   existingKeys,
   onAdd,
 }: {
   result: DiscoverResult;
   conditions: Conditions;
+  prefs: SearchPrefs;
   existingKeys: Set<string>;
   onAdd: (candidate: Candidate) => void;
 }) {
-  const sorted = [...result.suggestions].sort(
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const typeFiltered = result.suggestions.filter((s) =>
+    housingTypeMatches(
+      classifyHousingType(s.name, s.areaSqm),
+      prefs.housingTypes,
+    ),
+  );
+  const hiddenByType = result.suggestions.length - typeFiltered.length;
+  const sorted = [...typeFiltered].sort(
     (a, b) =>
       evaluateCandidate(a.latestPriceMan, conditions).shortfallMan -
       evaluateCandidate(b.latestPriceMan, conditions).shortfallMan,
   );
+  const openSuggestion =
+    sorted.find((s) => suggestionKey(s) === openKey) ?? null;
   return (
     <section aria-label="실거래 단지 제안">
       <h2 className="section-title">실거래 단지 제안 {sorted.length}곳</h2>
@@ -123,6 +143,12 @@ export function DiscoverPanel({
         {result.warnings ? ` · 일부 기간 조회 실패 ${result.warnings.failedMonths}건` : ""}
       </p>
       <p className="section-note">{result.note}</p>
+      {hiddenByType > 0 && (
+        <p className="section-note" role="status">
+          주거 유형 조건으로 {hiddenByType}곳을 숨겼어요. 유형 미확인 단지는
+          숨기지 않아요.
+        </p>
+      )}
       {sorted.length === 0 ? (
         <div className="card" role="status">
           <h3>조건에 맞는 최근 거래 단지가 없어요</h3>
@@ -136,16 +162,36 @@ export function DiscoverPanel({
           {sorted.map((s) => {
             const ev = evaluateCandidate(s.latestPriceMan, conditions);
             const added = existingKeys.has(suggestionKey(s));
+            const cls = classifyHousingType(s.name, s.areaSqm);
             return (
-              <article className="card" key={suggestionKey(s)}>
+              <article
+                className="card card-tappable"
+                key={suggestionKey(s)}
+                onClick={() => setOpenKey(suggestionKey(s))}
+              >
                 <div className="card-head">
                   <div>
-                    <h3>{s.name}</h3>
+                    <h3>
+                      <button
+                        type="button"
+                        className="card-title-btn"
+                        aria-label={`${s.name} 단지 상세 보기`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setOpenKey(suggestionKey(s));
+                        }}
+                      >
+                        {s.name}
+                      </button>
+                    </h3>
                     <p className="card-meta">
                       {s.district} {s.dong}
                       {s.areaSqm > 0 ? ` · 전용 ${s.areaSqm}㎡` : ""}
                       {s.buildYear ? ` · ${s.buildYear}년` : ""}
                     </p>
+                    <div className="chip-row" style={{ margin: "8px 0 0" }}>
+                      <span className="signal-chip">{housingTypeChipText(cls)}</span>
+                    </div>
                   </div>
                   <span className={ev.affordable ? "verdict ok" : "verdict"}>
                     {ev.affordable ? "실거래가면 가능" : "현금 부족"}
@@ -171,9 +217,22 @@ export function DiscoverPanel({
                 <div className="card-actions">
                   <button
                     type="button"
+                    className="btn card-open"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setOpenKey(suggestionKey(s));
+                    }}
+                  >
+                    단지 상세
+                  </button>
+                  <button
+                    type="button"
                     className="btn primary card-open"
                     disabled={added}
-                    onClick={() => onAdd(suggestionToCandidate(s))}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onAdd(suggestionToCandidate(s));
+                    }}
                   >
                     {added ? "이미 후보에 있어요" : "내 후보로 추가"}
                   </button>
@@ -182,6 +241,25 @@ export function DiscoverPanel({
             );
           })}
         </div>
+      )}
+      {openSuggestion && (
+        <Sheet
+          label={`${openSuggestion.name} 단지 상세`}
+          onClose={() => setOpenKey(null)}
+        >
+          <DiscoverDetail
+            key={suggestionKey(openSuggestion)}
+            suggestion={openSuggestion}
+            conditions={conditions}
+            prefs={prefs}
+            alreadyAdded={existingKeys.has(suggestionKey(openSuggestion))}
+            onAdd={() => {
+              setOpenKey(null);
+              onAdd(suggestionToCandidate(openSuggestion));
+            }}
+            onClose={() => setOpenKey(null)}
+          />
+        </Sheet>
       )}
     </section>
   );

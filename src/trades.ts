@@ -11,6 +11,8 @@ export interface Trade {
   aptNm: string; // 신고자료 단지명
   dong: string; // 법정동명 (예: 봉천동)
   buildYear: number | null; // 건축년도
+  /** 지번 (예: "123-4"). 구버전 캐시·저장값에는 없을 수 있다. */
+  jibun?: string;
 }
 
 /** 서버가 안전하게 추려 준 업스트림 진단. 인증키는 들어 있지 않다. */
@@ -279,4 +281,142 @@ export function tradeMatchWarnings(input: {
     );
   }
   return warnings;
+}
+
+/* ------------------------------------------------------------------ */
+/* 단지 상세 집계: 추세·면적형별 가격·평당가 (순수 함수)               */
+/* ------------------------------------------------------------------ */
+
+/** 중앙값(만원). 빈 배열이면 null — 0으로 위장하지 않는다. */
+export function medianMan(values: number[]): number | null {
+  const sorted = values.filter((v) => Number.isFinite(v) && v > 0).sort((a, b) => a - b);
+  if (sorted.length === 0) return null;
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1
+    ? (sorted[mid] as number)
+    : Math.round(((sorted[mid - 1] as number) + (sorted[mid] as number)) / 2);
+}
+
+export interface MonthlyTrendPoint {
+  /** YYYY-MM */
+  month: string;
+  count: number;
+  medianPriceMan: number;
+}
+
+/** 월별 거래 건수·중앙값. 거래 없는 달은 만들지 않는다(없는 추세를 그리지 않음). */
+export function monthlyTrend(trades: Trade[]): MonthlyTrendPoint[] {
+  const byMonth = new Map<string, number[]>();
+  for (const t of trades) {
+    const month = t.date.slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(month) || t.priceMan <= 0) continue;
+    const list = byMonth.get(month) ?? [];
+    list.push(t.priceMan);
+    byMonth.set(month, list);
+  }
+  return [...byMonth.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([month, prices]) => ({
+      month,
+      count: prices.length,
+      medianPriceMan: medianMan(prices) as number,
+    }));
+}
+
+export interface TrendComparison {
+  /** 최근 6개월(기준일 포함) 거래 수·중앙값 */
+  recentCount: number;
+  recentMedianMan: number | null;
+  /** 그 이전 6개월 거래 수·중앙값 */
+  previousCount: number;
+  previousMedianMan: number | null;
+  /** 최근 중앙값의 이전 대비 변화율(%). 한쪽이라도 표본이 부족하면 null. */
+  changePct: number | null;
+}
+
+/**
+ * 최근 6개월 vs 이전 6개월 중앙값 비교.
+ * 각 구간 거래가 2건 미만이면 변화율을 만들지 않는다(표본 부족을 숨기지 않음).
+ * 기준일은 가장 최근 거래일 — 신고 지연으로 이번 달이 비어도 구간이 밀리지 않는다.
+ */
+export function trendComparison(trades: Trade[]): TrendComparison {
+  const sorted = sortTradesDesc(trades.filter((t) => t.priceMan > 0));
+  const latest = sorted[0]?.date ?? "";
+  const monthIndex = (date: string) => {
+    const [y, m] = date.slice(0, 7).split("-").map(Number);
+    return (y as number) * 12 + (m as number);
+  };
+  const base = latest ? monthIndex(latest) : 0;
+  const recent: number[] = [];
+  const previous: number[] = [];
+  for (const t of sorted) {
+    const diff = base - monthIndex(t.date);
+    if (diff >= 0 && diff < 6) recent.push(t.priceMan);
+    else if (diff >= 6 && diff < 12) previous.push(t.priceMan);
+  }
+  const recentMedianMan = medianMan(recent);
+  const previousMedianMan = medianMan(previous);
+  const changePct =
+    recent.length >= 2 && previous.length >= 2 && recentMedianMan && previousMedianMan
+      ? Math.round(((recentMedianMan - previousMedianMan) / previousMedianMan) * 1000) / 10 + 0
+      : null;
+  return {
+    recentCount: recent.length,
+    recentMedianMan,
+    previousCount: previous.length,
+    previousMedianMan,
+    changePct,
+  };
+}
+
+export interface AreaGroupStat {
+  /** 전용면적 대표값(㎡, 소수 1자리 반올림 그룹) */
+  areaSqm: number;
+  count: number;
+  medianPriceMan: number;
+  latestDate: string;
+  latestPriceMan: number;
+  /** 전용면적 기준 평당가 중앙값(만원/평). 면적 없으면 null. */
+  medianPerPyeongMan: number | null;
+}
+
+const PYEONG_SQM = 3.305785;
+
+/** 전용 평당가(만원/평). 가격·면적이 없으면 null. */
+export function pricePerPyeongMan(priceMan: number, areaSqm: number): number | null {
+  if (!priceMan || priceMan <= 0 || !areaSqm || areaSqm <= 0) return null;
+  return Math.round(priceMan / (areaSqm / PYEONG_SQM));
+}
+
+/**
+ * 면적형별 집계: 전용면적을 내림한 ㎡대로 묶는다(84.97·84.30을 같은 84㎡대로).
+ * 면적 미상 거래는 그룹을 만들지 않는다. 건수 많은 순, 같으면 면적 큰 순.
+ */
+export function areaGroupStats(trades: Trade[]): AreaGroupStat[] {
+  const groups = new Map<number, Trade[]>();
+  for (const t of trades) {
+    if (t.priceMan <= 0 || t.areaSqm <= 0) continue;
+    const key = Math.floor(t.areaSqm);
+    const list = groups.get(key) ?? [];
+    list.push(t);
+    groups.set(key, list);
+  }
+  return [...groups.entries()]
+    .map(([areaSqm, list]) => {
+      const sorted = sortTradesDesc(list);
+      const latest = sorted[0] as Trade;
+      return {
+        areaSqm,
+        count: list.length,
+        medianPriceMan: medianMan(list.map((t) => t.priceMan)) as number,
+        latestDate: latest.date,
+        latestPriceMan: latest.priceMan,
+        medianPerPyeongMan: medianMan(
+          list
+            .map((t) => pricePerPyeongMan(t.priceMan, t.areaSqm))
+            .filter((v): v is number => v !== null),
+        ),
+      };
+    })
+    .sort((a, b) => b.count - a.count || b.areaSqm - a.areaSqm);
 }

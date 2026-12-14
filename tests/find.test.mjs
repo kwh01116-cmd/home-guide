@@ -21,10 +21,11 @@ test("검색 조건 칩 인코딩 왕복 (무관 포함)", () => {
     rooms: 3,
     walkMin: 10,
     avoids: ["언덕"],
+    housingTypes: ["apartment"],
   };
   assert.deepEqual(prefsFromChips(chipsFromPrefs(prefs)), prefs);
 
-  const any = { districts: [], budgetMan: 0, rooms: 0, walkMin: 0, avoids: [] };
+  const any = { districts: [], budgetMan: 0, rooms: 0, walkMin: 0, avoids: [], housingTypes: [] };
   assert.deepEqual(prefsFromChips(chipsFromPrefs(any)), any);
 
   // 상담 확장 피할 조건도 보존된다.
@@ -43,6 +44,8 @@ test("구버전 칩도 그대로 읽힌다", () => {
   assert.equal(prefs.rooms, 3);
   assert.equal(prefs.walkMin, 10);
   assert.deepEqual(prefs.avoids, ["언덕"]);
+  // 유형 칩이 없던 기존 조건은 전체로 읽힌다.
+  assert.deepEqual(prefs.housingTypes, []);
 });
 
 const PREFS = {
@@ -51,6 +54,7 @@ const PREFS = {
   rooms: 3,
   walkMin: 10,
   avoids: ["언덕"],
+  housingTypes: [],
 };
 
 test("필터: 확정 위반만 숨기고 미확인은 표시하며 통과", () => {

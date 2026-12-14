@@ -946,6 +946,7 @@ export interface MolitTrade {
   aptNm: string;
   dong: string; // 법정동명
   buildYear: number | null;
+  jibun: string; // 지번 (예: "123-4"). 응답에 없으면 ""
 }
 
 export interface MolitXmlResult {
@@ -1020,6 +1021,7 @@ export function parseMolitTradesXml(xml: string): MolitXmlResult {
       aptNm,
       dong: xmlField(item, "umdNm"),
       buildYear: parseIntOrNull(xmlField(item, "buildYear")),
+      jibun: xmlField(item, "jibun"),
     });
   }
   return { trades, totalCount, resultCode, resultMsg, errorCode, errorMsg };

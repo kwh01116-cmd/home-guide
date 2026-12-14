@@ -21,6 +21,12 @@ import {
 import { TradeLookup } from "./tradeLookup";
 import { SaveExcludeButtons } from "./compare";
 import { formatGapPct, type TradesResult } from "./trades";
+import {
+  classifyHousingType,
+  housingTypeChipText,
+  needsNonApartmentCaution,
+  NON_APARTMENT_CAUTION,
+} from "./housingType";
 
 interface DetailTrade {
   date: string;
@@ -345,6 +351,11 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
             {c.coordApprox ? " · 좌표 근사" : c.lat ? "" : " · 좌표 미확인"}
             {c.memo ? ` · 메모: ${c.memo}` : ""}
           </p>
+          <div className="chip-row" style={{ margin: "8px 0 0" }}>
+            <span className="signal-chip">
+              {housingTypeChipText(classifyHousingType(c.name, c.areaSqm))}
+            </span>
+          </div>
           {(c.sourceUrl || c.url) && (
             <p className="card-meta">
               <a href={c.sourceUrl ?? c.url} target="_blank" rel="noreferrer">
@@ -390,6 +401,11 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
         </span>
       </p>
       {isExample && <p style={mutedStyle}>예시 프로필 기준</p>}
+      {needsNonApartmentCaution(classifyHousingType(c.name, c.areaSqm)) && (
+        <p style={mutedStyle} role="note">
+          {classifyHousingType(c.name, c.areaSqm).basis}. {NON_APARTMENT_CAUTION}
+        </p>
+      )}
       <div className="sheet-actions">
         <SaveExcludeButtons candidateId={c.id} compact onChange={onMarkChange} />
       </div>

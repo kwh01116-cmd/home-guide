@@ -3,12 +3,22 @@
 // 링크만 붙여넣은 경우에도 페이지를 열어 읽지 않는다. 도메인 등 링크 자체의
 // 단서만 표시하고, 단지명·가격은 추정하지 않은 채 직접 입력을 안내한다.
 
+import {
+  classifyHousingType,
+  housingTypeMatches,
+  HOUSING_TYPE_LABELS,
+  SELECTABLE_HOUSING_TYPES,
+  type HousingType,
+} from "./housingType.ts";
+
 export interface SearchPrefs {
   districts: string[];
   budgetMan: number;
   rooms: number;
   walkMin: number; // 0 = 무관
   avoids: string[];
+  /** 주거 유형 선택. 빈 배열 = 전체 (유형 칩이 없던 기존 저장 조건의 기본값). */
+  housingTypes: HousingType[];
 }
 
 export const SEOUL_DISTRICTS = [
@@ -49,7 +59,17 @@ export function prefsFromChips(chips: string[]): SearchPrefs {
           .filter((a): a is string => Boolean(a)),
       ]),
     ],
+    // 유형 칩이 없는 기존 저장 조건은 전체([])로 읽는다 — 조건이 갑자기 좁아지지 않게.
+    housingTypes: housingTypesFromChips(chips),
   };
+}
+
+function housingTypesFromChips(chips: string[]): HousingType[] {
+  const chip = chips.find((c) => c.startsWith("유형 "));
+  if (!chip || chip.includes("전체")) return [];
+  return SELECTABLE_HOUSING_TYPES.filter((t) =>
+    chip.includes(HOUSING_TYPE_LABELS[t]),
+  );
 }
 
 /**
@@ -68,6 +88,14 @@ export function chipsFromPrefs(p: SearchPrefs): string[] {
   );
   chips.push(p.rooms > 0 ? `방 ${p.rooms}개` : "방 무관");
   chips.push(p.walkMin > 0 ? `역 도보 ${p.walkMin}분` : "역 도보 무관");
+  const types = (p.housingTypes ?? []).filter((t) =>
+    SELECTABLE_HOUSING_TYPES.includes(t),
+  );
+  chips.push(
+    types.length
+      ? `유형 ${types.map((t) => HOUSING_TYPE_LABELS[t]).join("·")}`
+      : "유형 전체",
+  );
   for (const a of p.avoids) chips.push(`${a} 기피`);
   return chips;
 }
@@ -78,7 +106,9 @@ export function searchPhrase(p: SearchPrefs): string {
     p.rooms > 0 ? `방${p.rooms}` : "",
     p.budgetMan > 0 ? `${trimEok(p.budgetMan)} 이하` : "",
     p.walkMin > 0 ? `역 도보 ${p.walkMin}분` : "",
-    "아파트 매매",
+    p.housingTypes?.length
+      ? `${p.housingTypes.map((t) => HOUSING_TYPE_LABELS[t]).join("·")} 매매`
+      : "아파트 매매",
     p.avoids.length ? `(${p.avoids.join("·")} 제외)` : "",
   ];
   return parts.filter(Boolean).join(" ");
@@ -808,6 +838,7 @@ export function brokerQuestions(name: string): string {
 
 export interface FilterCandidateLike {
   name?: string;
+  areaSqm?: number;
   priceMan?: number;
   rooms?: number;
   stationWalkMin?: number;
@@ -890,6 +921,12 @@ export function candidateMatchesPrefs(
     const orientation = c.orientation ?? "";
     if (orientation.includes("북")) failures.push("북향");
     else if (!orientation) unknowns.push("향 미확인");
+  }
+  if (p.housingTypes && p.housingTypes.length > 0) {
+    const cls = classifyHousingType(c.name ?? "", c.areaSqm);
+    if (cls.type === "unknown") unknowns.push("주거 유형 미확인");
+    else if (!housingTypeMatches(cls, p.housingTypes))
+      failures.push(`유형 ${cls.label}`);
   }
   return { matches: failures.length === 0, failures, unknowns };
 }

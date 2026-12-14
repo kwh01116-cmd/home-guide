@@ -1,0 +1,499 @@
+// 실거래 단지 제안 상세 시트: 공공데이터 실거래만으로 단지 정보를 보여준다.
+// 플랫폼 매물은 수집하지 않으며, 외부 링크는 단지명 검색(확인된 패턴) 또는
+// 홈 열기+단지명 복사(검색 패턴 미확인)로 정직하게 연결한다.
+
+import { useEffect, useState } from "react";
+import { evaluateCandidate, formatMan, type Conditions } from "./calc";
+import type { DiscoverSuggestion } from "./discover";
+import type { SearchPrefs } from "./find";
+import { geocodeAddress, type GeocodeResult } from "./find";
+import {
+  classifyHousingType,
+  housingTypeChipText,
+  needsNonApartmentCaution,
+  NON_APARTMENT_CAUTION,
+} from "./housingType";
+import {
+  areaGroupStats,
+  fetchTrades,
+  formatGapPct,
+  medianMan,
+  monthlyTrend,
+  pricePerPyeongMan,
+  sortTradesDesc,
+  tradeMatchWarnings,
+  trendComparison,
+  TradesError,
+  type TradesResult,
+} from "./trades";
+import { Fold } from "./ui";
+
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch {
+      ok = false;
+    }
+    document.body.removeChild(ta);
+    return ok;
+  }
+}
+
+type LoadState =
+  | { kind: "loading" }
+  | { kind: "done"; result: TradesResult }
+  | { kind: "error"; message: string };
+
+export function DiscoverDetail({
+  suggestion: s,
+  conditions,
+  prefs,
+  alreadyAdded,
+  onAdd,
+  onClose,
+}: {
+  suggestion: DiscoverSuggestion;
+  conditions: Conditions;
+  prefs: SearchPrefs;
+  alreadyAdded: boolean;
+  onAdd: () => void;
+  onClose: () => void;
+}) {
+  const [load, setLoad] = useState<LoadState>({ kind: "loading" });
+  const [retryKey, setRetryKey] = useState(0);
+  const [copied, setCopied] = useState<"idle" | "done" | "fail">("idle");
+  const [geo, setGeo] = useState<
+    | { kind: "idle" }
+    | { kind: "loading" }
+    | { kind: "done"; result: GeocodeResult }
+    | { kind: "fail" }
+  >({ kind: "idle" });
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoad({ kind: "loading" });
+    fetchTrades({
+      name: s.name,
+      district: s.district,
+      address: `${s.district} ${s.dong}`.trim(),
+      months: 12,
+    })
+      .then((result) => {
+        if (!cancelled) setLoad({ kind: "done", result });
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setLoad({
+          kind: "error",
+          message:
+            err instanceof TradesError
+              ? err.message
+              : "실거래를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.",
+        });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [s.name, s.district, s.dong, retryKey]);
+
+  const cls = classifyHousingType(s.name, s.areaSqm);
+  const ev = evaluateCandidate(s.latestPriceMan, conditions);
+  const trades = load.kind === "done" ? sortTradesDesc(load.result.trades) : [];
+  // 추세·중앙값은 제안 면적형(±3㎡)만으로 본다. 다른 면적을 섞으면 가격이 왜곡된다.
+  const sameType =
+    s.areaSqm > 0
+      ? trades.filter((t) => t.areaSqm > 0 && Math.abs(t.areaSqm - s.areaSqm) <= 3)
+      : trades;
+  const trend = trendComparison(sameType);
+  const months = monthlyTrend(sameType);
+  const maxMedian = Math.max(0, ...months.map((m) => m.medianPriceMan));
+  const groups = areaGroupStats(trades);
+  const sameMedian = medianMan(sameType.map((t) => t.priceMan));
+  const perPyeong = pricePerPyeongMan(s.latestPriceMan, s.areaSqm);
+  const jibun = trades.find((t) => t.jibun)?.jibun ?? "";
+  const buildYear = s.buildYear ?? trades.find((t) => t.buildYear)?.buildYear ?? null;
+  const warnings =
+    load.kind === "done"
+      ? tradeMatchWarnings({ result: load.result, name: s.name, areaSqm: s.areaSqm })
+      : [];
+  const budgetOk =
+    prefs.budgetMan > 0 ? s.medianPriceMan <= prefs.budgetMan : null;
+
+  const runGeocode = async () => {
+    setGeo({ kind: "loading" });
+    const query = [s.district, s.dong, jibun].filter(Boolean).join(" ");
+    const result = await geocodeAddress(query);
+    setGeo(result ? { kind: "done", result } : { kind: "fail" });
+  };
+
+  return (
+    <section aria-label={`${s.name} 단지 상세`}>
+      <div className="sheet-head">
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <h2 className="sheet-title">{s.name}</h2>
+          <p className="card-meta">
+            {s.district} {s.dong}
+            {s.areaSqm > 0 ? ` · 전용 ${s.areaSqm}㎡` : ""}
+            {buildYear ? ` · ${buildYear}년` : ""}
+          </p>
+          <div className="chip-row" style={{ margin: "8px 0 0" }}>
+            <span className="signal-chip">{housingTypeChipText(cls)}</span>
+            <span className="signal-chip">기준가=실거래 · 호가 미확인</span>
+          </div>
+        </div>
+        <button type="button" className="sheet-close" onClick={onClose} aria-label="상세 닫기">
+          ✕
+        </button>
+      </div>
+
+      <p className="sheet-verdict">
+        {ev.affordable
+          ? "최근 실거래가면 지금 현금으로 가능해요. 다만 지금 매물·호가는 미확인이에요."
+          : "최근 실거래가 기준으로도 현금이 부족해요. 호가가 더 높으면 부족액이 커져요."}
+      </p>
+      {needsNonApartmentCaution(cls) && (
+        <p className="section-note" role="note">
+          {cls.basis}. {NON_APARTMENT_CAUTION}
+        </p>
+      )}
+      {cls.type === "unknown" && (
+        <p className="section-note" role="note">
+          {cls.basis}. 유형을 확인하기 전에는 아파트 전제 계산을 그대로 믿지 마세요.
+        </p>
+      )}
+
+      <div className="stat-3col sheet-stats">
+        <div>
+          <p className="stat-label">최근 실거래</p>
+          <p className="stat-num nowrap">{formatMan(s.latestPriceMan)}</p>
+          <p className="stat-note">{s.latestDate}</p>
+        </div>
+        <div>
+          <p className="stat-label">거래량</p>
+          <p className="stat-num nowrap">
+            {load.kind === "done" ? `${trades.length}건` : `${s.tradeCount}건`}
+          </p>
+          <p className="stat-note">
+            {load.kind === "done" ? "최근 12개월" : "최근 6개월 제안 기준"}
+          </p>
+        </div>
+        <div>
+          <p className="stat-label">부족액</p>
+          <p className="stat-num nowrap">{formatMan(ev.shortfallMan)}</p>
+          <p className="stat-note">필요현금 {formatMan(ev.requiredCashMan)}</p>
+        </div>
+      </div>
+
+      <div className="sheet-actions">
+        <button
+          type="button"
+          className="btn primary card-open"
+          disabled={alreadyAdded}
+          onClick={onAdd}
+        >
+          {alreadyAdded ? "이미 후보에 있어요" : "내 후보로 추가"}
+        </button>
+      </div>
+
+      {load.kind === "loading" && (
+        <p className="section-note" role="status">
+          최근 12개월 실거래를 불러오는 중…
+        </p>
+      )}
+      {load.kind === "error" && (
+        <div className="dup-box" role="alert">
+          <p className="section-note" style={{ margin: 0 }}>
+            {load.message}
+          </p>
+          <button
+            type="button"
+            className="chip-btn"
+            style={{ marginTop: 8 }}
+            onClick={() => setRetryKey((k) => k + 1)}
+          >
+            다시 조회
+          </button>
+        </div>
+      )}
+      {warnings.length > 0 && (
+        <div className="dup-box" role="alert">
+          {warnings.map((w) => (
+            <p key={w} className="section-note" style={{ margin: 0 }}>
+              {w}
+            </p>
+          ))}
+        </div>
+      )}
+
+      {load.kind === "done" && (
+        <>
+          <Fold
+            title="가격 추세"
+            summary={
+              trend.changePct !== null
+                ? `최근 6개월 중앙값 ${formatGapPct(trend.changePct)}`
+                : "표본 부족"
+            }
+            defaultOpen
+          >
+            {sameType.length === 0 ? (
+              <p className="section-note" role="status">
+                제안 면적형(전용 {s.areaSqm}㎡ ±3㎡) 거래가 최근 12개월에 없어
+                추세를 만들지 않아요.
+              </p>
+            ) : (
+              <>
+                <p className="section-note" style={{ marginTop: 0 }}>
+                  제안 면적형 {sameType.length}건 기준
+                  {sameMedian !== null ? ` · 중앙값 ${formatMan(sameMedian)}` : ""}
+                  {perPyeong !== null
+                    ? ` · 최근가 전용 평당 ${formatMan(perPyeong)}/평`
+                    : ""}
+                </p>
+                {months.length >= 2 ? (
+                  <div className="trend-bars" role="img" aria-label="월별 중앙값 막대">
+                    {months.map((m) => (
+                      <div className="trend-bar-col" key={m.month}>
+                        <span className="trend-bar-value">{formatMan(m.medianPriceMan)}</span>
+                        <div
+                          className="trend-bar"
+                          style={{
+                            height: `${maxMedian > 0 ? Math.max(8, (m.medianPriceMan / maxMedian) * 72) : 8}px`,
+                          }}
+                        />
+                        <span className="trend-bar-label">
+                          {m.month.slice(2).replace("-", ".")} · {m.count}건
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="section-note">거래가 있는 달이 1개뿐이라 막대를 그리지 않아요.</p>
+                )}
+                <p className="section-note">
+                  최근 6개월 {trend.recentCount}건
+                  {trend.recentMedianMan !== null
+                    ? ` 중앙값 ${formatMan(trend.recentMedianMan)}`
+                    : ""}
+                  {" · "}이전 6개월 {trend.previousCount}건
+                  {trend.previousMedianMan !== null
+                    ? ` 중앙값 ${formatMan(trend.previousMedianMan)}`
+                    : ""}
+                  {trend.changePct !== null
+                    ? ` · 변화 ${formatGapPct(trend.changePct)}`
+                    : " · 한쪽 구간이 2건 미만이라 변화율은 표시하지 않아요"}
+                </p>
+              </>
+            )}
+          </Fold>
+
+          <Fold title="면적형별 가격" summary={`${groups.length}개 타입`}>
+            {groups.length === 0 ? (
+              <p className="section-note">면적이 있는 거래가 없어요.</p>
+            ) : (
+              <div style={{ overflowX: "auto" }}>
+                <table className="detail-table">
+                  <thead>
+                    <tr>
+                      <th>전용</th>
+                      <th>건수</th>
+                      <th>중앙값</th>
+                      <th>최근가</th>
+                      <th>평당(전용)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {groups.map((g) => (
+                      <tr key={g.areaSqm}>
+                        <td>{g.areaSqm}㎡대</td>
+                        <td>{g.count}건</td>
+                        <td>
+                          <strong>{formatMan(g.medianPriceMan)}</strong>
+                        </td>
+                        <td>
+                          {formatMan(g.latestPriceMan)}
+                          <span className="stat-note"> {g.latestDate}</span>
+                        </td>
+                        <td>
+                          {g.medianPerPyeongMan !== null
+                            ? `${formatMan(g.medianPerPyeongMan)}/평`
+                            : "-"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Fold>
+
+          <Fold title="실거래 이력" summary={`최근 12개월 ${trades.length}건`}>
+            {trades.length === 0 ? (
+              <p className="section-note" role="status">
+                최근 12개월 신고된 거래를 찾지 못했어요.
+              </p>
+            ) : (
+              <div style={{ overflowX: "auto" }}>
+                <table className="detail-table">
+                  <thead>
+                    <tr>
+                      <th>계약일</th>
+                      <th>층</th>
+                      <th>전용</th>
+                      <th>금액</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {trades.map((t, i) => (
+                      <tr key={`${t.date}-${t.floor ?? ""}-${t.priceMan}-${t.areaSqm}-${i}`}>
+                        <td>{t.date}</td>
+                        <td>{t.floor !== null ? `${t.floor}층` : "-"}</td>
+                        <td>{t.areaSqm > 0 ? `${t.areaSqm}㎡` : "-"}</td>
+                        <td>
+                          <strong>{formatMan(t.priceMan)}</strong>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <p className="section-note">
+              신고 지연 고지: 최근 1~2개월 거래는 아직 신고되지 않아 보이지 않을
+              수 있어요. 해제된 거래는 제외했어요.
+              {trades.length >= 30 ? " 최근 30건까지만 표시해요." : ""}
+            </p>
+            <p className="section-note">
+              출처: {load.result.source}
+              {load.result.fetchedAt
+                ? ` · 조회 ${load.result.fetchedAt.slice(0, 10)}`
+                : ""}
+            </p>
+          </Fold>
+        </>
+      )}
+
+      <Fold
+        title="내 조건"
+        summary={budgetOk === null ? "예산 무관" : budgetOk ? "예산 안" : "예산 초과"}
+      >
+        <ul className="check-list">
+          <li>
+            예산:{" "}
+            {budgetOk === null
+              ? "무관으로 설정됨"
+              : `중앙값 ${formatMan(s.medianPriceMan)} ${budgetOk ? "≤" : ">"} 예산 ${formatMan(prefs.budgetMan)}`}
+          </li>
+          <li>
+            대출 {formatMan(ev.loanMan)} · 필요현금 {formatMan(ev.requiredCashMan)}{" "}
+            (세금·중개 추정 {formatMan(ev.closingCostsMan)} 포함, 아파트 전제)
+          </li>
+          <li>주거 유형: {housingTypeChipText(cls)} — {cls.basis}</li>
+          <li>방 수·역 도보·언덕: 실거래로 알 수 없어 미확인</li>
+        </ul>
+      </Fold>
+
+      <Fold title="단지 정보·위치" summary={`${s.district} ${s.dong}${jibun ? ` ${jibun}` : ""}`}>
+        <ul className="check-list">
+          <li>
+            주소: 서울특별시 {s.district} {s.dong}
+            {jibun ? ` ${jibun}` : " (지번 미확인)"}
+          </li>
+          <li>건축년도: {buildYear ? `${buildYear}년` : "미확인"}</li>
+          <li>세대수·주차·관리비: 공공데이터 연동 전이라 표시하지 않아요. 아래 외부 링크에서 확인하세요.</li>
+        </ul>
+        <div className="chip-row" style={{ marginTop: 10 }}>
+          <a
+            className="chip-btn link-btn"
+            target="_blank"
+            rel="noreferrer"
+            href={`https://m.map.naver.com/search2/search.naver?query=${encodeURIComponent(`${s.district} ${s.dong} ${s.name}`)}`}
+          >
+            네이버지도에서 검색
+          </a>
+          <button
+            type="button"
+            className="chip-btn"
+            disabled={geo.kind === "loading"}
+            onClick={() => void runGeocode()}
+          >
+            {geo.kind === "loading" ? "위치 찾는 중…" : "좌표 찾기 (근사)"}
+          </button>
+        </div>
+        {geo.kind === "done" && (
+          <p className="section-note" role="status">
+            근사 위치: {geo.result.displayName} ({geo.result.lat.toFixed(5)},{" "}
+            {geo.result.lng.toFixed(5)}) · 동 단위 근사일 수 있어요.{" "}
+            <a
+              href={`https://www.openstreetmap.org/?mlat=${geo.result.lat}&mlon=${geo.result.lng}#map=16/${geo.result.lat}/${geo.result.lng}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              지도에서 핀 보기
+            </a>
+          </p>
+        )}
+        {geo.kind === "fail" && (
+          <p className="section-note" role="status">
+            좌표를 찾지 못했어요. 네이버지도 검색을 이용해 주세요.
+          </p>
+        )}
+      </Fold>
+
+      <Fold title="외부에서 매물 찾기" summary="플랫폼 3곳">
+        <div className="chip-row" style={{ marginTop: 0 }}>
+          <a
+            className="chip-btn link-btn"
+            target="_blank"
+            rel="noreferrer"
+            href={`https://m.land.naver.com/search/result/${encodeURIComponent(s.name)}`}
+          >
+            네이버부동산 단지명 검색
+          </a>
+          <a
+            className="chip-btn link-btn"
+            target="_blank"
+            rel="noreferrer"
+            href="https://hogangnono.com/"
+          >
+            호갱노노 홈 열기
+          </a>
+          <a
+            className="chip-btn link-btn"
+            target="_blank"
+            rel="noreferrer"
+            href="https://asil.kr/"
+          >
+            아실 홈 열기
+          </a>
+          <button
+            type="button"
+            className="chip-btn"
+            onClick={async () => setCopied((await copyText(s.name)) ? "done" : "fail")}
+          >
+            {copied === "done"
+              ? "단지명 복사됨"
+              : copied === "fail"
+                ? "복사 실패"
+                : "단지명 복사"}
+          </button>
+        </div>
+        <p className="section-note">
+          네이버부동산은 단지명이 검색어로 전달돼요. 호갱노노·아실은 단지명 검색
+          링크가 확인되지 않아 홈 열기+단지명 복사로 연결해요. 붙여넣어 검색하세요.
+        </p>
+      </Fold>
+    </section>
+  );
+}

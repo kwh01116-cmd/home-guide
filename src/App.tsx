@@ -80,6 +80,11 @@ const Simulator = lazy(() =>
   import("./simulate").then((m) => ({ default: m.Simulator })),
 );
 import {
+  classifyHousingType,
+  housingTypeChipText,
+  HOUSING_TYPE_LABELS,
+} from "./housingType";
+import {
   DiscoverPanel,
   fetchDiscover,
   suggestionKey,
@@ -546,6 +551,9 @@ export default function App() {
       p.budgetMan > 0 ? `${formatMan(p.budgetMan)} 이하` : "예산 무관",
       p.rooms > 0 ? `방 ${p.rooms}개` : "방 무관",
       p.walkMin > 0 ? `역 ${p.walkMin}분` : "도보 무관",
+      p.housingTypes.length
+        ? `유형 ${p.housingTypes.map((t) => HOUSING_TYPE_LABELS[t]).join("·")}`
+        : "유형 전체",
       ...(p.avoids.length ? [`${p.avoids.join("·")} 제외`] : []),
     ].join(" · ");
   const statsFor = (c: Conditions, p: SearchPrefs) => {
@@ -856,6 +864,7 @@ export default function App() {
               <DiscoverPanel
                 result={discover.result}
                 conditions={conditions}
+                prefs={prefs}
                 existingKeys={existingSuggestionKeys}
                 onAdd={(c) => {
                   setCustomCandidates((prev) => [...prev, c]);
@@ -1324,6 +1333,9 @@ function CandidateCard(p: CardProps) {
       <div className="chip-row" aria-label="저장·단계·조건">
         <span className="signal-chip">
           {c.id.startsWith("custom-") ? "내 후보" : "예시 후보"}
+        </span>
+        <span className="signal-chip">
+          {housingTypeChipText(classifyHousingType(c.name, c.areaSqm))}
         </span>
         {c.source.startsWith("국토교통부 실거래") && (
           <span className="signal-chip">기준가=실거래 · 호가 미확인</span>
