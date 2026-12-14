@@ -12,11 +12,11 @@ import { CONDITION_CHIPS, SEED_CANDIDATES, type Candidate } from "./data";
 
 type Tab = "today" | "map" | "candidates" | "conditions";
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: "today", label: "오늘" },
-  { id: "map", label: "지도" },
-  { id: "candidates", label: "후보" },
-  { id: "conditions", label: "내 조건" },
+const TABS: { id: Tab; label: string; icon: string }[] = [
+  { id: "today", label: "가이드", icon: "M3 11.5 12 4l9 7.5M5.5 10v9h13v-9M9.5 19v-5h5v5" },
+  { id: "map", label: "지도", icon: "M12 21s-6.5-5.4-6.5-10.2A6.5 6.5 0 0 1 12 4a6.5 6.5 0 0 1 6.5 6.8C18.5 15.6 12 21 12 21Zm0-8.2a2.3 2.3 0 1 0 0-4.6 2.3 2.3 0 0 0 0 4.6Z" },
+  { id: "candidates", label: "후보", icon: "M5 20V9m7 11V4m7 16v-8" },
+  { id: "conditions", label: "내 조건", icon: "M12 12.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8c.8-3.2 3.6-5 7-5s6.2 1.8 7 5" },
 ];
 
 const STORAGE_KEY = "home-guide:v1";
@@ -188,30 +188,18 @@ export default function App() {
 
   return (
     <div className="app">
-      <header className="topbar">
-        <div className="topbar-inner">
-          <h1>집 가이드</h1>
-          <span className="source-badge">
-            {dataSource === "api" ? "서버 연동" : "시드 데이터"}
-          </span>
-        </div>
-        <nav className="tabs" aria-label="주요 탭">
-          {TABS.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              className={tab === t.id ? "tab active" : "tab"}
-              aria-current={tab === t.id ? "page" : undefined}
-              onClick={() => setTab(t.id)}
-            >
-              {t.label}
-              {t.id === "candidates" && <span className="tab-count">{candidates.length}</span>}
-            </button>
-          ))}
-        </nav>
-      </header>
+      {tab !== "map" && (
+        <header className="topbar">
+          <div className="topbar-inner">
+            <h1>집 가이드</h1>
+            <span className="source-badge">
+              {dataSource === "api" ? "서버 연동" : "예시 데이터"}
+            </span>
+          </div>
+        </header>
+      )}
 
-      <main className="main">
+      <main className={tab === "map" ? "main map-main" : "main"}>
         {tab === "today" && (
           <TodayTab
             affordableCount={affordableCount}
@@ -233,7 +221,7 @@ export default function App() {
 
         {tab === "candidates" && (
           <section aria-label="후보 목록">
-            <p className="section-note">부족액 적은 순 · 필요현금은 세금·수수료 제외</p>
+            <p className="section-note">부족액 적은 순 · 세금·수수료 제외</p>
             <div className="card-list">
               {byShortfall.map(({ candidate, eval: ev }) => (
                 <CandidateCard
@@ -272,6 +260,26 @@ export default function App() {
           />
         )}
       </main>
+
+      <nav className="tabbar" aria-label="주요 탭">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            className={tab === t.id ? "tab active" : "tab"}
+            aria-current={tab === t.id ? "page" : undefined}
+            onClick={() => setTab(t.id)}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true" className="tab-icon">
+              <path d={t.icon} />
+            </svg>
+            <span>
+              {t.label}
+              {t.id === "candidates" && <span className="tab-count">{candidates.length}</span>}
+            </span>
+          </button>
+        ))}
+      </nav>
     </div>
   );
 }
@@ -345,17 +353,13 @@ function TodayTab(p: TodayProps) {
             <p className="hero-sub-num">{formatMan(p.cap)}</p>
           </div>
         </div>
-        <p className="hero-bottleneck">
-          병목은 소득이 아니라 <strong>현금</strong>입니다. LTV 70%라 가격의 30%가
-          현금으로 필요합니다.
-        </p>
+        <p className="hero-bottleneck">병목 <strong>현금</strong> · LTV 70%, 가격의 30% 필요</p>
       </div>
 
       <div className="next-action">
         <p className="next-label">다음 행동</p>
         <p className="next-text">
-          {p.cheapestName} 기준 부족액 {formatMan(p.cheapestShortfall)}을 메울 저축
-          계획을 세우고, 센텀 실거래·좌표를 확인하세요.
+          {p.cheapestName} 부족액 {formatMan(p.cheapestShortfall)} 저축 계획 · 센텀 좌표 확인
         </p>
         <div className="next-buttons">
           <button type="button" className="btn primary" onClick={p.onSeeCandidates}>
@@ -529,6 +533,9 @@ function MapTab({ candidates, conditions, onOpen }: MapProps) {
   );
   const unlocated = candidates.filter((c) => c.lat === undefined || c.lng === undefined);
   const [selectedId, setSelectedId] = useState<string | null>(located[0]?.id ?? null);
+  const [layers, setLayers] = useState<string[]>([]);
+  const toggleLayer = (layer: string) =>
+    setLayers((prev) => (prev.includes(layer) ? prev.filter((l) => l !== layer) : [...prev, layer]));
   const mapElRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const markersRef = useRef<Map<string, L.Marker>>(new Map());
@@ -540,13 +547,14 @@ function MapTab({ candidates, conditions, onOpen }: MapProps) {
     const map = mapRef.current;
     if (!map || located.length === 0) return;
     const bounds = L.latLngBounds(located.map((c) => [c.lat, c.lng] as [number, number]));
-    map.fitBounds(bounds, { padding: [36, 36], maxZoom: 15 });
+    map.fitBounds(bounds, { paddingTopLeft: [70, 90], paddingBottomRight: [70, 70], maxZoom: 15 });
   };
 
   // 지도 초기화 (탭 진입 시 1회)
   useEffect(() => {
     if (!mapElRef.current || mapRef.current) return;
-    const map = L.map(mapElRef.current, { scrollWheelZoom: true });
+    const map = L.map(mapElRef.current, { scrollWheelZoom: true, zoomControl: false });
+    L.control.zoom({ position: "bottomright" }).addTo(map);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
       attribution:
@@ -571,9 +579,9 @@ function MapTab({ candidates, conditions, onOpen }: MapProps) {
       const selected = c.id === selectedId;
       const icon = L.divIcon({
         className: "price-pin-wrap",
-        html: `<div class="price-pin${selected ? " selected" : ""}" aria-label="${escapeHtml(c.name)} ${formatEok(c.priceMan)}"><span class="price-pin-price">${formatEok(c.priceMan)}</span><span class="price-pin-name">${escapeHtml(c.name)}</span></div>`,
-        iconSize: selected ? [96, 52] : [88, 46],
-        iconAnchor: selected ? [48, 26] : [44, 23],
+        html: `<div class="price-pin${selected ? " selected" : ""}" aria-label="${escapeHtml(c.name)} ${formatEok(c.priceMan)}"><span class="price-pin-price">${formatEok(c.priceMan)}</span><span class="price-pin-meta">괴리 +${c.gapPct}% · 역 ${c.stationWalkMin}분${c.coordApprox ? " (대략)" : ""}</span></div>`,
+        iconSize: selected ? [168, 58] : [152, 52],
+        iconAnchor: selected ? [84, 29] : [76, 26],
       });
       const existing = markersRef.current.get(c.id);
       if (existing) {
@@ -616,18 +624,32 @@ function MapTab({ candidates, conditions, onOpen }: MapProps) {
   };
 
   return (
-    <section aria-label="후보 지도">
-      <p className="section-note">
-        실제 지도 · 핀을 누르면 아래 목록에서 강조됩니다
-        {located.some((c) => c.coordApprox) ? " · 일부 좌표는 근사" : ""}
-      </p>
+    <section aria-label="후보 지도" className="map-section">
       <div className="map-box">
         <div ref={mapElRef} className="leaflet-map" role="application" aria-label="후보 위치 지도" />
+        <div className="map-layers" role="group" aria-label="지도 레이어">
+          {["학군", "상권", "교통", "인프라"].map((layer) => (
+            <button
+              key={layer}
+              type="button"
+              className={layers.includes(layer) ? "map-layer on" : "map-layer"}
+              aria-pressed={layers.includes(layer)}
+              onClick={() => toggleLayer(layer)}
+            >
+              {layer}
+            </button>
+          ))}
+        </div>
         <button type="button" className="map-fit-btn" onClick={fitAll}>
           전체 보기
         </button>
       </div>
+      <p className="map-summary">
+        후보 {located.length}곳 표시 중 · 핀을 누르면 아래 목록과 동기화돼요
+        {layers.length > 0 ? ` · ${layers.join("·")} 레이어 선택됨` : ""}
+      </p>
 
+      <h2 className="section-title map-list-title">후보 {candidates.length}곳</h2>
       <ol className="pin-list">
         {located.map((c, i) => {
           const ev = evaluateCandidate(c.priceMan, conditions);
@@ -650,7 +672,7 @@ function MapTab({ candidates, conditions, onOpen }: MapProps) {
                   <span className="pin-badge">{i + 1}</span>
                   <span className="pin-name">
                     {c.name}
-                    {c.coordApprox && <span className="pin-approx"> 좌표 근사</span>}
+                    <span className="pin-approx"> {Math.round(c.areaSqm / 3.3058)}평 · 역 {c.stationWalkMin}분{c.coordApprox ? " · 좌표 근사" : ""}</span>
                   </span>
                   <span className="pin-price">{formatMan(c.priceMan)}</span>
                   <span className="pin-shortfall">부족 {formatMan(ev.shortfallMan)}</span>
@@ -666,7 +688,9 @@ function MapTab({ candidates, conditions, onOpen }: MapProps) {
 
       {unlocated.length > 0 && (
         <>
-          <h2 className="section-title">좌표 미확인</h2>
+          <p className="unlocated-note">
+            <span className="unverified-badge">위치 미검증</span> 좌표가 없어 핀을 찍지 않았어요
+          </p>
           <ul className="pin-list">
             {unlocated.map((c) => {
               const ev = evaluateCandidate(c.priceMan, conditions);
