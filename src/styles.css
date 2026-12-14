@@ -316,3 +316,22 @@ html, body { overflow-x: hidden; }
 .find-grid .field-input input { padding: 8px 10px; }
 .find-textarea { max-width: 100%; }
 img, svg { max-width: 100%; }
+
+/* ---------- 계정·동기화 ---------- */
+.account-card { margin-bottom: 16px; }
+.account-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.account-title { margin: 0; font-size: 17px; letter-spacing: -0.01em; }
+.account-email { margin: 12px 0 0; font-size: 16px; font-weight: 700; word-break: break-all; }
+.account-note { margin: 12px 0 0; font-size: 13px; color: var(--muted); line-height: 1.5; word-break: keep-all; }
+.account-note.warn { color: var(--warn); }
+.account-error { margin: 12px 0 0; font-size: 14px; font-weight: 700; color: var(--red); line-height: 1.5; word-break: keep-all; }
+.account-actions { display: flex; gap: 10px; margin-top: 14px; }
+.account-actions .btn { min-height: 48px; padding: 0 14px; word-break: keep-all; }
+.account-conflict { margin-top: 14px; border: 1px solid var(--warn); background: var(--warn-soft); border-radius: 14px; padding: 14px; }
+.account-conflict p { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.55; word-break: keep-all; }
+.account-conflict .account-actions { flex-direction: column; }
+.account-submit { width: 100%; min-height: 52px; margin-top: 4px; }
+.account-card .mode-row { margin-top: 14px; }
+.account-card .field-input input { font-size: 16px; font-weight: 600; }
+.verdict.neutral { color: var(--muted); background: var(--surface-2); }
+.verdict.danger { color: var(--red); background: rgb(255 122 107 / 0.14); }

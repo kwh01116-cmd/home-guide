@@ -1,0 +1,126 @@
+# home-guide API (Pages Functions + D1 + 세션 인증)
+
+Cloudflare Pages Functions. 정적 자산은 `dist/`, `/api/*`는 `functions/api/[[path]].ts`가
+받아 `functions/_lib/api.ts` 코어 핸들러로 넘긴다. 구 `worker/` API(인증 없음)는
+이 구성으로 대체되며 더 이상 배포되지 않는다.
+
+- 응답은 JSON, 오류는 `{ "ok": false, "error": { "code": "...", "message": "..." } }`.
+- 인증은 세션 쿠키(`hg_session`, HttpOnly·Secure·SameSite=Lax·30일)다.
+  같은 출처 `fetch`는 쿠키가 자동 전송된다. CORS는 열지 않는다.
+- D1 바인딩(`DB`)이 없으면 모든 API가 `503 DB_NOT_BOUND`를 반환한다.
+  저장된 척하거나 시드로 폴백하지 않는다. 프론트는 503/401에서
+  로컬(localStorage) 모드로 동작하면 된다.
+
+## 엔드포인트
+
+### `POST /api/auth/signup`
+
+```bash
+curl -X POST "$BASE/api/auth/signup" -H 'Content-Type: application/json' \
+  -d '{"email":"kim@example.com","password":"8자 이상 비밀번호"}'
+# 201 { "ok": true, "user": { "id": "...", "email": "kim@example.com", "createdAt": "..." } }
+#     + Set-Cookie: hg_session=... (가입 즉시 로그인)
+# 400 VALIDATION_ERROR (이메일 형식 / 비밀번호 8~128자)
+# 409 EMAIL_TAKEN (이미 가입된 이메일)
+```
+
+### `POST /api/auth/login`
+
+```bash
+curl -X POST "$BASE/api/auth/login" -H 'Content-Type: application/json' \
+  -d '{"email":"kim@example.com","password":"..."}'
+# 200 { "ok": true, "user": { ... } } + Set-Cookie
+# 401 INVALID_CREDENTIALS — 계정 없음/비밀번호 틀림을 구분하지 않는다.
+```
+
+### `POST /api/auth/logout`
+
+세션 행을 지우고 쿠키를 만료시킨다. 로그인 상태가 아니어도 `200` (멱등).
+
+### `GET /api/auth/me`
+
+```json
+{ "ok": true, "user": { "id": "...", "email": "kim@example.com", "createdAt": "..." } }
+```
+
+미로그인/만료 세션은 `401 UNAUTHORIZED`.
+
+### `GET /api/state` (로그인 필수)
+
+사용자별 앱 상태(프로필·후보·체크 등) 전체를 반환한다.
+
+```json
+{ "ok": true, "state": { "profile": { }, "candidates": [ ], "checks": [ ] }, "updatedAt": "2026-12-14T00:00:00.000Z" }
+```
+
+아직 저장한 상태가 없으면 `{ "ok": true, "state": null, "updatedAt": null }` —
+프론트는 시드/로컬 상태로 시작해 첫 변경 때 `PUT`하면 된다.
+상태 객체의 내부 구조는 프론트 소유이며 서버는 불투명 JSON으로 저장한다.
+
+### `PUT /api/state` (로그인 필수)
+
+```bash
+curl -X PUT "$BASE/api/state" -H 'Content-Type: application/json' \
+  --cookie "hg_session=..." \
+  -d '{"state": {"profile": {}, "candidates": [], "checks": []}}'
+# 200 { "ok": true, "updatedAt": "..." }
+```
+
+- 권장 형태는 `{ "state": { ... } }`. 본문 자체가 상태 객체인 형태도 받는다.
+- 전체 교체(upsert)다. 부분 병합은 하지 않으니 프론트가 최신 전체를 보낸다.
+- 본문 상한 512KB, 초과 시 `413 PAYLOAD_TOO_LARGE`.
+
+### `GET /api/health`
+
+```json
+{ "ok": true, "service": "home-guide", "db": "bound", "time": "..." }
+```
+
+D1 미연결이면 `503` + `"db": "not_bound"`, 쿼리 실패면 `503` + `"db": "error"`.
+
+## 오류 코드
+
+| HTTP | code | 경우 |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | 입력 검증 실패 (이메일/비밀번호/JSON/state 형태) |
+| 401 | `UNAUTHORIZED` / `INVALID_CREDENTIALS` | 미로그인·만료 세션 / 로그인 실패(일반화) |
+| 403 | `FORBIDDEN` | 교차 출처 상태 변경 요청 |
+| 404 | `NOT_FOUND` | 없는 경로 |
+| 405 | `METHOD_NOT_ALLOWED` | 경로에 맞지 않는 메서드 (`Allow` 헤더 포함) |
+| 409 | `EMAIL_TAKEN` | 중복 가입 |
+| 413 | `PAYLOAD_TOO_LARGE` | 본문 크기 초과 (인증 16KB, state 512KB) |
+| 415 | `UNSUPPORTED_MEDIA_TYPE` | `Content-Type: application/json` 아님 |
+| 503 | `DB_NOT_BOUND` | D1 바인딩 없음 |
+| 500 | `INTERNAL_ERROR` | 그 외 서버 오류 (상세는 노출하지 않음) |
+
+## 보안 조치
+
+- 비밀번호: PBKDF2-HMAC-SHA256 100,000회(Workers WebCrypto 상한) + 사용자별
+  랜덤 salt 16바이트. 저장 형식 `pbkdf2-sha256$100000$<해시>`, salt 별도 컬럼.
+- 세션: 랜덤 32바이트 토큰, DB에는 SHA-256 해시만 저장. 로그아웃/만료 시 행 삭제.
+- 로그인 실패 메시지 일반화 + 없는 계정도 더미 해시 검증(타이밍 완화).
+- 교차 출처 POST/PUT 차단(`Origin`/`Sec-Fetch-Site`), SameSite=Lax 쿠키.
+- 모든 쿼리는 바인드 파라미터 사용. 응답에 `Cache-Control: no-store`.
+- 로그인 시도 횟수 제한은 코드에 없다 — 공개 후 대시보드 WAF rate limiting
+  규칙(`/api/auth/*`)으로 거는 것을 권장한다. (`docs/DEPLOY.md` 참고)
+
+## DB 스키마 (`migrations/`)
+
+- `0001_init.sql` / `0002_seed.sql` — 기존 후보·프로필·체크 테이블과 시드. 유지.
+- `0003_users.sql` — `users(id, email UNIQUE, password_hash, salt, created_at)`,
+  `sessions(token_hash PK, user_id FK, expires_at)`,
+  `user_state(user_id PK FK, state_json, updated_at)`.
+
+## 로컬 테스트
+
+```bash
+npm test   # tests/calc.test.mjs + tests/api.test.mjs (가짜 D1 단위 테스트)
+```
+
+로컬에서 실제 D1까지 붙여 보려면:
+
+```bash
+npx wrangler d1 migrations apply home-guide --local
+npm run build
+npx wrangler pages dev dist   # http://localhost:8788, /api/* 포함
+```

@@ -23,7 +23,7 @@
 ```text
 home-guide/
 ├── src/            # 프론트엔드 소스 (계산 로직 포함 예정: src/calc.ts)
-├── worker/         # Cloudflare Worker 진입점 / API
+├── functions/      # Pages Functions API (인증·동기화)
 ├── tests/          # node:test 기반 검산 테스트
 │   └── calc.test.mjs
 ├── docs/
@@ -33,7 +33,7 @@ home-guide/
 └── README.md
 ```
 
-`src/`, `worker/`, `package.json`, wrangler 설정 파일의 실제 이름·스크립트는
+`src/`, `functions/`, `package.json`, wrangler 설정 파일의 실제 이름·스크립트는
 레포의 현재 상태를 기준으로 확인하세요. 이 README의 명령은 그 스크립트 이름
 (`dev`, `build`, `test`, `deploy`)이 정의돼 있다는 전제입니다.
 
@@ -76,7 +76,7 @@ npm test        # 계산 검산 테스트 (node:test, tests/calc.test.mjs)
 
 4. **`database_id` 교체** — wrangler 설정 파일(`wrangler.toml` 또는 `wrangler.jsonc`)의
    D1 바인딩 항목에서 `database_id` 값을 3단계에서 받은 값으로 바꿉니다.
-   바인딩 이름(예: `DB`)은 `worker/` 코드가 참조하는 이름과 일치해야 합니다.
+   바인딩 이름(예: `DB`)은 `functions/` 코드가 참조하는 이름과 일치해야 합니다.
 
 5. **마이그레이션 적용**
 

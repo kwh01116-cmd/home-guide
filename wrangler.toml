@@ -1,18 +1,15 @@
+# home-guide — Cloudflare Pages 설정
+# 정적 자산은 프론트 빌드 산출물(dist), /api/* 는 functions/ 의 Pages Functions가 처리한다.
+# (구 Worker 구성 main/[assets]는 Pages 전환으로 제거했다. worker/ 코드는 더 이상 배포되지 않는다.)
 name = "home-guide"
-main = "worker/index.ts"
 compatibility_date = "2026-12-14"
-
-# 정적 자산: 프론트 빌드 산출물(dist)을 서빙하고, 없는 경로는 SPA로 폴백한다.
-# /api/* 는 정적 자산보다 Worker가 먼저 처리한다.
-[assets]
-directory = "./dist"
-binding = "ASSETS"
-not_found_handling = "single-page-application"
-run_worker_first = ["/api/*"]
+pages_build_output_dir = "dist"
 
 # D1 데이터베이스. database_id는 실제 값을 지어내지 않는다.
 # `wrangler d1 create home-guide` 실행 후 출력된 database_id로
-# 아래 플레이스홀더를 교체해야 한다. (worker/README-api.md 참고)
+# 아래 플레이스홀더를 교체해야 한다. (docs/DEPLOY.md 참고)
+# Git 연동 배포에서는 대시보드 Pages 프로젝트 Settings → Functions →
+# D1 database bindings 에도 변수 이름 DB 로 같은 데이터베이스를 연결한다.
 [[d1_databases]]
 binding = "DB"
 database_name = "home-guide"

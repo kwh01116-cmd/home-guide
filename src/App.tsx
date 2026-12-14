@@ -25,6 +25,13 @@ import {
 import { Consult } from "./consult";
 import { FactorLibrary } from "./factors";
 import { Simulator } from "./simulate";
+import {
+  AccountCard,
+  applyExtra,
+  collectExtra,
+  useAuthSync,
+  type UserStatePayload,
+} from "./auth";
 
 type Tab = "today" | "map" | "candidates" | "conditions";
 
@@ -59,71 +66,14 @@ function loadSaved(): SavedState | null {
   }
 }
 
-/**
- * /api/state 후보 형태(worker/README-api.md):
- * { id, name, priceManwon, areaM2, address, stationWalkMin, gapPercent,
- *   source, sourceId, lat|null, lng|null, triage, stage }
- * 상세·강점·약점은 API에 없으므로 같은 id의 시드에서 가져오고,
- * 가격·좌표 등 수치 필드는 API 값을 우선한다.
- */
-function adaptApiCandidate(value: unknown): Candidate | null {
-  if (typeof value !== "object" || value === null) return null;
-  const c = value as Record<string, unknown>;
-  if (typeof c.id !== "string" || typeof c.priceManwon !== "number") return null;
-  const seed = SEED_CANDIDATES.find((s) => s.id === c.id);
-  const num = (v: unknown, fallback: number) => (typeof v === "number" ? v : fallback);
-  const str = (v: unknown, fallback: string) => (typeof v === "string" ? v : fallback);
-  const base: Candidate =
-    seed ??
-    ({
-      id: c.id,
-      name: str(c.name, c.id),
-      priceMan: c.priceManwon,
-      areaSqm: num(c.areaM2, 0),
-      address: str(c.address, ""),
-      stationWalkMin: num(c.stationWalkMin, 0),
-      gapPct: num(c.gapPercent, 0),
-      lastTradeMan: 0,
-      lastTradeDate: "미확인",
-      builtYear: 0,
-      orientation: "",
-      floor: "",
-      strength: "서버 등록 후보",
-      weakness: "상세 미입력",
-      detail: {
-        verdict: "서버에서 불러온 후보. 상세 분석 미입력.",
-        priceBasis: "실거래 근거 미입력.",
-        neighborhood: str(c.address, ""),
-        risk: "미확인.",
-        nextAction: "상세 분석 입력 필요.",
-      },
-      source: str(c.source, ""),
-      sourceId: str(c.sourceId, ""),
-    } satisfies Candidate);
-  return {
-    ...base,
-    name: seed ? base.name : str(c.name, base.name),
-    priceMan: c.priceManwon,
-    areaSqm: num(c.areaM2, base.areaSqm),
-    address: str(c.address, base.address),
-    stationWalkMin: num(c.stationWalkMin, base.stationWalkMin),
-    gapPct: num(c.gapPercent, base.gapPct),
-    source: str(c.source, base.source),
-    sourceId: str(c.sourceId, base.sourceId),
-    lat: typeof c.lat === "number" ? c.lat : undefined,
-    lng: typeof c.lng === "number" ? c.lng : undefined,
-  };
-}
-
 export default function App() {
   const [tab, setTab] = useState<Tab>("today");
-  const [baseCandidates, setBaseCandidates] = useState<Candidate[]>(SEED_CANDIDATES);
+  const [baseCandidates] = useState<Candidate[]>(SEED_CANDIDATES);
   const [customCandidates, setCustomCandidates] = useState<Candidate[]>([]);
   const candidates = useMemo(
     () => [...baseCandidates, ...customCandidates],
     [baseCandidates, customCandidates],
   );
-  const [dataSource, setDataSource] = useState<"seed" | "api">("seed");
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const saved = useMemo(loadSaved, []);
@@ -144,51 +94,6 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // /api/state 시도 → 실패하면 시드 데이터 유지.
-  useEffect(() => {
-    let cancelled = false;
-    fetch("/api/state")
-      .then(async (res) => {
-        if (!res.ok) throw new Error(String(res.status));
-        return res.json() as Promise<unknown>;
-      })
-      .then((json) => {
-        if (cancelled) return;
-        const root = (json ?? {}) as Record<string, unknown>;
-        const state = (root.state ?? root) as Record<string, unknown>;
-        const list = state.candidates;
-        if (Array.isArray(list) && list.length > 0) {
-          const adapted = list
-            .map(adaptApiCandidate)
-            .filter((c): c is Candidate => c !== null);
-          if (adapted.length > 0) {
-            setBaseCandidates(adapted);
-            setDataSource("api");
-          }
-        }
-        // profile: { cashManwon, incomeManwon, debtManwon }
-        // 이 기기에 저장된 입력값이 있으면 그쪽을 우선한다.
-        const profile = state.profile as Record<string, unknown> | undefined;
-        if (profile && !saved) {
-          const num = (v: unknown, fallback: number) =>
-            typeof v === "number" ? v : fallback;
-          setConditions({
-            cashMan: num(profile.cashManwon, DEFAULT_CONDITIONS.cashMan),
-            incomeMan: num(profile.incomeManwon, DEFAULT_CONDITIONS.incomeMan),
-            existingDebtMan: num(profile.debtManwon, DEFAULT_CONDITIONS.existingDebtMan),
-          });
-        }
-      })
-      .catch(() => {
-        /* 시드 폴백: 아무것도 하지 않는다 */
-      });
-    return () => {
-      cancelled = true;
-    };
-    // saved는 최초 1회만 본다.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   useEffect(() => {
     try {
       localStorage.setItem(
@@ -199,6 +104,29 @@ export default function App() {
       /* 저장 실패는 무시 */
     }
   }, [conditions, chips, customCandidates]);
+
+  // 로그인·동기화. 게스트면 localStorage만으로 동작한다.
+  const auth = useAuthSync({
+    buildPayload: (): UserStatePayload => ({
+      v: 1,
+      conditions,
+      chips,
+      customCandidates,
+      marks,
+      extra: collectExtra(),
+    }),
+    applyPayload: (payload) => {
+      setConditions(payload.conditions);
+      setChips(payload.chips);
+      setCustomCandidates(payload.customCandidates);
+      setMarks(payload.marks);
+      try {
+        localStorage.setItem("home-guide:marks", JSON.stringify(payload.marks));
+      } catch { /* 무시 */ }
+      applyExtra(payload.extra);
+    },
+    watchKey: JSON.stringify({ conditions, chips, customCandidates, marks }),
+  });
 
   const cap = dsrCapMan(conditions.incomeMan);
   const ceiling = ceilingMan(conditions.cashMan, cap);
@@ -240,7 +168,7 @@ export default function App() {
           <div className="topbar-inner">
             <h1>집 가이드</h1>
             <span className="source-badge">
-              {dataSource === "api" ? "서버 연동" : "예시 데이터"}
+              예시 데이터
             </span>
           </div>
         </header>
@@ -362,6 +290,7 @@ export default function App() {
 
         {tab === "conditions" && (
           <>
+          <AccountCard auth={auth} />
           <ConditionsTab
             conditions={conditions}
             onChange={setConditions}
