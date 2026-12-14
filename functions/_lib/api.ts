@@ -79,8 +79,13 @@ function errorResponse(
   code: string,
   message: string,
   extraHeaders: Record<string, string> = {},
+  details?: Record<string, unknown>,
 ): Response {
-  return jsonResponse(status, { ok: false, error: { code, message } }, extraHeaders);
+  return jsonResponse(
+    status,
+    { ok: false, error: { code, message, ...(details ? { details } : {}) } },
+    extraHeaders,
+  );
 }
 
 const dbNotBound = (extraHeaders: Record<string, string> = {}): Response =>
@@ -608,8 +613,12 @@ export interface MolitXmlResult {
   totalCount: number | null;
   /** header/resultCode. "00" 정상, "03" 자료 없음. 없으면 null. */
   resultCode: string | null;
+  /** header/resultMsg. 없으면 null. */
+  resultMsg: string | null;
   /** 키 오류 등 cmmMsgHeader/returnReasonCode. 없으면 null. */
   errorCode: string | null;
+  /** cmmMsgHeader/errMsg 또는 returnAuthMsg. 없으면 null. */
+  errorMsg: string | null;
 }
 
 function decodeXmlEntities(text: string): string {
@@ -646,7 +655,10 @@ function parseIntOrNull(text: string): number | null {
  */
 export function parseMolitTradesXml(xml: string): MolitXmlResult {
   const resultCode = xmlField(xml, "resultCode") || null;
+  const resultMsg = xmlField(xml, "resultMsg") || null;
   const errorCode = xmlField(xml, "returnReasonCode") || null;
+  const errorMsg =
+    xmlField(xml, "errMsg") || xmlField(xml, "returnAuthMsg") || null;
   const totalCount = parseIntOrNull(xmlField(xml, "totalCount"));
   const trades: MolitTrade[] = [];
   for (const itemMatch of xml.matchAll(/<item>([\s\S]*?)<\/item>/g)) {
@@ -670,7 +682,7 @@ export function parseMolitTradesXml(xml: string): MolitXmlResult {
       buildYear: parseIntOrNull(xmlField(item, "buildYear")),
     });
   }
-  return { trades, totalCount, resultCode, errorCode };
+  return { trades, totalCount, resultCode, resultMsg, errorCode, errorMsg };
 }
 
 /**
@@ -722,24 +734,94 @@ export function recentDealYmds(months: number, now: Date = new Date()): string[]
  * Encoding 형태(%2B 등)를 그대로 쿼리에 넣으면 이중 인코딩되므로 한 번 푼다.
  */
 function normalizeServiceKey(key: string): string {
-  const trimmed = key.trim();
-  if (!/%[0-9A-Fa-f]{2}/.test(trimmed)) return trimmed;
+  // 복사 과정에서 붙은 따옴표·줄바꿈·공백은 키의 일부가 아니다.
+  const cleaned = key.trim().replace(/^["']|["']$/g, "").replace(/\s+/g, "");
+  if (!/%[0-9A-Fa-f]{2}/.test(cleaned)) return cleaned;
   try {
-    return decodeURIComponent(trimmed);
+    return decodeURIComponent(cleaned);
   } catch {
-    return trimmed;
+    return cleaned;
   }
 }
 
-class TradeUpstreamError extends Error {}
+/**
+ * 업스트림 실패 진단. 공공데이터 응답 코드/메시지는 보여주되,
+ * 인증키와 키가 든 URL은 어떤 필드에도 넣지 않는다.
+ */
+export interface TradeUpstreamDiagnostic {
+  stage: "network" | "timeout" | "http" | "auth" | "result" | "parse";
+  httpStatus: number | null;
+  contentType: string | null;
+  resultCode: string | null;
+  resultMsg: string | null;
+  returnReasonCode: string | null;
+  errMsg: string | null;
+  rootTag: string | null;
+  bodyLength: number | null;
+  lawdCd: string;
+  dealYmd: string;
+  pageNo: number;
+}
 
-async function fetchMolitPage(
+class TradeUpstreamError extends Error {
+  diagnostic: TradeUpstreamDiagnostic;
+  constructor(diagnostic: TradeUpstreamDiagnostic) {
+    super(`trade upstream ${diagnostic.stage} failed`);
+    this.name = "TradeUpstreamError";
+    this.diagnostic = diagnostic;
+  }
+}
+
+function sanitizeUpstreamText(
+  value: string | null,
+  serviceKey: string,
+): string | null {
+  if (!value) return null;
+  let text = value;
+  // 혹시 업스트림 메시지에 키가 되돌아와도 원본·인코딩 형태 모두 지운다.
+  for (const variant of [serviceKey, encodeURIComponent(serviceKey)]) {
+    if (variant) text = text.split(variant).join("[redacted]");
+  }
+  text = text
+    .replace(/[<>\u0000-\u001f\u007f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 160);
+  return text || null;
+}
+
+function upstreamDiagnostic(
+  base: Pick<TradeUpstreamDiagnostic, "lawdCd" | "dealYmd" | "pageNo">,
+  partial: Partial<TradeUpstreamDiagnostic>,
+  serviceKey: string,
+): TradeUpstreamDiagnostic {
+  return {
+    stage: partial.stage ?? "result",
+    httpStatus: partial.httpStatus ?? null,
+    contentType: sanitizeUpstreamText(partial.contentType ?? null, serviceKey),
+    resultCode: sanitizeUpstreamText(partial.resultCode ?? null, serviceKey),
+    resultMsg: sanitizeUpstreamText(partial.resultMsg ?? null, serviceKey),
+    returnReasonCode: sanitizeUpstreamText(
+      partial.returnReasonCode ?? null,
+      serviceKey,
+    ),
+    errMsg: sanitizeUpstreamText(partial.errMsg ?? null, serviceKey),
+    rootTag: sanitizeUpstreamText(partial.rootTag ?? null, serviceKey),
+    bodyLength: partial.bodyLength ?? null,
+    ...base,
+  };
+}
+
+async function fetchMolitPageOnce(
   serviceKey: string,
   lawdCd: string,
   dealYmd: string,
   pageNo: number,
 ): Promise<MolitXmlResult> {
+  const base = { lawdCd, dealYmd, pageNo };
   const url = new URL(MOLIT_ENDPOINT);
+  // normalizeServiceKey가 Encoding 키를 Decoding 형태로 풀어 두므로,
+  // URLSearchParams가 여기서 정확히 한 번만 인코딩한다.
   url.searchParams.set("serviceKey", serviceKey);
   url.searchParams.set("LAWD_CD", lawdCd);
   url.searchParams.set("DEAL_YMD", dealYmd);
@@ -748,33 +830,92 @@ async function fetchMolitPage(
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TRADE_FETCH_TIMEOUT_MS);
+  let res: Response;
   let xml: string;
   try {
-    const res = await fetch(url, {
+    res = await fetch(url, {
       headers: { Accept: "application/xml" },
       signal: controller.signal,
     });
-    if (!res.ok) throw new TradeUpstreamError(`upstream HTTP ${res.status}`);
     xml = await res.text();
   } catch (err) {
-    // 오류 메시지에 URL(인증키 포함)을 절대 싣지 않는다.
-    if (err instanceof TradeUpstreamError) throw err;
-    throw new TradeUpstreamError("upstream fetch failed");
+    // 오류 메시지에 URL(인증키 포함)을 절대 싣지 않는다. 종류만 남긴다.
+    const timedOut =
+      err instanceof Error &&
+      (err.name === "AbortError" || err.name === "TimeoutError");
+    throw new TradeUpstreamError(
+      upstreamDiagnostic(
+        base,
+        { stage: timedOut ? "timeout" : "network" },
+        serviceKey,
+      ),
+    );
   } finally {
     clearTimeout(timer);
   }
 
   const parsed = parseMolitTradesXml(xml);
+  const rootTag = xml.match(/<([A-Za-z][\w:.-]*)(?:\s|>)/)?.[1] ?? null;
+  const diagnostic = (stage: TradeUpstreamDiagnostic["stage"]) =>
+    upstreamDiagnostic(
+      base,
+      {
+        stage,
+        httpStatus: res.status,
+        contentType: res.headers.get("content-type"),
+        resultCode: parsed.resultCode,
+        resultMsg: parsed.resultMsg,
+        returnReasonCode: parsed.errorCode,
+        errMsg: parsed.errorMsg,
+        rootTag,
+        bodyLength: xml.length,
+      },
+      serviceKey,
+    );
+
+  if (!res.ok) throw new TradeUpstreamError(diagnostic("http"));
   if (parsed.errorCode && parsed.errorCode !== "00") {
-    throw new TradeUpstreamError(`upstream error ${parsed.errorCode}`);
+    throw new TradeUpstreamError(diagnostic("auth"));
   }
   if (parsed.resultCode === "03") {
-    return { trades: [], totalCount: 0, resultCode: "03", errorCode: null }; // 자료 없음
+    return {
+      trades: [],
+      totalCount: 0,
+      resultCode: "03",
+      resultMsg: parsed.resultMsg,
+      errorCode: null,
+      errorMsg: null,
+    }; // 자료 없음
   }
   if (parsed.resultCode !== "00") {
-    throw new TradeUpstreamError("upstream resultCode not ok");
+    throw new TradeUpstreamError(
+      diagnostic(parsed.resultCode ? "result" : "parse"),
+    );
   }
   return parsed;
+}
+
+async function fetchMolitPage(
+  serviceKey: string,
+  lawdCd: string,
+  dealYmd: string,
+  pageNo: number,
+): Promise<MolitXmlResult> {
+  try {
+    return await fetchMolitPageOnce(serviceKey, lawdCd, dealYmd, pageNo);
+  } catch (err) {
+    if (!(err instanceof TradeUpstreamError)) throw err;
+    const { stage, httpStatus } = err.diagnostic;
+    const transient =
+      stage === "network" ||
+      (stage === "http" &&
+        httpStatus !== null &&
+        (httpStatus === 429 || httpStatus >= 500));
+    if (!transient) throw err;
+    // 일시적 네트워크·서버 오류만 한 번 재시도한다. 키 오류는 재시도해도 같다.
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    return fetchMolitPageOnce(serviceKey, lawdCd, dealYmd, pageNo);
+  }
 }
 
 async function fetchMolitMonth(
@@ -804,6 +945,11 @@ interface TradesPayload {
   fetchedAt: string;
   lawdCd: string;
   months: number;
+  /** 일부 월 조회가 실패해 부분 결과만 돌려줄 때만 붙는다. */
+  warnings?: {
+    failedMonths: number;
+    diagnostic: TradeUpstreamDiagnostic;
+  };
 }
 
 function isTradesPayload(value: unknown): value is TradesPayload {
@@ -860,6 +1006,37 @@ async function writeTradeCache(
   }
 }
 
+function tradeUpstreamMessage(diagnostic: TradeUpstreamDiagnostic): string {
+  const code = diagnostic.returnReasonCode ?? diagnostic.resultCode;
+  const upstreamMsg = diagnostic.errMsg ?? diagnostic.resultMsg;
+  const suffix = code
+    ? ` 공공데이터 응답 코드 ${code}${upstreamMsg ? ` (${upstreamMsg})` : ""}.`
+    : "";
+  if (diagnostic.returnReasonCode === "30") {
+    return (
+      "공공데이터포털이 인증키를 거부했어요." +
+      suffix +
+      " 아파트 매매 실거래가 상세 자료 활용신청이 승인·반영됐는지 확인해 주세요. " +
+      "방금 신청했다면 반영까지 시간이 걸릴 수 있어요."
+    );
+  }
+  if (diagnostic.stage === "timeout") {
+    return "공공데이터 응답이 늦어 실거래를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.";
+  }
+  if (diagnostic.stage === "http") {
+    return (
+      `공공데이터 서버가 HTTP ${diagnostic.httpStatus ?? "오류"}로 응답했어요.` +
+      suffix +
+      " 잠시 후 다시 시도해 주세요."
+    );
+  }
+  return (
+    "실거래 자료를 불러오지 못했어요." +
+    suffix +
+    " 잠시 후 다시 시도하거나, 실거래를 직접 입력해 주세요."
+  );
+}
+
 async function handleTrades(request: Request, env: Env): Promise<Response> {
   const body = await readJsonObjectBody(request, TRADE_BODY_MAX_BYTES);
   if (!body.ok) return body.response;
@@ -909,32 +1086,74 @@ async function handleTrades(request: Request, env: Env): Promise<Response> {
     );
   }
 
-  let allTrades: MolitTrade[];
-  try {
-    const perMonth = await Promise.all(
-      recentDealYmds(months).map((dealYmd) =>
-        fetchMolitMonth(normalizeServiceKey(serviceKey), resolved.lawdCd, dealYmd),
-      ),
+  const normalizedKey = normalizeServiceKey(serviceKey);
+  const dealYmds = recentDealYmds(months);
+  const successes: MolitTrade[][] = [];
+  const failures: TradeUpstreamDiagnostic[] = [];
+  // 12개월을 한꺼번에 때리지 않게 4개씩 나눠 조회한다.
+  for (let i = 0; i < dealYmds.length; i += 4) {
+    const settled = await Promise.allSettled(
+      dealYmds
+        .slice(i, i + 4)
+        .map((dealYmd) => fetchMolitMonth(normalizedKey, resolved.lawdCd, dealYmd)),
     );
-    allTrades = perMonth.flat();
-  } catch {
-    // 업스트림·키 오류는 일반화한다. 키와 원본 오류는 노출하지 않는다.
+    for (const result of settled) {
+      if (result.status === "fulfilled") {
+        successes.push(result.value);
+      } else if (result.reason instanceof TradeUpstreamError) {
+        failures.push(result.reason.diagnostic);
+      } else {
+        failures.push(
+          upstreamDiagnostic(
+            { lawdCd: resolved.lawdCd, dealYmd: dealYmds[i] ?? "", pageNo: 1 },
+            { stage: "network" },
+            normalizedKey,
+          ),
+        );
+      }
+    }
+    // 키가 거부되면 나머지 월도 같은 결과라 더 부르지 않는다.
+    if (failures.some((failure) => failure.stage === "auth")) break;
+  }
+
+  if (successes.length === 0) {
+    const diagnostic = failures[0] as TradeUpstreamDiagnostic;
+    // Cloudflare 로그에도 같은 진단만 남긴다. 키·URL은 없다.
+    console.error("trade upstream failed", diagnostic);
     return errorResponse(
       502,
       "TRADE_UPSTREAM_ERROR",
-      "실거래 자료를 불러오지 못했어요. 잠시 후 다시 시도하거나, 실거래를 직접 입력해 주세요.",
+      tradeUpstreamMessage(diagnostic),
+      {},
+      { diagnostic },
     );
   }
 
   const payload: TradesPayload = {
     ok: true,
-    trades: matchTradesByName(allTrades, name),
+    trades: matchTradesByName(successes.flat(), name),
     source: MOLIT_SOURCE,
     fetchedAt: new Date().toISOString(),
     lawdCd: resolved.lawdCd,
     months,
+    ...(failures.length > 0
+      ? {
+          warnings: {
+            failedMonths: failures.length,
+            diagnostic: failures[0] as TradeUpstreamDiagnostic,
+          },
+        }
+      : {}),
   };
-  await writeTradeCache(env, cacheKey, payload);
+  if (failures.length > 0) {
+    console.error("trade upstream partial failure", {
+      failedMonths: failures.length,
+      diagnostic: failures[0],
+    });
+    // 부분 결과는 캐시하지 않는다. 다음 조회에서 빠진 월을 다시 시도한다.
+  } else {
+    await writeTradeCache(env, cacheKey, payload);
+  }
   return jsonResponse(200, payload);
 }
 

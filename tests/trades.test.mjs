@@ -18,6 +18,7 @@ import {
 import {
   fetchTrades,
   formatGapPct,
+  formatTradeDiagnostic,
   pickReferenceTrade,
   tradeGapPct,
   TradesError,
@@ -332,19 +333,106 @@ test("조회 성공: 월별 호출, 정렬, 응답에 키 없음", async () => {
   }
 });
 
-test("업스트림 키 오류는 502로 일반화되고 키가 새지 않는다", async () => {
+test("업스트림 키 오류는 진단 코드와 함께 502, 키는 새지 않는다", async () => {
+  let calls = 0;
   await withFetchStub(
-    async () => new Response(KEY_ERROR_XML, { status: 200 }),
+    async () => {
+      calls += 1;
+      return new Response(KEY_ERROR_XML, { status: 200 });
+    },
+    async () => {
+      const res = await handleApiRequest(
+        tradesReq({ name: "무학아파트", district: "관악구", months: 12 }),
+        { MOLIT_SERVICE_KEY: TEST_KEY },
+      );
+      assert.equal(res.status, 502);
+      const text = await res.text();
+      const body = JSON.parse(text);
+      assert.equal(body.error.code, "TRADE_UPSTREAM_ERROR");
+      assert.match(body.error.message, /응답 코드 30/);
+      assert.equal(body.error.details.diagnostic.stage, "auth");
+      assert.equal(body.error.details.diagnostic.returnReasonCode, "30");
+      assert.equal(
+        body.error.details.diagnostic.errMsg,
+        "SERVICE_KEY_IS_NOT_REGISTERED_ERROR",
+      );
+      assert.equal(body.error.details.diagnostic.lawdCd, "11620");
+      assert.ok(!text.includes(TEST_KEY));
+      assert.equal(calls, 4, "키 거부면 첫 묶음 뒤 나머지 월은 부르지 않는다");
+    },
+  );
+});
+
+test("Encoding 키를 넣어도 쿼리에는 한 번만 인코딩된다", async () => {
+  const urls = [];
+  await withFetchStub(
+    async (url) => {
+      urls.push(String(url));
+      return new Response(responseXml([itemXml({})]), { status: 200 });
+    },
+    async () => {
+      const res = await handleApiRequest(
+        tradesReq({ name: "무학아파트", district: "관악구", months: 1 }),
+        { MOLIT_SERVICE_KEY: " abc%2Bdef%2Fghi%3D\n" },
+      );
+      assert.equal(res.status, 200);
+    },
+  );
+  assert.equal(urls.length, 1);
+  assert.ok(urls[0].includes("serviceKey=abc%2Bdef%2Fghi%3D"));
+  assert.ok(!urls[0].includes("%252B"), "이중 인코딩되면 안 된다");
+});
+
+test("업스트림 HTTP 오류는 상태·본문 코드 진단과 함께 한 번 재시도한다", async () => {
+  let calls = 0;
+  await withFetchStub(
+    async () => {
+      calls += 1;
+      return new Response(KEY_ERROR_XML, {
+        status: 503,
+        headers: { "Content-Type": "application/xml" },
+      });
+    },
     async () => {
       const res = await handleApiRequest(
         tradesReq({ name: "무학아파트", district: "관악구", months: 1 }),
         { MOLIT_SERVICE_KEY: TEST_KEY },
       );
       assert.equal(res.status, 502);
-      const text = await res.text();
-      assert.equal(JSON.parse(text).error.code, "TRADE_UPSTREAM_ERROR");
-      assert.ok(!text.includes(TEST_KEY));
-      assert.ok(!text.includes("SERVICE_KEY_IS_NOT_REGISTERED"));
+      const body = await res.json();
+      assert.equal(body.error.details.diagnostic.stage, "http");
+      assert.equal(body.error.details.diagnostic.httpStatus, 503);
+      assert.equal(body.error.details.diagnostic.returnReasonCode, "30");
+      assert.equal(calls, 2);
+    },
+  );
+});
+
+test("일부 월만 실패하면 부분 결과를 warnings와 함께 돌려준다", async () => {
+  const [currentYmd] = recentDealYmds(2);
+  await withFetchStub(
+    async (url) => {
+      const ymd = new URL(String(url)).searchParams.get("DEAL_YMD");
+      if (ymd === currentYmd) {
+        return new Response("<html>blocked</html>", {
+          status: 403,
+          headers: { "Content-Type": "text/html" },
+        });
+      }
+      return new Response(responseXml([itemXml({})]), { status: 200 });
+    },
+    async () => {
+      const res = await handleApiRequest(
+        tradesReq({ name: "무학아파트", district: "관악구", months: 2 }),
+        { MOLIT_SERVICE_KEY: TEST_KEY },
+      );
+      assert.equal(res.status, 200);
+      const body = await res.json();
+      assert.equal(body.trades.length, 1);
+      assert.equal(body.warnings.failedMonths, 1);
+      assert.equal(body.warnings.diagnostic.httpStatus, 403);
+      assert.equal(body.warnings.diagnostic.rootTag, "html");
+      assert.ok(!JSON.stringify(body).includes(TEST_KEY));
     },
   );
 });
@@ -437,5 +525,34 @@ test("fetchTrades: 성공 매핑과 503 오류 코드 전달", async () => {
   await assert.rejects(
     fetchTrades({ name: "무학아파트", district: "관악구" }, noKeyFetch),
     (err) => err instanceof TradesError && err.code === "TRADE_KEY_NOT_SET",
+  );
+
+  const upstreamFetch = async () =>
+    new Response(
+      JSON.stringify({
+        ok: false,
+        error: {
+          code: "TRADE_UPSTREAM_ERROR",
+          message: "공공데이터포털이 인증키를 거부했어요.",
+          details: {
+            diagnostic: {
+              stage: "auth",
+              httpStatus: 200,
+              returnReasonCode: "30",
+              errMsg: "SERVICE_KEY_IS_NOT_REGISTERED_ERROR",
+              lawdCd: "11620",
+              dealYmd: "202612",
+            },
+          },
+        },
+      }),
+      { status: 502, headers: { "Content-Type": "application/json" } },
+    );
+  await assert.rejects(
+    fetchTrades({ name: "무학아파트", district: "관악구" }, upstreamFetch),
+    (err) =>
+      err instanceof TradesError &&
+      err.diagnostic?.returnReasonCode === "30" &&
+      formatTradeDiagnostic(err.diagnostic).includes("응답 코드 30"),
   );
 });

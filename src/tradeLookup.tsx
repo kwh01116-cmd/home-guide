@@ -7,6 +7,7 @@ import { formatMan } from "./calc";
 import {
   fetchTrades,
   formatGapPct,
+  formatTradeDiagnostic,
   pickReferenceTrade,
   tradeGapPct,
   TradesError,
@@ -115,7 +116,7 @@ type LookupState =
   | { kind: "idle" }
   | { kind: "loading" }
   | { kind: "done"; result: TradesResult }
-  | { kind: "error"; message: string; code: string };
+  | { kind: "error"; message: string; code: string; diagnostic: string };
 
 export function TradeLookup({
   name,
@@ -161,6 +162,8 @@ export function TradeLookup({
             ? err.message
             : "실거래를 조회하지 못했어요. 수동 입력을 이용해 주세요.",
         code: err instanceof TradesError ? err.code : "TRADE_FETCH_FAILED",
+        diagnostic:
+          err instanceof TradesError ? formatTradeDiagnostic(err.diagnostic) : "",
       });
     }
   };
@@ -196,7 +199,22 @@ export function TradeLookup({
               ? " 자동 조회가 켜지기 전까지는 수동 입력이 그대로 동작해요."
               : ""}
           </p>
+          {state.diagnostic && (
+            <p className="section-note" style={{ margin: "6px 0 0" }}>
+              진단: {state.diagnostic}
+            </p>
+          )}
         </div>
+      )}
+
+      {state.kind === "done" && state.result.warnings && (
+        <p className="section-note" role="status">
+          일부 월({state.result.warnings.failedMonths}개월) 조회가 실패해 부분
+          결과만 보여요.
+          {formatTradeDiagnostic(state.result.warnings.diagnostic)
+            ? ` 진단: ${formatTradeDiagnostic(state.result.warnings.diagnostic)}`
+            : ""}
+        </p>
       )}
 
       {state.kind === "done" && state.result.trades.length === 0 && (

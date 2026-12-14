@@ -95,8 +95,14 @@ curl -X POST "$BASE/api/trades" -H 'Content-Type: application/json' \
   없으면 부분일치. 해제 거래(`cdealType=O`)는 제외, 날짜 내림차순 최대 30건.
 - 결과는 D1 `trade_cache`에 24시간 캐시한다. 테이블이 없으면
   (마이그레이션 `0004` 미적용) 조용히 캐시 없이 동작한다.
-- 키 미등록은 `503 TRADE_KEY_NOT_SET`(프론트는 수동 입력 유지),
-  업스트림·키 오류는 `502 TRADE_UPSTREAM_ERROR`로 일반화한다.
+- 키 미등록은 `503 TRADE_KEY_NOT_SET`(프론트는 수동 입력 유지).
+  업스트림·키 오류는 `502 TRADE_UPSTREAM_ERROR`이며, `error.details.diagnostic`에
+  단계·HTTP 상태·공공데이터 응답 코드/메시지·조회월·지역코드만 담는다.
+  인증키와 키가 든 URL은 응답·로그 어디에도 넣지 않는다.
+- Encoding/Decoding 키 모두 받는다. 서버가 Decoding 형태로 풀어
+  `URLSearchParams`로 정확히 한 번만 인코딩한다.
+- 일부 월만 실패하면 성공한 월의 부분 결과를 `warnings`와 함께 돌려주고
+  캐시하지 않는다.
 - 최근 1~2개월 거래는 신고 지연으로 빠질 수 있다(프론트 고지).
 
 ### `GET /api/health`
@@ -120,7 +126,7 @@ D1 미연결이면 `503` + `"db": "not_bound"`, 쿼리 실패면 `503` + `"db": 
 | 413 | `PAYLOAD_TOO_LARGE` | 본문 크기 초과 (인증 16KB, state 512KB) |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | `Content-Type: application/json` 아님 |
 | 400 | `DISTRICT_NOT_FOUND` | 실거래 조회에서 서울 구를 특정 못 함 |
-| 502 | `TRADE_UPSTREAM_ERROR` | 실거래 업스트림·키 오류 (일반화) |
+| 502 | `TRADE_UPSTREAM_ERROR` | 실거래 업스트림·키 오류 (`error.details.diagnostic` 포함, 키 제외) |
 | 503 | `DB_NOT_BOUND` | D1 바인딩 없음 |
 | 503 | `TRADE_KEY_NOT_SET` | 실거래 인증키(`MOLIT_SERVICE_KEY`) 미등록 |
 | 500 | `INTERNAL_ERROR` | 그 외 서버 오류 (상세는 노출하지 않음) |

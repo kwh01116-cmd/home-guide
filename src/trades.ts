@@ -13,24 +13,68 @@ export interface Trade {
   buildYear: number | null; // 건축년도
 }
 
+/** 서버가 안전하게 추려 준 업스트림 진단. 인증키는 들어 있지 않다. */
+export interface TradeDiagnostic {
+  stage?: string;
+  httpStatus?: number | null;
+  contentType?: string | null;
+  resultCode?: string | null;
+  resultMsg?: string | null;
+  returnReasonCode?: string | null;
+  errMsg?: string | null;
+  rootTag?: string | null;
+  bodyLength?: number | null;
+  lawdCd?: string;
+  dealYmd?: string;
+  pageNo?: number;
+}
+
 export interface TradesResult {
   trades: Trade[];
   source: string;
   fetchedAt: string; // ISO 8601
   lawdCd: string; // 조회한 시군구 코드
   months: number; // 조회한 개월 수
+  warnings?: {
+    failedMonths: number;
+    diagnostic?: TradeDiagnostic;
+  };
 }
 
 /** 서버 오류를 코드와 함께 전달한다. code 예: TRADE_KEY_NOT_SET. */
 export class TradesError extends Error {
   code: string;
   status: number;
-  constructor(code: string, message: string, status: number) {
+  diagnostic: TradeDiagnostic | null;
+  constructor(
+    code: string,
+    message: string,
+    status: number,
+    diagnostic: TradeDiagnostic | null = null,
+  ) {
     super(message);
     this.name = "TradesError";
     this.code = code;
     this.status = status;
+    this.diagnostic = diagnostic;
   }
+}
+
+/** 진단 정보를 화면 아래 작은 글씨로 보여줄 한 줄로 만든다. */
+export function formatTradeDiagnostic(
+  diagnostic: TradeDiagnostic | null | undefined,
+): string {
+  if (!diagnostic) return "";
+  const parts: string[] = [];
+  if (diagnostic.stage) parts.push(`단계 ${diagnostic.stage}`);
+  if (diagnostic.httpStatus) parts.push(`HTTP ${diagnostic.httpStatus}`);
+  const code = diagnostic.returnReasonCode ?? diagnostic.resultCode;
+  if (code) parts.push(`응답 코드 ${code}`);
+  const msg = diagnostic.errMsg ?? diagnostic.resultMsg;
+  if (msg) parts.push(msg);
+  if (diagnostic.dealYmd) parts.push(`조회월 ${diagnostic.dealYmd}`);
+  if (diagnostic.lawdCd) parts.push(`지역코드 ${diagnostic.lawdCd}`);
+  return parts.join(" · ");
 }
 
 export interface FetchTradesInput {
@@ -81,14 +125,27 @@ export async function fetchTrades(
       typeof error?.message === "string"
         ? error.message
         : "실거래를 조회하지 못했어요. 수동 입력을 이용해 주세요.";
-    throw new TradesError(code, message, res.status);
+    const details =
+      error && typeof error.details === "object" && error.details !== null
+        ? (error.details as Record<string, unknown>)
+        : null;
+    const diagnostic =
+      details && typeof details.diagnostic === "object" && details.diagnostic !== null
+        ? (details.diagnostic as TradeDiagnostic)
+        : null;
+    throw new TradesError(code, message, res.status, diagnostic);
   }
+  const warnings =
+    typeof record.warnings === "object" && record.warnings !== null
+      ? (record.warnings as TradesResult["warnings"])
+      : undefined;
   return {
     trades: Array.isArray(record.trades) ? (record.trades as Trade[]) : [],
     source: typeof record.source === "string" ? record.source : "",
     fetchedAt: typeof record.fetchedAt === "string" ? record.fetchedAt : "",
     lawdCd: typeof record.lawdCd === "string" ? record.lawdCd : "",
     months: typeof record.months === "number" ? record.months : 12,
+    ...(warnings ? { warnings } : {}),
   };
 }
 
