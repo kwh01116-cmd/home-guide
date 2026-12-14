@@ -7,8 +7,7 @@
 //       실제 계산 함수를 import 해서 검산하도록 바꿀 것. 예:
 //         import { loanFor, requiredCashMan, shortfallMan, ceilingMan }
 //           from '../src/calc.ts';
-//       (src/calc.ts 의 LTV 0.7, 소득 1억 기준 상한 42300을
-//        소득 6,000만원 예시값으로 비례한 25380과 일치함)
+//       (src/calc.ts 의 LTV 0.7, 소득 6,000만원 예시 상한 25380과 일치함)
 //       (TypeScript 직접 import 가 안 되는 환경이면 빌드 산출물을
 //        import 하거나, 계산 로직을 순수 JS 모듈로 분리할 것.)
 //       그때도 아래 기대값(검산 케이스)은 그대로 유지한다 —

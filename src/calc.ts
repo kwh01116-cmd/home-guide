@@ -1,5 +1,5 @@
 // 순수 계산 함수. 단위는 전부 만원.
-// 기준: LTV 70%, DSR 대출상한 42,300만원 (변동형, 소득 1억 기준).
+// 기준: LTV 70%, DSR 대출상한은 소득 비례 (소득 6,000만원 예시 → 25,380만원).
 
 export const LTV = 0.7;
 export const DSR_CAP_AT_INCOME_1EOK_MAN = 42_300;
@@ -18,7 +18,7 @@ export const DEFAULT_CONDITIONS: Conditions = {
   existingDebtMan: 0,
 };
 
-/** 소득에 비례해 DSR 대출상한을 스케일한다. 소득 1억 → 42,300만원. */
+/** 소득에 비례해 DSR 대출상한을 스케일한다. 소득 6,000만원 → 25,380만원. */
 export function dsrCapMan(incomeMan: number): number {
   if (!Number.isFinite(incomeMan) || incomeMan <= 0) return 0;
   return Math.round((DSR_CAP_AT_INCOME_1EOK_MAN * incomeMan) / REFERENCE_INCOME_MAN);
