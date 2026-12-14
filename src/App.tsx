@@ -38,7 +38,7 @@ import {
   type SearchPrefs,
 } from "./find";
 import { SearchPrefsEditor } from "./searchPrefs";
-import { premiseForSelection, SIDO_LABEL } from "./regions";
+import { SIDO_LABEL } from "./regions";
 import type { GuidePath } from "./guide";
 const GuideCards = lazy(() =>
   import("./guide").then((m) => ({ default: m.GuideCards })),
@@ -946,11 +946,7 @@ export default function App() {
                 ? " 숫자는 예시 조건으로 시작하고, 내 조건 탭에서 바꿀 수 있어요."
                 : " 지금 저장된 조건은 그대로 두고 지역만 확인할게요."}
             </p>
-            <SearchPrefsEditor prefs={gatePrefs} onChange={setGatePrefs} />
-            <p className="section-note" role="status">
-              {premiseForSelection(gatePrefs.sido ?? "seoul", gatePrefs.districts).label}{" "}
-              전제: {premiseForSelection(gatePrefs.sido ?? "seoul", gatePrefs.districts).note}
-            </p>
+            <SearchPrefsEditor prefs={gatePrefs} onChange={setGatePrefs} regionOnly />
             <button
               type="button"
               className="btn primary"

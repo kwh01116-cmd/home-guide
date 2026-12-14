@@ -21,9 +21,11 @@ export interface SearchPrefsEditorProps {
   onChange: (next: SearchPrefs) => void;
   /** 매수 상한(만원). 찾기 예산과 연동 표시·경고에 쓴다. */
   ceilingMan?: number;
+  /** 첫 진입 게이트용: 지역만 고르게 하고 나머지 조건·출처 줄글은 숨긴다. */
+  regionOnly?: boolean;
 }
 
-export function SearchPrefsEditor({ prefs, onChange, ceilingMan }: SearchPrefsEditorProps) {
+export function SearchPrefsEditor({ prefs, onChange, ceilingMan, regionOnly }: SearchPrefsEditorProps) {
   const toggleIn = (list: string[], v: string) =>
     list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
   const budgetOverCeiling =
@@ -77,9 +79,11 @@ export function SearchPrefsEditor({ prefs, onChange, ceilingMan }: SearchPrefsEd
       </div>
       <p className="section-note" role="status">
         {premiseForSelection(prefs.sido ?? "seoul", prefs.districts).label} 전제:{" "}
-        {premiseForSelection(prefs.sido ?? "seoul", prefs.districts).note}.{" "}
-        {REGION_PREMISE_SOURCE}
+        {premiseForSelection(prefs.sido ?? "seoul", prefs.districts).note}
+        {regionOnly ? "" : `. ${REGION_PREMISE_SOURCE}`}
       </p>
+      {regionOnly ? null : (
+      <>
       <div className="find-grid">
         <label className="find-field">
           <span>찾기 예산 상한</span>
@@ -181,6 +185,8 @@ export function SearchPrefsEditor({ prefs, onChange, ceilingMan }: SearchPrefsEd
           </button>
         ))}
       </div>
+      </>
+      )}
     </div>
   );
 }
