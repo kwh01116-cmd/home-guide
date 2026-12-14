@@ -779,7 +779,7 @@ test("단지 제안 API: 서울 전역은 25개 구·최근 2개월로 제한하
   assert.equal(body.months, 2); // 6개월 요청이어도 전역은 2개월로 제한
   assert.equal(lawdCodes.size, 25);
   assert.equal(calls, 50); // 25개 구 × 2개월
-  assert.ok(maxConcurrent <= 6, `동시 호출 ${maxConcurrent} > 6`);
+  assert.ok(maxConcurrent <= 4, `동시 호출 ${maxConcurrent} > 4`);
   assert.ok(body.suggestions.length > 0);
   assert.ok(body.suggestions.every((s) => s.medianPriceMan <= 70_000));
 

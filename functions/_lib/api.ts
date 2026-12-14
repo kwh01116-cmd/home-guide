@@ -1694,7 +1694,7 @@ const DISCOVER_MAX_MONTHS = 12;
 const DISCOVER_WIDE_MAX_MONTHS = 2;
 const DISCOVER_WIDE_DISTRICT_THRESHOLD = 3;
 /** 공공데이터 동시 호출 상한. 구·월 작업을 이 개수씩만 병렬로 돌린다. */
-const DISCOVER_CONCURRENCY = 6;
+const DISCOVER_CONCURRENCY = 4;
 const DISCOVER_SUGGESTION_LIMIT = 30;
 
 interface DiscoverMonthCachePayload {
@@ -1791,10 +1791,13 @@ async function handleDiscover(request: Request, env: Env): Promise<Response> {
     dealYmds.map((dealYmd) => ({ district, dealYmd })),
   );
   const rows: { district: string; trades: MolitTrade[] }[] = [];
-  const failures: TradeUpstreamDiagnostic[] = [];
+  let failures: {
+    diagnostic: TradeUpstreamDiagnostic;
+    task: (typeof tasks)[number];
+  }[] = [];
   let authFailed = false;
   let cursor = 0;
-  // 구별 순차 큐를 동시 6개까지만 돌리고, 구·월 원본은 D1에 캐시해
+  // 구별 순차 큐를 동시 4개까지만 돌리고, 구·월 원본은 D1에 캐시해
   // 예산만 바꿔 다시 조회할 때 공공데이터를 다시 때리지 않는다.
   const worker = async () => {
     while (!authFailed) {
@@ -1832,7 +1835,7 @@ async function handleDiscover(request: Request, env: Env): Promise<Response> {
                 { stage: "network" },
                 normalizedKey,
               );
-        failures.push(diagnostic);
+        failures.push({ diagnostic, task });
         if (diagnostic.stage === "auth") authFailed = true;
       }
     }
@@ -1840,8 +1843,49 @@ async function handleDiscover(request: Request, env: Env): Promise<Response> {
   await Promise.all(
     Array.from({ length: Math.min(DISCOVER_CONCURRENCY, tasks.length) }, worker),
   );
+  // 시간 초과로 빠진 구·월은 동시 2개로 한 번만 다시 시도한다.
+  // 전역 조회에서 한 달치가 통째로 빠지는 것을 막기 위해서다.
+  if (!authFailed && failures.length > 0 && rows.length > 0) {
+    const retryTasks = failures.map((f) => f.task);
+    failures = [];
+    cursor = 0;
+    const retryWorker = async () => {
+      while (!authFailed) {
+        const task = retryTasks[cursor];
+        cursor += 1;
+        if (!task) return;
+        try {
+          const trades = await fetchMolitMonth(
+            normalizedKey,
+            task.district.lawdCd,
+            task.dealYmd,
+          );
+          rows.push({ district: task.district.district, trades });
+          await writePayloadCache(
+            env,
+            `discover-month:codes1:${task.district.lawdCd}:${task.dealYmd}`,
+            { fetchedAt: new Date().toISOString(), trades },
+          );
+        } catch (err) {
+          const diagnostic =
+            err instanceof TradeUpstreamError
+              ? err.diagnostic
+              : upstreamDiagnostic(
+                  { lawdCd: task.district.lawdCd, dealYmd: task.dealYmd, pageNo: 1 },
+                  { stage: "network" },
+                  normalizedKey,
+                );
+          failures.push({ diagnostic, task });
+          if (diagnostic.stage === "auth") authFailed = true;
+        }
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(2, retryTasks.length) }, retryWorker),
+    );
+  }
   if (rows.length === 0) {
-    const diagnostic = failures[0] as TradeUpstreamDiagnostic;
+    const diagnostic = failures[0].diagnostic as TradeUpstreamDiagnostic;
     console.error("discover upstream failed", diagnostic);
     return errorResponse(502, "TRADE_UPSTREAM_ERROR", tradeUpstreamMessage(diagnostic), {}, {
       diagnostic,
