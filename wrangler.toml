@@ -1,0 +1,20 @@
+name = "home-guide"
+main = "worker/index.ts"
+compatibility_date = "2026-12-14"
+
+# 정적 자산: 프론트 빌드 산출물(dist)을 서빙하고, 없는 경로는 SPA로 폴백한다.
+# /api/* 는 정적 자산보다 Worker가 먼저 처리한다.
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+# D1 데이터베이스. database_id는 실제 값을 지어내지 않는다.
+# `wrangler d1 create home-guide` 실행 후 출력된 database_id로
+# 아래 플레이스홀더를 교체해야 한다. (worker/README-api.md 참고)
+[[d1_databases]]
+binding = "DB"
+database_name = "home-guide"
+database_id = "REPLACE_WITH_D1_ID"
+migrations_dir = "migrations"

@@ -1,0 +1,126 @@
+# 배포 절차 — GitHub → Cloudflare Workers Builds
+
+집 가이드(`home-guide`)를 GitHub 공개 레포에서 Cloudflare로
+자동 배포하는 절차입니다. 로컬 실행과 프로젝트 소개는
+[`../README.md`](../README.md)를 보세요.
+
+## 0. 전제
+
+- GitHub 레포: **`home-guide` (public)** — 개인 재무값을 코드에 넣지 않습니다. 기본값은 예시값입니다.
+- Cloudflare 계정과 Workers 사용 활성화.
+- 로컬에서 `npm install`, `npm run build`, `npm test`가 통과하는 상태.
+- 비밀값은 코드·문서·커밋에 넣지 않습니다. 필요한 경우 `wrangler secret` 또는
+  GitHub Secrets로만 관리합니다 (아래 "환경변수" 참고).
+
+## 1. D1 데이터베이스 준비 (최초 1회)
+
+자동 배포를 연결하기 전에 원격 D1을 먼저 만듭니다.
+
+```bash
+npx wrangler login                 # 브라우저에서 승인
+npx wrangler d1 create <DB_NAME>   # 출력의 database_id 복사
+```
+
+- wrangler 설정 파일(`wrangler.toml` 또는 `wrangler.jsonc`)의 D1 바인딩에서
+  `database_id`를 복사한 값으로 교체하고, 바인딩 이름(예: `DB`)이 `worker/`
+  코드가 참조하는 이름과 같은지 확인한 뒤 커밋합니다.
+  (`database_id` 자체는 비밀값이 아니지만, 계정 토큰 등 인증 정보는 절대 커밋 금지)
+- 마이그레이션을 원격 DB에 적용합니다.
+
+  ```bash
+  npx wrangler d1 migrations apply <DB_NAME> --remote
+  ```
+
+- 이후 스키마가 바뀌는 커밋을 배포할 때는, 배포 전후 중 마이그레이션과 코드의
+  호환 순서(구 코드가 새 스키마에서 동작하는지)를 확인하고 위 명령을 다시 실행합니다.
+  Workers Builds는 마이그레이션을 자동으로 적용하지 않습니다.
+
+## 2. Cloudflare Workers Builds에 GitHub 레포 연결
+
+1. Cloudflare 대시보드 → **Workers & Pages** → **Create** →
+   **Import a repository** (또는 기존 Worker의 **Settings → Builds**에서 연결).
+2. GitHub 계정을 연결하고 레포 **`home-guide`** 를 선택합니다.
+   권한 요청 시 이 레포에만 접근하도록 범위를 제한합니다.
+3. 빌드 설정을 아래와 같이 입력합니다.
+
+   | 항목 | 값 |
+   | --- | --- |
+   | Production branch | `main` (기본 브랜치가 다르면 그 브랜치) |
+   | Root directory | `/` (레포 루트) |
+   | Build command | `npm run build` |
+   | Deploy command | `npx wrangler deploy` (또는 `npm run deploy`가 같은 일을 하면 그것) |
+   | Node.js version | `22` (대시보드 변수 `NODE_VERSION=22`로 지정 가능) |
+
+   - `package.json`의 스크립트 이름이 위와 다르면 실제 스크립트에 맞춰 조정하고,
+     이 문서를 함께 고칩니다.
+   - 테스트를 배포 게이트로 쓰려면 Build command를
+     `npm test && npm run build`로 바꿉니다. 테스트가 실패하면 배포되지 않습니다.
+
+4. 저장하면 첫 빌드가 시작됩니다. 빌드 로그에서 install → build → deploy가
+   모두 성공했는지 확인합니다.
+
+이후에는 production branch에 push할 때마다 자동으로 빌드·배포됩니다.
+다른 브랜치/PR은 미리보기(preview) 배포로 확인할 수 있게 설정할 수 있으며,
+미리보기 주소에 개인 데이터를 넣지 마세요.
+
+## 3. 환경변수
+
+- **현재 구성에서는 환경변수가 필요 없습니다.** 빌드/런타임 변수 칸은 비워 둡니다.
+  (예외: Node 버전을 고정할 때의 `NODE_VERSION=22` 같은 비밀이 아닌 값)
+- 나중에 비밀값이 필요해지면:
+  - Worker 런타임용: `npx wrangler secret put <SECRET_NAME>` 또는 대시보드의
+    암호화된 변수(Secret)로 등록합니다. 일반 텍스트 변수에 비밀값을 넣지 않습니다.
+  - GitHub Actions 등 CI용: 레포 **Settings → Secrets and variables → Actions**의
+    GitHub Secrets에만 등록합니다.
+  - 어떤 경우에도 `.env` 파일이나 토큰을 커밋하지 않습니다 (`.gitignore`로 제외됨).
+
+## 4. D1 바인딩 확인
+
+- 바인딩은 wrangler 설정 파일에 선언된 내용이 배포 시 그대로 적용됩니다.
+  대시보드에서 임의로 바꾸면 다음 배포 때 설정 파일 값으로 덮일 수 있으니,
+  바인딩 변경은 설정 파일을 고쳐 커밋하는 방식으로만 합니다.
+- 배포 후 Worker의 **Settings → Bindings**에서 D1 바인딩 이름과 데이터베이스가
+  설정 파일과 일치하는지 한 번 확인합니다.
+- 로컬 개발용 DB(`--local`)와 원격 DB는 별개입니다. 로컬에서 넣은 데이터가
+  배포 환경에 보이지 않는 것은 정상입니다.
+
+## 5. 도메인 연결
+
+기본 제공 주소(`<worker-name>.<account-subdomain>.workers.dev`)만으로도 사용할 수
+있습니다. 개인 도메인을 연결하려면:
+
+1. 도메인의 DNS가 Cloudflare에 등록돼 있어야 합니다 (같은 계정 권장).
+2. Worker → **Settings → Domains & Routes** → **Add → Custom Domain**에서
+   사용할 도메인/서브도메인을 입력합니다. DNS 레코드는 자동으로 생성됩니다.
+3. 인증서 발급이 끝날 때까지 기다린 뒤, `https://` 주소로 직접 접속해 확인합니다.
+4. API에 인증이 없으므로, 공개 배포 전 Cloudflare Access 등으로 접근을 막으세요.
+
+## 6. 배포 후 확인 (매번)
+
+빌드 성공 표시만으로 완료로 보지 않고, 배포된 주소를 직접 열어 확인합니다.
+
+- [ ] 탭 4개(오늘 · 지도 · 후보 · 내 조건)가 정상 표시된다.
+- [ ] 후보 5곳이 보이고, 출처·확인일이 표기돼 있다.
+- [ ] 계산값이 `npm test` 검산과 일치한다 (예시값 기준 7억 → 필요 자기자본 4.462억).
+- [ ] 외부 링크(예: 네이버부동산)가 실제 검색 결과 화면으로 착지한다.
+      링크에 검색어가 들어 있는 것만으로는 확인이 아닙니다.
+- [ ] 모바일 화면에서도 깨지지 않는다.
+
+## 7. 롤백
+
+문제가 생기면 새 배포를 고치기 전에 이전 버전으로 되돌릴 수 있습니다.
+
+- **대시보드 롤백**: Worker → **Deployments**에서 직전 정상 버전의
+  **Rollback** (또는 해당 버전을 다시 배포)을 선택합니다.
+- **Git 롤백**: 문제가 된 커밋을 `git revert`해 push하면 자동 배포로
+  이전 상태가 다시 배포됩니다. 히스토리를 지우는 force-push는 피합니다.
+- **주의 — D1 마이그레이션은 코드 롤백으로 되돌아가지 않습니다.**
+  스키마 변경이 포함된 배포였다면, 구 코드가 새 스키마에서 동작하는지 먼저
+  확인하고, 필요하면 되돌리는 마이그레이션을 별도로 작성·적용합니다.
+  데이터 손실이 우려되면 롤백 전에 D1 백업/내보내기를 먼저 합니다.
+
+  ```bash
+  npx wrangler d1 export <DB_NAME> --remote --output backup.sql
+  ```
+
+- 롤백 후에도 6번 체크리스트로 실제 화면을 다시 확인합니다.

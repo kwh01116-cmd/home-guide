@@ -1,0 +1,187 @@
+// 후보 시드 데이터. /api/state 응답이 있으면 그쪽으로 교체되고,
+// 실패하면 이 시드로 폴백한다. 금액 단위는 만원.
+
+export interface Candidate {
+  id: string;
+  name: string;
+  priceMan: number;
+  areaSqm: number;
+  address: string;
+  stationWalkMin: number;
+  stationName?: string;
+  /** 실거래 대비 괴리율(%). 양수면 호가가 실거래보다 높다. */
+  gapPct: number;
+  gapNote?: string;
+  lastTradeMan: number;
+  lastTradeDate: string;
+  builtYear: number;
+  households?: number;
+  orientation: string;
+  floor: string;
+  strength: string;
+  weakness: string;
+  detail: {
+    verdict: string;
+    priceBasis: string;
+    neighborhood: string;
+    risk: string;
+    nextAction: string;
+  };
+  source: string;
+  sourceId: string;
+  lat?: number;
+  lng?: number;
+  coordApprox?: boolean;
+}
+
+export const SEED_CANDIDATES: Candidate[] = [
+  {
+    id: "coscosu",
+    name: "코스코 수 아파트",
+    priceMan: 70_000,
+    areaSqm: 75.65,
+    address: "관악구 봉천동 1616-11",
+    stationWalkMin: 11,
+    gapPct: 35.9,
+    lastTradeMan: 51_500,
+    lastTradeDate: "2024-09-06",
+    builtYear: 2007,
+    households: 19,
+    orientation: "남향",
+    floor: "3층/7층",
+    strength: "남향, 75.65㎡",
+    weakness: "언덕 최상단 · 역 11분",
+    detail: {
+      verdict: "조건 2개(역 10분, 언덕 기피) 위반. 괴리도 가장 큼.",
+      priceBasis: "호가 7억 vs 실거래 5.15억 (2024-09-06), +35.9%.",
+      neighborhood: "봉천동 언덕 최상단. 역 도보 11분.",
+      risk: "임차인 승계 여부 확인 필요. 19세대 소규모.",
+      nextAction: "임차인·명도 조건을 중개사에 먼저 확인.",
+    },
+    source: "집품",
+    sourceId: "12875426",
+    lat: 37.484665,
+    lng: 126.9484961,
+    coordApprox: true,
+  },
+  {
+    id: "muhak",
+    name: "무학아파트",
+    priceMan: 67_000,
+    areaSqm: 75.23,
+    address: "관악구 봉천동",
+    stationWalkMin: 5,
+    gapPct: 13.6,
+    gapNote: "상승률 적용 시 +1.1%",
+    lastTradeMan: 59_000,
+    lastTradeDate: "2024-02-19",
+    builtYear: 1998,
+    households: 81,
+    orientation: "동향",
+    floor: "6층/10층",
+    strength: "역 도보 5분",
+    weakness: "언덕",
+    detail: {
+      verdict: "괴리는 상승률로 대부분 설명됨. 언덕만 감수하면 후보.",
+      priceBasis: "호가 6.7억 vs 실거래 5.9억 (2024-02-19), +13.6%. 상승률 적용 시 +1.1%.",
+      neighborhood: "봉천동, 역 도보 5분. 다만 언덕.",
+      risk: "1998년식 81세대. 언덕 체감은 임장 확인 필요.",
+      nextAction: "언덕 경사·겨울 동선을 임장에서 확인.",
+    },
+    source: "피터팬",
+    sourceId: "20245268",
+    lat: 37.48118676,
+    lng: 126.93864759,
+  },
+  {
+    id: "sinbong",
+    name: "신봉아파트",
+    priceMan: 70_000,
+    areaSqm: 59.75,
+    address: "관악구 봉천동",
+    stationWalkMin: 9,
+    gapPct: 11.1,
+    lastTradeMan: 63_000,
+    lastTradeDate: "2025-11-13",
+    builtYear: 1999,
+    households: 277,
+    orientation: "남동향",
+    floor: "저층/14층",
+    strength: "평지 · 신봉초 인접",
+    weakness: "주차 0.51대/세대 · 저층",
+    detail: {
+      verdict: "유일한 평지 후보. 주차와 저층이 약점.",
+      priceBasis: "호가 7억 vs 실거래 6.3억 (2025-11-13), +11.1%.",
+      neighborhood: "봉천동 평지, 신봉초 인접, 역 도보 9분.",
+      risk: "주차 0.51대/세대. 남동향 저층 채광 확인 필요.",
+      nextAction: "저층 채광·주차 실태를 임장에서 확인.",
+    },
+    source: "피터팬",
+    sourceId: "20184761",
+    lat: 37.4850304,
+    lng: 126.9497805,
+  },
+  {
+    id: "sindonga",
+    name: "신동아아파트",
+    priceMan: 56_500,
+    areaSqm: 84.3,
+    address: "관악구 신림동 산28-9",
+    stationWalkMin: 10,
+    gapPct: 13.0,
+    lastTradeMan: 50_000,
+    lastTradeDate: "2026-08-30",
+    builtYear: 1994,
+    orientation: "남서향",
+    floor: "2층/18층",
+    strength: "84.30㎡, 후보 중 최저가",
+    weakness: "급경사",
+    detail: {
+      verdict: "필요현금이 가장 적음. 급경사가 대가.",
+      priceBasis: "호가 5.65억 vs 실거래 5억 (2026-08-30), +13.0%.",
+      neighborhood: "신림동, 역 도보 10분. 급경사 구간 있음.",
+      risk: "5.5억 중복매물 가능성 미확인 — 같은 동·호인지 확인 필요.",
+      nextAction: "5.5억 매물과 동일 세대인지 중개사에 확인.",
+    },
+    source: "집품",
+    sourceId: "12887334",
+    lat: 37.4642826,
+    lng: 126.9401899,
+    coordApprox: true,
+  },
+  {
+    id: "namhyeon-centum",
+    name: "남현동 센텀아파트(연립)",
+    priceMan: 68_500,
+    areaSqm: 79.4,
+    address: "관악구 남현동 남현3길 63",
+    stationWalkMin: 3,
+    stationName: "사당역",
+    gapPct: 2.2,
+    lastTradeMan: 67_000,
+    lastTradeDate: "2026-05-22",
+    builtYear: 2012,
+    households: 12,
+    orientation: "남동향",
+    floor: "4층/7층",
+    strength: "사당역 3분 · 평지 · 괴리 +2.2%",
+    weakness: "연립 · 세입자 거주",
+    detail: {
+      verdict: "괴리 가장 작고 입지 최상. 단, 연립이고 실거래·좌표 미검증.",
+      priceBasis: "호가 6.85억 vs 실거래 6.7억 (2026-05-22), +2.2%. 실거래 검증 전.",
+      neighborhood: "남현동 평지, 사당역 도보 3분.",
+      risk: "12세대 연립, 세입자 거주 중. 좌표 미확인.",
+      nextAction: "실거래 원본과 좌표, 세입자 만기부터 확인.",
+    },
+    source: "당근부동산",
+    sourceId: "4800764",
+  },
+];
+
+export const CONDITION_CHIPS = [
+  "동작·관악",
+  "7억 이하",
+  "방 3개",
+  "역 도보 10분",
+  "언덕 기피",
+] as const;
