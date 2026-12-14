@@ -1,4 +1,4 @@
-// 후보 상세: 결론 → 가격 근거(실거래 표) → 동네(원격 임장) → 리스크 → 다음 행동.
+// 후보 상세: 결론 → 가격 근거 → 리스크 → 다음 행동 → 동네(원격 임장, 접힘 깊이).
 // 실거래·임장 데이터 출처: seoul-home-inspection/report.md (확인일 2026-12-13,
 // 국토교통부 실거래 신고자료를 재게시한 공개 페이지 교차 확인),
 // 센텀은 seoul-home-intel/weekly_2026-12-14.md (2026-12-14, eolith·집품 교차).
@@ -36,8 +36,7 @@ interface DetailExtra {
   sourceNote: string;
 }
 
-const REPORT_SOURCE =
-  "실거래·원격 임장: 2026-12-13 확인, 국토교통부 신고자료 재게시 페이지(집품·집감·KB부동산 등) 교차 확인. 최근 1개월 거래는 신고 지연으로 빠질 수 있음.";
+const REPORT_SOURCE = "출처: 국토교통부 신고자료 교차 확인 · 2026-12-13";
 
 const EXTRA: Record<string, DetailExtra> = {
   sindonga: {
@@ -215,7 +214,7 @@ const EXTRA: Record<string, DetailExtra> = {
       "누수·결로 이력과 수리 내역은요?",
     ],
     sourceNote:
-      "실거래: 2026-12-14 확인, eolith·집품 교차 (국토교통부 연립다세대 신고자료 기준 명시). 매물 출처 당근부동산.",
+      "출처: 국토교통부 신고자료 교차 확인 · 2026-12-14",
   },
 };
 
@@ -306,11 +305,11 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
         note: "직접 입력한 실거래",
       },
     ] : [],
-    priceNotes: [c.detail.priceBasis],
+    priceNotes: [],
     neighborhood: [c.detail.neighborhood],
     risks: [c.detail.risk],
     brokerQuestions: GENERIC_QUESTIONS,
-    sourceNote: `매물 출처: ${c.source} ${c.sourceId}. 실거래 상세는 아직 수집 전.`,
+    sourceNote: `출처: ${c.source}${c.sourceId ? ` ${c.sourceId}` : ""}`,
   };
 
   const questionText = [
@@ -349,7 +348,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
 
       {/* 결론 1줄 + 숫자 3열 1번만 */}
       <p className="sheet-verdict">{c.detail.verdict}</p>
-      <div className="stat-3col sheet-stats">
+      <div className="stat-3col sheet-stats" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
         <div>
           <p className="stat-label">가격</p>
           <p className="stat-num nowrap">{formatMan(c.priceMan)}</p>
@@ -360,29 +359,13 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
             {c.lastTradeMan > 0 ? `${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "미입력"}
           </p>
         </div>
-        <div>
-          <p className="stat-label">{c.stationName ?? "역"} 도보</p>
-          <p className="stat-num nowrap">{c.stationWalkMin > 0 ? `${c.stationWalkMin}분` : "미입력"}</p>
-        </div>
       </div>
       <p className="cash-line">
-        <span className="nowrap">필요현금 {formatMan(ev.requiredCashMan)}</span>
-        {" · "}
         <strong className="nowrap">부족 {formatMan(ev.shortfallMan)}</strong>
         {" · "}
         <span className="nowrap">대출 {formatMan(ev.loanMan)}</span>
       </p>
-      <p style={mutedStyle}>
-        {isExample
-          ? `예시 프로필 기준 (현금 ${formatMan(cond.cashMan)} · 소득 ${formatMan(cond.incomeMan)} 예시값, LTV 70%·DSR 상한, 세금·수수료 제외)`
-          : "내 조건 입력값 기준 (LTV 70%·DSR 상한, 세금·수수료 제외)"}
-      </p>
-      <p className="strength">
-        <span>강점</span> {c.strength}
-      </p>
-      <p className="weakness">
-        <span>약점</span> {c.weakness}
-      </p>
+      {isExample && <p style={mutedStyle}>예시 프로필 기준</p>}
       <div className="sheet-actions">
         <SaveExcludeButtons candidateId={c.id} compact onChange={onMarkChange} />
       </div>
@@ -390,12 +373,6 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
       {/* 2. 가격 근거 */}
       <Fold title="가격 근거" summary={c.lastTradeMan > 0 ? `괴리 ${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "실거래 미입력"}>
         <p style={bodyStyle}>{c.detail.priceBasis}</p>
-        {extra.trades.length === 0 && !(c.trades && c.trades.length > 0) && (
-          <p style={mutedStyle}>
-            아직 실거래가 없어요. 아래 자동 조회로 국토교통부 신고자료를
-            확인하거나, 후보를 다시 추가할 때 직접 입력해 주세요.
-          </p>
-        )}
         {extra.trades.length > 0 && (
         <div style={{ overflowX: "auto" }}>
           <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 420 }}>
@@ -455,9 +432,6 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
             </li>
           ))}
         </ul>
-        <p className="stat-label" style={{ marginTop: 16 }}>
-          실거래 자동 조회로 다시 확인
-        </p>
         <TradeLookup
           key={c.id}
           name={c.name}
@@ -471,20 +445,6 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
         />
       </Fold>
 
-      {/* 3. 동네 */}
-      <Fold title="동네" summary={c.stationWalkMin > 0 ? `${c.stationName ?? "역"} ${c.stationWalkMin}분` : "역 도보 미입력"}>
-        <ul style={listStyle}>
-          {extra.neighborhood.map((n) => (
-            <li key={n} style={liStyle}>
-              {n}
-            </li>
-          ))}
-        </ul>
-        <p style={{ ...mutedStyle, marginBottom: 0 }}>
-          원격 확인값이라 경사·소음·채광 체감은 현장 임장에서 다시 확인해야 함.
-        </p>
-      </Fold>
-
       {/* 4. 리스크 */}
       <Fold title="리스크" summary={extra.risks[0] ?? "확인 필요"}>
         <ul style={listStyle}>
@@ -494,13 +454,10 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
             </li>
           ))}
         </ul>
-        <p style={{ ...mutedStyle, marginBottom: 0 }}>
-          현장에서만 확인 가능: 층간소음, 수압, 결로·곰팡이, 실제 주차난, 누수.
-        </p>
       </Fold>
 
       {/* 5. 다음 행동 */}
-      <Fold title="다음 행동" summary="중개사 질문 포함">
+      <Fold title="다음 행동" summary={c.detail.nextAction}>
         <p style={{ ...bodyStyle, fontWeight: 600, color: "var(--ink)" }}>{c.detail.nextAction}</p>
         <p className="stat-label" style={{ marginTop: 16 }}>
           중개사 질문
@@ -526,6 +483,17 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
               ? "복사 실패 — 길게 눌러 직접 복사"
               : "중개사 질문 복사"}
         </button>
+      </Fold>
+
+      {/* 3. 동네 */}
+      <Fold title="동네" summary={`원격 임장 ${extra.neighborhood.length}건`}>
+        <ul style={listStyle}>
+          {extra.neighborhood.map((n) => (
+            <li key={n} style={liStyle}>
+              {n}
+            </li>
+          ))}
+        </ul>
       </Fold>
 
       <p style={{ ...mutedStyle, margin: "0 4px" }}>{extra.sourceNote}</p>

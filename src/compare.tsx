@@ -417,39 +417,24 @@ export function JourneyChecklist({ candidateId, candidateName, onChange }: Journ
         padding: 20,
       }}
     >
-      <div style={{ display: "flex", gap: 6, marginBottom: 16 }} role="tablist" aria-label="단계">
-        {JOURNEY_STAGES.map((s, i) => {
-          const active = s.id === state.stage;
-          const passed = i < stageIndex;
-          return (
-            <button
-              key={s.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => update({ ...state, stage: s.id })}
-              style={{
-                flex: 1,
-                minHeight: 44,
-                borderRadius: 999,
-                border: `1px solid ${active ? "var(--blue)" : "var(--line)"}`,
-                background: active ? "var(--blue-soft)" : "var(--surface-2)",
-                color: active ? "var(--blue)" : passed ? "var(--ok)" : "var(--muted)",
-                fontSize: 13,
-                fontWeight: 700,
-                padding: "0 4px",
-              }}
-            >
-              {passed ? "✓ " : ""}
-              {s.label}
-            </button>
-          );
-        })}
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
+        <span style={{ minHeight: 36, display: "inline-flex", alignItems: "center", borderRadius: 999, border: "1px solid var(--blue)", background: "var(--blue-soft)", color: "var(--blue)", fontSize: 14, fontWeight: 700, padding: "0 14px", whiteSpace: "nowrap" }}>
+          {current.label}
+        </span>
+        <span className="stat-label" style={{ flex: 1 }}>
+          {doneCount}/{current.items.length} 완료
+        </span>
+        {stageIndex > 0 && (
+          <button type="button" className="chip" style={{ minHeight: 36, fontSize: 13 }} onClick={() => update({ ...state, stage: JOURNEY_STAGES[stageIndex - 1].id })}>
+            이전 단계
+          </button>
+        )}
+        {stageIndex < JOURNEY_STAGES.length - 1 && (
+          <button type="button" className="chip" style={{ minHeight: 36, fontSize: 13 }} onClick={() => update({ ...state, stage: JOURNEY_STAGES[stageIndex + 1].id })}>
+            다음 단계
+          </button>
+        )}
       </div>
-
-      <p className="stat-label" style={{ marginBottom: 10 }}>
-        {doneCount}/{current.items.length} 완료 · 이 기기에 저장
-      </p>
       <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
         {current.items.map((item) => {
           const key = `${current.id}:${item}`;
@@ -492,16 +477,6 @@ export function JourneyChecklist({ candidateId, candidateName, onChange }: Journ
         })}
       </div>
 
-      {doneCount === current.items.length && stageIndex < JOURNEY_STAGES.length - 1 && (
-        <button
-          type="button"
-          className="btn primary"
-          style={{ flex: "none", minHeight: 44, padding: "0 18px", marginTop: 14, fontSize: 14 }}
-          onClick={() => update({ ...state, stage: JOURNEY_STAGES[stageIndex + 1].id })}
-        >
-          다음: {JOURNEY_STAGES[stageIndex + 1].label}
-        </button>
-      )}
     </section>
   );
 }

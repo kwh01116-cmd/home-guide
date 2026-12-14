@@ -382,7 +382,7 @@ export default function App() {
                   : undefined
               }
             />
-            <Fold title="진행 단계" summary="검토중 → 계약검토 체크리스트">
+            <Fold title="진행 단계">
               <JourneyChecklist
                 candidateId={detailCandidate.id}
                 candidateName={detailCandidate.name}
@@ -612,10 +612,7 @@ function MapTab({ candidates, conditions, onOpen }: MapProps) {
   );
   const unlocated = candidates.filter((c) => c.lat === undefined || c.lng === undefined);
   const [selectedId, setSelectedId] = useState<string | null>(located[0]?.id ?? null);
-  const [layers, setLayers] = useState<string[]>([]);
   const [showRest, setShowRest] = useState(false);
-  const toggleLayer = (layer: string) =>
-    setLayers((prev) => (prev.includes(layer) ? prev.filter((l) => l !== layer) : [...prev, layer]));
   const mapElRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const markersRef = useRef<Map<string, L.Marker>>(new Map());
@@ -714,19 +711,6 @@ function MapTab({ candidates, conditions, onOpen }: MapProps) {
     <section aria-label="후보 지도" className="map-section">
       <div className="map-box">
         <div ref={mapElRef} className="leaflet-map" role="application" aria-label="후보 위치 지도" />
-        <div className="map-layers" role="group" aria-label="지도 레이어">
-          {["학군", "상권", "교통", "인프라"].map((layer) => (
-            <button
-              key={layer}
-              type="button"
-              className={layers.includes(layer) ? "map-layer on" : "map-layer"}
-              aria-pressed={layers.includes(layer)}
-              onClick={() => toggleLayer(layer)}
-            >
-              {layer}
-            </button>
-          ))}
-        </div>
         <button type="button" className="map-fit-btn" onClick={fitAll}>
           전체 보기
         </button>
