@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import L from "leaflet";
 import {
   ceilingMan,
   DEFAULT_CONDITIONS,
@@ -505,89 +506,153 @@ interface MapProps {
   onOpen: (id: string) => void;
 }
 
+type Located = Candidate & { lat: number; lng: number };
+
+function formatEok(priceMan: number): string {
+  const eok = priceMan / 10_000;
+  return `${Number.isInteger(eok) ? eok.toFixed(0) : eok.toFixed(2).replace(/0$/, "")}억`;
+}
+
 function MapTab({ candidates, conditions, onOpen }: MapProps) {
-  const located = candidates.filter(
-    (c): c is Candidate & { lat: number; lng: number } =>
-      typeof c.lat === "number" && typeof c.lng === "number",
+  const located = useMemo(
+    () =>
+      candidates.filter(
+        (c): c is Located => typeof c.lat === "number" && typeof c.lng === "number",
+      ),
+    [candidates],
   );
   const unlocated = candidates.filter((c) => c.lat === undefined || c.lng === undefined);
+  const [selectedId, setSelectedId] = useState<string | null>(located[0]?.id ?? null);
+  const mapElRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const markersRef = useRef<Map<string, L.Marker>>(new Map());
+  const rowRefs = useRef<Map<string, HTMLLIElement>>(new Map());
+  const selectedRef = useRef<string | null>(selectedId);
+  selectedRef.current = selectedId;
 
-  const W = 360;
-  const H = 300;
-  const PAD = 44;
-  const lats = located.map((c) => c.lat);
-  const lngs = located.map((c) => c.lng);
-  const minLat = Math.min(...lats);
-  const maxLat = Math.max(...lats);
-  const minLng = Math.min(...lngs);
-  const maxLng = Math.max(...lngs);
-  const x = (lng: number) =>
-    PAD + ((lng - minLng) / Math.max(maxLng - minLng, 0.0001)) * (W - PAD * 2);
-  const y = (lat: number) =>
-    H - PAD - ((lat - minLat) / Math.max(maxLat - minLat, 0.0001)) * (H - PAD * 2);
+  const fitAll = () => {
+    const map = mapRef.current;
+    if (!map || located.length === 0) return;
+    const bounds = L.latLngBounds(located.map((c) => [c.lat, c.lng] as [number, number]));
+    map.fitBounds(bounds, { padding: [36, 36], maxZoom: 15 });
+  };
+
+  // 지도 초기화 (탭 진입 시 1회)
+  useEffect(() => {
+    if (!mapElRef.current || mapRef.current) return;
+    const map = L.map(mapElRef.current, { scrollWheelZoom: true });
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution:
+        '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors',
+    }).addTo(map);
+    mapRef.current = map;
+    return () => {
+      map.remove();
+      mapRef.current = null;
+      markersRef.current.clear();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 핀 동기화
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const seen = new Set<string>();
+    located.forEach((c) => {
+      seen.add(c.id);
+      const selected = c.id === selectedId;
+      const icon = L.divIcon({
+        className: "price-pin-wrap",
+        html: `<div class="price-pin${selected ? " selected" : ""}">${formatEok(c.priceMan)}</div>`,
+        iconSize: [64, 30],
+        iconAnchor: [32, 15],
+      });
+      const existing = markersRef.current.get(c.id);
+      if (existing) {
+        existing.setLatLng([c.lat, c.lng]);
+        existing.setIcon(icon);
+        existing.setZIndexOffset(selected ? 1000 : 0);
+      } else {
+        const marker = L.marker([c.lat, c.lng], { icon, title: c.name })
+          .addTo(map)
+          .on("click", () => setSelectedId(c.id));
+        markersRef.current.set(c.id, marker);
+      }
+    });
+    markersRef.current.forEach((marker, id) => {
+      if (!seen.has(id)) {
+        marker.remove();
+        markersRef.current.delete(id);
+      }
+    });
+  }, [located, selectedId]);
+
+  // 최초 진입 시 전체 보기
+  const fittedRef = useRef(false);
+  useEffect(() => {
+    if (fittedRef.current || located.length === 0) return;
+    fittedRef.current = true;
+    fitAll();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [located]);
+
+  // 선택 시 하단 목록으로 스크롤
+  useEffect(() => {
+    if (!selectedId) return;
+    rowRefs.current.get(selectedId)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [selectedId]);
+
+  const selectAndPan = (c: Located) => {
+    setSelectedId(c.id);
+    mapRef.current?.panTo([c.lat, c.lng], { animate: true });
+  };
 
   return (
     <section aria-label="후보 지도">
-      <p className="section-note">개략 위치 · 외부 타일 없음 · 핀을 누르면 후보 상세로 이동</p>
+      <p className="section-note">
+        실제 지도 · 핀을 누르면 아래 목록에서 강조됩니다
+        {located.some((c) => c.coordApprox) ? " · 일부 좌표는 근사" : ""}
+      </p>
       <div className="map-box">
-        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="후보 위치 개략도">
-          {Array.from({ length: 7 }, (_, i) => (
-            <line
-              key={`v${i}`}
-              x1={(W / 6) * i}
-              y1={0}
-              x2={(W / 6) * i}
-              y2={H}
-              className="map-grid"
-            />
-          ))}
-          {Array.from({ length: 6 }, (_, i) => (
-            <line
-              key={`h${i}`}
-              x1={0}
-              y1={(H / 5) * i}
-              x2={W}
-              y2={(H / 5) * i}
-              className="map-grid"
-            />
-          ))}
-          <text x={W - 14} y={20} className="map-north">
-            N ↑
-          </text>
-          {located.map((c, i) => (
-            <g
-              key={c.id}
-              className="map-pin"
-              onClick={() => onOpen(c.id)}
-              role="button"
-              aria-label={`${c.name} ${formatMan(c.priceMan)}`}
-            >
-              <circle cx={x(c.lng)} cy={y(c.lat)} r={15} />
-              <text x={x(c.lng)} y={y(c.lat) + 5} className="map-pin-num">
-                {i + 1}
-              </text>
-              <text x={x(c.lng)} y={y(c.lat) + 32} className="map-pin-price">
-                {formatMan(c.priceMan)}
-              </text>
-            </g>
-          ))}
-        </svg>
+        <div ref={mapElRef} className="leaflet-map" role="application" aria-label="후보 위치 지도" />
+        <button type="button" className="map-fit-btn" onClick={fitAll}>
+          전체 보기
+        </button>
       </div>
 
       <ol className="pin-list">
         {located.map((c, i) => {
           const ev = evaluateCandidate(c.priceMan, conditions);
+          const selected = c.id === selectedId;
           return (
-            <li key={c.id}>
-              <button type="button" className="pin-row" onClick={() => onOpen(c.id)}>
-                <span className="pin-badge">{i + 1}</span>
-                <span className="pin-name">
-                  {c.name}
-                  {c.coordApprox && <span className="pin-approx"> 좌표 근사</span>}
-                </span>
-                <span className="pin-price">{formatMan(c.priceMan)}</span>
-                <span className="pin-shortfall">부족 {formatMan(ev.shortfallMan)}</span>
-              </button>
+            <li
+              key={c.id}
+              ref={(el) => {
+                if (el) rowRefs.current.set(c.id, el);
+                else rowRefs.current.delete(c.id);
+              }}
+            >
+              <div className={`pin-row${selected ? " selected" : ""}`}>
+                <button
+                  type="button"
+                  className="pin-main"
+                  aria-pressed={selected}
+                  onClick={() => selectAndPan(c)}
+                >
+                  <span className="pin-badge">{i + 1}</span>
+                  <span className="pin-name">
+                    {c.name}
+                    {c.coordApprox && <span className="pin-approx"> 좌표 근사</span>}
+                  </span>
+                  <span className="pin-price">{formatMan(c.priceMan)}</span>
+                  <span className="pin-shortfall">부족 {formatMan(ev.shortfallMan)}</span>
+                </button>
+                <button type="button" className="pin-detail" onClick={() => onOpen(c.id)}>
+                  상세
+                </button>
+              </div>
             </li>
           );
         })}
@@ -601,12 +666,17 @@ function MapTab({ candidates, conditions, onOpen }: MapProps) {
               const ev = evaluateCandidate(c.priceMan, conditions);
               return (
                 <li key={c.id}>
-                  <button type="button" className="pin-row" onClick={() => onOpen(c.id)}>
-                    <span className="pin-badge muted">?</span>
-                    <span className="pin-name">{c.name}</span>
-                    <span className="pin-price">{formatMan(c.priceMan)}</span>
-                    <span className="pin-shortfall">부족 {formatMan(ev.shortfallMan)}</span>
-                  </button>
+                  <div className="pin-row">
+                    <button type="button" className="pin-main" onClick={() => onOpen(c.id)}>
+                      <span className="pin-badge muted">?</span>
+                      <span className="pin-name">{c.name}</span>
+                      <span className="pin-price">{formatMan(c.priceMan)}</span>
+                      <span className="pin-shortfall">부족 {formatMan(ev.shortfallMan)}</span>
+                    </button>
+                    <button type="button" className="pin-detail" onClick={() => onOpen(c.id)}>
+                      상세
+                    </button>
+                  </div>
                 </li>
               );
             })}
