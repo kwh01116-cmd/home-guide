@@ -19,7 +19,7 @@
     "deploy": "npm run build && wrangler pages deploy",
     "dev": "vite",
     "preview": "vite preview --port 4173",
-    "test": "node --test tests/calc.test.mjs tests/api.test.mjs"
+    "test": "node --test tests/calc.test.mjs tests/api.test.mjs tests/trades.test.mjs"
   },
   "type": "module",
   "version": "0.1.0"

@@ -7,9 +7,10 @@ Cloudflare Pages Functions. 정적 자산은 `dist/`, `/api/*`는 `functions/api
 - 응답은 JSON, 오류는 `{ "ok": false, "error": { "code": "...", "message": "..." } }`.
 - 인증은 세션 쿠키(`hg_session`, HttpOnly·Secure·SameSite=Lax·30일)다.
   같은 출처 `fetch`는 쿠키가 자동 전송된다. CORS는 열지 않는다.
-- D1 바인딩(`DB`)이 없으면 모든 API가 `503 DB_NOT_BOUND`를 반환한다.
+- D1 바인딩(`DB`)이 없으면 인증·상태 API가 `503 DB_NOT_BOUND`를 반환한다.
   저장된 척하거나 시드로 폴백하지 않는다. 프론트는 503/401에서
   로컬(localStorage) 모드로 동작하면 된다.
+  실거래 조회(`POST /api/trades`)는 예외로, DB 없이도 동작한다(캐시만 생략).
 
 ## 엔드포인트
 
@@ -70,6 +71,34 @@ curl -X PUT "$BASE/api/state" -H 'Content-Type: application/json' \
 - 전체 교체(upsert)다. 부분 병합은 하지 않으니 프론트가 최신 전체를 보낸다.
 - 본문 상한 512KB, 초과 시 `413 PAYLOAD_TOO_LARGE`.
 
+### `POST /api/trades` (게스트 허용)
+
+국토교통부 아파트 매매 실거래가 상세 자료(공공데이터포털)를 조회한다.
+인증은 필요 없지만 교차 출처 요청은 라우터가 차단한다.
+인증키는 secret `MOLIT_SERVICE_KEY`로만 받고 응답에 노출하지 않는다
+(발급·등록 절차는 [`../docs/DEPLOY.md`](../docs/DEPLOY.md) 참고).
+
+```bash
+curl -X POST "$BASE/api/trades" -H 'Content-Type: application/json' \
+  -d '{"name":"무학아파트","address":"관악구 봉천동","months":12}'
+# 200 { "ok": true,
+#       "trades": [{ "date": "2026-11-03", "floor": 7, "priceMan": 59000,
+#                    "areaSqm": 75.23, "aptNm": "무학", "dong": "봉천동",
+#                    "buildYear": 1998 }],
+#       "source": "국토교통부 아파트 매매 실거래가 상세 자료 (공공데이터포털)",
+#       "fetchedAt": "...", "lawdCd": "11620", "months": 12 }
+```
+
+- 입력: `name`(단지명, 필수), `district`("관악구") 또는 `address`
+  ("관악구 봉천동 …") 중 하나로 서울 25개 구를 특정, `months`(1~24, 기본 12).
+- 단지명은 공백·"아파트" 접미사를 떼고 맞춘다. 정확매칭이 있으면 그 단지만,
+  없으면 부분일치. 해제 거래(`cdealType=O`)는 제외, 날짜 내림차순 최대 30건.
+- 결과는 D1 `trade_cache`에 24시간 캐시한다. 테이블이 없으면
+  (마이그레이션 `0004` 미적용) 조용히 캐시 없이 동작한다.
+- 키 미등록은 `503 TRADE_KEY_NOT_SET`(프론트는 수동 입력 유지),
+  업스트림·키 오류는 `502 TRADE_UPSTREAM_ERROR`로 일반화한다.
+- 최근 1~2개월 거래는 신고 지연으로 빠질 수 있다(프론트 고지).
+
 ### `GET /api/health`
 
 ```json
@@ -90,7 +119,10 @@ D1 미연결이면 `503` + `"db": "not_bound"`, 쿼리 실패면 `503` + `"db": 
 | 409 | `EMAIL_TAKEN` | 중복 가입 |
 | 413 | `PAYLOAD_TOO_LARGE` | 본문 크기 초과 (인증 16KB, state 512KB) |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | `Content-Type: application/json` 아님 |
+| 400 | `DISTRICT_NOT_FOUND` | 실거래 조회에서 서울 구를 특정 못 함 |
+| 502 | `TRADE_UPSTREAM_ERROR` | 실거래 업스트림·키 오류 (일반화) |
 | 503 | `DB_NOT_BOUND` | D1 바인딩 없음 |
+| 503 | `TRADE_KEY_NOT_SET` | 실거래 인증키(`MOLIT_SERVICE_KEY`) 미등록 |
 | 500 | `INTERNAL_ERROR` | 그 외 서버 오류 (상세는 노출하지 않음) |
 
 ## 보안 조치
@@ -110,11 +142,13 @@ D1 미연결이면 `503` + `"db": "not_bound"`, 쿼리 실패면 `503` + `"db": 
 - `0003_users.sql` — `users(id, email UNIQUE, password_hash, salt, created_at)`,
   `sessions(token_hash PK, user_id FK, expires_at)`,
   `user_state(user_id PK FK, state_json, updated_at)`.
+- `0004_trade_cache.sql` — `trade_cache(cache_key PK, payload_json, fetched_at)`.
+  실거래 조회 결과 24시간 캐시. 미적용이어도 API는 캐시 없이 동작한다.
 
 ## 로컬 테스트
 
 ```bash
-npm test   # tests/calc.test.mjs + tests/api.test.mjs (가짜 D1 단위 테스트)
+npm test   # calc + api + trades 테스트 (가짜 D1·fetch 스텁 단위 테스트)
 ```
 
 로컬에서 실제 D1까지 붙여 보려면:

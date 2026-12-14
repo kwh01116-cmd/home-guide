@@ -35,7 +35,10 @@ npx wrangler d1 create home-guide  # 출력의 database_id 복사
   ```
 
 - 마이그레이션은 `0001`(후보·프로필·체크) → `0002`(시드) →
-  `0003`(`users`/`sessions`/`user_state`, 세션 인증) 순으로 적용됩니다.
+  `0003`(`users`/`sessions`/`user_state`, 세션 인증) →
+  `0004`(`trade_cache`, 실거래 조회 캐시) 순으로 적용됩니다.
+  `0004`가 아직 적용되지 않아도 실거래 조회는 캐시 없이 동작하지만,
+  공공데이터 호출 한도(일 10,000건)를 아끼려면 적용하는 쪽이 좋습니다.
 - 이후 스키마가 바뀌는 커밋을 배포할 때는, 배포 전후 중 마이그레이션과 코드의
   호환 순서(구 코드가 새 스키마에서 동작하는지)를 확인하고 위 명령을 다시 실행합니다.
   Pages 빌드는 마이그레이션을 자동으로 적용하지 않습니다.
@@ -78,16 +81,47 @@ npx wrangler d1 create home-guide  # 출력의 database_id 복사
 다른 브랜치/PR은 미리보기(preview) 배포로 확인할 수 있게 설정할 수 있으며,
 미리보기 주소에 개인 데이터를 넣지 마세요.
 
-## 3. 환경변수
+## 3. 환경변수와 실거래 조회 키
 
-- **현재 구성에서는 환경변수가 필요 없습니다.** 빌드/런타임 변수 칸은 비워 둡니다.
-  (예외: Node 버전을 고정할 때의 `NODE_VERSION=22` 같은 비밀이 아닌 값)
-- 나중에 비밀값이 필요해지면:
-  - Pages Functions 런타임용: `npx wrangler pages secret put <SECRET_NAME>` 또는
-    대시보드의 암호화된 변수(Secret)로 등록합니다. 일반 텍스트 변수에 비밀값을 넣지 않습니다.
-  - GitHub Actions 등 CI용: 레포 **Settings → Secrets and variables → Actions**의
-    GitHub Secrets에만 등록합니다.
-  - 어떤 경우에도 `.env` 파일이나 토큰을 커밋하지 않습니다 (`.gitignore`로 제외됨).
+- 필수 환경변수는 없습니다. (Node 버전을 고정할 때의 `NODE_VERSION=22` 같은
+  비밀이 아닌 값은 일반 변수로 둬도 됩니다.)
+- **실거래 자동 조회**(`POST /api/trades`)만 공공데이터포털 인증키
+  `MOLIT_SERVICE_KEY`가 필요합니다. 키가 없으면 이 기능만
+  `503 TRADE_KEY_NOT_SET`으로 꺼지고, 화면은 수동 입력으로 동작합니다.
+  나머지 기능에는 영향이 없습니다.
+
+### 실거래 키 발급·등록 (최초 1회, 무료)
+
+1. [공공데이터포털](https://www.data.go.kr)에 가입하고 로그인합니다.
+2. [국토교통부_아파트 매매 실거래가 상세 자료](https://www.data.go.kr/data/15126468/openapi.do)
+   페이지에서 **활용신청**을 합니다. 자동승인이라 신청 즉시 쓸 수 있고,
+   무료·일 10,000건 한도입니다. (조회 결과는 D1에 24시간 캐시되므로
+   한도에 닿을 일은 거의 없습니다.)
+3. 포털 **마이페이지 → 데이터활용 → OpenAPI → 개발계정**에서
+   일반 인증키를 확인합니다. Encoding/Decoding 중 어느 형태를 넣어도
+   서버가 처리합니다.
+4. Cloudflare 대시보드 → Pages 프로젝트 → **Settings → Variables and
+   Secrets**에서 Production 환경에 이름 `MOLIT_SERVICE_KEY`, 값은 위
+   인증키로 **Secret**으로 등록합니다. 또는 로컬에서:
+
+   ```bash
+   npx wrangler pages secret put MOLIT_SERVICE_KEY
+   ```
+
+   일반 텍스트 변수에 넣지 말고 반드시 Secret으로 등록하세요.
+5. **재배포**합니다. secret 등록만으로는 이미 배포된 Functions에 반영되지
+   않을 수 있으니, 대시보드에서 최신 배포를 다시 배포(Retry deployment)
+   하거나 새 커밋을 push합니다.
+6. 확인: 배포 주소에서 후보 추가 화면의 **실거래 자동 조회**를 눌러
+   결과가 나오는지 봅니다. "키가 아직 등록되지 않았어요"가 계속 나오면
+   4~5번(환경이 Production인지, 재배포했는지)을 다시 확인하세요.
+
+- **인증키를 채팅·이슈·커밋·문서에 붙여넣지 마세요.** 키는 포털
+  마이페이지에서 본인만 확인해 Cloudflare Secret에만 넣습니다.
+  키가 노출됐으면 포털에서 재발급하고 Secret을 교체한 뒤 재배포합니다.
+- 다른 비밀값이 필요해져도 같은 원칙입니다: Pages Functions 런타임용은
+  Secret으로, CI용은 GitHub Secrets에만 등록하고, `.env` 파일이나 토큰은
+  커밋하지 않습니다 (`.gitignore`로 제외됨).
 
 ## 4. D1 바인딩 확인
 
@@ -128,6 +162,8 @@ npx wrangler d1 create home-guide  # 출력의 database_id 복사
 - [ ] `/api/health`가 `db: "bound"`를 반환한다.
 - [ ] 가입 → 로그인 → 상태 저장 후 다른 브라우저에서 로그인해 같은 상태가
       보이는지, 로그아웃 후에는 상태가 보이지 않는지 확인한다.
+- [ ] (실거래 키를 등록한 경우) 후보 추가·상세에서 실거래 자동 조회가
+      결과를 보여준다. 키가 없으면 수동 입력 안내가 뜨는 것이 정상이다.
 
 ## 7. 롤백
 

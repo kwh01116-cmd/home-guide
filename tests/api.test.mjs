@@ -16,6 +16,7 @@ class FakeD1 {
     this.users = new Map(); // id -> row
     this.sessions = new Map(); // token_hash -> row
     this.userState = new Map(); // user_id -> row
+    this.tradeCache = new Map(); // cache_key -> row
   }
 
   prepare(sql) {
@@ -98,6 +99,21 @@ class FakeD1 {
     if (sql.startsWith("insert into user_state")) {
       const [userId, stateJson, updatedAt] = args;
       this.userState.set(userId, { user_id: userId, state_json: stateJson, updated_at: updatedAt });
+      return { success: true };
+    }
+
+    if (sql.startsWith("select payload_json, fetched_at from trade_cache")) {
+      const row = this.tradeCache.get(args[0]);
+      return row ? { ...row } : null;
+    }
+
+    if (sql.startsWith("insert into trade_cache")) {
+      const [cacheKey, payloadJson, fetchedAt] = args;
+      this.tradeCache.set(cacheKey, {
+        cache_key: cacheKey,
+        payload_json: payloadJson,
+        fetched_at: fetchedAt,
+      });
       return { success: true };
     }
 

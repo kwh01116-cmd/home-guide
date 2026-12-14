@@ -1,0 +1,441 @@
+/**
+ * 실거래 자동 조회 테스트 — XML 파싱, 단지명 매칭, 기준 거래, 괴리,
+ * 키 없음 503, D1 캐시 히트. 네트워크는 global fetch 스텁으로 대체한다.
+ * 실행: npm test
+ */
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  handleApiRequest,
+  matchTradesByName,
+  normalizeAptName,
+  parseMolitTradesXml,
+  recentDealYmds,
+  resolveLawdCd,
+  SEOUL_LAWD_CODES,
+} from "../functions/_lib/api.ts";
+import {
+  fetchTrades,
+  formatGapPct,
+  pickReferenceTrade,
+  tradeGapPct,
+  TradesError,
+} from "../src/trades.ts";
+
+// ── 샘플 XML (상세 자료 응답 형태) ──────────────────────────────────────────
+
+function itemXml({
+  aptNm = "무학",
+  dealAmount = "59,000",
+  dealYear = 2026,
+  dealMonth = 11,
+  dealDay = 3,
+  floor = 7,
+  excluUseAr = "75.23",
+  umdNm = "봉천동",
+  buildYear = 1998,
+  cdealType = "",
+} = {}) {
+  return `<item>
+    <aptNm><![CDATA[${aptNm}]]></aptNm>
+    <buildYear>${buildYear}</buildYear>
+    <cdealDay></cdealDay>
+    <cdealType>${cdealType}</cdealType>
+    <dealAmount>${dealAmount}</dealAmount>
+    <dealDay>${dealDay}</dealDay>
+    <dealMonth>${dealMonth}</dealMonth>
+    <dealYear>${dealYear}</dealYear>
+    <excluUseAr>${excluUseAr}</excluUseAr>
+    <floor>${floor}</floor>
+    <sggCd>11620</sggCd>
+    <umdNm>${umdNm}</umdNm>
+  </item>`;
+}
+
+function responseXml(items, totalCount = items.length) {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<response>
+  <header><resultCode>00</resultCode><resultMsg>NORMAL SERVICE.</resultMsg></header>
+  <body>
+    <items>${items.join("")}</items>
+    <numOfRows>1000</numOfRows>
+    <pageNo>1</pageNo>
+    <totalCount>${totalCount}</totalCount>
+  </body>
+</response>`;
+}
+
+const KEY_ERROR_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<OpenAPI_ServiceResponse>
+  <cmmMsgHeader>
+    <errMsg>SERVICE_KEY_IS_NOT_REGISTERED_ERROR</errMsg>
+    <returnAuthMsg>SERVICE_KEY_IS_NOT_REGISTERED_ERROR</returnAuthMsg>
+    <returnReasonCode>30</returnReasonCode>
+  </cmmMsgHeader>
+</OpenAPI_ServiceResponse>`;
+
+// ── 가짜 D1 (trade_cache만) ─────────────────────────────────────────────────
+
+class FakeTradeCacheD1 {
+  constructor({ missingTable = false } = {}) {
+    this.rows = new Map(); // cache_key -> {payload_json, fetched_at}
+    this.missingTable = missingTable;
+  }
+  prepare(sql) {
+    if (this.missingTable) throw new Error("no such table: trade_cache");
+    const normalized = sql.replace(/\s+/g, " ").trim().toLowerCase();
+    const db = this;
+    let args = [];
+    const stmt = {
+      bind(...values) {
+        args = values;
+        return stmt;
+      },
+      async first() {
+        if (normalized.startsWith("select payload_json, fetched_at from trade_cache")) {
+          const row = db.rows.get(args[0]);
+          return row ? { ...row } : null;
+        }
+        throw new Error(`FakeTradeCacheD1: 모르는 쿼리: ${normalized}`);
+      },
+      async run() {
+        if (normalized.startsWith("insert into trade_cache")) {
+          const [cacheKey, payloadJson, fetchedAt] = args;
+          db.rows.set(cacheKey, { payload_json: payloadJson, fetched_at: fetchedAt });
+          return { success: true };
+        }
+        throw new Error(`FakeTradeCacheD1: 모르는 쿼리: ${normalized}`);
+      },
+    };
+    return stmt;
+  }
+}
+
+const BASE = "https://home-guide.example.test";
+const TEST_KEY = "test-service-key-not-real";
+
+function tradesReq(body, headers = {}) {
+  return new Request(`${BASE}/api/trades`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...headers },
+    body: JSON.stringify(body),
+  });
+}
+
+/** global fetch를 스텁으로 바꾸고, 끝나면 되돌린다. */
+async function withFetchStub(stub, fn) {
+  const original = globalThis.fetch;
+  globalThis.fetch = stub;
+  try {
+    return await fn();
+  } finally {
+    globalThis.fetch = original;
+  }
+}
+
+// ── XML 파싱 ────────────────────────────────────────────────────────────────
+
+test("XML 파싱: CDATA, 콤마 금액, 날짜 패딩, 해제 거래 제외", () => {
+  const xml = responseXml([
+    itemXml({}),
+    itemXml({ dealDay: 20, dealAmount: "61,500", cdealType: "O" }), // 해제
+    itemXml({ aptNm: "다른단지", dealMonth: 10, dealDay: 5 }),
+  ]);
+  const parsed = parseMolitTradesXml(xml);
+  assert.equal(parsed.resultCode, "00");
+  assert.equal(parsed.totalCount, 3);
+  assert.equal(parsed.trades.length, 2); // 해제 1건 제외
+  assert.deepEqual(parsed.trades[0], {
+    date: "2026-11-03",
+    floor: 7,
+    priceMan: 59000,
+    areaSqm: 75.23,
+    aptNm: "무학",
+    dong: "봉천동",
+    buildYear: 1998,
+  });
+});
+
+test("XML 파싱: 키 오류 헤더(returnReasonCode)를 읽는다", () => {
+  const parsed = parseMolitTradesXml(KEY_ERROR_XML);
+  assert.equal(parsed.errorCode, "30");
+  assert.equal(parsed.trades.length, 0);
+});
+
+// ── 단지명 정규화·매칭 ──────────────────────────────────────────────────────
+
+test("단지명 정규화: 공백·괄호·아파트 접미사 제거", () => {
+  assert.equal(normalizeAptName("코스코 수 아파트"), "코스코수");
+  assert.equal(normalizeAptName("남현동 센텀아파트(연립)"), "남현동센텀");
+  assert.equal(normalizeAptName("무학아파트"), "무학");
+});
+
+test("매칭: 정확매칭이 있으면 부분일치는 버린다", () => {
+  const trades = parseMolitTradesXml(
+    responseXml([
+      itemXml({ aptNm: "무학", dealDay: 3 }),
+      itemXml({ aptNm: "무학하이츠", dealDay: 10, dealAmount: "80,000" }),
+    ]),
+  ).trades;
+  const matched = matchTradesByName(trades, "무학아파트");
+  assert.equal(matched.length, 1);
+  assert.equal(matched[0].aptNm, "무학");
+});
+
+test("매칭: 정확매칭 없으면 부분일치, 날짜 내림차순·중복 제거·상한", () => {
+  const trades = parseMolitTradesXml(
+    responseXml([
+      itemXml({ aptNm: "센텀", dealMonth: 9, dealDay: 1, dealAmount: "67,000" }),
+      itemXml({ aptNm: "센텀", dealMonth: 11, dealDay: 2, dealAmount: "68,500" }),
+      itemXml({ aptNm: "센텀", dealMonth: 11, dealDay: 2, dealAmount: "68,500" }), // 중복
+      itemXml({ aptNm: "전혀다른단지", dealMonth: 11, dealDay: 9 }),
+    ]),
+  ).trades;
+  const matched = matchTradesByName(trades, "남현동 센텀아파트");
+  assert.equal(matched.length, 2);
+  assert.equal(matched[0].date, "2026-11-02");
+  assert.equal(matched[1].date, "2026-09-01");
+  assert.equal(matchTradesByName(trades, "남현동 센텀아파트", 1).length, 1);
+});
+
+// ── 구 코드·조회 월 ────────────────────────────────────────────────────────
+
+test("서울 25개 구 코드와 district/address 파싱", () => {
+  assert.equal(Object.keys(SEOUL_LAWD_CODES).length, 25);
+  assert.equal(SEOUL_LAWD_CODES["동작구"], "11590");
+  assert.equal(SEOUL_LAWD_CODES["관악구"], "11620");
+  assert.equal(resolveLawdCd("관악구")?.lawdCd, "11620");
+  assert.equal(resolveLawdCd("관악")?.lawdCd, "11620");
+  assert.equal(resolveLawdCd(undefined, "서울특별시 동작구 사당동 123")?.lawdCd, "11590");
+  assert.equal(resolveLawdCd("11620")?.district, "관악구");
+  assert.equal(resolveLawdCd(undefined, "동대문구 제기동")?.lawdCd, "11230");
+  assert.equal(resolveLawdCd("부산 해운대구", undefined), null);
+  assert.equal(resolveLawdCd(undefined, undefined), null);
+});
+
+test("최근 조회 월 목록 (한국 시간, 연도 경계)", () => {
+  assert.deepEqual(recentDealYmds(3, new Date("2026-12-14T00:00:00Z")), [
+    "202612",
+    "202611",
+    "202610",
+  ]);
+  assert.deepEqual(recentDealYmds(2, new Date("2026-01-05T00:00:00Z")), [
+    "202601",
+    "202512",
+  ]);
+});
+
+// ── 기준 거래·괴리 (src/trades.ts) ──────────────────────────────────────────
+
+const sampleTrades = [
+  { date: "2026-11-01", floor: 5, priceMan: 57000, areaSqm: 59.38, aptNm: "무학", dong: "봉천동", buildYear: 1998 },
+  { date: "2026-08-01", floor: 7, priceMan: 59000, areaSqm: 75.23, aptNm: "무학", dong: "봉천동", buildYear: 1998 },
+  { date: "2026-05-01", floor: 3, priceMan: 58000, areaSqm: 74.9, aptNm: "무학", dong: "봉천동", buildYear: 1998 },
+];
+
+test("기준 거래: 면적 ±3㎡ 내 최신, 없으면 전체 최신", () => {
+  // 75.23㎡ 후보 → 같은 타입 중 최신(2026-08-01), 전체 최신(59타입)이 아니다.
+  assert.equal(pickReferenceTrade(sampleTrades, 75.23)?.date, "2026-08-01");
+  // ±3㎡ 안에 아무것도 없으면 전체 최신.
+  assert.equal(pickReferenceTrade(sampleTrades, 120)?.date, "2026-11-01");
+  // 면적 미입력 → 전체 최신.
+  assert.equal(pickReferenceTrade(sampleTrades, 0)?.date, "2026-11-01");
+  assert.equal(pickReferenceTrade([], 75), null);
+});
+
+test("괴리 계산과 부호 표기 (+- 겹침 없음)", () => {
+  assert.equal(tradeGapPct(67000, 59000), 13.6);
+  assert.equal(tradeGapPct(56000, 59000), -5.1);
+  assert.equal(tradeGapPct(59000, 59000), 0);
+  assert.equal(tradeGapPct(0, 59000), null);
+  assert.equal(tradeGapPct(67000, 0), null);
+  assert.equal(formatGapPct(13.6), "+13.6%");
+  assert.equal(formatGapPct(-5.1), "-5.1%");
+  assert.equal(formatGapPct(0), "0.0%");
+  assert.equal(formatGapPct(-0.04), "0.0%");
+});
+
+// ── 핸들러 ──────────────────────────────────────────────────────────────────
+
+test("키 없으면 503 TRADE_KEY_NOT_SET + 수동 입력 안내 (게스트 허용)", async () => {
+  const res = await handleApiRequest(
+    tradesReq({ name: "무학아파트", address: "관악구 봉천동" }),
+    {},
+  );
+  assert.equal(res.status, 503);
+  const body = await res.json();
+  assert.equal(body.error.code, "TRADE_KEY_NOT_SET");
+  assert.match(body.error.message, /직접 입력/);
+});
+
+test("입력 검증: 단지명, 구, 개월 수", async () => {
+  const env = { MOLIT_SERVICE_KEY: TEST_KEY };
+  for (const body of [
+    { address: "관악구" },
+    { name: "무" },
+    { name: "무학아파트" }, // 구 정보 없음
+    { name: "무학아파트", district: "해운대구" },
+    { name: "무학아파트", district: "관악구", months: 25 },
+    { name: "무학아파트", district: "관악구", months: 0 },
+  ]) {
+    const res = await handleApiRequest(tradesReq(body), env);
+    assert.equal(res.status, 400, JSON.stringify(body));
+  }
+  // 교차 출처는 라우터가 차단한다.
+  const cross = await handleApiRequest(
+    tradesReq(
+      { name: "무학아파트", district: "관악구" },
+      { Origin: "https://evil.example.com" },
+    ),
+    env,
+  );
+  assert.equal(cross.status, 403);
+});
+
+test("조회 성공: 월별 호출, 정렬, 응답에 키 없음", async () => {
+  const urls = [];
+  const stub = async (url) => {
+    urls.push(new URL(String(url)));
+    const ymd = new URL(String(url)).searchParams.get("DEAL_YMD");
+    const items =
+      ymd === recentDealYmds(2)[0]
+        ? [itemXml({ dealDay: 3 }), itemXml({ dealDay: 20, cdealType: "O" })]
+        : [itemXml({ dealMonth: 10, dealDay: 5, dealAmount: "58,000" })];
+    return new Response(responseXml(items), {
+      status: 200,
+      headers: { "Content-Type": "application/xml" },
+    });
+  };
+  await withFetchStub(stub, async () => {
+    const res = await handleApiRequest(
+      tradesReq({ name: "무학아파트", address: "관악구 봉천동", months: 2 }),
+      { MOLIT_SERVICE_KEY: TEST_KEY },
+    );
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.ok, true);
+    assert.equal(body.lawdCd, "11620");
+    assert.equal(body.months, 2);
+    assert.match(body.source, /국토교통부/);
+    assert.ok(body.fetchedAt);
+    assert.equal(body.trades.length, 2); // 해제 제외
+    assert.ok(body.trades[0].date >= body.trades[1].date);
+    assert.ok(!JSON.stringify(body).includes(TEST_KEY), "응답에 키가 있으면 안 된다");
+  });
+  assert.equal(urls.length, 2);
+  for (const url of urls) {
+    assert.equal(url.searchParams.get("LAWD_CD"), "11620");
+    assert.equal(url.searchParams.get("numOfRows"), "1000");
+    assert.equal(url.searchParams.get("pageNo"), "1");
+    assert.equal(url.searchParams.get("serviceKey"), TEST_KEY);
+  }
+});
+
+test("업스트림 키 오류는 502로 일반화되고 키가 새지 않는다", async () => {
+  await withFetchStub(
+    async () => new Response(KEY_ERROR_XML, { status: 200 }),
+    async () => {
+      const res = await handleApiRequest(
+        tradesReq({ name: "무학아파트", district: "관악구", months: 1 }),
+        { MOLIT_SERVICE_KEY: TEST_KEY },
+      );
+      assert.equal(res.status, 502);
+      const text = await res.text();
+      assert.equal(JSON.parse(text).error.code, "TRADE_UPSTREAM_ERROR");
+      assert.ok(!text.includes(TEST_KEY));
+      assert.ok(!text.includes("SERVICE_KEY_IS_NOT_REGISTERED"));
+    },
+  );
+});
+
+test("D1 캐시: 히트하면 업스트림을 다시 부르지 않고, 만료되면 다시 부른다", async () => {
+  const db = new FakeTradeCacheD1();
+  const env = { DB: db, MOLIT_SERVICE_KEY: TEST_KEY };
+  let calls = 0;
+  await withFetchStub(
+    async () => {
+      calls += 1;
+      return new Response(responseXml([itemXml({})]), { status: 200 });
+    },
+    async () => {
+      const first = await handleApiRequest(
+        tradesReq({ name: "무학아파트", district: "관악구", months: 1 }),
+        env,
+      );
+      assert.equal(first.status, 200);
+      assert.equal(calls, 1);
+      assert.equal(db.rows.size, 1);
+
+      const second = await handleApiRequest(
+        tradesReq({ name: "무학 아파트", district: "관악구", months: 1 }),
+        env,
+      );
+      assert.equal(second.status, 200);
+      assert.equal(calls, 1, "캐시 히트인데 업스트림을 다시 불렀다");
+      assert.deepEqual(await second.json(), await first.clone().json());
+
+      // 24시간 지난 캐시는 버리고 다시 조회한다.
+      for (const row of db.rows.values()) {
+        row.fetched_at = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
+      }
+      const third = await handleApiRequest(
+        tradesReq({ name: "무학아파트", district: "관악구", months: 1 }),
+        env,
+      );
+      assert.equal(third.status, 200);
+      assert.equal(calls, 2);
+    },
+  );
+});
+
+test("캐시 테이블이 없어도(마이그레이션 미적용) 조회는 동작한다", async () => {
+  const env = {
+    DB: new FakeTradeCacheD1({ missingTable: true }),
+    MOLIT_SERVICE_KEY: TEST_KEY,
+  };
+  await withFetchStub(
+    async () => new Response(responseXml([itemXml({})]), { status: 200 }),
+    async () => {
+      const res = await handleApiRequest(
+        tradesReq({ name: "무학아파트", district: "관악구", months: 1 }),
+        env,
+      );
+      assert.equal(res.status, 200);
+      assert.equal((await res.json()).trades.length, 1);
+    },
+  );
+});
+
+// ── 클라이언트 헬퍼 ─────────────────────────────────────────────────────────
+
+test("fetchTrades: 성공 매핑과 503 오류 코드 전달", async () => {
+  const okFetch = async () =>
+    new Response(
+      JSON.stringify({
+        ok: true,
+        trades: sampleTrades,
+        source: "국토교통부",
+        fetchedAt: "2026-12-14T00:00:00.000Z",
+        lawdCd: "11620",
+        months: 12,
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  const result = await fetchTrades({ name: "무학아파트", district: "관악구" }, okFetch);
+  assert.equal(result.trades.length, 3);
+  assert.equal(result.lawdCd, "11620");
+
+  const noKeyFetch = async () =>
+    new Response(
+      JSON.stringify({
+        ok: false,
+        error: { code: "TRADE_KEY_NOT_SET", message: "키가 아직 등록되지 않았어요." },
+      }),
+      { status: 503, headers: { "Content-Type": "application/json" } },
+    );
+  await assert.rejects(
+    fetchTrades({ name: "무학아파트", district: "관악구" }, noKeyFetch),
+    (err) => err instanceof TradesError && err.code === "TRADE_KEY_NOT_SET",
+  );
+});

@@ -1,6 +1,10 @@
 // 후보 시드 데이터. /api/state 응답이 있으면 그쪽으로 교체되고,
 // 실패하면 이 시드로 폴백한다. 금액 단위는 만원.
 
+import type { Trade } from "./trades";
+
+export type { Trade } from "./trades";
+
 export interface Candidate {
   id: string;
   name: string;
@@ -41,6 +45,10 @@ export interface Candidate {
   hill?: boolean | null;
   signals?: string[];
   addedAt?: string;
+  /** 자동 조회한 실거래 목록 (국토교통부 신고자료). 없으면 미조회. */
+  trades?: Trade[];
+  /** 실거래 자동 조회 시각 ISO 8601. */
+  tradesFetchedAt?: string;
 }
 
 export const SEED_CANDIDATES: Candidate[] = [

@@ -16,6 +16,9 @@
  *   없는 계정도 더미 해시 검증을 수행해 타이밍 차이를 줄인다.
  * - 상태 변경 요청(POST/PUT)은 Origin/Sec-Fetch-Site 교차 출처 검사를 한다.
  * - D1 바인딩이 없으면 저장된 척하지 않고 503을 반환한다.
+ * - 실거래 조회(POST /api/trades)는 게스트 허용. 공공데이터포털 인증키는
+ *   secret(MOLIT_SERVICE_KEY)으로만 받고, 응답·오류 어디에도 노출하지 않는다.
+ *   키가 없으면 503 TRADE_KEY_NOT_SET으로 수동 입력을 안내한다.
  */
 
 // ── D1 최소 인터페이스 (@cloudflare/workers-types 의존성 없이) ──────────────
@@ -32,6 +35,8 @@ export interface D1DatabaseLike {
 
 export interface Env {
   DB?: D1DatabaseLike;
+  /** 공공데이터포털 일반 인증키 (secret). 없으면 실거래 자동 조회만 503. */
+  MOLIT_SERVICE_KEY?: string;
 }
 
 // ── 상수 ────────────────────────────────────────────────────────────────────
@@ -489,6 +494,450 @@ async function handlePutState(request: Request, env: Env): Promise<Response> {
   return jsonResponse(200, { ok: true, updatedAt });
 }
 
+// ── 실거래 자동 조회 (국토교통부 아파트 매매 실거래가 상세 자료) ─────────────
+// 공공데이터포털 https://www.data.go.kr/data/15126468/openapi.do
+// 키는 무료·자동승인·일 10,000건. 결과는 D1 trade_cache에 24시간 캐시한다.
+// 캐시 테이블이 아직 없으면(마이그레이션 미적용) 조용히 캐시 없이 동작한다.
+
+const MOLIT_ENDPOINT =
+  "https://apis.data.go.kr/1613000/RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev";
+const MOLIT_SOURCE = "국토교통부 아파트 매매 실거래가 상세 자료 (공공데이터포털)";
+const TRADE_BODY_MAX_BYTES = 16 * 1024;
+const TRADE_DEFAULT_MONTHS = 12;
+const TRADE_MAX_MONTHS = 24;
+const TRADE_ROWS_PER_PAGE = 1000;
+const TRADE_MAX_PAGES_PER_MONTH = 5; // 한 달 5,000건까지만 따라간다.
+const TRADE_MAX_RESULTS = 30;
+const TRADE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const TRADE_FETCH_TIMEOUT_MS = 8_000;
+
+/** 서울 25개 구 → 시군구 코드(LAWD_CD, 법정동 코드 앞 5자리). */
+export const SEOUL_LAWD_CODES: Record<string, string> = {
+  종로구: "11110",
+  중구: "11140",
+  용산구: "11170",
+  성동구: "11200",
+  광진구: "11215",
+  동대문구: "11230",
+  중랑구: "11260",
+  성북구: "11290",
+  강북구: "11305",
+  도봉구: "11320",
+  노원구: "11350",
+  은평구: "11380",
+  서대문구: "11410",
+  마포구: "11440",
+  양천구: "11470",
+  강서구: "11500",
+  구로구: "11530",
+  금천구: "11545",
+  영등포구: "11560",
+  동작구: "11590",
+  관악구: "11620",
+  서초구: "11650",
+  강남구: "11680",
+  송파구: "11710",
+  강동구: "11740",
+};
+
+/**
+ * district("관악구"·"관악"·"11620")나 address("관악구 봉천동 …")에서
+ * 서울 구를 찾아 LAWD_CD를 돌려준다. 못 찾으면 null.
+ */
+export function resolveLawdCd(
+  district?: unknown,
+  address?: unknown,
+): { lawdCd: string; district: string } | null {
+  const byCode = new Map(
+    Object.entries(SEOUL_LAWD_CODES).map(([name, code]) => [code, name]),
+  );
+  // 긴 이름부터 봐야 "동대문구" 같은 주소에서 짧은 이름이 먼저 걸리지 않는다.
+  const namesLongFirst = Object.keys(SEOUL_LAWD_CODES).sort(
+    (a, b) => b.length - a.length,
+  );
+  for (const raw of [district, address]) {
+    if (typeof raw !== "string") continue;
+    const text = raw.trim();
+    if (!text) continue;
+    const codeMatch = text.match(/\b(11\d{3})\b/);
+    if (codeMatch && byCode.has(codeMatch[1] ?? "")) {
+      const code = codeMatch[1] as string;
+      return { lawdCd: code, district: byCode.get(code) as string };
+    }
+    for (const name of namesLongFirst) {
+      if (text.includes(name)) {
+        return { lawdCd: SEOUL_LAWD_CODES[name] as string, district: name };
+      }
+    }
+    // "관악"처럼 구를 뗀 형태 (district 칸에 단독으로 온 경우만).
+    const bare = `${text.replace(/\s+/g, "")}구`;
+    if (SEOUL_LAWD_CODES[bare]) {
+      return { lawdCd: SEOUL_LAWD_CODES[bare], district: bare };
+    }
+  }
+  return null;
+}
+
+/**
+ * 단지명 정규화: 괄호 안 표기·공백·구분자를 지우고 "아파트" 접미사를 뗀다.
+ * 예) "코스코 수 아파트" → "코스코수", "남현동 센텀아파트(연립)" → "남현동센텀"
+ */
+export function normalizeAptName(name: string): string {
+  let normalized = name
+    .replace(/\([^)]*\)/g, "")
+    .replace(/[\s·\-_.,/]/g, "")
+    .toLowerCase();
+  while (normalized.endsWith("아파트")) {
+    normalized = normalized.slice(0, -"아파트".length);
+  }
+  return normalized;
+}
+
+export interface MolitTrade {
+  date: string; // YYYY-MM-DD
+  floor: number | null;
+  priceMan: number; // 만원
+  areaSqm: number; // 전용면적 ㎡, 없으면 0
+  aptNm: string;
+  dong: string; // 법정동명
+  buildYear: number | null;
+}
+
+export interface MolitXmlResult {
+  trades: MolitTrade[];
+  totalCount: number | null;
+  /** header/resultCode. "00" 정상, "03" 자료 없음. 없으면 null. */
+  resultCode: string | null;
+  /** 키 오류 등 cmmMsgHeader/returnReasonCode. 없으면 null. */
+  errorCode: string | null;
+}
+
+function decodeXmlEntities(text: string): string {
+  return text
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex: string) =>
+      String.fromCodePoint(Number.parseInt(hex, 16)),
+    )
+    .replace(/&#(\d+);/g, (_, dec: string) =>
+      String.fromCodePoint(Number.parseInt(dec, 10)),
+    )
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&apos;", "'")
+    .replaceAll("&amp;", "&")
+    .trim();
+}
+
+function xmlField(itemXml: string, tag: string): string {
+  const match = itemXml.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`));
+  return match ? decodeXmlEntities(match[1] ?? "") : "";
+}
+
+function parseIntOrNull(text: string): number | null {
+  const value = Number.parseInt(text.replace(/[,\s]/g, ""), 10);
+  return Number.isFinite(value) ? value : null;
+}
+
+/**
+ * 실거래 XML 응답을 파싱한다 (정규식 기반, CDATA 처리).
+ * 해제 거래(cdealType=O)와 날짜·금액·단지명이 없는 행은 제외한다.
+ * 단지명 매칭은 하지 않는다 — matchTradesByName이 따로 맡는다.
+ */
+export function parseMolitTradesXml(xml: string): MolitXmlResult {
+  const resultCode = xmlField(xml, "resultCode") || null;
+  const errorCode = xmlField(xml, "returnReasonCode") || null;
+  const totalCount = parseIntOrNull(xmlField(xml, "totalCount"));
+  const trades: MolitTrade[] = [];
+  for (const itemMatch of xml.matchAll(/<item>([\s\S]*?)<\/item>/g)) {
+    const item = itemMatch[1] ?? "";
+    if (xmlField(item, "cdealType") === "O") continue; // 해제된 거래 제외
+    const year = parseIntOrNull(xmlField(item, "dealYear"));
+    const month = parseIntOrNull(xmlField(item, "dealMonth"));
+    const day = parseIntOrNull(xmlField(item, "dealDay"));
+    const priceMan = parseIntOrNull(xmlField(item, "dealAmount")); // 만원, 콤마 포함
+    const aptNm = xmlField(item, "aptNm");
+    if (!year || !month || !day || !priceMan || priceMan <= 0 || !aptNm) continue;
+    if (month < 1 || month > 12 || day < 1 || day > 31) continue;
+    const area = Number.parseFloat(xmlField(item, "excluUseAr"));
+    trades.push({
+      date: `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
+      floor: parseIntOrNull(xmlField(item, "floor")),
+      priceMan,
+      areaSqm: Number.isFinite(area) && area > 0 ? area : 0,
+      aptNm,
+      dong: xmlField(item, "umdNm"),
+      buildYear: parseIntOrNull(xmlField(item, "buildYear")),
+    });
+  }
+  return { trades, totalCount, resultCode, errorCode };
+}
+
+/**
+ * 단지명으로 거래를 고른다. 정규화 후 정확히 같은 단지가 있으면 그 거래만,
+ * 없으면 부분일치(양방향 포함) 거래를 쓴다. 중복 제거 후 날짜 내림차순 최대 limit건.
+ */
+export function matchTradesByName(
+  trades: MolitTrade[],
+  queryName: string,
+  limit: number = TRADE_MAX_RESULTS,
+): MolitTrade[] {
+  const query = normalizeAptName(queryName);
+  if (!query) return [];
+  const exact = trades.filter((t) => normalizeAptName(t.aptNm) === query);
+  const matched =
+    exact.length > 0
+      ? exact
+      : trades.filter((t) => {
+          const apt = normalizeAptName(t.aptNm);
+          return apt.length >= 2 && (apt.includes(query) || query.includes(apt));
+        });
+  const seen = new Set<string>();
+  const deduped = matched.filter((t) => {
+    const key = [t.date, t.floor ?? "", t.priceMan, t.areaSqm, t.aptNm, t.dong].join("|");
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return deduped
+    .sort((a, b) => b.date.localeCompare(a.date) || b.priceMan - a.priceMan)
+    .slice(0, limit);
+}
+
+/** 최근 months개월의 DEAL_YMD(YYYYMM) 목록, 이번 달부터 거꾸로. 한국 시간 기준. */
+export function recentDealYmds(months: number, now: Date = new Date()): string[] {
+  const kst = new Date(now.getTime() + 9 * 60 * 60 * 1000);
+  const result: string[] = [];
+  for (let i = 0; i < months; i += 1) {
+    const d = new Date(Date.UTC(kst.getUTCFullYear(), kst.getUTCMonth() - i, 1));
+    result.push(
+      `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, "0")}`,
+    );
+  }
+  return result;
+}
+
+/**
+ * 공공데이터포털 인증키는 Encoding/Decoding 두 형태로 발급된다.
+ * Encoding 형태(%2B 등)를 그대로 쿼리에 넣으면 이중 인코딩되므로 한 번 푼다.
+ */
+function normalizeServiceKey(key: string): string {
+  const trimmed = key.trim();
+  if (!/%[0-9A-Fa-f]{2}/.test(trimmed)) return trimmed;
+  try {
+    return decodeURIComponent(trimmed);
+  } catch {
+    return trimmed;
+  }
+}
+
+class TradeUpstreamError extends Error {}
+
+async function fetchMolitPage(
+  serviceKey: string,
+  lawdCd: string,
+  dealYmd: string,
+  pageNo: number,
+): Promise<MolitXmlResult> {
+  const url = new URL(MOLIT_ENDPOINT);
+  url.searchParams.set("serviceKey", serviceKey);
+  url.searchParams.set("LAWD_CD", lawdCd);
+  url.searchParams.set("DEAL_YMD", dealYmd);
+  url.searchParams.set("pageNo", String(pageNo));
+  url.searchParams.set("numOfRows", String(TRADE_ROWS_PER_PAGE));
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TRADE_FETCH_TIMEOUT_MS);
+  let xml: string;
+  try {
+    const res = await fetch(url, {
+      headers: { Accept: "application/xml" },
+      signal: controller.signal,
+    });
+    if (!res.ok) throw new TradeUpstreamError(`upstream HTTP ${res.status}`);
+    xml = await res.text();
+  } catch (err) {
+    // 오류 메시지에 URL(인증키 포함)을 절대 싣지 않는다.
+    if (err instanceof TradeUpstreamError) throw err;
+    throw new TradeUpstreamError("upstream fetch failed");
+  } finally {
+    clearTimeout(timer);
+  }
+
+  const parsed = parseMolitTradesXml(xml);
+  if (parsed.errorCode && parsed.errorCode !== "00") {
+    throw new TradeUpstreamError(`upstream error ${parsed.errorCode}`);
+  }
+  if (parsed.resultCode === "03") {
+    return { trades: [], totalCount: 0, resultCode: "03", errorCode: null }; // 자료 없음
+  }
+  if (parsed.resultCode !== "00") {
+    throw new TradeUpstreamError("upstream resultCode not ok");
+  }
+  return parsed;
+}
+
+async function fetchMolitMonth(
+  serviceKey: string,
+  lawdCd: string,
+  dealYmd: string,
+): Promise<MolitTrade[]> {
+  const first = await fetchMolitPage(serviceKey, lawdCd, dealYmd, 1);
+  const total = first.totalCount ?? first.trades.length;
+  const pageCount = Math.min(
+    Math.ceil(total / TRADE_ROWS_PER_PAGE),
+    TRADE_MAX_PAGES_PER_MONTH,
+  );
+  if (pageCount <= 1) return first.trades;
+  const rest = await Promise.all(
+    Array.from({ length: pageCount - 1 }, (_, i) =>
+      fetchMolitPage(serviceKey, lawdCd, dealYmd, i + 2),
+    ),
+  );
+  return [...first.trades, ...rest.flatMap((page) => page.trades)];
+}
+
+interface TradesPayload {
+  ok: true;
+  trades: MolitTrade[];
+  source: string;
+  fetchedAt: string;
+  lawdCd: string;
+  months: number;
+}
+
+function isTradesPayload(value: unknown): value is TradesPayload {
+  if (!isPlainObject(value)) return false;
+  return (
+    value.ok === true &&
+    Array.isArray(value.trades) &&
+    typeof value.fetchedAt === "string" &&
+    typeof value.lawdCd === "string" &&
+    typeof value.months === "number"
+  );
+}
+
+/** 캐시 조회. 테이블이 없거나(마이그레이션 미적용) 깨졌으면 조용히 null. */
+async function readTradeCache(
+  env: Env,
+  cacheKey: string,
+): Promise<TradesPayload | null> {
+  if (!env.DB) return null;
+  try {
+    const row = await env.DB
+      .prepare("SELECT payload_json, fetched_at FROM trade_cache WHERE cache_key = ?")
+      .bind(cacheKey)
+      .first<{ payload_json: string; fetched_at: string }>();
+    if (!row) return null;
+    const fetchedAtMs = Date.parse(row.fetched_at);
+    if (!Number.isFinite(fetchedAtMs)) return null;
+    if (Date.now() - fetchedAtMs > TRADE_CACHE_TTL_MS) return null; // 24시간 지남
+    const payload: unknown = JSON.parse(row.payload_json);
+    return isTradesPayload(payload) ? payload : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 캐시 저장. 실패해도 응답에는 영향이 없다. */
+async function writeTradeCache(
+  env: Env,
+  cacheKey: string,
+  payload: TradesPayload,
+): Promise<void> {
+  if (!env.DB) return;
+  try {
+    await env.DB
+      .prepare(
+        "INSERT INTO trade_cache (cache_key, payload_json, fetched_at) VALUES (?, ?, ?) " +
+          "ON CONFLICT(cache_key) DO UPDATE SET payload_json = excluded.payload_json, " +
+          "fetched_at = excluded.fetched_at",
+      )
+      .bind(cacheKey, JSON.stringify(payload), payload.fetchedAt)
+      .run();
+  } catch {
+    // 테이블 없음 등 — 캐시 없이 동작하면 된다.
+  }
+}
+
+async function handleTrades(request: Request, env: Env): Promise<Response> {
+  const body = await readJsonObjectBody(request, TRADE_BODY_MAX_BYTES);
+  if (!body.ok) return body.response;
+
+  const name = typeof body.value.name === "string" ? body.value.name.trim() : "";
+  if (name.length < 2 || name.length > 80 || !normalizeAptName(name)) {
+    return errorResponse(400, "VALIDATION_ERROR", "단지명을 입력해 주세요. 예: 무학아파트");
+  }
+  const monthsRaw = body.value.months;
+  const months =
+    monthsRaw === undefined
+      ? TRADE_DEFAULT_MONTHS
+      : typeof monthsRaw === "string"
+        ? Number.parseInt(monthsRaw, 10)
+        : monthsRaw;
+  if (
+    typeof months !== "number" ||
+    !Number.isInteger(months) ||
+    months < 1 ||
+    months > TRADE_MAX_MONTHS
+  ) {
+    return errorResponse(
+      400,
+      "VALIDATION_ERROR",
+      `조회 기간은 1~${TRADE_MAX_MONTHS}개월 사이여야 합니다.`,
+    );
+  }
+  const resolved = resolveLawdCd(body.value.district, body.value.address);
+  if (!resolved) {
+    return errorResponse(
+      400,
+      "DISTRICT_NOT_FOUND",
+      "서울 25개 구 중 하나를 주소나 구 이름으로 알려주세요. 예: 관악구 봉천동",
+    );
+  }
+
+  const cacheKey = `${resolved.lawdCd}:${normalizeAptName(name)}:${months}`;
+  const cached = await readTradeCache(env, cacheKey);
+  if (cached) return jsonResponse(200, cached);
+
+  const serviceKey = env.MOLIT_SERVICE_KEY?.trim();
+  if (!serviceKey) {
+    return errorResponse(
+      503,
+      "TRADE_KEY_NOT_SET",
+      "실거래 자동 조회 키가 아직 등록되지 않았어요. 아래 칸에 실거래를 직접 입력해 주세요.",
+    );
+  }
+
+  let allTrades: MolitTrade[];
+  try {
+    const perMonth = await Promise.all(
+      recentDealYmds(months).map((dealYmd) =>
+        fetchMolitMonth(normalizeServiceKey(serviceKey), resolved.lawdCd, dealYmd),
+      ),
+    );
+    allTrades = perMonth.flat();
+  } catch {
+    // 업스트림·키 오류는 일반화한다. 키와 원본 오류는 노출하지 않는다.
+    return errorResponse(
+      502,
+      "TRADE_UPSTREAM_ERROR",
+      "실거래 자료를 불러오지 못했어요. 잠시 후 다시 시도하거나, 실거래를 직접 입력해 주세요.",
+    );
+  }
+
+  const payload: TradesPayload = {
+    ok: true,
+    trades: matchTradesByName(allTrades, name),
+    source: MOLIT_SOURCE,
+    fetchedAt: new Date().toISOString(),
+    lawdCd: resolved.lawdCd,
+    months,
+  };
+  await writeTradeCache(env, cacheKey, payload);
+  return jsonResponse(200, payload);
+}
+
 // ── 라우터 ──────────────────────────────────────────────────────────────────
 
 type Handler = (request: Request, env: Env) => Promise<Response>;
@@ -500,6 +949,8 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   "/api/auth/logout": { POST: handleLogout },
   "/api/auth/me": { GET: handleMe },
   "/api/state": { GET: handleGetState, PUT: handlePutState },
+  // 게스트 허용 (인증 없음). 교차 출처 차단은 라우터 공통 검사가 맡는다.
+  "/api/trades": { POST: handleTrades },
 };
 
 export async function handleApiRequest(request: Request, env: Env): Promise<Response> {

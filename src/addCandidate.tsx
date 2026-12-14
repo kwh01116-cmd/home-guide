@@ -19,6 +19,8 @@ import {
   type SearchPrefs,
 } from "./find";
 import { analyzeDraft } from "./candidateAnalysis";
+import { TradeLookup } from "./tradeLookup";
+import type { Trade, TradesResult } from "./trades";
 
 type Mode = "link" | "text" | "manual";
 
@@ -73,6 +75,12 @@ export function FindPanel({ chips, conditions, existing, onAdd }: FindPanelProps
   const [geoName, setGeoName] = useState("");
   const [dupAck, setDupAck] = useState(false);
   const [parsedInfo, setParsedInfo] = useState<ParsedListing | null>(null);
+  // 자동 조회 결과. 단지명·주소가 바뀌면 다른 단지 결과일 수 있어 비운다.
+  const [lookup, setLookup] = useState<{
+    trades: Trade[];
+    fetchedAt: string;
+    reference: Trade | null;
+  } | null>(null);
 
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) =>
     setDraft((d) => ({ ...d, [key]: value }));
@@ -99,6 +107,20 @@ export function FindPanel({ chips, conditions, existing, onAdd }: FindPanelProps
     }));
     if (p.priceMan) setPriceText(String(p.priceMan));
     setDupAck(false);
+    setLookup(null);
+  };
+
+  const onTradeResult = (result: TradesResult, reference: Trade | null) => {
+    setLookup({ trades: result.trades, fetchedAt: result.fetchedAt, reference });
+    if (reference) {
+      // 기준 거래(면적 ±3㎡ 내 최신)로 수동 입력 칸을 자동 채운다. 이후 수정 가능.
+      setDraft((d) => ({
+        ...d,
+        lastTradeMan: reference.priceMan,
+        lastTradeDate: reference.date,
+      }));
+      setTradeText(String(reference.priceMan));
+    }
   };
 
   const analysis = useMemo(
@@ -185,7 +207,7 @@ export function FindPanel({ chips, conditions, existing, onAdd }: FindPanelProps
       gapNote: analysis.gapPct === null ? "실거래 미입력" : undefined,
       lastTradeMan: draft.lastTradeMan,
       lastTradeDate: draft.lastTradeMan > 0 ? draft.lastTradeDate || "직접 입력" : "미확인",
-      builtYear: 0,
+      builtYear: lookup?.reference?.buildYear ?? 0,
       orientation: draft.orientation,
       floor: draft.floor,
       strength: passDetails[0] ?? "직접 추가한 후보",
@@ -194,7 +216,7 @@ export function FindPanel({ chips, conditions, existing, onAdd }: FindPanelProps
         verdict: analysis.conclusion,
         priceBasis:
           analysis.gapPct !== null
-            ? `호가 ${formatMan(draft.priceMan)} vs 입력 실거래 ${formatMan(draft.lastTradeMan)}, ${analysis.gapPct >= 0 ? "+" : ""}${analysis.gapPct}%${analysis.pricePerPyeongMan ? ` · 평당 ${formatMan(analysis.pricePerPyeongMan)}` : ""}`
+            ? `호가 ${formatMan(draft.priceMan)} vs ${lookup ? "자동 조회" : "입력"} 실거래 ${formatMan(draft.lastTradeMan)}, ${analysis.gapPct >= 0 ? "+" : ""}${analysis.gapPct}%${analysis.pricePerPyeongMan ? ` · 평당 ${formatMan(analysis.pricePerPyeongMan)}` : ""}`
             : `실거래 미입력${analysis.pricePerPyeongMan ? ` · 평당 ${formatMan(analysis.pricePerPyeongMan)}` : ""} — 국토부 실거래가에서 확인 후 입력`,
         neighborhood: [draft.address, draft.stationName && `${draft.stationName} 도보 ${draft.walkMin}분`, draft.hill === true ? "언덕" : draft.hill === false ? "평지" : "경사 미확인"]
           .filter(Boolean).join(" · "),
@@ -214,6 +236,9 @@ export function FindPanel({ chips, conditions, existing, onAdd }: FindPanelProps
       hill: draft.hill,
       signals: analysis.signals,
       addedAt: new Date().toISOString().slice(0, 10),
+      trades: lookup && lookup.trades.length > 0 ? lookup.trades : undefined,
+      tradesFetchedAt:
+        lookup && lookup.trades.length > 0 ? lookup.fetchedAt : undefined,
     });
   };
 
@@ -360,7 +385,7 @@ export function FindPanel({ chips, conditions, existing, onAdd }: FindPanelProps
       )}
 
       <div className="find-grid">
-        {textField("단지명 *", draft.name, (s) => set("name", s), "예: 무학아파트")}
+        {textField("단지명 *", draft.name, (s) => { set("name", s); setLookup(null); }, "예: 무학아파트")}
         <label className="find-field">
           <span>가격 *</span>
           <span className="field-input">
@@ -379,7 +404,7 @@ export function FindPanel({ chips, conditions, existing, onAdd }: FindPanelProps
         {textField("층", draft.floor, (s) => set("floor", s), "예: 5층/15층")}
         {textField("역 이름", draft.stationName, (s) => set("stationName", s), "예: 사당역")}
         {numField("역 도보", draft.walkMin, (n) => set("walkMin", n), "분")}
-        {textField("주소", draft.address, (s) => set("address", s), "예: 관악구 봉천동 123-4")}
+        {textField("주소", draft.address, (s) => { set("address", s); setLookup(null); }, "예: 관악구 봉천동 123-4")}
         {numField("관리비", draft.maintenanceFeeMan, (n) => set("maintenanceFeeMan", n), "만원/월", "0.1")}
       </div>
       <div className="chip-row" aria-label="향">
@@ -416,6 +441,21 @@ export function FindPanel({ chips, conditions, existing, onAdd }: FindPanelProps
         </label>
         {textField("실거래 날짜", draft.lastTradeDate, (s) => set("lastTradeDate", s), "예: 2026-05-22")}
       </div>
+      <TradeLookup
+        key={`${draft.name}|${draft.address}`}
+        name={draft.name}
+        address={draft.address || undefined}
+        district={draft.address ? undefined : prefs.districts[0]}
+        priceMan={draft.priceMan}
+        areaSqm={draft.areaSqm}
+        onResult={onTradeResult}
+      />
+      {lookup && lookup.trades.length > 0 && (
+        <p className="section-note" role="status">
+          기준 거래로 최근 실거래 칸을 채웠어요. 후보로 추가하면 조회 결과{" "}
+          {lookup.trades.length}건이 함께 저장돼요.
+        </p>
+      )}
       {textField("메모", draft.memo, (s) => set("memo", s), "수리 상태, 입주 일정 등")}
 
       <div className="find-links">

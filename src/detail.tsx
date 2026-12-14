@@ -13,8 +13,10 @@ import {
   formatMan,
   type Conditions,
 } from "./calc";
+import { TradeLookup } from "./tradeLookup";
+import { formatGapPct, type TradesResult } from "./trades";
 
-interface Trade {
+interface DetailTrade {
   date: string;
   floor: string;
   priceMan: number;
@@ -25,7 +27,7 @@ interface Trade {
 }
 
 interface DetailExtra {
-  trades: Trade[];
+  trades: DetailTrade[];
   priceNotes: string[];
   neighborhood: string[];
   risks: string[];
@@ -287,15 +289,21 @@ export interface CandidateDetailProps {
   onClose: () => void;
   /** 생략하면 예시 프로필(DEFAULT_CONDITIONS)로 계산한다. */
   conditions?: Conditions;
+  /**
+   * 자동 조회 결과 저장 콜백. 직접 추가한 후보만 받는다.
+   * 없으면(시드 후보) 조회 결과는 이 화면에서만 보이는 임시 상태다.
+   */
+  onTradesUpdate?: (result: TradesResult) => void;
 }
 
-export function CandidateDetail({ candidate: c, onClose, conditions }: CandidateDetailProps) {
+export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpdate }: CandidateDetailProps) {
   const [copied, setCopied] = useState<"idle" | "done" | "fail">("idle");
   const cond = conditions ?? DEFAULT_CONDITIONS;
   const isExample = conditions === undefined;
   const ev = evaluateCandidate(c.priceMan, cond);
   const extra: DetailExtra = EXTRA[c.id] ?? {
-    trades: c.lastTradeMan > 0 ? [
+    // 자동 조회 결과가 저장돼 있으면 아래 조회 표가 본표라 중복 행을 만들지 않는다.
+    trades: c.trades && c.trades.length > 0 ? [] : c.lastTradeMan > 0 ? [
       {
         date: c.lastTradeDate,
         floor: "-",
@@ -383,6 +391,13 @@ export function CandidateDetail({ candidate: c, onClose, conditions }: Candidate
       {/* 2. 가격 근거 */}
       <Fold title="가격 근거" summary={c.lastTradeMan > 0 ? `괴리 ${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "실거래 미입력"}>
         <p style={bodyStyle}>{c.detail.priceBasis}</p>
+        {extra.trades.length === 0 && !(c.trades && c.trades.length > 0) && (
+          <p style={mutedStyle}>
+            아직 실거래가 없어요. 아래 자동 조회로 국토교통부 신고자료를
+            확인하거나, 후보를 다시 추가할 때 직접 입력해 주세요.
+          </p>
+        )}
+        {extra.trades.length > 0 && (
         <div style={{ overflowX: "auto" }}>
           <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 420 }}>
             <thead>
@@ -396,9 +411,9 @@ export function CandidateDetail({ candidate: c, onClose, conditions }: Candidate
             </thead>
             <tbody>
               {extra.trades.map((t) => {
-                const gap = t.sameType
-                  ? `${(((c.priceMan - t.priceMan) / t.priceMan) * 100).toFixed(1)}%`
-                  : "타입 다름";
+                const gapPct = t.sameType
+                  ? ((c.priceMan - t.priceMan) / t.priceMan) * 100
+                  : null;
                 return (
                   <tr key={`${t.date}-${t.floor}-${t.priceMan}`}>
                     <td style={tdStyle}>{t.date}</td>
@@ -415,11 +430,14 @@ export function CandidateDetail({ candidate: c, onClose, conditions }: Candidate
                     <td
                       style={{
                         ...tdStyle,
-                        color: t.sameType ? "var(--red)" : "var(--muted)",
-                        fontWeight: t.sameType ? 700 : 400,
+                        color:
+                          gapPct !== null && gapPct > 0
+                            ? "var(--red)"
+                            : "var(--muted)",
+                        fontWeight: gapPct !== null ? 700 : 400,
                       }}
                     >
-                      {t.sameType ? `+${gap}` : gap}
+                      {gapPct !== null ? formatGapPct(gapPct) : "타입 다름"}
                     </td>
                     <td style={{ ...tdStyle, whiteSpace: "normal", color: "var(--muted)", fontSize: 13 }}>
                       {t.note ?? ""}
@@ -430,6 +448,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions }: Candidate
             </tbody>
           </table>
         </div>
+        )}
         <ul style={{ ...listStyle, marginTop: 12 }}>
           {extra.priceNotes.map((n) => (
             <li key={n} style={liStyle}>
@@ -437,6 +456,20 @@ export function CandidateDetail({ candidate: c, onClose, conditions }: Candidate
             </li>
           ))}
         </ul>
+        <p className="stat-label" style={{ marginTop: 16 }}>
+          실거래 자동 조회로 다시 확인
+        </p>
+        <TradeLookup
+          key={c.id}
+          name={c.name}
+          address={c.address}
+          priceMan={c.priceMan}
+          areaSqm={c.areaSqm}
+          initialTrades={c.trades}
+          initialFetchedAt={c.tradesFetchedAt}
+          temporaryNote={!onTradesUpdate}
+          onResult={onTradesUpdate ? (result) => onTradesUpdate(result) : undefined}
+        />
       </Fold>
 
       {/* 3. 동네 */}

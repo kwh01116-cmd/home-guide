@@ -15,6 +15,11 @@ import { Fold } from "./ui";
 import { LoanDashboard } from "./loan";
 import { CandidateDetail } from "./detail";
 import {
+  pickReferenceTrade,
+  tradeGapPct,
+  type TradesResult,
+} from "./trades";
+import {
   CompareTable,
   JourneyChecklist,
   JudgmentReport,
@@ -152,6 +157,39 @@ export default function App() {
     setTab("candidates");
   };
 
+  // 직접 추가한 후보의 실거래 자동 조회 결과를 저장한다.
+  // 시드 후보는 저장 대상이 아니라 상세 화면의 임시 상태로만 보인다.
+  const updateCustomTrades = (candidate: Candidate, result: TradesResult) => {
+    if (result.trades.length === 0) return;
+    const reference = pickReferenceTrade(result.trades, candidate.areaSqm);
+    const gap = reference
+      ? tradeGapPct(candidate.priceMan, reference.priceMan)
+      : null;
+    setCustomCandidates((prev) =>
+      prev.map((c) =>
+        c.id !== candidate.id
+          ? c
+          : {
+              ...c,
+              trades: result.trades,
+              tradesFetchedAt: result.fetchedAt,
+              lastTradeMan: reference?.priceMan ?? c.lastTradeMan,
+              lastTradeDate: reference?.date ?? c.lastTradeDate,
+              gapPct: gap ?? c.gapPct,
+              gapNote: gap !== null ? undefined : c.gapNote,
+              builtYear: c.builtYear || reference?.buildYear || 0,
+              detail: {
+                ...c.detail,
+                priceBasis:
+                  reference && gap !== null
+                    ? `호가 ${formatMan(c.priceMan)} vs 자동 조회 실거래 ${formatMan(reference.priceMan)} (${reference.date}), ${gap >= 0 ? "+" : ""}${gap}%`
+                    : c.detail.priceBasis,
+              },
+            },
+      ),
+    );
+  };
+
   // 추가·선택한 후보 상세로 스크롤
   useEffect(() => {
     if (!expandedId || tab !== "candidates") return;
@@ -258,6 +296,11 @@ export default function App() {
                   }
                   conditions={conditions}
                   onMarkChange={() => setMarks(loadMarks())}
+                  onTradesUpdate={
+                    candidate.id.startsWith("custom-")
+                      ? (result) => updateCustomTrades(candidate, result)
+                      : undefined
+                  }
                   onDelete={
                     candidate.id.startsWith("custom-")
                       ? () => {
@@ -445,6 +488,7 @@ interface CardProps {
   onDelete?: () => void;
   conditions?: Conditions;
   onMarkChange?: () => void;
+  onTradesUpdate?: (result: TradesResult) => void;
 }
 
 function CandidateCard(p: CardProps) {
@@ -509,7 +553,12 @@ function CandidateCard(p: CardProps) {
       {p.expanded && (
         <>
           <SaveExcludeButtons candidateId={c.id} onChange={p.onMarkChange} />
-          <CandidateDetail candidate={c} conditions={p.conditions} onClose={p.onToggle} />
+          <CandidateDetail
+            candidate={c}
+            conditions={p.conditions}
+            onClose={p.onToggle}
+            onTradesUpdate={p.onTradesUpdate}
+          />
           <JourneyChecklist candidateId={c.id} candidateName={c.name} />
         </>
       )}
