@@ -218,7 +218,11 @@ export function DiscoverPanel({
                     </div>
                   </div>
                   <span className={ev.affordable ? "verdict ok" : "verdict"}>
-                    {ev.affordable ? "실거래가면 가능" : "현금 부족"}
+                    {ev.affordable
+                      ? "실거래가면 가능"
+                      : ev.verdict === "borderline"
+                        ? "경계 · 확인 필요"
+                        : "현금 부족"}
                   </span>
                 </div>
                 <div className="stat-3col">

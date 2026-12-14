@@ -10,8 +10,10 @@ import {
   findDuplicates,
   geocodeAddress,
   parseAddDraftSnapshot,
+  jeonseSearchPhrase,
   parseListing,
   parsePriceMan,
+  platformSearches,
   searchPhrase,
   validateDraft,
   type ParsedListing,
@@ -22,6 +24,7 @@ import { safeRemoveItem, safeSetItem } from "./storage";
 import { analyzeDraft, GAP_WARN_PCT } from "./candidateAnalysis";
 import { Fold } from "./ui";
 import { TradeLookup } from "./tradeLookup";
+import { RentLookup } from "./rentLookup";
 import type { Trade, TradeMatchInfo, TradesResult } from "./trades";
 
 type Mode = "link" | "text" | "manual";
@@ -43,6 +46,7 @@ interface Draft {
   lastTradeDate: string;
   maintenanceFeeMan: number;
   hill: boolean | null;
+  builtYear: number;
   lat: number;
   lng: number;
   signals: string[];
@@ -53,7 +57,7 @@ const EMPTY: Draft = {
   name: "", priceMan: 0, areaSqm: 0, rooms: 0, baths: 0, floor: "",
   orientation: "", stationName: "", walkMin: 0, address: "", memo: "",
   url: "", lastTradeMan: 0, lastTradeDate: "", maintenanceFeeMan: 0,
-  hill: null, lat: 0, lng: 0, signals: [], sourceLabel: "",
+  hill: null, builtYear: 0, lat: 0, lng: 0, signals: [], sourceLabel: "",
 };
 
 export interface FindPanelProps {
@@ -152,6 +156,7 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
       url: p.url || d.url,
       maintenanceFeeMan: p.maintenanceFeeMan || d.maintenanceFeeMan,
       hill: p.terrain === "언덕" ? true : p.terrain === "평지" ? false : d.hill,
+      builtYear: p.buildYear || d.builtYear,
       signals: p.signals,
       sourceLabel: p.sourceLabel || d.sourceLabel,
     }));
@@ -273,7 +278,7 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
       gapNote: analysis.gapPct === null ? "실거래 미입력" : undefined,
       lastTradeMan: draft.lastTradeMan,
       lastTradeDate: draft.lastTradeMan > 0 ? draft.lastTradeDate || "직접 입력" : "미확인",
-      builtYear: lookup?.reference?.buildYear ?? 0,
+      builtYear: lookup?.reference?.buildYear ?? draft.builtYear,
       orientation: draft.orientation,
       floor: draft.floor,
       strength: passDetails[0] ?? "직접 추가한 후보",
@@ -351,8 +356,10 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
         : analysis.gapPct !== null && analysis.gapPct >= GAP_WARN_PCT
           ? "실거래 괴리부터 확인하세요."
           : analysis.affordable
-            ? "조건 충족 · 지금 현금으로 가능해요."
-            : "조건 충족 · 부족액을 모으면 가능해요.";
+            ? "조건 충족 · 방공제·등기비용까지 반영해도 지금 현금으로 가능해요."
+            : analysis.affordabilityVerdict === "borderline"
+              ? "조건 충족 · 경계예요 — 방공제 면제·등기비용 확인이 필요해요."
+              : "조건 충족 · 부족액을 모으면 가능해요.";
 
   // 접힌 그룹 요약: 붙여넣기로 채워진 값을 열지 않고 확인할 수 있게 핵심만.
   const homeSummary =
@@ -385,39 +392,78 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
         <SearchPrefsEditor prefs={prefs} onChange={onPrefsChange} ceilingMan={ceilingMan} />
         <div className="chip-row">
           <button type="button" className="chip-btn" onClick={() => copy("검색 문구", phrase)}>
-            문구 복사
+            매매 문구 복사
           </button>
-          {(prefs.districts.length ? prefs.districts : ["서울 전역"]).map((d) => (
-            <a key={d} className="chip-btn link-btn" target="_blank" rel="noreferrer"
-              href={`https://m.land.naver.com/search/result/${encodeURIComponent(d === "서울 전역" ? "서울" : d)}`}>
-              네이버부동산 {d}
-            </a>
-          ))}
-          <a className="chip-btn link-btn" target="_blank" rel="noreferrer"
-            href="https://www.zigbang.com/home/apt/item-catalog">직방</a>
-          <a className="chip-btn link-btn" target="_blank" rel="noreferrer" href="https://hogangnono.com/">
-            호갱노노
-          </a>
+          <button
+            type="button"
+            className="chip-btn"
+            onClick={() => copy("전세 문구", jeonseSearchPhrase(prefs, 0))}
+          >
+            전세 문구 복사
+          </button>
         </div>
-        {copiedIn("검색 문구") && (
-          <p className="section-note" role="status">{copiedIn("검색 문구")}</p>
+        {platformSearches(prefs).map((ps) => (
+          <div key={`${ps.platform}-${ps.label}`} style={{ marginTop: 8 }}>
+            <div className="chip-row" style={{ margin: 0 }}>
+              <a className="chip-btn link-btn" target="_blank" rel="noreferrer" href={ps.href}>
+                {ps.label} 열기
+              </a>
+              <button
+                type="button"
+                className="chip-btn"
+                onClick={() => copy(`${ps.label} 문구`, ps.phrase)}
+              >
+                문구 복사
+              </button>
+              <span className="section-note">{ps.phrase}</span>
+            </div>
+            <p className="section-note" style={{ margin: "4px 0 0" }}>{ps.note}</p>
+          </div>
+        ))}
+        {(copiedIn("검색 문구") || copiedIn("전세 문구")) && (
+          <p className="section-note" role="status">
+            {copiedIn("검색 문구") || copiedIn("전세 문구")}
+          </p>
         )}
         <p className="section-note">
-          네이버는 지역만 전달돼요. 직방·호갱노노는 복사한 문구를 붙여넣으세요.
-          여기서 고친 조건은 목록·지도 필터에도 바로 적용돼요.
+          문구에는 지역·방·예산·역 도보·유형이 들어가요. 여기서 고친 조건은
+          목록·지도 필터에도 바로 적용돼요.
         </p>
       </Fold>
 
       {/* 2. 후보 추가: 필수(단지명·가격)만 열고 나머지는 그룹 접힘 */}
       <h3 className="find-title">후보 추가</h3>
       <ol className="section-note" style={{ margin: "0 0 10px", paddingLeft: 20, lineHeight: 1.7 }}>
-        <li>네이버부동산·직방 등에서 매물을 여세요.</li>
+        <li>위 링크로 네이버부동산·직방 등에서 매물을 여세요. 예산·방·도보 필터는 플랫폼에서 맞추세요.</li>
         <li>
-          단지명·매매가·전용면적·방/욕실·층·향·주소·역 도보가 보이는
-          제목과 정보 표를 복사하세요.
+          매물 화면에서 <strong>단지명(제목)부터 정보 표까지</strong> 복사하세요.
+          매매가·전용면적·방/욕실·층·향·주소·역 도보·관리비가 표에 있어요.
+          PC는 드래그, 모바일은 길게 눌러 선택하세요.
         </li>
-        <li>아래 텍스트 탭에 붙여넣으세요. 링크만 있으면 링크 탭에 넣고 가격은 직접 입력하세요.</li>
+        <li>
+          아래 텍스트 탭에 붙여넣으세요. 매물 링크도 함께 붙이면 출처가 남아요.
+          표 복사가 어려우면 제목·가격·전용·방/욕실·층·주소·역 도보만
+          한 줄로 적어 붙여넣어도 돼요.
+        </li>
+        <li>링크만 있으면 링크 탭에 넣고 단지명·가격은 직접 입력하세요. 링크 페이지는 열어 읽지 않아요.</li>
       </ol>
+      <div className="chip-row">
+        <button
+          type="button"
+          className="chip-btn"
+          onClick={() =>
+            copy(
+              "붙여넣기 예시",
+              "○○아파트 매매 6억5천 전용 84.97㎡ 방3 욕실2 남향 7층/15층 ○○구 ○○동 ○○역 도보 8분 관리비 월 18만원",
+            )
+          }
+        >
+          붙여넣기 예시 복사
+        </button>
+        {copiedIn("붙여넣기 예시") && (
+          <span className="section-note" role="status">{copiedIn("붙여넣기 예시")}</span>
+        )}
+      </div>
       <p className="section-note" role="status">
         {restored ? "이전 초안을 복원했어요. " : ""}입력 중 자동 저장돼 시트를
         닫아도 이어서 쓸 수 있어요. 추가하면 초안은 지워져요.{" "}
@@ -488,9 +534,30 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
               setPaste(e.target.value);
               if (e.target.value.trim()) applyParsed(parseListing(e.target.value));
             }} />
-          {parsedInfo && paste.trim() && parsedInfo.missingFields.length > 0 && (
+          {parsedInfo && paste.trim() && (
             <p className="section-note" role="status">
-              직접 입력 필요: {parsedInfo.missingFields.join(", ")}
+              {[
+                parsedInfo.name && `단지명 ${parsedInfo.name}`,
+                parsedInfo.priceMan > 0 &&
+                  `매매가 ${formatMan(parsedInfo.priceMan)}`,
+                parsedInfo.tradeType &&
+                  parsedInfo.tradeType !== "매매" &&
+                  `${parsedInfo.tradeType} 보증금 ${formatMan(parsedInfo.depositMan)}`,
+                parsedInfo.areaSqm > 0 && `전용 ${parsedInfo.areaSqm}㎡`,
+                parsedInfo.rooms > 0 && `방${parsedInfo.rooms}`,
+                parsedInfo.floor && parsedInfo.floor,
+                parsedInfo.stationName &&
+                  parsedInfo.walkMin > 0 &&
+                  `${parsedInfo.stationName} 도보 ${parsedInfo.walkMin}분`,
+                parsedInfo.households > 0 &&
+                  `${parsedInfo.households.toLocaleString()}세대`,
+                parsedInfo.buildYear > 0 && `${parsedInfo.buildYear}년 준공`,
+              ]
+                .filter(Boolean)
+                .join(" · ") || "읽은 항목이 없어요"}
+              {parsedInfo.missingFields.length > 0
+                ? ` — 직접 입력 필요: ${parsedInfo.missingFields.join(", ")}`
+                : ""}
             </p>
           )}
         </>
@@ -525,6 +592,15 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
       {lookup && lookup.trades.length > 0 && (
         <p className="section-note" role="status">추가하면 조회 결과도 함께 저장돼요.</p>
       )}
+      <h4 className="find-title">전월세·전세가율</h4>
+      <RentLookup
+        key={`rent-${draft.name}|${draft.address}`}
+        name={draft.name}
+        address={draft.address || undefined}
+        district={draft.address ? undefined : prefs.districts[0]}
+        basePriceMan={draft.priceMan}
+        areaSqm={draft.areaSqm}
+      />
 
       <Fold title="집 정보" summary={homeSummary}>
         <div className="find-grid">

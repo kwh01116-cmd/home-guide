@@ -18,18 +18,23 @@ import {
   ASSUMPTIONS,
   DEFAULT_CONDITIONS,
   RATE_TYPES,
+  assumptionText,
   ceilingForConditions,
   ceilingMan,
+  ceilingRangeForConditions,
   closingCosts,
   diagnose,
+  dsrCapBreakdown,
   dsrCapMan,
   effectiveDsrCapMan,
   evaluateCandidate,
   evaluatePaths,
   evaluatePolicyLoans,
+  existingDebtDeduction,
   loanFor,
   ltvFor,
   priceLoanCapMan,
+  rateTypeLimits,
   requiredCashMan,
   shortfallMan,
 } from '../src/calc.ts';
@@ -51,16 +56,36 @@ test('DSR 상한: 소득 비례 + 금리 유형별 스트레스 환산', () => {
   assert.equal(byName['변동'], DSR_CAP);
 });
 
-test('기존대출은 DSR 상한에서 전액 차감된다(보수적 가정)', () => {
+test('C1 기존대출: 종류 미입력 시 잔액 임시 차감 + 환산 구간(보수적 주장 없음)', () => {
   const cond = { ...EXAMPLE, existingDebtMan: 2000 };
+  // 점값은 잔액 차감 임시값이지만, 구간은 잔액 양쪽으로 갈린다.
   assert.equal(effectiveDsrCapMan(cond), DSR_CAP - 2000);
+  const debt = existingDebtDeduction(cond);
+  assert.equal(debt.known, false);
+  assert.equal(debt.appliedMan, 2000);
+  // 감사 재계산: 신용대출 5년 환산 약 5,398만 > 잔액 > 장기 주담대 환산 약 1,449만
+  assert.equal(debt.highMan, 5398);
+  assert.equal(debt.lowMan, 1449);
+  assert.match(debt.note, /신용대출이면 잔액보다 큼/);
   const ev = evaluateCandidate(55000, cond);
-  assert.equal(ev.dsrCapMan, DSR_CAP);
-  assert.equal(ev.effectiveCapMan, DSR_CAP - 2000);
   assert.equal(ev.debtDeductionMan, 2000);
-  assert.equal(ev.loanMan, DSR_CAP - 2000);
+  assert.equal(ev.debtDeduction.highMan, 5398);
   // 상한을 넘는 기존대출이면 유효 상한은 0 아래로 내려가지 않는다.
   assert.equal(effectiveDsrCapMan({ ...EXAMPLE, existingDebtMan: 99999 }), 0);
+});
+
+test('C1 기존대출: 종류를 알면 원리금 환산으로 차감한다', () => {
+  const credit = { ...EXAMPLE, existingDebtMan: 2000, existingDebtType: 'credit' };
+  assert.equal(existingDebtDeduction(credit).appliedMan, 5398);
+  assert.equal(effectiveDsrCapMan(credit), DSR_CAP - 5398);
+  const mortgage = { ...EXAMPLE, existingDebtMan: 2000, existingDebtType: 'mortgage' };
+  assert.equal(existingDebtDeduction(mortgage).appliedMan, 1449);
+  assert.equal(effectiveDsrCapMan(mortgage), DSR_CAP - 1449);
+  // 신용대출이면 잔액 전액 차감보다 상한이 더 작아진다(방향이 갈림).
+  // DSR이 병목인 현금 구간에서 비교한다.
+  const rich = { ...EXAMPLE, cashMan: 20000, existingDebtMan: 2000 };
+  assert.ok(ceilingForConditions({ ...rich, existingDebtType: 'credit' }) < ceilingForConditions(rich));
+  assert.ok(ceilingForConditions({ ...rich, existingDebtType: 'mortgage' }) > ceilingForConditions(rich));
 });
 
 // ---- 기존 검산 케이스: [가격, 필요 자기자본(세금 제외), 부족액(세금 제외)] ----
@@ -120,7 +145,10 @@ test('매수 상한: 세금 제외 16,667만원 유지, 포함 16,315만원', ()
   // 상한 가격에서는 포함 기준 필요현금이 현금 이내여야 한다.
   const ev = evaluateCandidate(ceilingForConditions(EXAMPLE), EXAMPLE);
   assert.ok(ev.requiredCashMan <= EXAMPLE.cashMan);
-  assert.equal(ev.affordable, true);
+  // C2: 방공제 면제 미확인 + 등기비용 미반영이라 점값 가능이어도 경계다.
+  assert.equal(ev.affordablePointEstimate, true);
+  assert.equal(ev.verdict, 'borderline');
+  assert.equal(ev.affordable, false);
   assert.equal(ceilingForConditions({ ...EXAMPLE, cashMan: 0 }), 0);
 });
 
@@ -148,7 +176,7 @@ test('병목 판정: 현금 / DSR / 기존대출', () => {
   const debt = diagnose({ cashMan: 10000, incomeMan: 6000, existingDebtMan: 5000 });
   assert.equal(debt.bottleneck, 'existingDebt');
   assert.equal(debt.effectiveCapMan, DSR_CAP - 5000);
-  assert.match(debt.explanation, /전액 차감/);
+  assert.match(debt.explanation, /종류 미입력/);
   // 현금 0 → 현금 병목
   assert.equal(diagnose({ cashMan: 0, incomeMan: 6000, existingDebtMan: 0 }).bottleneck, 'cash');
 });
@@ -183,7 +211,10 @@ test('정책대출 판정: 고정 예시가 아니라 입력 소득 기준', () 
   const at6000 = evaluatePolicyLoans(EXAMPLE);
   assert.equal(at6000.find((p) => p.id === 'bogeumjari').incomeOk, true);
   const at9000 = evaluatePolicyLoans({ ...EXAMPLE, incomeMan: 9000 });
-  assert.equal(at9000.find((p) => p.id === 'bogeumjari').incomeOk, false);
+  // C3: 보금자리론은 상향 상한(1억) 안이라 확정 초과가 아니라 확인 필요.
+  assert.equal(at9000.find((p) => p.id === 'bogeumjari').incomeOk, null);
+  assert.equal(at9000.find((p) => p.id === 'bogeumjari').incomeStatus, 'needs-raised-check');
+  // 디딤돌은 상향 상한(8,500만)까지 넘어 확정 초과.
   assert.equal(at9000.find((p) => p.id === 'didimdol').incomeOk, false);
   // 신생아 특례는 1.3억 상한이라 9,000만에서는 소득 구간 안.
   assert.equal(at9000.find((p) => p.id === 'newborn').incomeOk, true);
@@ -207,4 +238,113 @@ test('부족액은 음수가 되지 않고, 세금 포함 시 구매가능이 �
   // 세금 제외로는 가능하지만 포함으로는 부족한 경계
   const edge = evaluateCandidate(16316, EXAMPLE);
   assert.equal(edge.affordable, false);
+});
+
+test('C2 방공제·등기비용: 구간이 현금을 걸치면 경계, 상단까지 닿으면 가능', () => {
+  // 점값 필요현금 = 현금인 가격(상한가) — 방공제 미확인이라 경계.
+  const edge = evaluateCandidate(16315, EXAMPLE);
+  assert.equal(edge.verdict, 'borderline');
+  assert.equal(edge.requiredCashRangeMan.highMan, edge.requiredCashMan + 5500 + 380);
+  assert.match(edge.verdictReasons.join(' '), /방공제 면제 미확인/);
+  assert.match(edge.verdictReasons.join(' '), /MCI·MCG/);
+  assert.match(edge.verdictReasons.join(' '), /등기·채권/);
+  // 면제 확인 + 등기비용 상단까지 현금이 닿으면 가능으로 확정.
+  const confirmed = { ...EXAMPLE, cashMan: 6000, bangGongjeExempt: true };
+  const ok = evaluateCandidate(16315, confirmed);
+  assert.equal(ok.requiredCashRangeMan.highMan, ok.requiredCashMan + 380);
+  assert.equal(ok.verdict, 'affordable');
+  // 면제 불가 확인이면 점값 대출에서 방공제가 차감된다.
+  const deducted = evaluateCandidate(55000, { ...EXAMPLE, bangGongjeExempt: false });
+  const exempt = evaluateCandidate(55000, { ...EXAMPLE, bangGongjeExempt: true });
+  assert.equal(deducted.bangGongjeAppliedMan, 5500);
+  assert.equal(deducted.loanMan, exempt.loanMan - 5500);
+  assert.equal(deducted.requiredCashMan, exempt.requiredCashMan + 5500);
+  // 구간 하단도 못 닿으면 현금 부족.
+  assert.equal(evaluateCandidate(55000, EXAMPLE).verdict, 'unaffordable');
+  // 점값 여유가 등기비용 상단(380만) 이내면 경계로 강등된다.
+  const nearCash = { ...EXAMPLE, bangGongjeExempt: true, cashMan: 5300 };
+  assert.equal(evaluateCandidate(16315, nearCash).verdict, 'borderline');
+});
+
+test('C2 상한 구간: 미확인 항목이 상한 하단을 만든다', () => {
+  const range = ceilingRangeForConditions(EXAMPLE);
+  assert.equal(range.pointMan, 16315);
+  assert.ok(range.lowMan < range.pointMan);
+  assert.match(range.note, /방공제/);
+  assert.match(range.note, /등기/);
+  const confirmed = ceilingRangeForConditions({ ...EXAMPLE, bangGongjeExempt: true });
+  assert.ok(confirmed.lowMan > range.lowMan);
+});
+
+test('C3 정책대출: 상향 구간은 확인 필요, 상향 상한 초과만 확정', () => {
+  const at8000 = evaluatePolicyLoans({ ...EXAMPLE, incomeMan: 8000 });
+  // 신혼 디딤돌 8,500만 안 — 초과 확정 금지.
+  assert.equal(at8000.find((p) => p.id === 'didimdol').incomeOk, null);
+  assert.match(at8000.find((p) => p.id === 'didimdol').verdict, /확인 필요/);
+  assert.equal(at8000.find((p) => p.id === 'didimdol').incomeLimitRaisedMan, 8500);
+  // 신생아 맞벌이 2억: 1.5억은 확인 필요, 2.1억은 확정 초과.
+  const at15000 = evaluatePolicyLoans({ ...EXAMPLE, incomeMan: 15000 });
+  assert.equal(at15000.find((p) => p.id === 'newborn').incomeOk, null);
+  assert.equal(at15000.find((p) => p.id === 'newborn').incomeLimitRaisedMan, 20000);
+  const at21000 = evaluatePolicyLoans({ ...EXAMPLE, incomeMan: 21000 });
+  assert.equal(at21000.find((p) => p.id === 'newborn').incomeOk, false);
+  // 청년 주택드림 신혼 합산 1억.
+  assert.equal(at8000.find((p) => p.id === 'youth-dream').incomeOk, null);
+  // 상향 요건·합산 소득을 입력하면 확정 판정한다.
+  const newlywed = evaluatePolicyLoans({
+    ...EXAMPLE, incomeMan: 8000, combinedIncomeMan: 8000, newlywedOrMultiChild: true,
+  });
+  assert.equal(newlywed.find((p) => p.id === 'didimdol').incomeOk, true);
+  const notEligible = evaluatePolicyLoans({
+    ...EXAMPLE, incomeMan: 8000, newlywedOrMultiChild: false,
+  });
+  assert.equal(notEligible.find((p) => p.id === 'didimdol').incomeOk, false);
+});
+
+test('H1 DSR 상한: 순수 환산값과 할인 폭 공개', () => {
+  const b = dsrCapBreakdown(10000);
+  assert.equal(b.modelCapMan, 42300);
+  assert.equal(b.pureCapMan, 47673);
+  assert.equal(b.modelRatioPct, 88.7);
+});
+
+test('H2 전제 문구는 실제 조건을 반영한다', () => {
+  const text = assumptionText({ ...EXAMPLE, firstHome: false, regulated: false, region: 'other' });
+  assert.match(text, /그 외 지역·비규제지역·생애최초 아님/);
+  assert.match(text, /LTV 70%/);
+  assert.doesNotMatch(text, /서울·규제지역·생애최초 전제/);
+  const regulatedNotFirst = assumptionText({ ...EXAMPLE, firstHome: false });
+  assert.match(regulatedNotFirst, /LTV 40%/);
+  assert.match(regulatedNotFirst, /방공제 면제 미확인/);
+  assert.match(regulatedNotFirst, /88\.7%/);
+});
+
+test('H3 금리 유형별 한도는 가격별 상한과 min이다', () => {
+  const limits = rateTypeLimits({ ...EXAMPLE, incomeMan: 15000 });
+  const fixed = limits.find((r) => r.id === 'fixed');
+  assert.ok(fixed.effectiveCapMan > 60000);
+  assert.equal(fixed.loanCapMan, 60000);
+  assert.equal(fixed.bottleneck, 'priceCap');
+  const low = rateTypeLimits(EXAMPLE).find((r) => r.id === 'variable');
+  assert.equal(low.loanCapMan, DSR_CAP);
+  assert.equal(low.bottleneck, 'dsr');
+});
+
+test('H4 금리 유형별 약정금리 차등 민감도', () => {
+  const limits = rateTypeLimits(EXAMPLE);
+  const fixed = limits.find((r) => r.id === 'fixed');
+  // 같은 약정금리 4.5% 가정 고정 상한 35,024만, 평균 5.13% 적용 시 약 32,574만.
+  assert.equal(fixed.effectiveCapMan, 35024);
+  assert.equal(fixed.referenceContractRatePct, 5.13);
+  assert.equal(fixed.referenceRateCapMan, 32574);
+  const variable = limits.find((r) => r.id === 'variable');
+  assert.equal(variable.referenceContractRatePct, 4.9);
+  assert.ok(variable.referenceRateCapMan < variable.effectiveCapMan);
+});
+
+test('4경로: 경계 후보만 있으면 가능으로 확정하지 않는다', () => {
+  const paths = evaluatePaths(EXAMPLE, [16315]);
+  assert.equal(paths.find((p) => p.id === 'now').verdict, '경계 · 확인 필요');
+  assert.equal(paths.find((p) => p.id === 'now').ok, false);
+  assert.equal(paths.find((p) => p.id === 'save').verdict, '경계 · 확인 필요');
 });

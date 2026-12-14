@@ -8,13 +8,13 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Fold } from "./ui";
 import { safeSetItem } from "./storage";
 import {
-  ASSUMPTION_TEXT,
+  assumptionText,
   DEFAULT_CONDITIONS,
-  RATE_TYPES,
-  dsrCapMan,
+  dsrCapBreakdown,
   evaluatePolicyLoans,
   formatMan,
   ltvFor,
+  rateTypeLimits,
   resolveConditions,
   type Conditions,
   type ConditionsSource,
@@ -53,8 +53,9 @@ function loadConditions(): LoadedConditions {
   }
 }
 
-// 금리 유형별 한도는 calc.ts dsrCapMan으로 계산한다(단일 계산 원천).
-// 전제: DSR 40%, 30년, 약정금리 4.5% + 유형별 스트레스 가산, 보수 환산.
+// 금리 유형별 한도는 calc.ts rateTypeLimits로 계산한다(단일 계산 원천).
+// 전제: DSR 40%, 30년, 전 유형 같은 약정금리 4.5%(모델 가정) + 유형별
+// 스트레스 가산. 순수 원리금 환산의 약 88.7%로 할인한 값임을 공개한다.
 
 // 은행별 공시 금리 (2026-12-11 공시, 토스뱅크만 2026-10-27 출시 기준)
 const BANKS = [
@@ -73,10 +74,10 @@ const PRODUCTS: {
   verdict?: string; policyId?: string;
 }[] = [
   { name: "은행 주택담보대출", rate: "공시 4.3~6.9%대", limit: "min(DSR, LTV, 가격상한)", income: "요건 없음", price: "상한표 적용", verdict: "주력" },
-  { name: "보금자리론", rate: "아낌e 5.00~5.30% 고정 (2026-12 동결)", limit: "일반 3.6억 · 생애최초 4.2억", income: "일반 7,000만 이하", price: "6억 이하", policyId: "bogeumjari" },
-  { name: "디딤돌대출", rate: "2.85~4.15%", limit: "일반 2억 · 생애최초 2.4억", income: "생애최초 7,000만 이하", price: "5억 이하", policyId: "didimdol" },
-  { name: "신생아 특례 디딤돌", rate: "1.8~4.5% (가이드 카드 기준)", limit: "4억", income: "합산 1.3억 이하", price: "9억 이하 (가이드 카드 기준)", policyId: "newborn" },
-  { name: "청년 주택드림대출", rate: "신혼 2.40~4.15% (가이드 카드 기준)", limit: "신혼 4억 (가이드 카드 기준)", income: "미혼 7,000만 이하", price: "6억 이하", policyId: "youth-dream" },
+  { name: "보금자리론", rate: "아낌e 5.00~5.30% 고정 (2026-12 동결)", limit: "일반 3.6억 · 생애최초 4.2억", income: "합산 기본 7,000만 · 신혼 8,500만 · 2자녀 이상 1억 이하", price: "6억 이하", policyId: "bogeumjari" },
+  { name: "디딤돌대출", rate: "2.85~4.15%", limit: "일반 2억 · 생애최초 2.4억", income: "생애최초 합산 7,000만 · 신혼 8,500만 이하", price: "5억 이하", policyId: "didimdol" },
+  { name: "신생아 특례 디딤돌", rate: "1.8~4.5% (가이드 카드 기준)", limit: "4억", income: "합산 1.3억 · 맞벌이 2억 이하", price: "9억 이하 (가이드 카드 기준)", policyId: "newborn" },
+  { name: "청년 주택드림대출", rate: "신혼 2.40~4.15% (가이드 카드 기준)", limit: "신혼 4억 (가이드 카드 기준)", income: "미혼 7,000만 · 신혼 합산 1억 이하", price: "6억 이하", policyId: "youth-dream" },
   { name: "신용대출", rate: "은행·신용도별 상이", limit: "은행별 상이", income: "소득 심사", price: "무관", verdict: "역효과: DSR 차감 + 신용대출 1억 초과 시 규제지역 구입 1년 제한" },
 ];
 
@@ -210,39 +211,53 @@ export function LoanDashboard() {
         {isExample ? "예시 조건" : "내 조건"} · 현금 {formatMan(cond.cashMan)} · 연소득{" "}
         {formatMan(cond.incomeMan)} · 기존대출 {formatMan(cond.existingDebtMan)} · {AS_OF}
       </p>
-      <p style={s.verdict}>한도는 고정 &gt; 주기 &gt; 혼합 &gt; 변동 순이에요</p>
-      <p style={{ ...s.rowSub, margin: "0 4px 16px" }}>{ASSUMPTION_TEXT}</p>
+      <p style={s.verdict}>
+        같은 약정금리(4.5% 가정)에서는 한도가 고정 &gt; 주기 &gt; 혼합 &gt; 변동 순이에요
+      </p>
+      <p style={{ ...s.rowSub, margin: "0 4px 16px" }}>{assumptionText(cond)}</p>
 
-      <Section summary={`${RATE_TYPES.length}종`}
-        title="금리 유형별 한도"
-        source={`스트레스 DSR 가산 공식(금융위 3단계, 수도권·규제지역) · 한도 계산 dashboard-research §3 · ${AS_OF}`}
+      <Section summary={`${rateTypeLimits(cond).length}종`}
+        title="금리 유형별 한도 (DSR·가격상한 중 작은 쪽)"
+        source={`스트레스 DSR 가산 공식(금융위 3단계, 수도권·규제지역) · DSR 상한은 순수 원리금 환산의 약 88.7% 할인값 · ${AS_OF}`}
       >
-        {RATE_TYPES.map((r) => {
-          const grossCap = dsrCapMan(cond.incomeMan, r.stressAddonPp);
-          const limit = Math.max(0, grossCap - cond.existingDebtMan);
+        {rateTypeLimits(cond).map((r) => {
+          const breakdown = dsrCapBreakdown(cond.incomeMan, r.stressAddonPp);
           return (
             <div key={r.id} style={s.row}>
               <div style={s.rowMain}>
                 <p style={s.rowTitle}>{r.name}</p>
                 <p style={s.rowSub}>
-                  스트레스 가산 +{r.stressAddonPp.toFixed(2)}%p
+                  스트레스 가산 +{r.stressAddonPp.toFixed(2)}%p · 약정 {r.contractRatePct}%
+                  가정(전 유형 동일)
                   {cond.existingDebtMan > 0
-                    ? ` · 기존대출 ${formatMan(cond.existingDebtMan)} 전액 차감 가정`
+                    ? ` · 기존대출 차감 ${formatMan(r.debtDeduction.appliedMan)}${r.debtDeduction.known ? "" : ` (종류 미입력, 환산 구간 ${formatMan(r.debtDeduction.lowMan)}~${formatMan(r.debtDeduction.highMan)})`}`
                     : ""}
                 </p>
+                <p style={s.rowSub}>
+                  DSR 상한 {formatMan(r.effectiveCapMan)} (순수 환산 {formatMan(breakdown.pureCapMan)}의 약 {breakdown.modelRatioPct}%)
+                  {r.priceCapMaxMan !== null
+                    ? ` · 가격별 상한 최대 ${formatMan(r.priceCapMaxMan)}`
+                    : " · 비규제지역이라 가격별 상한 없음"}
+                  {r.bottleneck === "priceCap" ? " · 병목은 가격별 상한" : " · 병목은 DSR 상한"}
+                </p>
+                {r.referenceRateCapMan !== null && (
+                  <p style={s.rowSub}>
+                    참고 평균금리 {r.referenceContractRatePct}% 적용 시 DSR 상한{" "}
+                    {formatMan(r.referenceRateCapMan)} (한국은행 2026-10 신규취급 평균)
+                  </p>
+                )}
               </div>
               <div style={{ textAlign: "right" }}>
-                <p style={s.rowNum}>{formatMan(limit)}</p>
-                {cond.existingDebtMan > 0 && (
-                  <p style={s.rowSub}>차감 전 {formatMan(grossCap)}</p>
-                )}
+                <p style={s.rowNum}>{formatMan(r.loanCapMan)}</p>
+                <p style={s.rowSub}>min(DSR, 가격상한)</p>
               </div>
             </div>
           );
         })}
         <p style={{ ...s.rowSub, marginTop: 12 }}>
-          집값이 크면 LTV {Math.round(ltvFor(cond) * 100)}%·가격별 상한이 먼저 묶여요.
-          기존대출 실제 차감은 금리·만기에 따라 전액 가정보다 작을 수 있어요.
+          실제 대출은 여기에 LTV {Math.round(ltvFor(cond) * 100)}%(집값 기준)와 방공제
+          차감 여부(MCI·MCG 면제 확인 필요)까지 겹쳐요. 기존대출 실제 차감은 종류에
+          따라 잔액보다 클 수도(신용대출), 작을 수도(장기 주담대) 있어요.
         </p>
       </Section>
 

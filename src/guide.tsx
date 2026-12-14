@@ -430,9 +430,11 @@ export function GuideCards({
     "policy-loans": {
       verdict:
         didimdol?.incomeOk === false && bogeum?.incomeOk === false
-          ? `입력 소득 ${formatMan(cond.incomeMan)}이면 디딤돌·보금자리론 소득 기준 초과`
-          : `입력 소득 ${formatMan(cond.incomeMan)} 기준 정책대출 소득 구간 확인`,
-      key: `소득 구간 안 ${policy.filter((x) => x.incomeOk === true).length}/${policy.length}종 · 입력 ${formatMan(cond.incomeMan)}`,
+          ? `입력 소득 ${formatMan(cond.incomeMan)}이면 디딤돌·보금자리론 상향 상한까지 초과`
+          : policy.some((x) => x.incomeStatus === "needs-raised-check")
+            ? `입력 소득 ${formatMan(cond.incomeMan)}은 일부 정책대출 상향 구간 — 신혼·맞벌이 요건과 합산 소득 확인 필요`
+            : `입력 소득 ${formatMan(cond.incomeMan)} 기준 정책대출 소득 구간 확인`,
+      key: `기본 상한 안 ${policy.filter((x) => x.incomeOk === true).length}/${policy.length}종 · 상향 확인 필요 ${policy.filter((x) => x.incomeStatus === "needs-raised-check").length}종 · 입력 ${formatMan(cond.incomeMan)}`,
       firstDetail:
         policy.map((x) => `${x.name}: ${x.verdict} (${x.note})`).join(" / ") +
         ` — ${isExample ? "예시" : "내"} 소득 기준, 합산·가격·자산 요건은 별도 확인`,
@@ -441,7 +443,7 @@ export function GuideCards({
       ? {
           bogeum: {
             verdict: bogeum.verdict,
-            key: `기본 상한 ${formatMan(bogeum.incomeLimitMan ?? 0)} · 한도 ${formatMan(bogeum.loanLimitMan ?? 0)}`,
+            key: `기본 상한 ${formatMan(bogeum.incomeLimitMan ?? 0)} · 상향 ${formatMan(bogeum.incomeLimitRaisedMan ?? 0)} · 한도 ${formatMan(bogeum.loanLimitMan ?? 0)}`,
             firstDetail: `${bogeum.name}: ${bogeum.verdict}. ${bogeum.note}. 출처 ${bogeum.source} (${bogeum.asOf})`,
           },
         }

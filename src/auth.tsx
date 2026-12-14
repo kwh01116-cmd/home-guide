@@ -162,6 +162,27 @@ export function sanitizePayload(value: unknown): UserStatePayload | null {
         typeof rawConditions.firstHome === "boolean"
           ? rawConditions.firstHome
           : DEFAULT_CONDITIONS.firstHome,
+      existingDebtType:
+        rawConditions.existingDebtType === "credit" ||
+        rawConditions.existingDebtType === "mortgage"
+          ? rawConditions.existingDebtType
+          : undefined,
+      bangGongjeExempt:
+        typeof rawConditions.bangGongjeExempt === "boolean"
+          ? rawConditions.bangGongjeExempt
+          : undefined,
+      combinedIncomeMan:
+        typeof rawConditions.combinedIncomeMan === "number"
+          ? rawConditions.combinedIncomeMan
+          : undefined,
+      newlywedOrMultiChild:
+        typeof rawConditions.newlywedOrMultiChild === "boolean"
+          ? rawConditions.newlywedOrMultiChild
+          : undefined,
+      dualIncome:
+        typeof rawConditions.dualIncome === "boolean"
+          ? rawConditions.dualIncome
+          : undefined,
     },
     conditionsSource:
       value.conditionsSource === "user" || value.conditionsSource === "example"
@@ -210,7 +231,7 @@ export function summarizePayload(payload: UserStatePayload): PayloadSummary {
   return {
     conditionsLine:
       `${source} · 현금 ${formatMan(c.cashMan)} · 연소득 ${formatMan(c.incomeMan)} · ` +
-      `기존대출 ${formatMan(c.existingDebtMan)} · 월저축 ${formatMan(c.monthlySavingMan)}`,
+      `기존대출 ${formatMan(c.existingDebtMan)}${c.existingDebtType === "credit" ? "(신용)" : c.existingDebtType === "mortgage" ? "(주담대)" : "(종류 미입력)"} · 방공제 면제 ${c.bangGongjeExempt === true ? "확인됨" : c.bangGongjeExempt === false ? "안 됨" : "미확인"} · 월저축 ${formatMan(c.monthlySavingMan)}`,
     candidateCount: payload.customCandidates.length,
     markCount: Object.keys(payload.marks).length,
     chipCount: payload.chips.length,

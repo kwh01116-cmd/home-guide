@@ -2,7 +2,12 @@
 // 금액 단위는 전부 만원. 미입력(0·null·undefined·NaN)은 지어내지 않고 null/unknown으로 둔다.
 // 대출·필요현금·부족액은 calc.ts evaluateCandidate 재사용 (LTV 70% vs DSR 상한 중 작은 쪽).
 
-import { evaluateCandidate, formatMan, type Conditions } from "./calc";
+import {
+  evaluateCandidate,
+  formatMan,
+  type AffordabilityVerdict,
+  type Conditions,
+} from "./calc";
 
 export type { Conditions };
 
@@ -81,8 +86,12 @@ export interface CandidateAnalysis {
   requiredCashMan: number | null;
   /** 부족액 = max(0, 필요현금 - 보유현금). 가격 미입력이면 null */
   shortfallMan: number | null;
-  /** 부족액 0이면 true. 가격 미입력이면 null */
+  /** 구간 상단까지 포함해 가능하면 true. 가격 미입력이면 null */
   affordable: boolean | null;
+  /** 가능/경계·확인 필요/현금 부족. 가격 미입력이면 null */
+  affordabilityVerdict: AffordabilityVerdict | null;
+  /** 경계 사유(방공제·등기비용·기존대출 종류) */
+  affordabilityReasons: string[];
   /** 전용 평수. 면적 미입력이면 null */
   pyeong: number | null;
   /** 평당가(만원/평, 반올림). 가격·면적 중 하나라도 없으면 null */
@@ -196,6 +205,8 @@ export function analyzeDraft(
   const requiredCashMan = ev?.requiredCashMan ?? null;
   const shortfallMan = ev?.shortfallMan ?? null;
   const affordable = ev?.affordable ?? null;
+  const affordabilityVerdict = ev?.verdict ?? null;
+  const affordabilityReasons = ev?.verdictReasons ?? [];
 
   // --- 평당가·괴리 ---
   const pyeong = areaSqm === null ? null : round1(areaSqm / SQM_PER_PYEONG);
@@ -343,7 +354,9 @@ export function analyzeDraft(
         ? ` · 부족액 ${formatMan(shortfallMan)}, 실거래 괴리 ${signedPct(gapPct)}부터 확인하세요.`
         : ` · 실거래 괴리 ${signedPct(gapPct)}부터 확인하세요.`);
   } else if (affordable) {
-    conclusion = `${verdictLabel} · 지금 현금으로 가능해요.`;
+    conclusion = `${verdictLabel} · 방공제·등기비용까지 반영해도 지금 현금으로 가능해요.`;
+  } else if (affordabilityVerdict === "borderline") {
+    conclusion = `${verdictLabel} · 경계예요 — 방공제 면제(MCI·MCG)·등기비용 확인 전에는 확정할 수 없어요.`;
   } else {
     conclusion = `${verdictLabel} · 부족액 ${formatMan(shortfallMan ?? 0)} 모으면 가능해요.`;
   }
@@ -353,6 +366,8 @@ export function analyzeDraft(
     requiredCashMan,
     shortfallMan,
     affordable,
+    affordabilityVerdict,
+    affordabilityReasons,
     pyeong,
     pricePerPyeongMan: perPyeong,
     gapPct,

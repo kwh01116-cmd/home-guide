@@ -85,10 +85,17 @@ npx wrangler d1 create home-guide  # 출력의 database_id 복사
 
 - 필수 환경변수는 없습니다. (Node 버전을 고정할 때의 `NODE_VERSION=22` 같은
   비밀이 아닌 값은 일반 변수로 둬도 됩니다.)
-- **실거래 자동 조회**(`POST /api/trades`)만 공공데이터포털 인증키
-  `MOLIT_SERVICE_KEY`가 필요합니다. 키가 없으면 이 기능만
-  `503 TRADE_KEY_NOT_SET`으로 꺼지고, 화면은 수동 입력으로 동작합니다.
+- **공공데이터 조회**(실거래·전월세·단지 정보·청약 분양정보)만
+  공공데이터포털 인증키 `MOLIT_SERVICE_KEY`가 필요합니다. 키가 없으면
+  해당 기능만 꺼지고 화면은 수동 입력·안내로 동작합니다.
   나머지 기능에는 영향이 없습니다.
+- 인증키는 하나를 재사용하지만 **활용신청은 API별로 따로**입니다.
+  미신청 API는 화면에 신청 안내 링크가 뜨고, 신청이 끝나면 바로 동작합니다.
+  신청 목록:
+  - [아파트 매매 실거래가 상세](https://www.data.go.kr/data/15126468/openapi.do) (`/api/trades`, `/api/discover`)
+  - [아파트 전월세 실거래가](https://www.data.go.kr/data/15126474/openapi.do) (`/api/rents`)
+  - [청약홈 분양정보 조회](https://www.data.go.kr/data/15098547/openapi.do) (`/api/applyhome`)
+  - 건축물대장·공동주택 기본정보 (`/api/complex-info`, `functions/README.md` 참고)
 
 ### 실거래 키 발급·등록 (최초 1회, 무료)
 

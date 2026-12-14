@@ -19,6 +19,7 @@ import {
   type Conditions,
 } from "./calc";
 import { TradeLookup } from "./tradeLookup";
+import { RentLookup } from "./rentLookup";
 import { SaveExcludeButtons } from "./compare";
 import { formatGapPct, type TradesResult } from "./trades";
 import {
@@ -399,6 +400,15 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
           필요현금 {formatMan(ev.requiredCashMan)} (세금·중개 추정{" "}
           {formatMan(ev.closingCostsMan)} 포함)
         </span>
+        {ev.requiredCashRangeMan.highMan > ev.requiredCashMan && (
+          <span className="nowrap">
+            {" "}· 방공제·등기비용 반영 시 최대 {formatMan(ev.requiredCashRangeMan.highMan)}
+          </span>
+        )}
+      </p>
+      <p style={mutedStyle}>
+        판정: {ev.verdictLabel}
+        {ev.verdict !== "affordable" ? ` — ${ev.verdictReasons.join(" · ")}` : ""}
       </p>
       {isExample && <p style={mutedStyle}>예시 프로필 기준</p>}
       {needsNonApartmentCaution(classifyHousingType(c.name, c.areaSqm)) && (
@@ -482,6 +492,14 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
           initialFetchedAt={c.tradesFetchedAt}
           initialMatch={c.tradesMatch}
           onResult={onTradesUpdate ? (result) => onTradesUpdate(result) : undefined}
+        />
+        <h4 className="find-title">전월세·전세가율</h4>
+        <RentLookup
+          key={`rent-${c.id}`}
+          name={c.name}
+          address={c.address}
+          basePriceMan={c.priceMan}
+          areaSqm={c.areaSqm}
         />
       </Fold>
 

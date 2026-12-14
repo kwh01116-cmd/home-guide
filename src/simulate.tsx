@@ -1,6 +1,6 @@
 import { useState } from "react";
 import {
-  ASSUMPTION_TEXT,
+  assumptionText,
   DEFAULT_CONDITIONS,
   diagnose,
   evaluateCandidate,
@@ -11,7 +11,7 @@ import {
 
 // 조건 시뮬레이터: 현금·소득·기존대출·목표가격을 움직여 매수 상한·필요현금·
 // 부족액·저축 도달 기간을 본다. 계산은 calc.ts 단일 원천(diagnose +
-// evaluateCandidate: 기존대출 전액 차감, 세금·중개 추정 포함)을 쓴다.
+// evaluateCandidate: 기존대출 종류별 환산 차감, 세금·중개 추정 포함)을 쓴다.
 // 기본값은 공개용 예시값이다.
 
 interface SliderFieldProps {
@@ -109,7 +109,7 @@ export function Simulator({
 
   return (
     <section aria-label="조건 시뮬레이터">
-      <p className="section-note">{initialConditions ? "내 조건에서 시작" : "예시값으로 시작"} · {ASSUMPTION_TEXT}</p>
+      <p className="section-note">{initialConditions ? "내 조건에서 시작" : "예시값으로 시작"} · {assumptionText(conditions)}</p>
 
       {/* 결론 먼저: 상한 + 병목 1줄 + 숫자 3열. 입력은 아래. */}
       <div className="card" aria-label="시뮬레이션 결과">
@@ -118,7 +118,7 @@ export function Simulator({
         <p className="hero-bottleneck">{bottleneck}</p>
         {debtMan > 0 && (
           <p className="card-meta" style={{ marginTop: 8 }}>
-            기존대출 없으면 상한 {formatMan(ceilingNoDebt)} — 실제 잠식은 금리·만기 따라 다름
+            기존대출 없으면 상한 {formatMan(ceilingNoDebt)} — {diagnosis.debtDeduction.note}
           </p>
         )}
 
@@ -136,7 +136,13 @@ export function Simulator({
             <p className={`stat-num${shortfall > 0 ? " warn" : ""}`}>
               {shortfall > 0 ? formatMan(shortfall) : "없음"}
             </p>
-            {shortfall === 0 && <p className="stat-note">목표가 매수 가능</p>}
+            {shortfall === 0 && (
+              <p className="stat-note">
+                {ev.affordable
+                  ? "목표가 매수 가능"
+                  : "경계 · 방공제 면제·등기비용 확인 필요"}
+              </p>
+            )}
           </div>
           <div>
             <p className="stat-label">저축도달</p>
@@ -168,7 +174,7 @@ export function Simulator({
         />
         <SliderField
           label="기존대출"
-          hint="상한 전액 잠식 가정 (보수적)"
+          hint="종류는 내 조건에서 선택 — 신용대출은 잔액보다 크게, 장기 주담대는 작게 차감"
           value={debtMan}
           min={0}
           max={10_000}

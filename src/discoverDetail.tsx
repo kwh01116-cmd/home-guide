@@ -35,6 +35,7 @@ import {
   type TradesResult,
 } from "./trades";
 import { Fold } from "./ui";
+import { RentLookup } from "./rentLookup";
 
 async function copyText(text: string): Promise<boolean> {
   try {
@@ -196,8 +197,10 @@ export function DiscoverDetail({
 
       <p className="sheet-verdict">
         {ev.affordable
-          ? "최근 실거래가면 지금 현금으로 가능해요. 다만 지금 매물·호가는 미확인이에요."
-          : "최근 실거래가 기준으로도 현금이 부족해요. 호가가 더 높으면 부족액이 커져요."}
+          ? "최근 실거래가면 방공제·등기비용까지 반영해도 지금 현금으로 가능해요. 다만 지금 매물·호가는 미확인이에요."
+          : ev.verdict === "borderline"
+            ? "최근 실거래가 기준 경계예요 — 방공제 면제(MCI·MCG)·등기비용 확인 전에는 확정할 수 없고, 매물·호가도 미확인이에요."
+            : "최근 실거래가 기준으로도 현금이 부족해요. 호가가 더 높으면 부족액이 커져요."}
       </p>
       {needsNonApartmentCaution(cls) && (
         <p className="section-note" role="note">
@@ -441,6 +444,20 @@ export function DiscoverDetail({
         </ul>
       </Fold>
 
+      <Fold title="전월세·전세가율" summary="전세 중앙값·갭 신호">
+        <RentLookup
+          name={s.name}
+          district={s.district}
+          address={`${s.district} ${s.dong}`.trim()}
+          basePriceMan={s.medianPriceMan}
+          areaSqm={s.areaSqm}
+        />
+        <p className="section-note">
+          전세가율은 매매 실거래 중앙값({formatMan(s.medianPriceMan)}) 대비예요.
+          호가가 다르면 비율도 달라져요.
+        </p>
+      </Fold>
+
       <Fold title="단지 정보·위치" summary={`${s.district} ${s.dong}${jibun ? ` ${jibun}` : ""}`}>
         <ul className="check-list">
           <li>
@@ -599,7 +616,7 @@ export function DiscoverDetail({
             className="chip-btn link-btn"
             target="_blank"
             rel="noreferrer"
-            href={`https://m.land.naver.com/search/result/${encodeURIComponent(s.name)}`}
+            href={`https://m.land.naver.com/search/result/${encodeURIComponent(`${s.district} ${s.dong} ${s.name}`)}`}
           >
             네이버부동산 단지명 검색
           </a>

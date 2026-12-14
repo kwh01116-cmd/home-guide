@@ -142,6 +142,34 @@ curl -X POST "$BASE/api/trades" -H 'Content-Type: application/json' \
 - 실거래 `landCd` → 건축물대장 `platGbCd` 매핑은 실호출 전 미확인이라,
   변환값으로 자료가 없으면 대지(`0`)로 한 번 더 시도한다.
 
+### `POST /api/rents` (게스트 허용)
+
+아파트 전월세 실거래 조회. [국토교통부_아파트 전월세 실거래가 자료](https://www.data.go.kr/data/15126474/openapi.do)를
+같은 인증키(`MOLIT_SERVICE_KEY`)로 조회한다. **활용신청은 API별로 따로**라
+미신청이면 `status="not_registered"`와 신청 링크(`applyUrl`)를 돌려준다.
+실패는 캐시하지 않아 신청 직후 바로 동작한다.
+
+- 단지 모드: 입력 `name`(단지명), `district` 또는 `address`, `months`(1~24, 기본 12).
+  출력 `rents[]`(계약일·보증금·월세·전용면적·신규/갱신 구분)와 `match`.
+  화면이 전세가율·갭 신호를 계산한다(신규 계약 우선 중앙값).
+- 구 집계 모드: `name` 없이 `districts`(서울 구 1~3개), `budgetMan`(전세
+  보증금 중앙값 상한), `months`(기본 3). 출력 `suggestions[]`(단지·면적형별
+  전세 중앙값·건수·최근 계약). 서울 전역 집계는 호출량이 커서 받지 않는다.
+  현재 전세 매물 존재는 보장하지 않는다.
+- 키 미등록은 `status="key_not_set"`, 업스트림 오류는 `502 RENT_UPSTREAM_ERROR`.
+
+### `POST /api/applyhome` (게스트 허용)
+
+청약홈 분양정보 조회. [한국부동산원_청약홈 분양정보 조회 서비스](https://www.data.go.kr/data/15098547/openapi.do)를
+같은 인증키로 조회한다. 미신청이면 `status="not_registered"` + 신청 링크.
+
+- 입력 `areaName`(공급지역명, 기본 "서울").
+- 출력 `notices[]`: 접수 예정·진행 중인 APT 공고(주택명·공급위치·접수
+  일정·당첨자 발표·계약 일정·세대수·청약홈 링크)와, 앞쪽 공고는
+  주택형별 분양최고금액 범위(`minPriceMan`/`maxPriceMan`)까지 붙인다.
+  주택형 조회가 실패해도 공고 목록은 유지된다.
+- 결과는 날짜를 키에 넣어 D1에 캐시한다(하루 단위 갱신).
+
 ### `GET /api/health`
 
 ```json
@@ -167,6 +195,7 @@ D1 미연결이면 `503` + `"db": "not_bound"`, 쿼리 실패면 `503` + `"db": 
 | 503 | `DB_NOT_BOUND` | D1 바인딩 없음 |
 | 503 | `TRADE_KEY_NOT_SET` | 실거래 인증키(`MOLIT_SERVICE_KEY`) 미등록 |
 | 503 | `COMPLEX_INFO_KEY_NOT_SET` | 단지 정보 조회 인증키(`MOLIT_SERVICE_KEY`) 미등록 |
+| 502 | `RENT_UPSTREAM_ERROR` | 전월세 업스트림 오류 (`error.details.diagnostic` 포함, 키 제외) |
 | 500 | `INTERNAL_ERROR` | 그 외 서버 오류 (상세는 노출하지 않음) |
 
 ## 보안 조치

@@ -1,0 +1,336 @@
+// 전월세 실거래·청약홈 분양정보 클라이언트 헬퍼 + 순수 계산.
+// 서버(POST /api/rents, /api/applyhome)는 같은 공공데이터 키를 재사용한다.
+// 활용신청 전이면 status="not_registered"와 신청 링크가 오므로, 화면은
+// 오류로 죽지 않고 신청 안내를 그대로 보여준다. 금액 단위는 만원.
+
+import { medianMan, type TradeMatchInfo } from "./trades.ts";
+
+export const RENT_APPLY_URL = "https://www.data.go.kr/data/15126474/openapi.do";
+export const APPLYHOME_APPLY_URL = "https://www.data.go.kr/data/15098547/openapi.do";
+
+export interface Rent {
+  date: string;
+  floor: number | null;
+  depositMan: number;
+  monthlyRentMan: number; // 0이면 전세
+  areaSqm: number;
+  aptNm: string;
+  dong: string;
+  buildYear: number | null;
+  jibun: string;
+  contractType: string; // "신규" | "갱신" | ""
+  contractTerm: string;
+}
+
+export interface RentSuggestion {
+  name: string;
+  district: string;
+  dong: string;
+  areaSqm: number;
+  buildYear: number | null;
+  jeonseCount: number;
+  wolseCount: number;
+  latestDate: string;
+  latestDepositMan: number;
+  medianDepositMan: number;
+  minDepositMan: number;
+  maxDepositMan: number;
+  medianWolseDepositMan: number | null;
+  medianMonthlyRentMan: number | null;
+}
+
+export type SupplyStatus = "ok" | "not_registered" | "key_not_set" | "error";
+
+export interface RentsResult {
+  status: SupplyStatus;
+  mode: "complex" | "aggregate";
+  rents: Rent[];
+  suggestions: RentSuggestion[];
+  match?: TradeMatchInfo;
+  source: string;
+  applyUrl: string;
+  fetchedAt: string;
+  districts: string[];
+  budgetMan?: number;
+  months: number;
+  note?: string;
+  warnings?: { failedMonths: number };
+}
+
+export class SupplyError extends Error {
+  code: string;
+  status: number;
+  constructor(code: string, message: string, status: number) {
+    super(message);
+    this.name = "SupplyError";
+    this.code = code;
+    this.status = status;
+  }
+}
+
+async function postJson(
+  path: string,
+  input: unknown,
+  fetchFn: typeof fetch,
+  fallbackMessage: string,
+): Promise<Record<string, unknown>> {
+  let res: Response;
+  try {
+    res = await fetchFn(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    });
+  } catch {
+    throw new SupplyError("NETWORK_ERROR", fallbackMessage, 0);
+  }
+  let body: unknown = null;
+  try {
+    body = await res.json();
+  } catch {
+    body = null;
+  }
+  const record =
+    typeof body === "object" && body !== null ? (body as Record<string, unknown>) : null;
+  if (!res.ok || !record || record.ok !== true) {
+    const error =
+      record && typeof record.error === "object" && record.error !== null
+        ? (record.error as Record<string, unknown>)
+        : null;
+    throw new SupplyError(
+      typeof error?.code === "string" ? error.code : "SUPPLY_FETCH_FAILED",
+      typeof error?.message === "string" ? error.message : fallbackMessage,
+      res.status,
+    );
+  }
+  return record;
+}
+
+export interface FetchRentsInput {
+  /** 단지 모드: 단지명. 비우면 구 집계 모드(districts 필요). */
+  name?: string;
+  district?: string;
+  districts?: string[];
+  address?: string;
+  months?: number;
+  /** 집계 모드 전세 보증금 중앙값 상한(만원). 0/미지정이면 무관. */
+  budgetMan?: number;
+}
+
+export async function fetchRents(
+  input: FetchRentsInput,
+  fetchFn: typeof fetch = fetch,
+): Promise<RentsResult> {
+  const record = await postJson(
+    "/api/rents",
+    input,
+    fetchFn,
+    "전월세 실거래를 조회하지 못했어요. 잠시 후 다시 시도해 주세요.",
+  );
+  const status = record.status;
+  return {
+    status:
+      status === "not_registered" || status === "key_not_set" || status === "error"
+        ? status
+        : "ok",
+    mode: record.mode === "aggregate" ? "aggregate" : "complex",
+    rents: Array.isArray(record.rents) ? (record.rents as Rent[]) : [],
+    suggestions: Array.isArray(record.suggestions)
+      ? (record.suggestions as RentSuggestion[])
+      : [],
+    ...(record.match && typeof record.match === "object"
+      ? { match: record.match as TradeMatchInfo }
+      : {}),
+    source: typeof record.source === "string" ? record.source : "",
+    applyUrl: typeof record.applyUrl === "string" ? record.applyUrl : RENT_APPLY_URL,
+    fetchedAt: typeof record.fetchedAt === "string" ? record.fetchedAt : "",
+    districts: Array.isArray(record.districts)
+      ? record.districts.filter((d): d is string => typeof d === "string")
+      : [],
+    ...(typeof record.budgetMan === "number" ? { budgetMan: record.budgetMan } : {}),
+    months: typeof record.months === "number" ? record.months : 12,
+    ...(typeof record.note === "string" ? { note: record.note } : {}),
+    ...(record.warnings && typeof record.warnings === "object"
+      ? { warnings: record.warnings as RentsResult["warnings"] }
+      : {}),
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* 전세가율·갭 신호 (순수 계산)                                        */
+/* ------------------------------------------------------------------ */
+
+export interface RentSummary {
+  /** 전세(월세 0) 계약 수 — 면적 필터 적용 후 */
+  jeonseCount: number;
+  /** 그중 신규 계약 수 (갱신 제외) */
+  jeonseNewCount: number;
+  wolseCount: number;
+  /** 전세 보증금 중앙값. 신규가 있으면 신규만, 없으면 전체. 표본 없으면 null */
+  medianJeonseMan: number | null;
+  latestJeonse: Rent | null;
+  medianWolseDepositMan: number | null;
+  medianMonthlyRentMan: number | null;
+  /** 전세가율(%) = 전세 중앙값 / 기준가(호가 또는 실거래). 기준가 없으면 null */
+  jeonseRatioPct: number | null;
+  /** 갭(만원) = 기준가 − 전세 중앙값. 전세 안고 살 때 필요한 현금의 하한 신호 */
+  gapMan: number | null;
+  /** 면적 ±3㎡ 표본이 없어 다른 면적을 섞은 경우 true */
+  areaFallback: boolean;
+  /** 신호 문구. 표본이 없으면 빈 배열 */
+  signals: string[];
+}
+
+/**
+ * 단지 전월세 계약을 요약한다. 전용면적이 주어지면 ±3㎡ 표본을 우선하고,
+ * 없으면 전체를 쓰되 areaFallback으로 드러낸다. 갱신 계약은 보증금이
+ * 과거 수준일 수 있어 중앙값은 신규 계약 우선으로 낸다.
+ * 전세가율이 높을수록(80% 이상) 역전세·보증 사고 위험 신호로 표시한다 —
+ * 갭투자를 권하는 신호가 아니다.
+ */
+export function summarizeRents(
+  rents: Rent[],
+  options: { areaSqm?: number | null; basePriceMan?: number | null } = {},
+): RentSummary {
+  const areaSqm = options.areaSqm ?? 0;
+  const sameArea =
+    areaSqm > 0
+      ? rents.filter((r) => r.areaSqm > 0 && Math.abs(r.areaSqm - areaSqm) <= 3)
+      : [];
+  const areaFallback = areaSqm > 0 && rents.length > 0 && sameArea.length === 0;
+  const pool = sameArea.length > 0 ? sameArea : rents;
+
+  const jeonseAll = pool.filter((r) => r.monthlyRentMan === 0 && r.depositMan > 0);
+  const jeonseNew = jeonseAll.filter((r) => r.contractType !== "갱신");
+  const jeonseBasis = jeonseNew.length > 0 ? jeonseNew : jeonseAll;
+  const wolse = pool.filter((r) => r.monthlyRentMan > 0 && r.depositMan > 0);
+
+  const medianJeonseMan = medianMan(jeonseBasis.map((r) => r.depositMan));
+  const latestJeonse =
+    [...jeonseBasis].sort((a, b) => b.date.localeCompare(a.date))[0] ?? null;
+  const basePriceMan = options.basePriceMan ?? 0;
+  const jeonseRatioPct =
+    medianJeonseMan !== null && basePriceMan > 0
+      ? Math.round((medianJeonseMan / basePriceMan) * 1000) / 10
+      : null;
+  const gapMan =
+    medianJeonseMan !== null && basePriceMan > 0
+      ? basePriceMan - medianJeonseMan
+      : null;
+
+  const signals: string[] = [];
+  if (jeonseRatioPct !== null) {
+    if (jeonseRatioPct >= 80) {
+      signals.push(
+        `전세가율 ${jeonseRatioPct}% — 전세금이 매매가에 붙어 있어요. 역전세·보증 반환 위험과 임차 승계 조건을 먼저 확인하세요`,
+      );
+    } else if (jeonseRatioPct >= 70) {
+      signals.push(
+        `전세가율 ${jeonseRatioPct}% — 높은 편이에요. 전세 안고 사는 경우 만기·명도 일정 확인이 필요해요`,
+      );
+    } else {
+      signals.push(`전세가율 ${jeonseRatioPct}% — 전세금이 매매가보다 낮게 형성돼 있어요`);
+    }
+  }
+  if (jeonseAll.length > 0 && jeonseNew.length === 0) {
+    signals.push("전세 표본이 갱신 계약뿐이라 보증금이 현재 시세보다 낮을 수 있어요");
+  }
+  if (areaFallback) {
+    signals.push("전용면적 ±3㎡ 전세 표본이 없어 다른 면적 계약을 섞었어요. 전세가율은 참고만 하세요");
+  }
+  if (jeonseBasis.length > 0 && jeonseBasis.length < 3) {
+    signals.push(`전세 표본 ${jeonseBasis.length}건뿐이라 중앙값이 흔들릴 수 있어요`);
+  }
+
+  return {
+    jeonseCount: jeonseAll.length,
+    jeonseNewCount: jeonseNew.length,
+    wolseCount: wolse.length,
+    medianJeonseMan,
+    latestJeonse,
+    medianWolseDepositMan: medianMan(wolse.map((r) => r.depositMan)),
+    medianMonthlyRentMan: medianMan(wolse.map((r) => r.monthlyRentMan)),
+    jeonseRatioPct,
+    gapMan,
+    areaFallback,
+    signals,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* 청약홈 분양정보                                                     */
+/* ------------------------------------------------------------------ */
+
+export interface ApplyhomeNotice {
+  houseManageNo: string;
+  pblancNo: string;
+  name: string;
+  areaName: string;
+  address: string;
+  houseTypeName: string;
+  recruitDate: string | null;
+  receiptBegin: string | null;
+  receiptEnd: string | null;
+  winnerDate: string | null;
+  contractBegin: string | null;
+  contractEnd: string | null;
+  totalHouseholds: number | null;
+  builder: string;
+  url: string | null;
+  minPriceMan: number | null;
+  maxPriceMan: number | null;
+  houseTypes: string[];
+}
+
+export interface ApplyhomeResult {
+  status: SupplyStatus;
+  notices: ApplyhomeNotice[];
+  source: string;
+  applyUrl: string;
+  fetchedAt: string;
+  areaName: string;
+  note?: string;
+}
+
+export async function fetchApplyhome(
+  areaName = "서울",
+  fetchFn: typeof fetch = fetch,
+): Promise<ApplyhomeResult> {
+  const record = await postJson(
+    "/api/applyhome",
+    { areaName },
+    fetchFn,
+    "분양정보를 조회하지 못했어요. 잠시 후 다시 시도해 주세요.",
+  );
+  const status = record.status;
+  return {
+    status:
+      status === "not_registered" || status === "key_not_set" || status === "error"
+        ? status
+        : "ok",
+    notices: Array.isArray(record.notices)
+      ? (record.notices as ApplyhomeNotice[])
+      : [],
+    source: typeof record.source === "string" ? record.source : "",
+    applyUrl:
+      typeof record.applyUrl === "string" ? record.applyUrl : APPLYHOME_APPLY_URL,
+    fetchedAt: typeof record.fetchedAt === "string" ? record.fetchedAt : "",
+    areaName: typeof record.areaName === "string" ? record.areaName : areaName,
+    ...(typeof record.note === "string" ? { note: record.note } : {}),
+  };
+}
+
+/**
+ * 공고 접수 상태 문구. today는 YYYY-MM-DD.
+ * 일정이 없으면 지어내지 않고 "일정 미확인"으로 둔다.
+ */
+export function noticeReceiptLabel(
+  notice: Pick<ApplyhomeNotice, "receiptBegin" | "receiptEnd">,
+  today: string,
+): string {
+  const { receiptBegin, receiptEnd } = notice;
+  if (!receiptBegin && !receiptEnd) return "접수 일정 미확인";
+  if (receiptBegin && today < receiptBegin) return `접수 예정 ${receiptBegin}부터`;
+  if (receiptEnd && today > receiptEnd) return `접수 종료 ${receiptEnd}`;
+  return `접수 중${receiptEnd ? ` ~${receiptEnd}` : ""}`;
+}

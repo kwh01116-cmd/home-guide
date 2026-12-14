@@ -1,5 +1,11 @@
 import { useMemo, useState } from "react";
-import { ceilingMan, dsrCapMan, formatMan, requiredCashMan } from "./calc";
+import {
+  assumptionText,
+  ceilingForConditions,
+  evaluateCandidate,
+  formatMan,
+  type Conditions,
+} from "./calc";
 import { SEOUL_DISTRICTS } from "./find";
 import { Fold } from "./ui";
 
@@ -246,12 +252,27 @@ export function Consult({
   const risks: string[] = [];
   const next: string[] = [];
 
+  // 상한·최소현금은 메인 화면과 같은 calc 경로(ceilingForConditions/
+  // evaluateCandidate: 기존대출 차감·세금·중개 포함)를 쓴다. 상담에서
+  // 받지 않은 기존대출·생애최초·규제 여부는 기본 전제(기존대출 0·서울
+  // 규제·생애최초)로 두고 근거에 명시한다.
+  const consultConditions: Conditions = {
+    cashMan: slots.cashMan ?? 0,
+    incomeMan: slots.incomeMan ?? 0,
+    existingDebtMan: 0,
+  };
   const minCash =
-    slots.budgetMan !== null ? requiredCashMan(slots.budgetMan, slots.budgetMan) : null;
+    slots.budgetMan !== null
+      ? evaluateCandidate(slots.budgetMan, {
+          ...consultConditions,
+          // 소득 미입력 시 DSR이 묶지 않게 해 LTV·가격상한 기준 최소현금을 본다.
+          incomeMan: slots.incomeMan ?? 999_999,
+        }).requiredCashMan
+      : null;
   if (minCash !== null) numberChips.push(`최소현금 ${formatMan(minCash)}`);
   const ceiling =
     slots.cashMan !== null && slots.incomeMan !== null
-      ? ceilingMan(slots.cashMan, dsrCapMan(slots.incomeMan))
+      ? ceilingForConditions(consultConditions)
       : null;
   if (ceiling !== null) numberChips.push(`매수상한 ${formatMan(ceiling)}`);
   if (minCash !== null && slots.cashMan !== null && slots.cashMan < minCash)
@@ -259,9 +280,7 @@ export function Consult({
 
   if (minCash !== null || ceiling !== null)
     grounds.push(
-      ceiling !== null
-        ? "LTV 70%·DSR 상한 기준, 세금·수수료 제외"
-        : "최소현금은 LTV 70% 기준 — DSR 상한이 낮으면 증가, 세금·수수료 제외",
+      `메인 상한과 같은 계산(세금·중개 추정 포함). 기존대출 미입력이라 0으로 가정 — ${assumptionText(consultConditions)}`,
     );
   if (minCash !== null && slots.cashMan !== null && slots.cashMan < minCash)
     risks.push("현금이 최소현금에 못 미침 — 예산 하향 또는 저축 기간 필요");

@@ -3,21 +3,25 @@
 // 모델 전제 (ASSUMPTIONS로도 export해 화면에서 그대로 공개한다):
 // - 서울·규제지역·생애최초가 기본 전제다. 조건(Conditions)으로 바꿀 수 있다.
 // - LTV: 규제지역 생애최초 70%, 규제지역 비생애최초 40%, 비규제 70%.
-// - DSR 상한: 소득 비례 보수 환산값(기준소득 → 42,300만원)을 기준금리 유형(변동, 스트레스 가산 +3.00%p) 값으로 고정하고,
+// - DSR 상한: 소득 비례 환산값(기준소득 1억 → 42,300만원)을 기준금리 유형(변동, 스트레스 가산 +3.00%p) 값으로 고정하고,
 //   다른 금리 유형은 원리금균등 환산 비율로 조정한다. 순수 원리금 환산
-//   (연소득 6,000만·약정 4.5%+스트레스 3.0%p·30년·DSR 40%)은 약 2.86억으로
-//   이 모델의 2.538억보다 크다 — 은행 심사·소득 인정 변수를 감안해 낮게
-//   잡은 보수값임을 화면에 공개한다.
-// - 기존대출: 잔액 전액이 DSR 대출상한을 잠식한다고 가정해 상한에서
-//   명시적으로 차감한다(보수적). 실제 잠식은 기존대출 금리·만기·상환방식에
-//   따라 이보다 작을 수 있다.
+//   (연소득 1억·약정 4.5%+스트레스 3.0%p·30년·DSR 40%)은 약 4.77억으로,
+//   모델값 4.23억은 그 약 88.7%다(할인 약 -11.3%). 할인 근거는 은행 심사·
+//   소득 인정 변수이며, 계수·순수값을 dsrCapBreakdown으로 공개한다.
+//   약정금리 4.5%는 공시 평균이 아닌 모델 가정이다(유형별 실제 금리와 다름).
+// - 기존대출: 종류를 알면 연 원리금을 주담대 원금으로 환산해 차감한다
+//   (신용대출 5년 환산은 잔액보다 크고, 장기 주담대 환산은 잔액보다 작다).
+//   종류 미입력 시 점값은 잔액 전액 차감을 임시로 쓰되, 이는 보수적이라고
+//   주장하지 않는다 — 환산 구간(장기 주담대~신용대출 5년)을 함께 반환하고
+//   구간이 판정을 걸치면 경계로 강등한다.
 // - 필요현금: 후보 평가(evaluateCandidate)와 조건 기준 상한
 //   (ceilingForConditions)은 취득세(생애최초 감면 반영)·지방교육세·
 //   중개보수(부가세 포함) 추정을 포함한다. 등기·채권할인·인지 등
-//   부대비용(약 250~380만원대, 가이드 카드 참고)은 포함하지 않는다.
-//   포함 여부와 금액은 결과 필드로 분리해 반환한다.
-// - 방공제(서울 5,500만원)는 면제(MCI·MCG)를 전제한다. 차감되면 대출이
-//   그만큼 줄고 필요현금이 그만큼 는다.
+//   부대비용(약 250~380만원대)은 점값에 넣지 않지만, 필요현금 구간 상단에
+//   380만원을 더해 판정한다(구간이 현금을 걸치면 경계·확인 필요).
+// - 방공제(서울 5,500만원): 면제(MCI·MCG 가입 등)가 확인된 경우에만
+//   면제로 확정한다. 미확인이면 구간 상단에 차감을 반영해 경계로 강등하고,
+//   면제 불가가 확인되면 점값 대출에서 차감한다.
 // - 주택가격별 대출상한(규제지역): 15억 이하 6억 / 15억 초과~25억 4억 /
 //   25억 초과 2억.
 
@@ -39,8 +43,16 @@ export const ASSUMPTIONS = {
   ltvRegulated: 0.4,
   /** 비규제지역 LTV */
   ltvNonRegulated: 0.7,
-  /** 서울 방공제(만원). 모델은 면제 전제. */
+  /** 서울 방공제(만원). 면제는 MCI·MCG 등 확인 시에만 확정. */
   bangGongjeSeoulMan: 5_500,
+  /** 등기·채권할인·인지 등 부대비용 추정 구간(만원). 점값 제외, 판정 구간에 반영. */
+  registrationCostsLowMan: 250,
+  registrationCostsHighMan: 380,
+  /** 기존대출 환산 가정: 신용대출(DSR 산정 5년 분할 가정)·장기 주담대 */
+  existingCreditRatePct: 5,
+  existingCreditTermYears: 5,
+  existingMortgageRatePct: 4.5,
+  existingMortgageTermYears: 30,
   /** 생애최초 취득세 감면 한도(만원), 주택가격 12억 이하 */
   firstHomeTaxReliefMan: 200,
   firstHomeTaxReliefPriceCapMan: 120_000,
@@ -48,28 +60,72 @@ export const ASSUMPTIONS = {
   asOf: "2026-12-14",
 } as const;
 
-/** 화면 공개용 전제 설명. 숫자를 바꾸면 여기도 같이 바뀐다. */
-export const ASSUMPTION_TEXT =
-  `서울·규제지역·생애최초 전제 · LTV ${ASSUMPTIONS.ltvFirstHomeRegulated * 100}% · ` +
-  `DSR ${ASSUMPTIONS.dsrRatio * 100}% (약정 ${ASSUMPTIONS.contractRatePct}%+스트레스 ` +
-  `${ASSUMPTIONS.stressAddonPp.toFixed(2)}%p, ${ASSUMPTIONS.termYears}년, 보수 환산) · ` +
-  `기존대출은 상한에서 전액 차감 가정 · 필요현금에 취득세·중개 추정 포함` +
-  `(등기·채권 등 부대비용 제외) · 방공제 면제 전제 · ${ASSUMPTIONS.asOf} 기준`;
+/**
+ * 화면 공개용 전제 설명 — 실제 조건(지역·규제·생애최초·LTV·기존대출 종류·
+ * 방공제 면제 확인 여부)을 반영해 만든다. 조건 없이 부르면 기본 전제 문구.
+ */
+export function assumptionText(conditions?: Conditions): string {
+  const c = conditions
+    ? resolveConditions(conditions)
+    : {
+        cashMan: 0, incomeMan: 0, existingDebtMan: 0, monthlySavingMan: 0,
+        region: "seoul" as Region, regulated: true, firstHome: true,
+        existingDebtType: undefined, existingDebtRatePct: undefined,
+        existingDebtTermYears: undefined, bangGongjeExempt: undefined,
+        combinedIncomeMan: undefined, newlywedOrMultiChild: undefined,
+        dualIncome: undefined,
+      };
+  const region =
+    c.region === "seoul" ? "서울" : c.region === "capital" ? "수도권" : "그 외 지역";
+  const debt =
+    c.existingDebtMan <= 0
+      ? "기존대출 없음"
+      : c.existingDebtType === "credit"
+        ? "기존대출은 신용대출 원리금 환산으로 차감(잔액보다 클 수 있음)"
+        : c.existingDebtType === "mortgage"
+          ? "기존대출은 장기 주담대 원리금 환산으로 차감(잔액보다 작을 수 있음)"
+          : "기존대출 종류 미입력 — 점값은 잔액 차감 임시값, 신용대출이면 실제 차감이 더 크고 장기 주담대면 더 작음(구간 표시)";
+  const bang =
+    c.bangGongjeExempt === true
+      ? "방공제 면제 확인됨(MCI·MCG 등)"
+      : c.bangGongjeExempt === false
+        ? `방공제 차감 반영(${region === "서울" ? formatMan(ASSUMPTIONS.bangGongjeSeoulMan) : "지역별 금액 확인 필요"})`
+        : `방공제 면제 미확인 — MCI·MCG 가입 등으로 면제되지 않으면 대출이 ${region === "서울" ? formatMan(ASSUMPTIONS.bangGongjeSeoulMan) : "지역별 방공제만큼"} 줄 수 있어 경계 판정`;
+  return (
+    `${region}·${c.regulated ? "규제지역" : "비규제지역"}·${c.firstHome ? "생애최초" : "생애최초 아님"} 전제 · ` +
+    `LTV ${Math.round(ltvFor(c) * 100)}% · 입력 소득 1인 기준 · ` +
+    `DSR ${ASSUMPTIONS.dsrRatio * 100}% (약정 ${ASSUMPTIONS.contractRatePct}%는 공시 평균이 아닌 모델 가정+스트레스 ` +
+    `${ASSUMPTIONS.stressAddonPp.toFixed(2)}%p, ${ASSUMPTIONS.termYears}년, 순수 원리금 환산의 약 88.7%로 할인) · ` +
+    `${debt} · 필요현금에 취득세·중개 추정 포함, 등기·채권 등 부대비용 약 ` +
+    `${ASSUMPTIONS.registrationCostsLowMan}~${ASSUMPTIONS.registrationCostsHighMan}만원은 구간 상단에 반영 · ` +
+    `${bang} · 담보가치=호가 전제 · ${ASSUMPTIONS.asOf} 기준`
+  );
+}
+
 
 export const LTV = ASSUMPTIONS.ltvFirstHomeRegulated;
 export const DSR_CAP_AT_INCOME_1EOK_MAN = 42_300;
 export const REFERENCE_INCOME_MAN = 10_000;
 
-/** 금리 유형별 스트레스 가산(%p). loan 대시보드와 같은 값을 쓴다. */
+/**
+ * 금리 유형별 스트레스 가산(%p). loan 대시보드와 같은 값을 쓴다.
+ * 모델 한도는 전 유형 같은 약정금리(4.5% 가정)로 계산한다 — 유형 순위는
+ * 그 전제에서 구조적으로 정해진다. referenceContractRatePct는 한국은행
+ * 2026-10 신규취급 평균(고정 5.13%·변동 4.90%)으로, 실제 금리 차등 시
+ * 한도가 얼마나 달라지는지 민감도를 보여주는 참고값이다(혼합·주기는
+ * 대응 평균이 없어 null).
+ */
 export const RATE_TYPES = [
-  { id: "variable", name: "변동", stressAddonPp: 3.0 },
-  { id: "mixed5", name: "혼합 5년", stressAddonPp: 2.4 },
-  { id: "periodic5", name: "주기 5년", stressAddonPp: 1.2 },
-  { id: "fixed", name: "고정", stressAddonPp: 0 },
+  { id: "variable", name: "변동", stressAddonPp: 3.0, referenceContractRatePct: 4.9 },
+  { id: "mixed5", name: "혼합 5년", stressAddonPp: 2.4, referenceContractRatePct: null },
+  { id: "periodic5", name: "주기 5년", stressAddonPp: 1.2, referenceContractRatePct: null },
+  { id: "fixed", name: "고정", stressAddonPp: 0, referenceContractRatePct: 5.13 },
 ] as const;
 
 export type Region = "seoul" | "capital" | "other";
 export type ConditionsSource = "example" | "user";
+
+export type ExistingDebtType = "credit" | "mortgage" | "unknown";
 
 export interface Conditions {
   cashMan: number;
@@ -80,6 +136,19 @@ export interface Conditions {
   region?: Region;
   regulated?: boolean;
   firstHome?: boolean;
+  /** 기존대출 종류. 미입력/unknown이면 환산 구간으로 표시한다. */
+  existingDebtType?: ExistingDebtType;
+  /** 기존대출 금리(%)·남은 만기(년). 알면 환산에 쓴다. */
+  existingDebtRatePct?: number;
+  existingDebtTermYears?: number;
+  /** 방공제 면제(MCI·MCG 등) 확인 여부. undefined=미확인(경계 판정). */
+  bangGongjeExempt?: boolean;
+  /** 부부합산 소득(만원). 정책대출 판정용. 미입력 시 상향 구간은 확인 필요. */
+  combinedIncomeMan?: number;
+  /** 신혼·자녀 등 정책대출 소득 상향 요건 해당 여부. */
+  newlywedOrMultiChild?: boolean;
+  /** 맞벌이 여부(신생아 특례 상향 요건). */
+  dualIncome?: boolean;
 }
 
 export interface ResolvedConditions {
@@ -90,6 +159,13 @@ export interface ResolvedConditions {
   region: Region;
   regulated: boolean;
   firstHome: boolean;
+  existingDebtType: ExistingDebtType | undefined;
+  existingDebtRatePct: number | undefined;
+  existingDebtTermYears: number | undefined;
+  bangGongjeExempt: boolean | undefined;
+  combinedIncomeMan: number | undefined;
+  newlywedOrMultiChild: boolean | undefined;
+  dualIncome: boolean | undefined;
 }
 
 // 공개용 예시값이다. 실제 사용자는 내 조건 탭에서 본인 값으로 바꾼다.
@@ -101,6 +177,13 @@ export const DEFAULT_CONDITIONS: ResolvedConditions = {
   region: "seoul",
   regulated: true,
   firstHome: true,
+  existingDebtType: undefined,
+  existingDebtRatePct: undefined,
+  existingDebtTermYears: undefined,
+  bangGongjeExempt: undefined,
+  combinedIncomeMan: undefined,
+  newlywedOrMultiChild: undefined,
+  dualIncome: undefined,
 };
 
 const nonNeg = (v: number | undefined, fallback: number): number =>
@@ -116,8 +199,32 @@ export function resolveConditions(c: Conditions): ResolvedConditions {
     region: c.region ?? DEFAULT_CONDITIONS.region,
     regulated: c.regulated ?? DEFAULT_CONDITIONS.regulated,
     firstHome: c.firstHome ?? DEFAULT_CONDITIONS.firstHome,
+    existingDebtType:
+      c.existingDebtType === "credit" || c.existingDebtType === "mortgage"
+        ? c.existingDebtType
+        : undefined,
+    existingDebtRatePct:
+      typeof c.existingDebtRatePct === "number" && c.existingDebtRatePct >= 0
+        ? c.existingDebtRatePct
+        : undefined,
+    existingDebtTermYears:
+      typeof c.existingDebtTermYears === "number" && c.existingDebtTermYears > 0
+        ? c.existingDebtTermYears
+        : undefined,
+    bangGongjeExempt:
+      typeof c.bangGongjeExempt === "boolean" ? c.bangGongjeExempt : undefined,
+    combinedIncomeMan:
+      typeof c.combinedIncomeMan === "number" && Number.isFinite(c.combinedIncomeMan)
+        ? Math.max(0, c.combinedIncomeMan)
+        : undefined,
+    newlywedOrMultiChild:
+      typeof c.newlywedOrMultiChild === "boolean" ? c.newlywedOrMultiChild : undefined,
+    dualIncome: typeof c.dualIncome === "boolean" ? c.dualIncome : undefined,
   };
 }
+
+/** 기본 전제 문구(호환용). 화면에서는 assumptionText(조건)를 쓴다. */
+export const ASSUMPTION_TEXT = assumptionText();
 
 /** 조건 전제에 따른 LTV. */
 export function ltvFor(conditions: Conditions): number {
@@ -137,7 +244,7 @@ export function priceLoanCapMan(priceMan: number, regulated = true): number {
 }
 
 /** 원리금균등 월상환액 1만원당 대출 원금(만원). 금리 유형 비율 환산용. */
-function annuityFactor(ratePct: number, termYears = ASSUMPTIONS.termYears): number {
+function annuityFactor(ratePct: number, termYears: number = ASSUMPTIONS.termYears): number {
   const r = ratePct / 100 / 12;
   const n = termYears * 12;
   if (r <= 0) return n;
@@ -153,25 +260,153 @@ function annuityFactor(ratePct: number, termYears = ASSUMPTIONS.termYears): numb
 export function dsrCapMan(
   incomeMan: number,
   stressAddonPp: number = ASSUMPTIONS.stressAddonPp,
+  contractRatePct: number = ASSUMPTIONS.contractRatePct,
 ): number {
   if (!Number.isFinite(incomeMan) || incomeMan <= 0) return 0;
   const base = (DSR_CAP_AT_INCOME_1EOK_MAN * incomeMan) / REFERENCE_INCOME_MAN;
   const ratio =
-    annuityFactor(ASSUMPTIONS.contractRatePct + stressAddonPp) /
+    annuityFactor(contractRatePct + stressAddonPp) /
     annuityFactor(ASSUMPTIONS.contractRatePct + ASSUMPTIONS.stressAddonPp);
   return Math.round(base * ratio);
 }
 
+export interface DsrCapBreakdown {
+  /** 모델 상한(만원) */
+  modelCapMan: number;
+  /** 순수 원리금 환산 상한(만원): 소득×DSR 40%를 약정+스트레스·30년으로 환산 */
+  pureCapMan: number;
+  /** 모델값이 순수 환산의 몇 %인지 */
+  modelRatioPct: number;
+  contractRatePct: number;
+  stressAddonPp: number;
+}
+
+/** DSR 상한 산출 공개: 순수 환산값과 모델 할인 폭을 함께 반환한다. */
+export function dsrCapBreakdown(
+  incomeMan: number,
+  stressAddonPp: number = ASSUMPTIONS.stressAddonPp,
+  contractRatePct: number = ASSUMPTIONS.contractRatePct,
+): DsrCapBreakdown {
+  const modelCapMan = dsrCapMan(incomeMan, stressAddonPp, contractRatePct);
+  const monthlyBudgetMan =
+    incomeMan > 0 ? (incomeMan * ASSUMPTIONS.dsrRatio) / 12 : 0;
+  const pureCapMan = Math.round(
+    monthlyBudgetMan * annuityFactor(contractRatePct + stressAddonPp),
+  );
+  return {
+    modelCapMan,
+    pureCapMan,
+    modelRatioPct: pureCapMan > 0 ? Math.round((modelCapMan / pureCapMan) * 1000) / 10 : 0,
+    contractRatePct,
+    stressAddonPp,
+  };
+}
+
+/** 기존대출 월 원리금을 주담대 원금으로 환산한 차감액(만원). */
+function convertedDebtDeductionMan(
+  balanceMan: number,
+  debtRatePct: number,
+  debtTermYears: number,
+  stressAddonPp: number,
+): number {
+  if (balanceMan <= 0) return 0;
+  const monthlyPaymentMan = balanceMan / annuityFactor(debtRatePct, debtTermYears);
+  return Math.round(
+    monthlyPaymentMan *
+      annuityFactor(ASSUMPTIONS.contractRatePct + stressAddonPp),
+  );
+}
+
+export interface DebtDeduction {
+  /** 점값 계산에 쓰는 차감액(만원) */
+  appliedMan: number;
+  /** 환산 구간 하단(장기 주담대 환산) */
+  lowMan: number;
+  /** 환산 구간 상단(신용대출 5년 환산) */
+  highMan: number;
+  /** 종류를 알아 구간이 한 점으로 좁혀졌는가 */
+  known: boolean;
+  note: string;
+}
+
 /**
- * 기존대출 차감 후 유효 DSR 상한(만원).
- * 보수적 가정: 기존대출 잔액 전액이 상한을 잠식한다.
+ * 기존대출의 DSR 상한 차감액.
+ * - 신용대출: 5년 분할 원리금 환산 → 잔액보다 크다.
+ * - 장기 주담대: 30년 원리금 환산 → 잔액보다 작다.
+ * - 종류 미입력: 점값은 잔액 전액(임시값, 보수적 주장 없음), 구간을 병기.
+ */
+export function existingDebtDeduction(
+  conditions: Conditions,
+  stressAddonPp: number = ASSUMPTIONS.stressAddonPp,
+): DebtDeduction {
+  const c = resolveConditions(conditions);
+  const balance = c.existingDebtMan;
+  if (balance <= 0) {
+    return { appliedMan: 0, lowMan: 0, highMan: 0, known: true, note: "기존대출 없음" };
+  }
+  const creditMan = convertedDebtDeductionMan(
+    balance,
+    c.existingDebtType === "credit"
+      ? (c.existingDebtRatePct ?? ASSUMPTIONS.existingCreditRatePct)
+      : ASSUMPTIONS.existingCreditRatePct,
+    c.existingDebtType === "credit"
+      ? (c.existingDebtTermYears ?? ASSUMPTIONS.existingCreditTermYears)
+      : ASSUMPTIONS.existingCreditTermYears,
+    stressAddonPp,
+  );
+  const mortgageMan = convertedDebtDeductionMan(
+    balance,
+    c.existingDebtType === "mortgage"
+      ? (c.existingDebtRatePct ?? ASSUMPTIONS.existingMortgageRatePct)
+      : ASSUMPTIONS.existingMortgageRatePct,
+    c.existingDebtType === "mortgage"
+      ? (c.existingDebtTermYears ?? ASSUMPTIONS.existingMortgageTermYears)
+      : ASSUMPTIONS.existingMortgageTermYears,
+    stressAddonPp,
+  );
+  if (c.existingDebtType === "credit") {
+    return {
+      appliedMan: creditMan, lowMan: creditMan, highMan: creditMan, known: true,
+      note: `신용대출 원리금 환산 차감 ${formatMan(creditMan)} (잔액 ${formatMan(balance)}보다 큼)`,
+    };
+  }
+  if (c.existingDebtType === "mortgage") {
+    return {
+      appliedMan: mortgageMan, lowMan: mortgageMan, highMan: mortgageMan, known: true,
+      note: `장기 주담대 원리금 환산 차감 ${formatMan(mortgageMan)} (잔액 ${formatMan(balance)}보다 작음)`,
+    };
+  }
+  return {
+    appliedMan: balance,
+    lowMan: Math.min(mortgageMan, creditMan),
+    highMan: Math.max(mortgageMan, creditMan),
+    known: false,
+    note:
+      `기존대출 종류 미입력 — 차감 환산 구간 ${formatMan(Math.min(mortgageMan, creditMan))}~${formatMan(Math.max(mortgageMan, creditMan))}` +
+      ` (장기 주담대면 잔액보다 작고, 신용대출이면 잔액보다 큼). 점값은 잔액 ${formatMan(balance)} 임시 차감`,
+  };
+}
+
+/** 방공제 금액(만원). 서울만 확정값, 그 외 지역은 null(확인 필요). */
+export function bangGongjeManFor(conditions: Conditions): number | null {
+  const c = resolveConditions(conditions);
+  return c.region === "seoul" ? ASSUMPTIONS.bangGongjeSeoulMan : null;
+}
+
+/**
+ * 기존대출 차감 후 유효 DSR 상한(만원, 점값).
+ * 종류를 알면 원리금 환산, 모르면 잔액 임시 차감(구간은 existingDebtDeduction).
  */
 export function effectiveDsrCapMan(
   conditions: Conditions,
   stressAddonPp: number = ASSUMPTIONS.stressAddonPp,
 ): number {
   const c = resolveConditions(conditions);
-  return Math.max(0, dsrCapMan(c.incomeMan, stressAddonPp) - c.existingDebtMan);
+  return Math.max(
+    0,
+    dsrCapMan(c.incomeMan, stressAddonPp) -
+      existingDebtDeduction(c, stressAddonPp).appliedMan,
+  );
 }
 
 /** 가격 대비 대출 가능액: LTV·DSR 상한·가격별 상한 중 가장 작은 쪽. */
@@ -258,16 +493,24 @@ export interface CashOptions {
   /** true면 취득세·중개 추정을 필요현금에 포함한다. 기본 false(기존 호출 호환). */
   includeClosingCosts?: boolean;
   conditions?: Conditions;
+  /** 대출에서 추가로 차감할 금액(만원). 방공제 차감 시나리오용. */
+  loanDeductionMan?: number;
+  /** 필요현금에 추가로 더할 금액(만원). 등기비용 상단 시나리오용. */
+  extraCostsMan?: number;
 }
 
-/** 필요현금 = 가격 - 대출 (+ 선택 시 세금·수수료 추정). */
+/** 필요현금 = 가격 - 대출 (+ 선택 시 세금·수수료 추정·추가비용). */
 export function requiredCashMan(
   priceMan: number,
   capMan: number = DSR_CAP_AT_INCOME_1EOK_MAN,
   options: CashOptions = {},
 ): number {
   if (!Number.isFinite(priceMan) || priceMan <= 0) return 0;
-  const equity = priceMan - loanFor(priceMan, capMan, options.conditions);
+  const loan = Math.max(
+    0,
+    loanFor(priceMan, capMan, options.conditions) - (options.loanDeductionMan ?? 0),
+  );
+  const equity = priceMan - loan + (options.extraCostsMan ?? 0);
   return options.includeClosingCosts
     ? equity + closingCostsMan(priceMan, options.conditions)
     : equity;
@@ -321,60 +564,218 @@ export function ceilingMan(
   return lo;
 }
 
-/** 조건 기준 매수 상한: 기존대출 차감 + 세금·중개 추정 포함. */
+/**
+ * 조건 기준 매수 상한(점값): 기존대출 차감 + 세금·중개 추정 포함.
+ * 방공제 면제 불가가 확인된 경우에만 점값에 차감을 반영한다.
+ * 미확인·등기비용·기존대출 종류 구간은 ceilingRangeForConditions 참고.
+ */
 export function ceilingForConditions(conditions: Conditions): number {
   const c = resolveConditions(conditions);
+  const bang = bangGongjeManFor(c);
   return ceilingMan(c.cashMan, effectiveDsrCapMan(c), {
     includeClosingCosts: true,
     conditions: c,
+    loanDeductionMan: c.bangGongjeExempt === false && bang !== null ? bang : 0,
   });
 }
 
+export interface CeilingRange {
+  /** 점값 상한(방공제 면제·등기비용 제외 전제) */
+  pointMan: number;
+  /** 불리한 쪽: 등기비용 상단 + 방공제 차감(미확인 시) + 기존대출 환산 상단 */
+  lowMan: number;
+  /** 유리한 쪽: 기존대출 환산 하단, 방공제 면제, 등기비용 제외 */
+  highMan: number;
+  note: string;
+}
+
+/** 매수 상한 구간 — 미확인 항목이 상한을 어디까지 흔드는지 보여준다. */
+export function ceilingRangeForConditions(conditions: Conditions): CeilingRange {
+  const c = resolveConditions(conditions);
+  const cap = dsrCapMan(c.incomeMan);
+  const debt = existingDebtDeduction(c);
+  const bang = bangGongjeManFor(c);
+  const bangWorst =
+    c.bangGongjeExempt === true ? 0 : (bang ?? 0);
+  const pointMan = ceilingForConditions(c);
+  const lowMan = ceilingMan(c.cashMan, Math.max(0, cap - debt.highMan), {
+    includeClosingCosts: true,
+    conditions: c,
+    loanDeductionMan: bangWorst,
+    extraCostsMan: ASSUMPTIONS.registrationCostsHighMan,
+  });
+  const highMan = ceilingMan(c.cashMan, Math.max(0, cap - debt.lowMan), {
+    includeClosingCosts: true,
+    conditions: c,
+    loanDeductionMan: c.bangGongjeExempt === false && bang !== null ? bang : 0,
+  });
+  const parts: string[] = [];
+  if (!debt.known && c.existingDebtMan > 0) parts.push("기존대출 종류");
+  if (c.bangGongjeExempt === undefined) {
+    parts.push(
+      bang !== null
+        ? `방공제 면제 여부(차감 시 ${formatMan(bang)})`
+        : "방공제 면제 여부·지역별 금액",
+    );
+  }
+  parts.push(
+    `등기·채권 등 부대비용 약 ${ASSUMPTIONS.registrationCostsLowMan}~${ASSUMPTIONS.registrationCostsHighMan}만원`,
+  );
+  return {
+    pointMan,
+    lowMan: Math.min(lowMan, pointMan),
+    highMan: Math.max(highMan, pointMan),
+    note: `상한 구간은 ${parts.join(" · ")} 미확인을 반영해요. 방공제 면제는 MCI·MCG 가입 등으로 확인돼야 해요.`,
+  };
+}
+
+export type AffordabilityVerdict = "affordable" | "borderline" | "unaffordable";
+
 export interface CandidateEval {
   loanMan: number;
-  /** 필요현금(취득세·중개 추정 포함) */
+  /** 필요현금 점값(취득세·중개 추정 포함, 등기비용 제외, 방공제는 면제 확인 시에만 면제 확정) */
   requiredCashMan: number;
   /** 필요현금(세금·수수료 제외) */
   requiredCashExclCostsMan: number;
+  /**
+   * 필요현금 구간: 하단=방공제 면제·등기비용 제외·기존대출 환산 하단,
+   * 상단=등기비용 상단 포함·방공제 차감(미확인 시)·기존대출 환산 상단.
+   */
+  requiredCashRangeMan: { lowMan: number; highMan: number };
   /** 세금·수수료 추정액(등기·채권 등 부대비용 제외) */
   closingCostsMan: number;
   includesClosingCosts: true;
-  /** 부족액(세금·중개 포함 기준) */
+  /** 등기·채권 등 부대비용 추정 구간(만원) */
+  registrationCostsRangeMan: { lowMan: number; highMan: number };
+  /** 방공제 금액(만원). 지역 금액 미확정이면 null */
+  bangGongjeMan: number | null;
+  /** 점값에 반영된 방공제 차감(면제 불가 확인 시에만 >0) */
+  bangGongjeAppliedMan: number;
+  /** 부족액 점값(세금·중개 포함 기준) */
   shortfallMan: number;
+  /** 부족액 구간(필요현금 구간 기준) */
+  shortfallRangeMan: { lowMan: number; highMan: number };
   shortfallExclCostsMan: number;
-  /** 세금·중개 포함 기준으로 지금 살 수 있는가 */
+  /**
+   * 구매 판정: 구간 상단까지 현금 이내면 affordable(가능),
+   * 구간이 현금을 걸치면 borderline(경계·확인 필요), 하단도 넘으면 unaffordable.
+   */
+  verdict: AffordabilityVerdict;
+  verdictLabel: string;
+  /** 경계·불가 사유(미반영 금액 포함) */
+  verdictReasons: string[];
+  /** 구간 상단까지 포함해 지금 살 수 있는가(= verdict affordable) */
   affordable: boolean;
+  /** 점값(등기·방공제 미반영) 기준으로만 살 수 있는가 */
+  affordablePointEstimate: boolean;
   affordableExclCosts: boolean;
   dsrCapMan: number;
-  /** 기존대출 차감 후 유효 상한 */
+  /** 기존대출 차감 후 유효 상한(점값) */
   effectiveCapMan: number;
-  /** 기존대출로 차감된 금액(전액 차감 가정) */
+  /** 기존대출 차감 점값(종류 알면 원리금 환산, 모르면 잔액 임시값) */
   debtDeductionMan: number;
+  debtDeduction: DebtDeduction;
   ltv: number;
 }
 
 export function evaluateCandidate(priceMan: number, conditions: Conditions): CandidateEval {
   const c = resolveConditions(conditions);
   const cap = dsrCapMan(c.incomeMan);
-  const effectiveCap = Math.max(0, cap - c.existingDebtMan);
+  const debt = existingDebtDeduction(c);
+  const effectiveCap = Math.max(0, cap - debt.appliedMan);
   const costs = closingCostsMan(priceMan, c);
-  const requiredExcl = requiredCashMan(priceMan, effectiveCap, { conditions: c });
+  const bang = bangGongjeManFor(c);
+  const bangApplied = c.bangGongjeExempt === false && bang !== null ? bang : 0;
+  const requiredExcl = requiredCashMan(priceMan, effectiveCap, {
+    conditions: c,
+    loanDeductionMan: bangApplied,
+  });
   const required = requiredExcl + costs;
   const shortfall = Math.max(0, required - c.cashMan);
   const shortfallExcl = Math.max(0, requiredExcl - c.cashMan);
+
+  // 구간 하단: 유리한 쪽(기존대출 환산 하단·방공제 면제·등기비용 제외).
+  // 단, 면제 불가가 확인됐으면 하단에도 방공제를 반영한다.
+  const rangeLow = requiredCashMan(
+    priceMan,
+    Math.max(0, cap - debt.lowMan),
+    { conditions: c, loanDeductionMan: bangApplied, includeClosingCosts: true },
+  );
+  // 구간 상단: 불리한 쪽(기존대출 환산 상단·방공제 차감·등기비용 상단).
+  const bangWorst = c.bangGongjeExempt === true ? 0 : (bang ?? 0);
+  const rangeHigh = requiredCashMan(
+    priceMan,
+    Math.max(0, cap - debt.highMan),
+    {
+      conditions: c,
+      loanDeductionMan: bangWorst,
+      extraCostsMan: ASSUMPTIONS.registrationCostsHighMan,
+      includeClosingCosts: true,
+    },
+  );
+  const lowMan = Math.min(rangeLow, required);
+  const highMan = Math.max(rangeHigh, required);
+
+  const reasons: string[] = [];
+  if (priceMan > 0) {
+    if (c.bangGongjeExempt === undefined) {
+      reasons.push(
+        bang !== null
+          ? `방공제 면제 미확인 — MCI·MCG 등으로 면제되지 않으면 필요현금 +${formatMan(Math.min(bang, loanFor(priceMan, effectiveCap, c)))}`
+          : "방공제 면제 여부·지역별 금액 미확인 — 면제되지 않으면 필요현금이 늘어요",
+      );
+    } else if (c.bangGongjeExempt === false && bang === null) {
+      reasons.push("방공제 차감이 확정됐지만 지역별 금액 미확인 — 점값에 반영 못 했어요");
+    }
+    reasons.push(
+      `등기·채권 등 부대비용 약 ${ASSUMPTIONS.registrationCostsLowMan}~${ASSUMPTIONS.registrationCostsHighMan}만원 미반영(구간 상단에 ${ASSUMPTIONS.registrationCostsHighMan}만원 반영)`,
+    );
+    if (!debt.known && c.existingDebtMan > 0) reasons.push(debt.note);
+  }
+
+  const verdict: AffordabilityVerdict =
+    priceMan <= 0
+      ? "unaffordable"
+      : c.cashMan >= highMan
+        ? "affordable"
+        : c.cashMan >= lowMan
+          ? "borderline"
+          : "unaffordable";
+
   return {
-    loanMan: loanFor(priceMan, effectiveCap, c),
+    loanMan: Math.max(0, loanFor(priceMan, effectiveCap, c) - bangApplied),
     requiredCashMan: required,
     requiredCashExclCostsMan: requiredExcl,
+    requiredCashRangeMan: { lowMan, highMan },
     closingCostsMan: costs,
     includesClosingCosts: true,
+    registrationCostsRangeMan: {
+      lowMan: ASSUMPTIONS.registrationCostsLowMan,
+      highMan: ASSUMPTIONS.registrationCostsHighMan,
+    },
+    bangGongjeMan: bang,
+    bangGongjeAppliedMan: bangApplied,
     shortfallMan: shortfall,
+    shortfallRangeMan: {
+      lowMan: Math.max(0, lowMan - c.cashMan),
+      highMan: Math.max(0, highMan - c.cashMan),
+    },
     shortfallExclCostsMan: shortfallExcl,
-    affordable: shortfall === 0 && priceMan > 0,
+    verdict,
+    verdictLabel:
+      verdict === "affordable"
+        ? "구매 가능"
+        : verdict === "borderline"
+          ? "경계 · 확인 필요"
+          : "현금 부족",
+    verdictReasons: reasons,
+    affordable: verdict === "affordable",
+    affordablePointEstimate: shortfall === 0 && priceMan > 0,
     affordableExclCosts: shortfallExcl === 0 && priceMan > 0,
     dsrCapMan: cap,
     effectiveCapMan: effectiveCap,
-    debtDeductionMan: Math.min(cap, c.existingDebtMan),
+    debtDeductionMan: Math.min(cap, debt.appliedMan),
+    debtDeduction: debt,
     ltv: ltvFor(c),
   };
 }
@@ -385,9 +786,12 @@ export type Bottleneck = "cash" | "dsr" | "existingDebt";
 
 export interface Diagnosis {
   ceilingMan: number;
+  /** 미확인 항목(방공제·등기비용·기존대출 종류) 반영 상한 구간 */
+  ceilingRange: CeilingRange;
   dsrCapMan: number;
   effectiveCapMan: number;
   debtDeductionMan: number;
+  debtDeduction: DebtDeduction;
   /** 현금만으로 LTV 한도까지 빌릴 때의 대출 여력(만원) */
   ltvLoanRoomMan: number;
   bottleneck: Bottleneck;
@@ -405,7 +809,8 @@ export interface Diagnosis {
 export function diagnose(conditions: Conditions): Diagnosis {
   const c = resolveConditions(conditions);
   const cap = dsrCapMan(c.incomeMan);
-  const effectiveCap = Math.max(0, cap - c.existingDebtMan);
+  const debt = existingDebtDeduction(c);
+  const effectiveCap = Math.max(0, cap - debt.appliedMan);
   const ltv = ltvFor(c);
   const ltvLoanRoomMan = Math.round((c.cashMan / (1 - ltv)) * ltv);
 
@@ -417,15 +822,14 @@ export function diagnose(conditions: Conditions): Diagnosis {
   } else if (effectiveCap < ltvLoanRoomMan && c.existingDebtMan > 0 && cap >= ltvLoanRoomMan) {
     bottleneck = "existingDebt";
     explanation =
-      `기존대출 ${formatMan(c.existingDebtMan)} 전액 차감 가정이 상한을 ` +
-      `${formatMan(cap)}에서 ${formatMan(effectiveCap)}로 줄여 병목이에요. ` +
-      "실제 차감은 기존대출 금리·만기에 따라 더 작을 수 있어요.";
+      `기존대출 ${formatMan(c.existingDebtMan)} 차감(${debt.note})이 대출상한을 ` +
+      `${formatMan(cap)}에서 ${formatMan(effectiveCap)}로 줄여 병목이에요.`;
   } else if (effectiveCap < ltvLoanRoomMan) {
     bottleneck = "dsr";
     explanation =
       `소득 기준 대출상한 ${formatMan(effectiveCap)}` +
       (c.existingDebtMan > 0
-        ? `(기존대출 ${formatMan(c.existingDebtMan)} 차감 후) `
+        ? `(기존대출 차감 ${formatMan(debt.appliedMan)} 반영 후) `
         : " ") +
       "이 현금 기준 대출 여력보다 작아 병목이에요. 현금을 늘려도 대출은 고정이에요.";
   } else {
@@ -436,9 +840,11 @@ export function diagnose(conditions: Conditions): Diagnosis {
 
   return {
     ceilingMan: ceilingForConditions(c),
+    ceilingRange: ceilingRangeForConditions(c),
     dsrCapMan: cap,
     effectiveCapMan: effectiveCap,
-    debtDeductionMan: Math.min(cap, c.existingDebtMan),
+    debtDeductionMan: Math.min(cap, debt.appliedMan),
+    debtDeduction: debt,
     ltvLoanRoomMan,
     bottleneck,
     bottleneckLabel:
@@ -482,6 +888,7 @@ export function evaluatePaths(
     .filter((p) => Number.isFinite(p) && p > 0)
     .map((p) => evaluateCandidate(p, c));
   const affordableCount = evals.filter((e) => e.affordable).length;
+  const borderlineCount = evals.filter((e) => e.verdict === "borderline").length;
   const cheapestShortfall =
     evals.length > 0 ? Math.min(...evals.map((e) => e.shortfallMan)) : null;
 
@@ -499,17 +906,22 @@ export function evaluatePaths(
       : {
           id: "now",
           name: "지금 사기",
-          verdict: affordableCount > 0 ? "가능" : "불가",
+          verdict:
+            affordableCount > 0 ? "가능" : borderlineCount > 0 ? "경계 · 확인 필요" : "불가",
           ok: affordableCount > 0,
           numberMan: affordableCount > 0 ? null : cheapestShortfall,
           numberLabel:
             affordableCount > 0
-              ? `${affordableCount}곳 가능`
-              : `가장 가까운 곳 부족 ${formatMan(cheapestShortfall ?? 0)}`,
+              ? `${affordableCount}곳 가능${borderlineCount > 0 ? ` · 경계 ${borderlineCount}곳` : ""}`
+              : borderlineCount > 0
+                ? `경계 ${borderlineCount}곳 · 가장 가까운 곳 부족 ${formatMan(cheapestShortfall ?? 0)}`
+                : `가장 가까운 곳 부족 ${formatMan(cheapestShortfall ?? 0)}`,
           detail:
             affordableCount > 0
-              ? "세금·중개 추정 포함 기준으로 지금 살 수 있는 후보가 있어요."
-              : "세금·중개 추정 포함 기준, 모든 후보가 현금 부족이에요.",
+              ? "등기비용 상단·방공제 차감까지 반영해도 지금 살 수 있는 후보가 있어요."
+              : borderlineCount > 0
+                ? "점값으로는 닿지만 방공제 면제·등기비용·기존대출 종류 확인 전에는 확정할 수 없어요."
+                : "필요현금 구간 하단 기준으로도 모든 후보가 현금 부족이에요.",
         };
 
   let save: PathVerdict;
@@ -523,7 +935,7 @@ export function evaluatePaths(
       numberLabel: "후보 0곳",
       detail: "목표 후보가 없어 도달 기간을 계산할 수 없어요.",
     };
-  } else if (cheapestShortfall === 0) {
+  } else if (cheapestShortfall === 0 && affordableCount > 0) {
     save = {
       id: "save",
       name: "저축 후 사기",
@@ -532,6 +944,17 @@ export function evaluatePaths(
       numberMan: 0,
       numberLabel: "부족 없음",
       detail: "저축을 기다리지 않아도 되는 후보가 있어요.",
+    };
+  } else if (cheapestShortfall === 0) {
+    save = {
+      id: "save",
+      name: "저축 후 사기",
+      verdict: "경계 · 확인 필요",
+      ok: false,
+      numberMan: 0,
+      numberLabel: "점값 부족 없음 · 구간 확인 필요",
+      detail:
+        "점값으로는 닿지만 방공제 면제(MCI·MCG)·등기비용·기존대출 종류 확인 전에는 확정할 수 없어요.",
     };
   } else if (c.monthlySavingMan <= 0) {
     save = {
@@ -595,15 +1018,27 @@ export function evaluatePaths(
 
 /* ---------------- 정책대출 판정 ---------------- */
 
+export type PolicyIncomeStatus =
+  | "within-base"
+  | "needs-raised-check"
+  | "over"
+  | "unknown";
+
 export interface PolicyLoanVerdict {
   id: string;
   name: string;
-  /** 소득 상한(만원). 합산 기준인 상품은 note에 명시. */
+  /** 기본 소득 상한(만원). 합산 기준인 상품은 note에 명시. */
   incomeLimitMan: number | null;
+  /** 신혼·자녀·맞벌이 등 상향 요건 적용 시 소득 상한(만원) */
+  incomeLimitRaisedMan: number | null;
   priceLimitMan: number | null;
   loanLimitMan: number | null;
-  /** 입력 소득만으로 본 판정. 합산 기준이면 배우자 소득 확인이 남는다. */
+  /**
+   * 입력 소득만으로 본 판정: 기본 상한 안이면 true, 상향 구간이면 null
+   * (확인 필요), 상향 상한까지 넘으면 false.
+   */
   incomeOk: boolean | null;
+  incomeStatus: PolicyIncomeStatus;
   verdict: string;
   note: string;
   source: string;
@@ -612,45 +1047,94 @@ export interface PolicyLoanVerdict {
 
 /**
  * 정책대출 소득 판정을 입력 소득으로 계산한다(고정 예시 문구 없음).
- * 입력 소득이 합산 상한을 넘으면 확정적으로 초과, 상한 안이면
- * '합산 확인 필요'를 남긴다. 가격·자산·출산 등 다른 요건은 판정하지 않는다.
+ * 상한은 구간(기본~상향)으로 둔다: 입력이 상향 구간에 있으면 확정 초과로
+ * 말하지 않고 '상향 요건·합산 소득 확인 필요'로 보류한다. 합산 소득과
+ * 상향 요건 해당 여부를 입력하면 그 값으로 확정 판정한다.
+ * 가격·자산·출산 등 다른 요건은 판정하지 않는다.
  */
 export function evaluatePolicyLoans(conditions: Conditions): PolicyLoanVerdict[] {
   const c = resolveConditions(conditions);
+  // 판정 소득: 합산 입력이 있으면 합산, 없으면 입력 소득(1인)으로 본다.
+  const judgedIncomeMan = c.combinedIncomeMan ?? c.incomeMan;
+  const incomeLabel =
+    c.combinedIncomeMan !== undefined
+      ? `합산 소득 ${formatMan(judgedIncomeMan)}`
+      : `입력 소득 ${formatMan(judgedIncomeMan)}`;
+
   const judge = (
-    incomeLimitMan: number | null,
+    baseLimitMan: number | null,
+    raisedLimitMan: number | null,
+    raisedEligible: boolean | undefined,
     extraNote: string,
-  ): { incomeOk: boolean | null; verdict: string } => {
-    if (incomeLimitMan === null) {
-      return { incomeOk: null, verdict: `소득 기준 확인 필요 — ${extraNote}` };
+  ): { incomeOk: boolean | null; incomeStatus: PolicyIncomeStatus; verdict: string } => {
+    if (baseLimitMan === null) {
+      return {
+        incomeOk: null,
+        incomeStatus: "unknown",
+        verdict: `소득 기준 확인 필요 — ${extraNote}`,
+      };
     }
-    if (c.incomeMan > incomeLimitMan) {
+    const raised = raisedLimitMan ?? baseLimitMan;
+    // 상향 요건 해당/미해당이 확정됐으면 그 상한으로 판정한다.
+    if (raisedEligible !== undefined && raised > baseLimitMan) {
+      const limit = raisedEligible ? raised : baseLimitMan;
+      return judgedIncomeMan > limit
+        ? {
+            incomeOk: false,
+            incomeStatus: "over",
+            verdict: `${incomeLabel}은 ${raisedEligible ? "상향" : "기본"} 상한 ${formatMan(limit)} 초과`,
+          }
+        : {
+            incomeOk: true,
+            incomeStatus: "within-base",
+            verdict: `${incomeLabel}은 ${raisedEligible ? "상향" : "기본"} 상한 ${formatMan(limit)} 안 — ${extraNote}`,
+          };
+    }
+    if (judgedIncomeMan > raised) {
       return {
         incomeOk: false,
-        verdict: `입력 소득 ${formatMan(c.incomeMan)}만으로 상한 ${formatMan(incomeLimitMan)} 초과`,
+        incomeStatus: "over",
+        verdict: `${incomeLabel}만으로 상향 상한 ${formatMan(raised)}까지 초과`,
+      };
+    }
+    if (judgedIncomeMan > baseLimitMan) {
+      return {
+        incomeOk: null,
+        incomeStatus: "needs-raised-check",
+        verdict:
+          `${incomeLabel}은 기본 상한 ${formatMan(baseLimitMan)}을 넘지만 상향 상한 ${formatMan(raised)} 안 — ` +
+          `상향 요건·합산 소득 확인 필요`,
       };
     }
     return {
       incomeOk: true,
-      verdict: `입력 소득 ${formatMan(c.incomeMan)}은 상한 ${formatMan(incomeLimitMan)} 안 — ${extraNote}`,
+      incomeStatus: "within-base",
+      verdict: `${incomeLabel}은 기본 상한 ${formatMan(baseLimitMan)} 안 — ${extraNote}`,
     };
   };
 
-  const rows: Omit<PolicyLoanVerdict, "incomeOk" | "verdict">[] = [
+  const rows: (Omit<PolicyLoanVerdict, "incomeOk" | "incomeStatus" | "verdict"> & {
+    raisedEligible: boolean | undefined;
+    extraNote: string;
+  })[] = [
     {
       id: "bogeumjari",
       name: "보금자리론",
       incomeLimitMan: 7_000,
+      incomeLimitRaisedMan: 10_000,
       priceLimitMan: 60_000,
       loanLimitMan: c.firstHome ? 42_000 : 36_000,
-      note: "부부합산 기본 상한 7,000만(신혼·자녀 수 따라 상향), 집값 6억 이하",
+      note: "부부합산 기본 7,000만 / 신혼 무자녀 8,500만 / 1자녀 9,000만 / 2자녀 이상 1억, 집값 6억 이하",
       source: "한국주택금융공사 보금자리론 업무처리기준(2026-07-20 개정)",
       asOf: "2026-12-14",
+      raisedEligible: c.newlywedOrMultiChild,
+      extraNote: "부부합산 소득 확인 필요",
     },
     {
       id: "didimdol",
       name: "디딤돌대출",
       incomeLimitMan: c.firstHome ? 7_000 : null,
+      incomeLimitRaisedMan: c.firstHome ? 8_500 : null,
       priceLimitMan: 50_000,
       loanLimitMan: c.firstHome ? 24_000 : 20_000,
       note: c.firstHome
@@ -658,40 +1142,107 @@ export function evaluatePolicyLoans(conditions: Conditions): PolicyLoanVerdict[]
         : "생애최초가 아니면 소득 상한이 달라 공식 확인 필요, 집값 5억 이하",
       source: "주택도시기금 디딤돌대출 안내",
       asOf: "2026-12-13",
+      raisedEligible: c.newlywedOrMultiChild,
+      extraNote: "부부합산 소득 확인 필요",
     },
     {
       id: "newborn",
       name: "신생아 특례 디딤돌",
       incomeLimitMan: 13_000,
+      incomeLimitRaisedMan: 20_000,
       priceLimitMan: 90_000,
       loanLimitMan: 40_000,
       note: "합산 1.3억 이하(맞벌이 2억), 접수일 2년 내 출산 요건은 미입력이라 판정 안 함",
       source: "마이홈포털·주택도시기금 신생아 특례 안내",
       asOf: "2026-12-14",
+      raisedEligible: c.dualIncome,
+      extraNote: "출산 요건 확인 필요",
     },
     {
       id: "youth-dream",
       name: "청년 주택드림대출",
       incomeLimitMan: 7_000,
+      incomeLimitRaisedMan: 10_000,
       priceLimitMan: 60_000,
       loanLimitMan: 40_000,
-      note: "청약 당첨 전제, 연령·통장 요건은 미입력이라 판정 안 함",
+      note: "미혼 7,000만 이하 / 신혼 합산 1억 이하, 청약 당첨 전제, 연령·통장 요건은 미입력이라 판정 안 함",
       source: "주택도시기금 청년 주택드림 안내",
       asOf: "2026-12-14",
+      raisedEligible: c.newlywedOrMultiChild,
+      extraNote: "청약 당첨·연령 확인 필요",
     },
   ];
 
-  return rows.map((row) => ({
+  return rows.map(({ raisedEligible, extraNote, ...row }) => ({
     ...row,
-    ...judge(
-      row.incomeLimitMan,
-      row.id === "newborn"
-        ? "출산 요건 확인 필요"
-        : row.id === "youth-dream"
-          ? "청약 당첨·연령 확인 필요"
-          : "부부합산 소득 확인 필요",
-    ),
+    ...judge(row.incomeLimitMan, row.incomeLimitRaisedMan, raisedEligible, extraNote),
   }));
+}
+
+/* ---------------- 금리 유형별 한도 (DSR·가격상한 min) ---------------- */
+
+export interface RateTypeLimit {
+  id: string;
+  name: string;
+  stressAddonPp: number;
+  /** 모델 약정금리 가정(%) — 전 유형 동일 */
+  contractRatePct: number;
+  /** 참고 평균 약정금리(%) — 있으면 민감도 계산에 쓴다 */
+  referenceContractRatePct: number | null;
+  /** 기존대출 차감 전 DSR 상한 */
+  dsrCapMan: number;
+  debtDeduction: DebtDeduction;
+  /** 기존대출 차감 후 DSR 상한 */
+  effectiveCapMan: number;
+  /** 규제지역 가격별 대출상한의 최대값(15억 이하 구간 6억). 비규제면 null */
+  priceCapMaxMan: number | null;
+  /** min(DSR 상한, 가격별 상한 최대) — 실제 대출은 여기에 LTV도 겹친다 */
+  loanCapMan: number;
+  bottleneck: "dsr" | "priceCap";
+  /** 참고 평균금리 적용 시 DSR 상한(민감도). 참고값 없으면 null */
+  referenceRateCapMan: number | null;
+}
+
+/**
+ * 금리 유형별 한도를 DSR 상한만이 아니라 가격별 상한과 min으로 계산한다.
+ * LTV는 집값에 따라 달라지므로 여기서 확정하지 않고 병목 이름만 표시한다.
+ */
+export function rateTypeLimits(conditions: Conditions): RateTypeLimit[] {
+  const c = resolveConditions(conditions);
+  const priceCapMaxMan = c.regulated ? priceLoanCapMan(150_000, true) : null;
+  return RATE_TYPES.map((r) => {
+    const gross = dsrCapMan(c.incomeMan, r.stressAddonPp);
+    const debt = existingDebtDeduction(c, r.stressAddonPp);
+    const effectiveCapMan = Math.max(0, gross - debt.appliedMan);
+    const loanCapMan =
+      priceCapMaxMan === null
+        ? effectiveCapMan
+        : Math.min(effectiveCapMan, priceCapMaxMan);
+    return {
+      id: r.id,
+      name: r.name,
+      stressAddonPp: r.stressAddonPp,
+      contractRatePct: ASSUMPTIONS.contractRatePct,
+      referenceContractRatePct: r.referenceContractRatePct,
+      dsrCapMan: gross,
+      debtDeduction: debt,
+      effectiveCapMan,
+      priceCapMaxMan,
+      loanCapMan,
+      bottleneck:
+        priceCapMaxMan !== null && priceCapMaxMan < effectiveCapMan
+          ? ("priceCap" as const)
+          : ("dsr" as const),
+      referenceRateCapMan:
+        r.referenceContractRatePct === null
+          ? null
+          : Math.max(
+              0,
+              dsrCapMan(c.incomeMan, r.stressAddonPp, r.referenceContractRatePct) -
+                debt.appliedMan,
+            ),
+    };
+  });
 }
 
 /** 70,000 → "7억", 56,500 → "5.65억", 16,667 → "1.67억", 5,000 → "5,000만원" */

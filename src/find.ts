@@ -111,15 +111,86 @@ export function chipsFromPrefs(p: SearchPrefs): string[] {
 export function searchPhrase(p: SearchPrefs): string {
   const parts = [
     districtLabel(p.districts),
-    p.rooms > 0 ? `방${p.rooms}` : "",
+    p.rooms > 0 ? `방${p.rooms}개` : "",
     p.budgetMan > 0 ? `${trimEok(p.budgetMan)} 이하` : "",
-    p.walkMin > 0 ? `역 도보 ${p.walkMin}분` : "",
+    p.walkMin > 0 ? `역 도보 ${p.walkMin}분 이내` : "",
     p.housingTypes?.length
       ? `${p.housingTypes.map((t) => HOUSING_TYPE_LABELS[t]).join("·")} 매매`
       : "아파트 매매",
     p.avoids.length ? `(${p.avoids.join("·")} 제외)` : "",
   ];
   return parts.filter(Boolean).join(" ");
+}
+
+/** 전세 경로용 검색 문구. 보증금 예산은 매매 예산과 달라 따로 받는다. */
+export function jeonseSearchPhrase(p: SearchPrefs, depositBudgetMan: number): string {
+  const parts = [
+    districtLabel(p.districts),
+    p.rooms > 0 ? `방${p.rooms}개` : "",
+    depositBudgetMan > 0 ? `보증금 ${trimEok(depositBudgetMan)} 이하` : "",
+    p.walkMin > 0 ? `역 도보 ${p.walkMin}분 이내` : "",
+    p.housingTypes?.length
+      ? `${p.housingTypes.map((t) => HOUSING_TYPE_LABELS[t]).join("·")} 전세`
+      : "아파트 전세",
+    p.avoids.length ? `(${p.avoids.join("·")} 제외)` : "",
+  ];
+  return parts.filter(Boolean).join(" ");
+}
+
+export interface PlatformSearch {
+  platform: string;
+  /** 링크 버튼 문구 */
+  label: string;
+  href: string;
+  /** 이 플랫폼 검색창에 붙여넣을 문구 (지역·유형·예산·방·도보 반영) */
+  phrase: string;
+  /** 무엇이 링크로 전달되고 무엇은 직접 맞춰야 하는지 정직하게 적는다 */
+  note: string;
+}
+
+/**
+ * 플랫폼별 찾기 링크·문구. 검색어 전달이 확인된 패턴(네이버부동산
+ * /search/result/{검색어})만 검색어를 실어 보내고, 나머지는 홈/목록
+ * 링크 + 복사 문구로 연결한다. 확인 안 된 검색 URL은 만들지 않는다.
+ * 구가 여럿이면 네이버는 구별로 나눠 문구를 만든다(한 번에 한 구 검색).
+ */
+export function platformSearches(p: SearchPrefs): PlatformSearch[] {
+  const typeLabel = p.housingTypes?.length
+    ? p.housingTypes.map((t) => HOUSING_TYPE_LABELS[t]).join(" ")
+    : "아파트";
+  const districts = p.districts.length ? p.districts : ["서울"];
+  const naver = districts.map((d) => ({
+    platform: "네이버부동산",
+    label: `네이버부동산 ${d === "서울" ? "서울 전역" : d}`,
+    href: `https://m.land.naver.com/search/result/${encodeURIComponent(`${d} ${typeLabel}`)}`,
+    phrase: searchPhrase({ ...p, districts: d === "서울" ? [] : [d] }),
+    note: "지역·유형은 검색어로 전달돼요. 예산·방·도보는 플랫폼 필터로 맞추세요.",
+  }));
+  const phrase = searchPhrase(p);
+  return [
+    ...naver,
+    {
+      platform: "직방",
+      label: "직방 아파트 목록",
+      href: "https://www.zigbang.com/home/apt/item-catalog",
+      phrase,
+      note: "검색어 전달 링크가 확인되지 않아 문구를 복사해 붙여넣으세요.",
+    },
+    {
+      platform: "호갱노노",
+      label: "호갱노노 홈",
+      href: "https://hogangnono.com/",
+      phrase,
+      note: "검색어 전달 링크가 확인되지 않아 문구를 복사해 붙여넣으세요.",
+    },
+    {
+      platform: "아실",
+      label: "아실 홈",
+      href: "https://asil.kr/",
+      phrase,
+      note: "검색어 전달 링크가 확인되지 않아 문구를 복사해 붙여넣으세요.",
+    },
+  ];
 }
 
 function trimEok(man: number): string {
@@ -168,6 +239,12 @@ export interface ParsedListing {
   hasTenant: boolean; // 세입자·임차 승계 단서
   hasLoan: boolean; // 융자·근저당 단서
   isUrgentSale: boolean; // 급매 주장 단서
+  /** 거래 유형 단서. 전세·월세 매물을 매매가로 오인하지 않기 위해 구분한다. */
+  tradeType: "매매" | "전세" | "월세" | "";
+  depositMan: number; // 전세·월세 보증금(만원). 못 찾으면 0
+  monthlyRentMan: number; // 월세(만원). 못 찾으면 0
+  households: number; // 총세대수. 못 찾으면 0
+  buildYear: number; // 사용승인·준공 연도. 못 찾으면 0
   /** 아직 비어 있어 직접 입력이 필요한 항목 이름들 */
   missingFields: string[];
 }
@@ -317,15 +394,15 @@ function areasFromText(t: string): { areaSqm: number; supplyAreaSqm: number; not
     }
   }
   if (!areaSqm) {
-    const excl = t.match(/전용\s*(?:면적)?\s*[:：]?\s*([\d.]+)\s*(㎡|m2|제곱|평)/i)
-      ?? t.match(/([\d.]+)\s*(㎡|m2|제곱)\s*\(?\s*전용/i);
+    const excl = t.match(/전용\s*(?:면적)?\s*[:：]?\s*([\d.]+)[A-Za-z]?\s*(㎡|m2|제곱|평)/i)
+      ?? t.match(/([\d.]+)[A-Za-z]?\s*(㎡|m2|제곱)\s*\(?\s*전용/i);
     if (excl) {
       areaSqm = excl[2] === "평" ? round1(Number(excl[1]) * PYEONG) : Number(excl[1]);
     }
   }
   // 라벨 없는 ㎡: 공급으로 이미 잡힌 값과 같으면 전용으로 중복 채택하지 않는다
   if (!areaSqm) {
-    for (const m of t.matchAll(/([\d.]+)\s*(?:㎡|m2|제곱)/gi)) {
+    for (const m of t.matchAll(/([\d.]+)[A-Za-z]?\s*(?:㎡|m2|제곱)/gi)) {
       const v = Number(m[1]);
       if (v > 0 && v !== supplyAreaSqm) { areaSqm = v; break; }
     }
@@ -349,9 +426,9 @@ function areasFromText(t: string): { areaSqm: number; supplyAreaSqm: number; not
 
 function stationFromText(t: string): { stationName: string; walkMin: number; note: string } {
   // "사당역 도보 7분" / "2호선 사당역까지 도보 약 7분"
-  const near = t.match(/([가-힣A-Za-z0-9]{1,12}역)(?:까지|에서)?\s*(?:도보|걸어서)\s*(?:약\s*)?(\d+)\s*분/);
+  const near = t.match(/([가-힣A-Za-z0-9]{1,12}역)(?:까지|에서)?\s*(?:도보로?|걸어서)\s*(?:약\s*)?(\d+)\s*분/);
   // "도보 7분 사당역" 순서
-  const reversed = t.match(/(?:도보|걸어서)\s*(?:약\s*)?(\d+)\s*분[^가-힣]{0,4}([가-힣A-Za-z0-9]{1,12}역)/);
+  const reversed = t.match(/(?:도보로?|걸어서)\s*(?:약\s*)?(\d+)\s*분[^가-힣]{0,4}([가-힣A-Za-z0-9]{1,12}역)/);
   const cleanStation = (raw: string) =>
     raw.replace(/^(?:\d+호선|지하철|인근|가까운|도보)/, "").trim();
 
@@ -361,7 +438,7 @@ function stationFromText(t: string): { stationName: string; walkMin: number; not
   if (reversed && !/^(지하철역|전철역)$/.test(reversed[2])) {
     return { stationName: cleanStation(reversed[2]), walkMin: Number(reversed[1]), note: "" };
   }
-  const walkOnly = t.match(/(?:역\s*)?(?:도보|걸어서)\s*(?:약\s*)?(\d+)\s*분/);
+  const walkOnly = t.match(/(?:역\s*)?(?:도보로?|걸어서)\s*(?:약\s*)?(\d+)\s*분/);
   const stationOnly = t.match(/(?:^|[\s,·/])([가-힣]{2,10}역)(?=[\s,·/]|$)/);
   const distOnly = t.match(/([가-힣]{2,10}역)(?:까지|에서)?\s*(?:약\s*)?(\d[\d,]*)\s*(m|미터)/);
   if (distOnly) {
@@ -429,16 +506,54 @@ function nameFromText(
     if (name.length >= 2) return name.slice(0, 40);
   }
 
-  // 접미사 없는 단지명: 첫 줄이 짧고 가격·링크·라벨 문구가 없을 때만
-  const line = firstLine.trim();
+  // 접미사 없는 단지명: 첫 줄에서 면적타입(84A㎡)·가격·거래유형 토큰을
+  // 걷어낸 나머지가 단지명처럼 보일 때만 채택한다. 예: "관악드림타운 84A㎡"
+  const line = firstLine
+    .replace(/\[[^\]]*\]/g, " ")
+    .replace(/[\d.]+[A-Za-z]?\s*(?:㎡|m2|평형|평)/gi, " ")
+    .replace(/\d+(?:\.\d+)?\s*억(?:\s*[\d,]+\s*(?:천|백|십)?\s*(?:만원|만)?)?/g, " ")
+    .replace(/(?:매매|전세|월세|급매|신규|추천)\b/g, " ")
+    .replace(/서울특별시|서울시/g, " ")
+    .replace(district, " ")
+    .replace(dong, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   if (
     line.length >= 2 && line.length <= 30
-    && !/https?:|억|만원|㎡|도보|매매|전세|층|관리비/.test(line)
+    && /[가-힣]/.test(line)
+    && !/https?:|도보|층|관리비|방\d|욕실|전용|공급|주소|가격/.test(line)
     && line !== district && line !== dong
   ) {
-    return line.replace(district, "").replace(dong, "").replace(/\s+/g, " ").trim().slice(0, 40);
+    return line.slice(0, 40);
   }
   return "";
+}
+
+/**
+ * 키워드가 부정 표현 없이 언급됐는가. "융자금 없음"·"세입자 없음"·
+ * "주차 부족하지 않음"을 위험 신호로 오인하지 않기 위해, 언급 뒤
+ * 짧은 구간에 없음/아님/하지 않 등이 붙으면 부정으로 본다.
+ */
+function mentionedPositively(t: string, pattern: RegExp): boolean {
+  const flags = pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`;
+  for (const m of t.matchAll(new RegExp(pattern.source, flags))) {
+    const after = t.slice(m.index + m[0].length, m.index + m[0].length + 10);
+    if (/^\s*(?:금|권)?\s*(?:은|는|이|가|도)?\s*(?:없|아닙|아님|하지\s*않|무(?=[\s,·]|$))/.test(after)) {
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
+/** "전세 3억5천"·"보증금 5,000만원"처럼 라벨 뒤 금액(만원)을 읽는다. */
+function amountAfterLabel(t: string, label: RegExp): number {
+  const m = t.match(
+    new RegExp(
+      String.raw`(?:${label.source})\s*[:：]?\s*(\d+(?:\.\d+)?\s*억(?:\s*[\d,]+\s*(?:천|백|십)?\s*(?:만원|만)?)?|[\d,]+\s*(?:만원|만))`,
+    ),
+  );
+  return m ? parsePriceMan(m[1]) : 0;
 }
 
 export function parseListing(text: string): ParsedListing {
@@ -463,7 +578,6 @@ export function parseListing(text: string): ParsedListing {
   }
 
   const priceMan = t ? priceFromText(t) : 0;
-  if (t && !priceMan) signals.push("가격을 못 찾았어요. 직접 입력하세요");
 
   const { areaSqm, supplyAreaSqm, notes: areaNotes } = t
     ? areasFromText(t)
@@ -476,11 +590,16 @@ export function parseListing(text: string): ParsedListing {
   let totalFloors = 0;
   let floor = "";
   const floorPair = t.match(/(지하\s*)?(\d+)\s*층?\s*\/\s*(?:총\s*)?(\d+)\s*층/);
+  const floorLabelPair = t.match(/(저층|중층|고층|최상층|탑층)\s*\/\s*(?:총\s*)?(\d+)\s*층/);
   const floorSingle = t.match(/(지하|지상)?\s*(\d+)\s*층/);
   if (floorPair) {
     floorNum = Number(floorPair[2]) * (floorPair[1] ? -1 : 1);
     totalFloors = Number(floorPair[3]);
     floor = `${floorPair[1] ? "지하" : ""}${floorPair[2]}층/${floorPair[3]}층`;
+  } else if (floorLabelPair) {
+    totalFloors = Number(floorLabelPair[2]);
+    floor = `${floorLabelPair[1]}/${floorLabelPair[2]}층`;
+    if (floorLabelPair[1] === "탑층") signals.push("탑층 표기 — 누수·단열 이력을 확인하세요");
   } else if (floorSingle) {
     floorNum = Number(floorSingle[2]) * (floorSingle[1] === "지하" ? -1 : 1);
     floor = `${floorSingle[1] === "지하" ? "지하" : ""}${floorSingle[2]}층`;
@@ -497,14 +616,23 @@ export function parseListing(text: string): ParsedListing {
       : "");
   if (orientation === "북향") signals.push("북향 — 채광을 현장에서 확인하세요");
 
-  // 방/욕실: "방3 화장실2", "3룸", "침실 3개", "방/욕실 3/2"
-  const roomBath = t.match(/방\s*\/\s*(?:욕실|화장실)\s*[:：]?\s*(\d)\s*\/\s*(\d)/);
+  // 방/욕실: "방3 화장실2", "3룸", "침실 3개", "방/욕실 3/2", 네이버 표 "방수/욕실수 3/2개"
+  const roomBath = t.match(/방수?\s*\/\s*(?:욕실|화장실)수?\s*[:：]?\s*(\d)\s*\/\s*(\d)/);
   const rooms = roomBath
     ? Number(roomBath[1])
-    : Number(t.match(/(?:방|침실)\s*(\d)\s*(?:개|룸)?/)?.[1] ?? t.match(/(\d)\s*룸/)?.[1] ?? 0);
+    : Number(
+        t.match(/(?:방수|침실수)\s*[:：]?\s*(\d)/)?.[1]
+          ?? t.match(/(?:방|침실)\s*(\d)\s*(?:개|룸)?/)?.[1]
+          ?? t.match(/(\d)\s*룸/)?.[1]
+          ?? 0,
+      );
   const baths = roomBath
     ? Number(roomBath[2])
-    : Number(t.match(/(?:욕실|화장실)\s*(\d)\s*(?:개)?/)?.[1] ?? 0);
+    : Number(
+        t.match(/(?:욕실수|화장실수)\s*[:：]?\s*(\d)/)?.[1]
+          ?? t.match(/(?:욕실|화장실)\s*(\d)\s*(?:개)?/)?.[1]
+          ?? 0,
+      );
 
   const { stationName, walkMin, note: stationNote } = stationFromText(t);
   if (stationNote) signals.push(stationNote);
@@ -513,9 +641,25 @@ export function parseListing(text: string): ParsedListing {
   const { address, district, dong } = addressFromText(t);
   const name = t ? nameFromText(t, firstLine, district, dong) : "";
 
-  // 관리비: "관리비 월 18만원", "관리비 18.5만원", "관리비 약 20만"
-  const fee = t.match(/관리비\s*(?:는|은)?\s*(?:월\s*)?(?:약\s*)?(\d+(?:\.\d+)?)\s*만\s*원?/);
-  const maintenanceFeeMan = fee ? Number(fee[1]) : 0;
+  // 관리비: "관리비 월 18만원", "관리비 18.5만원", "월평균 관리비 182,000원"
+  const fee = t.match(/관리비\s*(?:는|은)?\s*(?:월\s*(?:평균\s*)?)?(?:약\s*)?(\d+(?:\.\d+)?)\s*만\s*원?/);
+  const feeWon = fee
+    ? null
+    : t.match(/관리비\s*(?:는|은)?\s*(?:월\s*(?:평균\s*)?)?(?:약\s*)?([\d,]{5,})\s*원/);
+  const maintenanceFeeMan = fee
+    ? Number(fee[1])
+    : feeWon
+      ? Math.round((toNum(feeWon[1]) / 10_000) * 10) / 10
+      : 0;
+  const households = Number(
+    (t.match(/(?:총\s*)?세대수\s*[:：]?\s*([\d,]+)\s*세대/)?.[1] ?? "0").replace(/,/g, ""),
+  );
+  const buildYear = Number(
+    t.match(/사용승인일?\s*[:：]?\s*((?:19|20)\d{2})/)?.[1]
+      ?? t.match(/준공\s*[:：]?\s*((?:19|20)\d{2})/)?.[1]
+      ?? t.match(/((?:19|20)\d{2})\s*년\s*준공/)?.[1]
+      ?? 0,
+  );
   if (/장기수선충당금/.test(t)) signals.push("장기수선충당금 언급 — 정산 주체를 확인하세요");
 
   // 입주·세입자·융자·급매 신호
@@ -523,8 +667,11 @@ export function parseListing(text: string): ParsedListing {
     /(즉시\s*입주(?:\s*가능)?|입주\s*협의|입주\s*가능일?\s*[:：]?\s*[\d./년월일 ]{0,14}|공실|주인\s*거주|세입자\s*거주|임차인\s*거주|전세\s*안고|전세\s*승계)/,
   );
   const moveIn = moveInMatch ? moveInMatch[1].replace(/\s+/g, " ").trim() : "";
-  const hasTenant = /세입자|임차인|전세\s*안고|전세\s*승계|임차\s*승계/.test(t);
-  const hasLoan = /융자|근저당|담보대출/.test(t);
+  const hasTenant = mentionedPositively(
+    t,
+    /세입자|임차인|전세\s*안고|전세\s*승계|임차\s*승계/,
+  );
+  const hasLoan = mentionedPositively(t, /융자|근저당|담보대출/);
   const isUrgentSale = /급매|급처분|시세보다\s*(?:싸|저렴)|가격\s*인하|호가\s*인하/.test(t);
 
   if (isUrgentSale) signals.push("급매 주장 — 실거래로 검증 필요");
@@ -534,7 +681,7 @@ export function parseListing(text: string): ParsedListing {
   if (hasTenant) signals.push("세입자 거주·승계 단서 — 만기·명도 일정 확인");
   if (hasLoan) signals.push("융자·근저당 언급 — 등기부 확인");
   if (/공실/.test(t)) signals.push("공실 표기 — 즉시 입주 가능 여부 확인");
-  if (/누수|결로|곰팡이/.test(t)) signals.push("누수·결로 언급 — 이력과 보수 범위를 확인하세요");
+  if (mentionedPositively(t, /누수|결로|곰팡이/)) signals.push("누수·결로 언급 — 이력과 보수 범위를 확인하세요");
   if (/엘리베이터\s*(?:없음|무)|승강기\s*(?:없음|무)/.test(t)) signals.push("엘리베이터 없음 표기");
   if (/재건축|리모델링/.test(t)) signals.push("재건축·리모델링 언급 — 추진 단계와 분담금을 확인하세요");
 
@@ -550,20 +697,51 @@ export function parseListing(text: string): ParsedListing {
   const parkingPerHousehold = Number(
     t.match(/세대당\s*(?:주차\s*)?(\d+(?:\.\d+)?)\s*대/)?.[1]
       ?? t.match(/주차\s*[:：]?\s*세대당\s*(\d+(?:\.\d+)?)/)?.[1]
+      ?? t.match(/(\d+(?:\.\d+)?)\s*대\s*\/\s*세대/)?.[1]
       ?? 0,
   );
+  const parkingShort = mentionedPositively(t, /주차\s*(?:부족|어려움|힘듦|불편)/);
   const parkingTotal = t.match(/주차\s*(?:총\s*)?(\d[\d,]*)\s*대/)?.[1] ?? "";
   const parking = [
     parkingPerHousehold ? `세대당 ${parkingPerHousehold}대` : "",
     parkingTotal ? `총 ${parkingTotal}대` : "",
-    /주차\s*(?:부족|어려움|힘듦|불편)/.test(t) ? "주차 부족 언급" : "",
+    parkingShort ? "주차 부족 언급" : "",
     /주차\s*(?:여유|넉넉|편리)/.test(t) ? "주차 여유 언급" : "",
     /기계식\s*주차/.test(t) ? "기계식 주차" : "",
   ].filter(Boolean).join(" · ");
   if (parkingPerHousehold > 0 && parkingPerHousehold < 1) {
     signals.push(`세대당 주차 ${parkingPerHousehold}대 — 주차난 가능성을 확인하세요`);
   }
-  if (/주차\s*(?:부족|어려움|힘듦|불편)/.test(t)) signals.push("주차 부족 언급 — 야간 주차 상황을 확인하세요");
+  if (parkingShort) signals.push("주차 부족 언급 — 야간 주차 상황을 확인하세요");
+
+  // 거래 유형: 전세·월세 매물의 보증금을 매매가로 오인하지 않는다.
+  const depositMan = amountAfterLabel(t, /전세\s*보증금|보증금|전세/);
+  const monthlyRentMan = amountAfterLabel(t, /월세/);
+  const tradeType: ParsedListing["tradeType"] = priceMan
+    ? "매매"
+    : monthlyRentMan > 0
+      ? "월세"
+      : depositMan > 0 && /전세/.test(t)
+        ? "전세"
+        : /매매/.test(t)
+          ? "매매"
+          : "";
+  if (t && !priceMan && tradeType === "전세") {
+    signals.push(
+      `전세 매물로 보여요. 보증금 ${depositMan.toLocaleString()}만원은 매매가가 아니에요 — 매수 후보로 넣으려면 매매가를 직접 입력하세요`,
+    );
+  } else if (t && !priceMan && tradeType === "월세") {
+    signals.push(
+      `월세 매물로 보여요. 보증금 ${depositMan.toLocaleString()}만원·월세 ${monthlyRentMan.toLocaleString()}만원은 매매가가 아니에요`,
+    );
+  } else if (t && !priceMan) {
+    signals.push("가격을 못 찾았어요. 직접 입력하세요");
+  }
+  if (priceMan && depositMan > 0 && hasTenant) {
+    signals.push(
+      `전세 보증금 ${depositMan.toLocaleString()}만원 승계 단서 — 갭(매매가−보증금)과 만기를 확인하세요`,
+    );
+  }
 
   if (t && !url) signals.push("원본 링크 없음 — 매물 실존 확인 필요");
 
@@ -582,6 +760,7 @@ export function parseListing(text: string): ParsedListing {
     stationName, district, dong, maintenanceFeeMan,
     moveIn, parking, parkingPerHousehold, structure, terrain,
     hasTenant, hasLoan, isUrgentSale, missingFields,
+    tradeType, depositMan, monthlyRentMan, households, buildYear,
   };
 }
 

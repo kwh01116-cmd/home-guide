@@ -1,12 +1,13 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import {
-  ASSUMPTION_TEXT,
+  assumptionText,
   DEFAULT_CONDITIONS,
   diagnose,
   evaluateCandidate,
   evaluatePaths,
   formatMan,
   resolveConditions,
+  type AffordabilityVerdict,
   type Conditions,
   type ConditionsSource,
 } from "./calc";
@@ -39,6 +40,12 @@ import { SearchPrefsEditor } from "./searchPrefs";
 import type { GuidePath } from "./guide";
 const GuideCards = lazy(() =>
   import("./guide").then((m) => ({ default: m.GuideCards })),
+);
+const JeonseSupplyPanel = lazy(() =>
+  import("./supplyPanels").then((m) => ({ default: m.JeonseSupplyPanel })),
+);
+const ApplyhomePanel = lazy(() =>
+  import("./supplyPanels").then((m) => ({ default: m.ApplyhomePanel })),
 );
 import { Fold, Sheet } from "./ui";
 const LoanDashboard = lazy(() =>
@@ -491,6 +498,9 @@ export default function App() {
     focusCandidates.some((c) => c.id === e.candidate.id),
   );
   const affordableCount = focusEvaluated.filter((e) => e.eval.affordable).length;
+  const borderlineCount = focusEvaluated.filter(
+    (e) => e.eval.verdict === "borderline",
+  ).length;
   const cheapest = [...focusEvaluated].sort(
     (a, b) => a.eval.shortfallMan - b.eval.shortfallMan,
   )[0];
@@ -693,16 +703,17 @@ export default function App() {
   const renderCandidateCard = (
     candidate: Candidate,
     ev: ReturnType<typeof evaluateCandidate>,
-    affordable: boolean,
   ) => (
     <CandidateCard
       key={candidate.id}
       candidate={candidate}
       loanMan={ev.loanMan}
       requiredCashMan={ev.requiredCashMan}
+      requiredCashHighMan={ev.requiredCashRangeMan.highMan}
       closingCostsMan={ev.closingCostsMan}
       shortfallMan={ev.shortfallMan}
-      affordable={affordable}
+      verdict={ev.verdict}
+      verdictLabel={ev.verdictLabel}
       saved={marks[candidate.id] === "saved"}
       stageLabel={JOURNEY_STAGE_LABELS[journeyOf(candidate.id).stage]}
       stageMemo={journeyOf(candidate.id).memo}
@@ -820,6 +831,9 @@ export default function App() {
         {tab === "today" && (
           <TodayTab
             affordableCount={affordableCount}
+            borderlineCount={borderlineCount}
+            ceilingRangeLow={diagnosis.ceilingRange.lowMan}
+            ceilingRangeNote={diagnosis.ceilingRange.note}
             ceiling={ceiling}
             conditions={conditions}
             conditionsSource={conditionsSource}
@@ -837,6 +851,24 @@ export default function App() {
             onPath={(path) => setGuidePath((prev) => (prev === path ? null : path))}
             activePath={guidePath}
           />
+        )}
+        {tab === "today" && guidePath === "jeonse" && (
+          <Suspense fallback={<LazyFallback />}>
+            <JeonseSupplyPanel
+              key={currentSettingKey}
+              prefs={prefs}
+              conditions={conditions}
+            />
+          </Suspense>
+        )}
+        {tab === "today" && guidePath === "cheongyak" && (
+          <Suspense fallback={<LazyFallback />}>
+            <ApplyhomePanel
+              key={currentSettingKey}
+              prefs={prefs}
+              conditions={conditions}
+            />
+          </Suspense>
         )}
         {tab === "today" && guidePath && (
           <Suspense fallback={<LazyFallback />}>
@@ -1070,7 +1102,7 @@ export default function App() {
               ) : (
                 <div className="card-list">
                   {myList.map(({ candidate, eval: ev }) =>
-                    renderCandidateCard(candidate, ev, ev.affordable),
+                    renderCandidateCard(candidate, ev),
                   )}
                 </div>
               )}
@@ -1088,13 +1120,12 @@ export default function App() {
               {showExamples ? (
                 <div className="card-list">
                   {exampleList.map(({ candidate, eval: ev }) =>
-                    renderCandidateCard(candidate, ev, ev.affordable),
+                    renderCandidateCard(candidate, ev),
                   )}
                   {listExpired.map((candidate) =>
                     renderCandidateCard(
                       candidate,
                       evaluateCandidate(candidate.priceMan, conditions),
-                      false,
                     ),
                   )}
                 </div>
@@ -1128,6 +1159,7 @@ export default function App() {
             prefs={prefs}
             ceiling={ceiling}
             affordableCount={affordableCount}
+            borderlineCount={borderlineCount}
             candidateCount={focusCandidates.length}
             candidateKind={focusKind}
             onApply={(nextConditions, nextPrefs) =>
@@ -1245,6 +1277,9 @@ export default function App() {
 
 interface TodayProps {
   affordableCount: number;
+  borderlineCount: number;
+  ceilingRangeLow: number;
+  ceilingRangeNote: string;
   ceiling: number;
   conditions: Conditions;
   conditionsSource: ConditionsSource;
@@ -1278,7 +1313,7 @@ function TodayTab(p: TodayProps) {
             : p.excludedCount > 0
               ? "후보를 전부 제외해 비교할 곳이 없어요"
               : "아직 비교할 후보가 없어요"
-          : `${p.candidateKind} ${p.candidateCount}곳 중 지금 살 수 있는 곳 ${p.affordableCount}곳${
+          : `${p.candidateKind} ${p.candidateCount}곳 중 지금 살 수 있는 곳 ${p.affordableCount}곳${p.borderlineCount > 0 ? ` · 경계(확인 필요) ${p.borderlineCount}곳` : ""}${
               p.expiredCount > 0 ? ` (만료 ${p.expiredCount}곳 제외)` : ""
             }`}
       </p>
@@ -1303,7 +1338,12 @@ function TodayTab(p: TodayProps) {
           {c.regulated ? "규제지역" : "비규제지역"} · {c.firstHome ? "생애최초" : "생애최초 아님"}
         </p>
         <p className="card-meta">{p.bottleneckExplanation}</p>
-        <p className="card-meta">{ASSUMPTION_TEXT}</p>
+        {p.ceilingRangeLow < p.ceiling && (
+          <p className="card-meta">
+            확인 전 상한 구간 {formatMan(p.ceilingRangeLow)}~{formatMan(p.ceiling)} — {p.ceilingRangeNote}
+          </p>
+        )}
+        <p className="card-meta">{assumptionText(p.conditions)}</p>
       </div>
 
       {isExample ? (
@@ -1353,9 +1393,11 @@ interface CardProps {
   candidate: Candidate;
   loanMan: number;
   requiredCashMan: number;
+  requiredCashHighMan: number;
   closingCostsMan: number;
   shortfallMan: number;
-  affordable: boolean;
+  verdict: AffordabilityVerdict;
+  verdictLabel: string;
   saved?: boolean;
   stageLabel?: string;
   stageMemo?: string;
@@ -1384,10 +1426,14 @@ function CandidateCard(p: CardProps) {
         </div>
         <span
           className={
-            expired ? "verdict expired-badge" : p.affordable ? "verdict ok" : "verdict"
+            expired
+              ? "verdict expired-badge"
+              : p.verdict === "affordable"
+                ? "verdict ok"
+                : "verdict"
           }
         >
-          {expired ? "매물 만료" : p.affordable ? "구매 가능" : "현금 부족"}
+          {expired ? "매물 만료" : p.verdictLabel}
         </span>
       </div>
 
@@ -1405,8 +1451,10 @@ function CandidateCard(p: CardProps) {
         {p.stageLabel && <span className="signal-chip">{p.stageLabel}</span>}
         {p.matchFailures && p.matchFailures.length > 0 ? (
           <span className="signal-chip">조건 밖: {p.matchFailures.join("·")}</span>
-        ) : !expired && !p.affordable ? (
-          <span className="signal-chip">조건 충족 · 현금 부족</span>
+        ) : !expired && p.verdict !== "affordable" ? (
+          <span className="signal-chip">
+            조건 충족 · {p.verdict === "borderline" ? "경계 확인 필요" : "현금 부족"}
+          </span>
         ) : (
           <span className="signal-chip">조건 충족</span>
         )}
@@ -1435,6 +1483,11 @@ function CandidateCard(p: CardProps) {
         <span className="nowrap">
           필요현금 {formatMan(p.requiredCashMan)} (세금·중개 추정 {formatMan(p.closingCostsMan)} 포함)
         </span>
+        {p.requiredCashHighMan > p.requiredCashMan && (
+          <span className="nowrap">
+            {" "}· 방공제·등기비용 반영 시 최대 {formatMan(p.requiredCashHighMan)}
+          </span>
+        )}
         {" · "}
         <strong className="nowrap">부족 {formatMan(p.shortfallMan)}</strong>
       </p>
@@ -1478,6 +1531,7 @@ interface ConditionsProps {
   prefs: SearchPrefs;
   ceiling: number;
   affordableCount: number;
+  borderlineCount: number;
   candidateCount: number;
   candidateKind: string;
   onApply: (nextConditions: Conditions, nextPrefs: SearchPrefs) => void;
@@ -1513,7 +1567,7 @@ function ConditionsTab(p: ConditionsProps) {
     {
       key: "existingDebtMan",
       label: "기존 대출",
-      hint: "DSR 상한에서 전액 차감 가정 (보수적, 실제는 금리·만기 따라 다름)",
+      hint: "종류를 고르면 원리금 환산으로 차감해요. 신용대출은 잔액보다 크게, 장기 주담대는 작게 차감돼요",
     },
     { key: "monthlySavingMan", label: "월 저축 가능액", hint: "저축 후 사기 도달 기간 계산" },
   ];
@@ -1547,9 +1601,15 @@ function ConditionsTab(p: ConditionsProps) {
           {c.existingDebtMan > 0 ? ` (기존대출 ${formatMan(c.existingDebtMan)} 차감 후)` : ""}
           {dirty
             ? ` · 지금 적용된 상한은 ${formatMan(p.ceiling)}`
-            : ` · ${p.candidateKind} ${p.candidateCount}곳 중 살 수 있는 곳 ${p.affordableCount}곳`}
+            : ` · ${p.candidateKind} ${p.candidateCount}곳 중 살 수 있는 곳 ${p.affordableCount}곳${p.borderlineCount > 0 ? ` · 경계 ${p.borderlineCount}곳` : ""}`}
         </p>
-        <p className="card-meta" style={{ marginTop: 8 }}>{ASSUMPTION_TEXT}</p>
+        {draftDiagnosis.ceilingRange.lowMan < draftDiagnosis.ceilingMan && (
+          <p className="card-meta" style={{ marginTop: 8 }}>
+            확인 전 상한 구간 {formatMan(draftDiagnosis.ceilingRange.lowMan)}~
+            {formatMan(draftDiagnosis.ceilingMan)} — {draftDiagnosis.ceilingRange.note}
+          </p>
+        )}
+        <p className="card-meta" style={{ marginTop: 8 }}>{assumptionText(c)}</p>
       </div>
 
       <div className="card">
@@ -1593,6 +1653,56 @@ function ConditionsTab(p: ConditionsProps) {
               onClick={chip.onClick}
             >
               {chip.label}
+            </button>
+          ))}
+        </div>
+        <p className="field-label" style={{ marginTop: 12 }}>
+          기존대출 종류
+          <span className="field-hint">
+            {draftDiagnosis.debtDeduction.note}
+          </span>
+        </p>
+        <div className="chip-row" role="group" aria-label="기존대출 종류">
+          {(
+            [
+              { label: "모름 (구간 표시)", value: undefined },
+              { label: "신용대출", value: "credit" },
+              { label: "장기 주담대", value: "mortgage" },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.label}
+              type="button"
+              className={c.existingDebtType === opt.value ? "chip on" : "chip"}
+              aria-pressed={c.existingDebtType === opt.value}
+              onClick={() => setDraft({ ...c, existingDebtType: opt.value })}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+        <p className="field-label" style={{ marginTop: 12 }}>
+          방공제 면제
+          <span className="field-hint">
+            MCI·MCG 가입 등으로 면제가 확인됐을 때만 "면제 확인됨"을 고르세요. 미확인이면 경계 판정이에요
+          </span>
+        </p>
+        <div className="chip-row" role="group" aria-label="방공제 면제 여부">
+          {(
+            [
+              { label: "미확인", value: undefined },
+              { label: "면제 확인됨 (MCI·MCG 등)", value: true },
+              { label: "면제 안 됨 (차감)", value: false },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.label}
+              type="button"
+              className={c.bangGongjeExempt === opt.value ? "chip on" : "chip"}
+              aria-pressed={c.bangGongjeExempt === opt.value}
+              onClick={() => setDraft({ ...c, bangGongjeExempt: opt.value })}
+            >
+              {opt.label}
             </button>
           ))}
         </div>

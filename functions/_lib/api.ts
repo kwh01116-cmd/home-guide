@@ -27,6 +27,9 @@
  * - 실거래 조회(POST /api/trades)는 게스트 허용. 공공데이터포털 인증키는
  *   secret(MOLIT_SERVICE_KEY)으로만 받고, 응답·오류 어디에도 노출하지 않는다.
  *   키가 없으면 503 TRADE_KEY_NOT_SET으로 수동 입력을 안내한다.
+ * - 전월세 실거래(POST /api/rents)·청약홈 분양정보(POST /api/applyhome)도
+ *   같은 키를 재사용한다. 활용신청은 API별로 따로라 미신청이면 진단 코드를
+ *   노출하지 않고 status="not_registered" + 신청 링크 안내만 돌려준다.
  * - 단지 정보(POST /api/complex-info)도 같은 키를 재사용한다. 건축물대장·
  *   공동주택 API는 활용신청이 API별로 따로라, 미신청이면 업스트림이 키를
  *   거부한다. 그 경우 진단 코드를 노출하지 않고 status="not_registered"로
@@ -959,8 +962,8 @@ export interface MolitTrade {
   landCd?: string; // 지목 구분 코드 (건축물대장 platGbCd와 체계가 다를 수 있음)
 }
 
-export interface MolitXmlResult {
-  trades: MolitTrade[];
+export interface MolitXmlResult<T = MolitTrade> {
+  trades: T[];
   totalCount: number | null;
   /** header/resultCode. "000" 정상, "003" 자료 없음(구형 "00"/"03"도 있음). 없으면 null. */
   resultCode: string | null;
@@ -1230,14 +1233,18 @@ function upstreamDiagnostic(
   };
 }
 
-async function fetchMolitPageOnce(
+async function fetchMolitPageOnce<T>(
   serviceKey: string,
   lawdCd: string,
   dealYmd: string,
   pageNo: number,
-): Promise<MolitXmlResult> {
+  endpoint: string = MOLIT_ENDPOINT,
+  parse: (xml: string) => MolitXmlResult<T> = parseMolitTradesXml as (
+    xml: string,
+  ) => MolitXmlResult<T>,
+): Promise<MolitXmlResult<T>> {
   const base = { lawdCd, dealYmd, pageNo };
-  const url = new URL(MOLIT_ENDPOINT);
+  const url = new URL(endpoint);
   // normalizeServiceKey가 Encoding 키를 Decoding 형태로 풀어 두므로,
   // URLSearchParams가 여기서 정확히 한 번만 인코딩한다.
   url.searchParams.set("serviceKey", serviceKey);
@@ -1272,7 +1279,7 @@ async function fetchMolitPageOnce(
     clearTimeout(timer);
   }
 
-  const parsed = parseMolitTradesXml(xml);
+  const parsed = parse(xml);
   const rootTag = xml.match(/<([A-Za-z][\w:.-]*)(?:\s|>)/)?.[1] ?? null;
   const diagnostic = (stage: TradeUpstreamDiagnostic["stage"]) =>
     upstreamDiagnostic(
@@ -1315,14 +1322,18 @@ async function fetchMolitPageOnce(
   return parsed;
 }
 
-async function fetchMolitPage(
+async function fetchMolitPage<T>(
   serviceKey: string,
   lawdCd: string,
   dealYmd: string,
   pageNo: number,
-): Promise<MolitXmlResult> {
+  endpoint: string = MOLIT_ENDPOINT,
+  parse: (xml: string) => MolitXmlResult<T> = parseMolitTradesXml as (
+    xml: string,
+  ) => MolitXmlResult<T>,
+): Promise<MolitXmlResult<T>> {
   try {
-    return await fetchMolitPageOnce(serviceKey, lawdCd, dealYmd, pageNo);
+    return await fetchMolitPageOnce(serviceKey, lawdCd, dealYmd, pageNo, endpoint, parse);
   } catch (err) {
     if (!(err instanceof TradeUpstreamError)) throw err;
     const { stage, httpStatus } = err.diagnostic;
@@ -1334,16 +1345,20 @@ async function fetchMolitPage(
     if (!transient) throw err;
     // 일시적 네트워크·서버 오류만 한 번 재시도한다. 키 오류는 재시도해도 같다.
     await new Promise((resolve) => setTimeout(resolve, 250));
-    return fetchMolitPageOnce(serviceKey, lawdCd, dealYmd, pageNo);
+    return fetchMolitPageOnce(serviceKey, lawdCd, dealYmd, pageNo, endpoint, parse);
   }
 }
 
-async function fetchMolitMonth(
+async function fetchMolitMonth<T = MolitTrade>(
   serviceKey: string,
   lawdCd: string,
   dealYmd: string,
-): Promise<MolitTrade[]> {
-  const first = await fetchMolitPage(serviceKey, lawdCd, dealYmd, 1);
+  endpoint: string = MOLIT_ENDPOINT,
+  parse: (xml: string) => MolitXmlResult<T> = parseMolitTradesXml as (
+    xml: string,
+  ) => MolitXmlResult<T>,
+): Promise<T[]> {
+  const first = await fetchMolitPage(serviceKey, lawdCd, dealYmd, 1, endpoint, parse);
   const total = first.totalCount ?? first.trades.length;
   const pageCount = Math.min(
     Math.ceil(total / TRADE_ROWS_PER_PAGE),
@@ -1352,7 +1367,7 @@ async function fetchMolitMonth(
   if (pageCount <= 1) return first.trades;
   const rest = await Promise.all(
     Array.from({ length: pageCount - 1 }, (_, i) =>
-      fetchMolitPage(serviceKey, lawdCd, dealYmd, i + 2),
+      fetchMolitPage(serviceKey, lawdCd, dealYmd, i + 2, endpoint, parse),
     ),
   );
   return [...first.trades, ...rest.flatMap((page) => page.trades)];
@@ -1573,6 +1588,493 @@ async function handleTrades(request: Request, env: Env): Promise<Response> {
   return jsonResponse(200, payload);
 }
 
+
+
+// ── 전월세 실거래 (국토교통부 아파트 전월세 실거래가 자료) ───────────────────
+// 공공데이터포털 https://www.data.go.kr/data/15126474/openapi.do
+// 매매 실거래(15126468)와 같은 일반 인증키(MOLIT_SERVICE_KEY)를 재사용한다.
+// 단, 활용신청은 API별로 따로다. 미신청이면 업스트림이 키를 거부하는데,
+// 그 상태를 일반 오류와 구분해 status="not_registered"로 돌려주고 신청
+// 링크를 함께 준다(진단 코드는 화면에 노출하지 않는다). 실패는 캐시하지
+// 않아 신청 직후 바로 동작한다.
+//
+// 두 가지 모드:
+// - 단지 모드(name 있음): 같은 단지 전월세 계약 목록 → 전세가율·갭 신호.
+// - 구 집계 모드(name 없음, districts 1~3개): 단지·면적형별 전세 보증금
+//   중앙값이 예산권인 단지를 제안한다(전세 경로 공급). 현재 전세 매물이
+//   있다는 뜻은 아니다.
+
+const MOLIT_RENT_ENDPOINT =
+  "https://apis.data.go.kr/1613000/RTMSDataSvcAptRent/getRTMSDataSvcAptRent";
+const MOLIT_RENT_SOURCE = "국토교통부 아파트 전월세 실거래가 자료 (공공데이터포털)";
+export const MOLIT_RENT_APPLY_URL = "https://www.data.go.kr/data/15126474/openapi.do";
+const RENT_DEFAULT_MONTHS = 12;
+const RENT_AGGREGATE_DEFAULT_MONTHS = 3;
+const RENT_MAX_RESULTS = 30;
+const RENT_SUGGESTION_LIMIT = 30;
+const RENT_MAX_DISTRICTS = 3;
+
+export interface MolitRent {
+  date: string; // 계약일 YYYY-MM-DD
+  floor: number | null;
+  depositMan: number; // 보증금(만원). 전세면 전세가
+  monthlyRentMan: number; // 월세(만원). 0이면 전세
+  areaSqm: number; // 전용면적 ㎡, 없으면 0
+  aptNm: string;
+  dong: string; // 법정동명
+  buildYear: number | null;
+  jibun: string;
+  /** 계약 구분: "신규" | "갱신" | "" (응답에 없으면 "") */
+  contractType: string;
+  /** 계약기간 원문(예: "202601~202801"). 없으면 "" */
+  contractTerm: string;
+}
+
+/**
+ * 전월세 XML 응답을 파싱한다. 보증금(deposit)·월세(monthlyRent)는 만원.
+ * 날짜·보증금·단지명이 없는 행은 제외한다. 갱신 계약도 버리지 않는다 —
+ * 신규/갱신 구분(contractType)을 실어 화면·집계가 판단하게 한다.
+ */
+export function parseMolitRentsXml(xml: string): MolitXmlResult<MolitRent> {
+  const resultCode = xmlField(xml, "resultCode") || null;
+  const resultMsg = xmlField(xml, "resultMsg") || null;
+  const errorCode = xmlField(xml, "returnReasonCode") || null;
+  const errorMsg =
+    xmlField(xml, "errMsg") || xmlField(xml, "returnAuthMsg") || null;
+  const totalCount = parseIntOrNull(xmlField(xml, "totalCount"));
+  const rents: MolitRent[] = [];
+  for (const itemMatch of xml.matchAll(/<item>([\s\S]*?)<\/item>/g)) {
+    const item = itemMatch[1] ?? "";
+    const year = parseIntOrNull(xmlField(item, "dealYear"));
+    const month = parseIntOrNull(xmlField(item, "dealMonth"));
+    const day = parseIntOrNull(xmlField(item, "dealDay"));
+    const depositMan = parseIntOrNull(xmlField(item, "deposit"));
+    const aptNm = xmlField(item, "aptNm");
+    if (!year || !month || !day || !depositMan || depositMan <= 0 || !aptNm) continue;
+    if (month < 1 || month > 12 || day < 1 || day > 31) continue;
+    const area = Number.parseFloat(xmlField(item, "excluUseAr"));
+    rents.push({
+      date: `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
+      floor: parseIntOrNull(xmlField(item, "floor")),
+      depositMan,
+      monthlyRentMan: Math.max(0, parseIntOrNull(xmlField(item, "monthlyRent")) ?? 0),
+      areaSqm: Number.isFinite(area) && area > 0 ? area : 0,
+      aptNm,
+      dong: xmlField(item, "umdNm"),
+      buildYear: parseIntOrNull(xmlField(item, "buildYear")),
+      jibun: xmlField(item, "jibun"),
+      contractType: xmlField(item, "contractType"),
+      contractTerm: xmlField(item, "contractTerm"),
+    });
+  }
+  return { trades: rents, totalCount, resultCode, resultMsg, errorCode, errorMsg };
+}
+
+/**
+ * 단지명으로 전월세 계약을 고른다. 매매 matchTradesDetailed와 같은 규칙:
+ * 정확매칭 우선, 없으면 부분일치(kind로 명시), 법정동이 주어지면 같은 동
+ * 우선·없으면 다른 동을 주되 dongStatus=mismatch로 표시한다.
+ */
+export function matchRentsDetailed(
+  rents: MolitRent[],
+  queryName: string,
+  limit: number = RENT_MAX_RESULTS,
+  requestedDong = "",
+): { rents: MolitRent[]; match: TradeMatchInfo } {
+  const query = normalizeAptName(queryName);
+  const empty: TradeMatchInfo = {
+    kind: "none",
+    queryName,
+    matchedNames: [],
+    requestedDong,
+    tradeDongs: [],
+    dongStatus: "unknown",
+  };
+  if (!query) return { rents: [], match: empty };
+  const exact = rents.filter((r) => normalizeAptName(r.aptNm) === query);
+  const kind: TradeMatchInfo["kind"] = exact.length > 0 ? "exact" : "partial";
+  let matched =
+    exact.length > 0
+      ? exact
+      : rents.filter((r) => {
+          const apt = normalizeAptName(r.aptNm);
+          return apt.length >= 2 && (apt.includes(query) || query.includes(apt));
+        });
+  let dongStatus: TradeMatchInfo["dongStatus"] = "unknown";
+  if (requestedDong && matched.length > 0) {
+    const sameDong = matched.filter((r) => r.dong === requestedDong);
+    if (sameDong.length > 0) {
+      matched = sameDong;
+      dongStatus = "match";
+    } else {
+      dongStatus = "mismatch";
+    }
+  }
+  const seen = new Set<string>();
+  const deduped = matched.filter((r) => {
+    const key = [
+      r.date, r.floor ?? "", r.depositMan, r.monthlyRentMan, r.areaSqm, r.aptNm, r.dong,
+    ].join("|");
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  const result = deduped
+    .sort((a, b) => b.date.localeCompare(a.date) || b.depositMan - a.depositMan)
+    .slice(0, limit);
+  return {
+    rents: result,
+    match: {
+      kind: result.length > 0 ? kind : "none",
+      queryName,
+      matchedNames: [...new Set(result.map((r) => r.aptNm))],
+      requestedDong,
+      tradeDongs: [...new Set(result.map((r) => r.dong).filter(Boolean))],
+      dongStatus: result.length > 0 ? dongStatus : "unknown",
+    },
+  };
+}
+
+export interface RentSuggestion {
+  name: string;
+  district: string;
+  dong: string;
+  areaSqm: number;
+  buildYear: number | null;
+  /** 전세(월세 0) 계약 건수 — 집계 기준 표본 */
+  jeonseCount: number;
+  /** 월세 계약 건수 (같은 단지·면적형) */
+  wolseCount: number;
+  latestDate: string;
+  latestDepositMan: number;
+  medianDepositMan: number;
+  minDepositMan: number;
+  maxDepositMan: number;
+  /** 월세 계약의 보증금·월세 중앙값. 월세 표본이 없으면 null */
+  medianWolseDepositMan: number | null;
+  medianMonthlyRentMan: number | null;
+}
+
+function medianOf(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1
+    ? (sorted[mid] as number)
+    : Math.round(((sorted[mid - 1] as number) + (sorted[mid] as number)) / 2);
+}
+
+/**
+ * 구 단위 전월세를 단지·면적형별로 묶어 전세 보증금 중앙값이 예산권인
+ * 단지를 제안한다. 갱신 계약은 보증금이 과거 수준일 수 있어, 신규 계약이
+ * 있으면 신규만으로 중앙값을 낸다(없으면 전체 사용 — 건수로 드러난다).
+ */
+export function aggregateRentSuggestions(
+  rows: { district: string; rents: MolitRent[] }[],
+  budgetMan: number,
+  limit = RENT_SUGGESTION_LIMIT,
+): RentSuggestion[] {
+  const groups = new Map<string, { district: string; rents: MolitRent[] }>();
+  for (const row of rows) {
+    for (const rent of row.rents) {
+      if (!rent.aptNm || rent.depositMan <= 0) continue;
+      const areaKey = rent.areaSqm > 0 ? String(Math.round(rent.areaSqm)) : "0";
+      const key = [row.district, rent.dong, normalizeAptName(rent.aptNm), areaKey].join("|");
+      const group = groups.get(key) ?? { district: row.district, rents: [] };
+      group.rents.push(rent);
+      groups.set(key, group);
+    }
+  }
+  const suggestions: RentSuggestion[] = [];
+  for (const group of groups.values()) {
+    const jeonseAll = group.rents.filter((r) => r.monthlyRentMan === 0);
+    if (jeonseAll.length === 0) continue;
+    const jeonseNew = jeonseAll.filter((r) => r.contractType !== "갱신");
+    const jeonse = jeonseNew.length > 0 ? jeonseNew : jeonseAll;
+    const sorted = [...jeonse].sort(
+      (a, b) => b.date.localeCompare(a.date) || b.depositMan - a.depositMan,
+    );
+    const latest = sorted[0] as MolitRent;
+    const deposits = jeonse.map((r) => r.depositMan);
+    const medianDepositMan = medianOf(deposits);
+    if (budgetMan > 0 && medianDepositMan > budgetMan) continue;
+    const wolse = group.rents.filter((r) => r.monthlyRentMan > 0);
+    suggestions.push({
+      name: latest.aptNm,
+      district: group.district,
+      dong: latest.dong,
+      areaSqm: latest.areaSqm,
+      buildYear: latest.buildYear,
+      jeonseCount: jeonse.length,
+      wolseCount: wolse.length,
+      latestDate: latest.date,
+      latestDepositMan: latest.depositMan,
+      medianDepositMan,
+      minDepositMan: Math.min(...deposits),
+      maxDepositMan: Math.max(...deposits),
+      medianWolseDepositMan: wolse.length
+        ? medianOf(wolse.map((r) => r.depositMan))
+        : null,
+      medianMonthlyRentMan: wolse.length
+        ? medianOf(wolse.map((r) => r.monthlyRentMan))
+        : null,
+    });
+  }
+  // 전세 표본이 많고 최근인 단지 먼저. 예산 적합 정렬은 클라이언트가 다시 한다.
+  return suggestions
+    .sort(
+      (a, b) =>
+        b.jeonseCount - a.jeonseCount ||
+        b.latestDate.localeCompare(a.latestDate) ||
+        a.medianDepositMan - b.medianDepositMan,
+    )
+    .slice(0, limit);
+}
+
+interface RentsPayload {
+  ok: true;
+  /** ok: 조회됨 / not_registered: 활용신청 필요 / key_not_set: 키 미등록 */
+  status: "ok" | "not_registered" | "key_not_set";
+  mode: "complex" | "aggregate";
+  rents: MolitRent[];
+  suggestions?: RentSuggestion[];
+  match?: TradeMatchInfo;
+  source: string;
+  /** 활용신청 안내 링크 (미신청·키 없음 상태에서 화면이 그대로 쓴다) */
+  applyUrl: string;
+  fetchedAt: string;
+  districts: string[];
+  budgetMan?: number;
+  months: number;
+  note?: string;
+  warnings?: { failedMonths: number };
+}
+
+function isRentsPayload(value: unknown): value is RentsPayload {
+  return (
+    isPlainObject(value) &&
+    value.ok === true &&
+    value.status === "ok" &&
+    Array.isArray(value.rents) &&
+    typeof value.fetchedAt === "string"
+  );
+}
+
+function rentsStatusPayload(
+  status: "not_registered" | "key_not_set",
+  mode: "complex" | "aggregate",
+  districts: string[],
+  months: number,
+): RentsPayload {
+  return {
+    ok: true,
+    status,
+    mode,
+    rents: [],
+    ...(mode === "aggregate" ? { suggestions: [] } : {}),
+    source: MOLIT_RENT_SOURCE,
+    applyUrl: MOLIT_RENT_APPLY_URL,
+    fetchedAt: new Date().toISOString(),
+    districts,
+    months,
+    note:
+      status === "not_registered"
+        ? "아파트 전월세 실거래는 공공데이터 활용신청이 필요해요. 신청이 끝나면 이 자리에 바로 표시돼요."
+        : "전월세 자동 조회 키가 아직 등록되지 않았어요.",
+  };
+}
+
+async function handleRents(request: Request, env: Env): Promise<Response> {
+  const body = await readJsonObjectBody(request, TRADE_BODY_MAX_BYTES);
+  if (!body.ok) return body.response;
+
+  const name = typeof body.value.name === "string" ? body.value.name.trim() : "";
+  const mode: "complex" | "aggregate" = name ? "complex" : "aggregate";
+  if (mode === "complex" && (name.length < 2 || name.length > 80 || !normalizeAptName(name))) {
+    return errorResponse(400, "VALIDATION_ERROR", "단지명을 입력해 주세요. 예: 무학아파트");
+  }
+  const monthsRaw = body.value.months;
+  const months =
+    monthsRaw === undefined
+      ? mode === "complex"
+        ? RENT_DEFAULT_MONTHS
+        : RENT_AGGREGATE_DEFAULT_MONTHS
+      : typeof monthsRaw === "string"
+        ? Number.parseInt(monthsRaw, 10)
+        : monthsRaw;
+  if (
+    typeof months !== "number" ||
+    !Number.isInteger(months) ||
+    months < 1 ||
+    months > TRADE_MAX_MONTHS
+  ) {
+    return errorResponse(
+      400,
+      "VALIDATION_ERROR",
+      `조회 기간은 1~${TRADE_MAX_MONTHS}개월 사이여야 합니다.`,
+    );
+  }
+  const budgetRaw = body.value.budgetMan;
+  const budgetMan =
+    typeof budgetRaw === "number" && Number.isFinite(budgetRaw)
+      ? Math.max(0, Math.min(1_000_000, Math.round(budgetRaw)))
+      : 0;
+
+  // 지역 확정: 단지 모드는 구 1개, 집계 모드는 districts 배열(최대 3개).
+  // 서울 전역 집계는 호출량이 커서 받지 않는다 — 구를 골라야 한다.
+  const resolved: { lawdCd: string; district: string }[] = [];
+  if (mode === "complex") {
+    const hit = resolveLawdCd(body.value.district, body.value.address);
+    if (!hit) {
+      return errorResponse(
+        400,
+        "DISTRICT_NOT_FOUND",
+        "서울 25개 구 중 하나를 주소나 구 이름으로 알려주세요. 예: 관악구 봉천동",
+      );
+    }
+    resolved.push(hit);
+  } else {
+    const rawDistricts = Array.isArray(body.value.districts) ? body.value.districts : [];
+    for (const raw of rawDistricts) {
+      const hit = resolveLawdCd(raw);
+      if (hit && !resolved.some((r) => r.lawdCd === hit.lawdCd)) resolved.push(hit);
+    }
+    if (resolved.length === 0) {
+      return errorResponse(
+        400,
+        "DISTRICT_NOT_FOUND",
+        "전세 집계는 구를 골라야 해요. 서울 25개 구 중 1~3개를 알려주세요. 예: 관악구",
+      );
+    }
+    if (resolved.length > RENT_MAX_DISTRICTS) resolved.length = RENT_MAX_DISTRICTS;
+  }
+  const districtNames = resolved.map((r) => r.district);
+  const requestedDong =
+    typeof body.value.dong === "string" && body.value.dong.trim()
+      ? body.value.dong.trim()
+      : dongFromAddress(body.value.address);
+  const cacheKey =
+    mode === "complex"
+      ? `rents:${resolved[0]?.lawdCd}:${normalizeAptName(name)}:${months}:${requestedDong}`
+      : `rents-agg:${resolved.map((r) => r.lawdCd).join(",")}:${budgetMan}:${months}`;
+  const cached = await readPayloadCache(env, cacheKey, isRentsPayload);
+  if (cached) return jsonResponse(200, cached);
+
+  const serviceKey = env.MOLIT_SERVICE_KEY?.trim();
+  if (!serviceKey) {
+    return jsonResponse(200, rentsStatusPayload("key_not_set", mode, districtNames, months));
+  }
+  const normalizedKey = normalizeServiceKey(serviceKey);
+  const dealYmds = recentDealYmds(months);
+  const tasks = resolved.flatMap((district) =>
+    dealYmds.map((dealYmd) => ({ district, dealYmd })),
+  );
+  const rows: { district: string; rents: MolitRent[] }[] = [];
+  const failures: TradeUpstreamDiagnostic[] = [];
+  let authFailed = false;
+  let cursor = 0;
+  const worker = async () => {
+    while (!authFailed) {
+      const task = tasks[cursor];
+      cursor += 1;
+      if (!task) return;
+      try {
+        const rents = await fetchMolitMonth(
+          normalizedKey,
+          task.district.lawdCd,
+          task.dealYmd,
+          MOLIT_RENT_ENDPOINT,
+          parseMolitRentsXml,
+        );
+        rows.push({ district: task.district.district, rents });
+      } catch (err) {
+        const diagnostic =
+          err instanceof TradeUpstreamError
+            ? err.diagnostic
+            : upstreamDiagnostic(
+                { lawdCd: task.district.lawdCd, dealYmd: task.dealYmd, pageNo: 1 },
+                { stage: "network" },
+                normalizedKey,
+              );
+        failures.push(diagnostic);
+        if (diagnostic.stage === "auth") authFailed = true;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, tasks.length) }, worker));
+
+  if (rows.length === 0) {
+    const diagnostic = failures[0] as TradeUpstreamDiagnostic;
+    console.error("rent upstream failed", diagnostic);
+    // 키 거부 = 이 API 활용신청 미완료로 보고 신청 안내를 돌려준다.
+    if (diagnostic.stage === "auth" || diagnostic.returnReasonCode === "30") {
+      return jsonResponse(
+        200,
+        rentsStatusPayload("not_registered", mode, districtNames, months),
+      );
+    }
+    return errorResponse(
+      502,
+      "RENT_UPSTREAM_ERROR",
+      tradeUpstreamMessage(diagnostic),
+      {},
+      { diagnostic },
+    );
+  }
+
+  const payload: RentsPayload =
+    mode === "complex"
+      ? (() => {
+          const detailed = matchRentsDetailed(
+            rows.flatMap((r) => r.rents),
+            name,
+            RENT_MAX_RESULTS,
+            requestedDong,
+          );
+          return {
+            ok: true as const,
+            status: "ok" as const,
+            mode,
+            rents: detailed.rents,
+            match: detailed.match,
+            source: MOLIT_RENT_SOURCE,
+            applyUrl: MOLIT_RENT_APPLY_URL,
+            fetchedAt: new Date().toISOString(),
+            districts: districtNames,
+            months,
+            ...(failures.length > 0
+              ? { warnings: { failedMonths: failures.length } }
+              : {}),
+          };
+        })()
+      : {
+          ok: true as const,
+          status: "ok" as const,
+          mode,
+          rents: [],
+          suggestions: aggregateRentSuggestions(rows, budgetMan),
+          source: MOLIT_RENT_SOURCE,
+          applyUrl: MOLIT_RENT_APPLY_URL,
+          fetchedAt: new Date().toISOString(),
+          districts: districtNames,
+          budgetMan,
+          months,
+          note:
+            "최근 전세 계약이 있는 단지 제안이에요. 지금 전세 매물이 있다는 뜻은 아니에요. 매물은 플랫폼에서 확인해 붙여넣어 주세요.",
+          ...(failures.length > 0
+            ? { warnings: { failedMonths: failures.length } }
+            : {}),
+        };
+  if (failures.length > 0) {
+    console.error("rent upstream partial failure", {
+      failedMonths: failures.length,
+      diagnostic: failures[0],
+    });
+    // 부분 결과는 캐시하지 않는다.
+  } else {
+    await writePayloadCache(env, cacheKey, payload);
+  }
+  return jsonResponse(200, payload);
+}
 
 // ── 실거래 기반 단지 후보 제안 ─────────────────────────────────────────────
 // 플랫폼 매물을 수집하지 않는다. 공공데이터 실거래만 단지·면적형별로 묶어
@@ -2629,6 +3131,356 @@ async function handleComplexInfo(request: Request, env: Env): Promise<Response> 
   return jsonResponse(200, payload);
 }
 
+
+// ── 청약홈 분양정보 (한국부동산원 청약홈 분양정보 조회 서비스) ─────────────
+// 공공데이터포털 https://www.data.go.kr/data/15098547/openapi.do
+// 같은 일반 인증키(MOLIT_SERVICE_KEY)를 재사용한다. 활용신청은 API별로
+// 따로라 미신청이면 status="not_registered" + 신청 링크를 돌려준다.
+// APT 분양정보 상세(getAPTLttotPblancDetail)로 서울 공고를 받고, 주택형별
+// 분양정보(getAPTLttotPblancMdl)로 분양가(최고금액) 범위를 붙인다.
+// 주택형 조회가 실패해도 공고 목록은 그대로 보여준다(부분 실패 허용).
+// 접수 일정은 공고 원문이 기준이라 청약홈 링크를 함께 준다.
+
+const APPLYHOME_DETAIL_ENDPOINT =
+  "https://api.odcloud.kr/api/ApplyhomeInfoDetailSvc/v1/getAPTLttotPblancDetail";
+const APPLYHOME_MDL_ENDPOINT =
+  "https://api.odcloud.kr/api/ApplyhomeInfoDetailSvc/v1/getAPTLttotPblancMdl";
+const APPLYHOME_SOURCE = "한국부동산원 청약홈 분양정보 조회 서비스 (공공데이터포털)";
+export const APPLYHOME_APPLY_URL = "https://www.data.go.kr/data/15098547/openapi.do";
+const APPLYHOME_FETCH_TIMEOUT_MS = 8_000;
+const APPLYHOME_LIST_LIMIT = 20;
+/** 분양가(주택형)까지 붙이는 공고 수 상한 — 공고당 1회 호출이라 제한한다. */
+const APPLYHOME_PRICE_LIMIT = 8;
+
+export interface ApplyhomeNotice {
+  houseManageNo: string;
+  pblancNo: string;
+  name: string; // 주택명
+  areaName: string; // 공급지역명 (예: 서울)
+  address: string; // 공급위치
+  houseTypeName: string; // 주택구분명 (민영/국민 등). 없으면 ""
+  recruitDate: string | null; // 모집공고일 YYYY-MM-DD
+  receiptBegin: string | null; // 청약접수 시작일 (특별공급 포함 가장 이른 날)
+  receiptEnd: string | null; // 청약접수 종료일 (가장 늦은 날)
+  winnerDate: string | null; // 당첨자 발표일
+  contractBegin: string | null;
+  contractEnd: string | null;
+  totalHouseholds: number | null; // 공급규모(세대)
+  builder: string; // 시공사. 없으면 ""
+  /** 청약홈 공고 링크. applyhome.co.kr 도메인일 때만 채운다. */
+  url: string | null;
+  /** 주택형별 분양최고금액 범위(만원). 조회 못 하면 null */
+  minPriceMan: number | null;
+  maxPriceMan: number | null;
+  /** 주택형 예시(예: "084.9800A"). 없으면 "" */
+  houseTypes: string[];
+}
+
+function odcloudDate(text: string | undefined): string | null {
+  const digits = (text ?? "").replace(/\D/g, "");
+  if (/^\d{8}$/.test(digits)) {
+    const month = Number(digits.slice(4, 6));
+    const day = Number(digits.slice(6, 8));
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+    return `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}`;
+  }
+  return /^\d{4}-\d{2}-\d{2}$/.test((text ?? "").trim()) ? (text as string).trim() : null;
+}
+
+function earliestDate(values: (string | null)[]): string | null {
+  const dates = values.filter((v): v is string => v !== null).sort();
+  return dates[0] ?? null;
+}
+function latestDate(values: (string | null)[]): string | null {
+  const dates = values.filter((v): v is string => v !== null).sort();
+  return dates[dates.length - 1] ?? null;
+}
+
+/** 청약홈 링크만 통과시킨다. 다른 도메인·깨진 URL은 null(추측 링크 금지). */
+export function safeApplyhomeUrl(text: string | undefined): string | null {
+  const raw = (text ?? "").trim();
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "https:") return null;
+    if (!/(^|\.)applyhome\.co\.kr$/.test(url.hostname)) return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+/** getAPTLttotPblancDetail item 목록 → 공고 목록(정규화만, 필터는 호출부). */
+export function applyhomeNoticesFromItems(
+  items: Record<string, string>[],
+): ApplyhomeNotice[] {
+  const notices: ApplyhomeNotice[] = [];
+  for (const item of items) {
+    const name = (item.HOUSE_NM ?? "").trim();
+    if (!name) continue;
+    notices.push({
+      houseManageNo: (item.HOUSE_MANAGE_NO ?? "").trim(),
+      pblancNo: (item.PBLANC_NO ?? "").trim(),
+      name,
+      areaName: (item.SUBSCRPT_AREA_CODE_NM ?? "").trim(),
+      address: (item.HSSPLY_ADRES ?? "").trim(),
+      houseTypeName: (item.HOUSE_SECD_NM ?? item.HOUSE_DTL_SECD_NM ?? "").trim(),
+      recruitDate: odcloudDate(item.RCRIT_PBLANC_DE),
+      receiptBegin: earliestDate([
+        odcloudDate(item.SPSPLY_RCEPT_BGNDE),
+        odcloudDate(item.GNRL_RNK1_CRSPAREA_RCPTDE),
+        odcloudDate(item.GNRL_RNK1_ETC_AREA_RCPTDE),
+        odcloudDate(item.GNRL_RNK2_CRSPAREA_RCPTDE),
+        odcloudDate(item.GNRL_RNK2_ETC_AREA_RCPTDE),
+      ]),
+      receiptEnd: latestDate([
+        odcloudDate(item.SPSPLY_RCEPT_ENDDE),
+        odcloudDate(item.GNRL_RNK1_CRSPAREA_ENDDE),
+        odcloudDate(item.GNRL_RNK1_ETC_AREA_ENDDE),
+        odcloudDate(item.GNRL_RNK2_CRSPAREA_ENDDE),
+        odcloudDate(item.GNRL_RNK2_ETC_AREA_ENDDE),
+      ]),
+      winnerDate: odcloudDate(item.PRZWNER_PRESNATN_DE),
+      contractBegin: odcloudDate(item.CNTRCT_CNCLS_BGNDE),
+      contractEnd: odcloudDate(item.CNTRCT_CNCLS_ENDDE),
+      totalHouseholds: positiveInt(item.TOT_SUPLY_HSHLDCO),
+      builder: (item.CNSTRCT_ENTRPS_NM ?? "").trim(),
+      url: safeApplyhomeUrl(item.PBLANC_URL),
+      minPriceMan: null,
+      maxPriceMan: null,
+      houseTypes: [],
+    });
+  }
+  return notices;
+}
+
+/**
+ * 지금 볼 공고만 남긴다: 접수 종료가 지났거나(7일 유예) 공고가 오래된
+ * (60일) 공고는 뺀다. 접수 시작이 가까운 순, 없으면 공고일 최신 순.
+ * today는 YYYY-MM-DD (KST 기준 호출부가 준다).
+ */
+export function filterUpcomingNotices(
+  notices: ApplyhomeNotice[],
+  today: string,
+  limit = APPLYHOME_LIST_LIMIT,
+): ApplyhomeNotice[] {
+  const dayMs = 24 * 60 * 60 * 1000;
+  const todayMs = Date.parse(`${today}T00:00:00Z`);
+  const within = (date: string | null, days: number) =>
+    date !== null && Math.abs(Date.parse(`${date}T00:00:00Z`) - todayMs) <= days * dayMs;
+  return notices
+    .filter((n) => {
+      if (n.receiptEnd) {
+        return Date.parse(`${n.receiptEnd}T00:00:00Z`) >= todayMs - 7 * dayMs;
+      }
+      return within(n.recruitDate, 60);
+    })
+    .sort((a, b) => {
+      const aKey = a.receiptBegin ?? a.recruitDate ?? "9999-12-31";
+      const bKey = b.receiptBegin ?? b.recruitDate ?? "9999-12-31";
+      return aKey.localeCompare(bKey) || a.name.localeCompare(b.name);
+    })
+    .slice(0, limit);
+}
+
+/** getAPTLttotPblancMdl item 목록 → 분양최고금액 범위·주택형 예시. */
+export function applyhomePriceFromMdlItems(items: Record<string, string>[]): {
+  minPriceMan: number | null;
+  maxPriceMan: number | null;
+  houseTypes: string[];
+} {
+  const prices = items
+    .map((item) => positiveInt(item.LTTOT_TOP_AMOUNT))
+    .filter((v): v is number => v !== null);
+  const houseTypes = [
+    ...new Set(items.map((item) => (item.HOUSE_TY ?? "").trim()).filter(Boolean)),
+  ].slice(0, 6);
+  return {
+    minPriceMan: prices.length ? Math.min(...prices) : null,
+    maxPriceMan: prices.length ? Math.max(...prices) : null,
+    houseTypes,
+  };
+}
+
+interface OdcloudOutcome {
+  status: "ok" | "not_registered" | "error";
+  items: Record<string, string>[];
+  totalCount: number | null;
+}
+
+async function fetchOdcloud(
+  endpoint: string,
+  serviceKey: string,
+  params: Record<string, string>,
+): Promise<OdcloudOutcome> {
+  const url = new URL(endpoint);
+  url.searchParams.set("serviceKey", serviceKey);
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), APPLYHOME_FETCH_TIMEOUT_MS);
+  let res: Response;
+  let body: string;
+  try {
+    res = await fetch(url, {
+      headers: { Accept: "application/json" },
+      signal: controller.signal,
+    });
+    body = await res.text();
+  } catch {
+    return { status: "error", items: [], totalCount: null };
+  } finally {
+    clearTimeout(timer);
+  }
+  let parsed: unknown = null;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    parsed = null;
+  }
+  const record = isPlainObject(parsed) ? parsed : null;
+  const message = [
+    typeof record?.msg === "string" ? record.msg : "",
+    typeof record?.message === "string" ? record.message : "",
+    body.slice(0, 500),
+  ].join(" ");
+  const notRegistered =
+    res.status === 401 ||
+    res.status === 403 ||
+    /SERVICE_KEY_IS_NOT_REGISTERED|등록되지 않은 인증키|인증키가 유효하지|활용신청/.test(
+      message,
+    );
+  if (notRegistered) return { status: "not_registered", items: [], totalCount: null };
+  if (!res.ok || !record || !Array.isArray(record.data)) {
+    // 키·URL은 로그에도 남기지 않는다. 상태 코드만 남긴다.
+    console.error("applyhome upstream", { httpStatus: res.status });
+    return { status: "error", items: [], totalCount: null };
+  }
+  return {
+    status: "ok",
+    items: record.data
+      .map((item) => stringRecord(item))
+      .filter((r): r is Record<string, string> => r !== null),
+    totalCount:
+      typeof record.totalCount === "number" ? record.totalCount : null,
+  };
+}
+
+interface ApplyhomePayload {
+  ok: true;
+  status: "ok" | "not_registered" | "key_not_set" | "error";
+  notices: ApplyhomeNotice[];
+  source: string;
+  applyUrl: string;
+  fetchedAt: string;
+  areaName: string;
+  note?: string;
+}
+
+function isApplyhomePayload(value: unknown): value is ApplyhomePayload {
+  return (
+    isPlainObject(value) &&
+    value.ok === true &&
+    value.status === "ok" &&
+    Array.isArray(value.notices) &&
+    typeof value.fetchedAt === "string"
+  );
+}
+
+async function handleApplyhome(request: Request, env: Env): Promise<Response> {
+  const body = await readJsonObjectBody(request, TRADE_BODY_MAX_BYTES);
+  if (!body.ok) return body.response;
+
+  // 공급지역: 기본 서울. 다른 시도 이름도 받되 길이를 제한한다.
+  const areaName =
+    typeof body.value.areaName === "string" && body.value.areaName.trim()
+      ? body.value.areaName.trim().slice(0, 20)
+      : "서울";
+  const kstToday = new Date(Date.now() + 9 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10);
+  // 접수 일정이 날짜 단위로 바뀌므로 캐시 키에 날짜를 넣어 하루 단위로 갱신한다.
+  const cacheKey = `applyhome:${areaName}:${kstToday}`;
+  const cached = await readPayloadCache(env, cacheKey, isApplyhomePayload);
+  if (cached) return jsonResponse(200, cached);
+
+  const statusPayload = (
+    status: ApplyhomePayload["status"],
+    note: string,
+  ): ApplyhomePayload => ({
+    ok: true,
+    status,
+    notices: [],
+    source: APPLYHOME_SOURCE,
+    applyUrl: APPLYHOME_APPLY_URL,
+    fetchedAt: new Date().toISOString(),
+    areaName,
+    note,
+  });
+
+  const serviceKey = env.MOLIT_SERVICE_KEY?.trim();
+  if (!serviceKey) {
+    return jsonResponse(
+      200,
+      statusPayload("key_not_set", "청약 분양정보 자동 조회 키가 아직 등록되지 않았어요."),
+    );
+  }
+  const normalizedKey = normalizeServiceKey(serviceKey);
+  const detail = await fetchOdcloud(APPLYHOME_DETAIL_ENDPOINT, normalizedKey, {
+    page: "1",
+    perPage: "200",
+    "cond[SUBSCRPT_AREA_CODE_NM::EQ]": areaName,
+  });
+  if (detail.status === "not_registered") {
+    return jsonResponse(
+      200,
+      statusPayload(
+        "not_registered",
+        "청약홈 분양정보는 공공데이터 활용신청이 필요해요. 신청이 끝나면 이 자리에 바로 표시돼요.",
+      ),
+    );
+  }
+  if (detail.status !== "ok") {
+    return jsonResponse(
+      200,
+      statusPayload("error", "분양정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요."),
+    );
+  }
+
+  const notices = filterUpcomingNotices(
+    applyhomeNoticesFromItems(detail.items),
+    kstToday,
+  );
+  // 분양가는 앞쪽 공고만 붙인다(공고당 1회 호출). 실패해도 목록은 유지한다.
+  await Promise.all(
+    notices.slice(0, APPLYHOME_PRICE_LIMIT).map(async (notice) => {
+      if (!notice.houseManageNo) return;
+      const mdl = await fetchOdcloud(APPLYHOME_MDL_ENDPOINT, normalizedKey, {
+        page: "1",
+        perPage: "100",
+        "cond[HOUSE_MANAGE_NO::EQ]": notice.houseManageNo,
+      });
+      if (mdl.status !== "ok") return;
+      const price = applyhomePriceFromMdlItems(mdl.items);
+      notice.minPriceMan = price.minPriceMan;
+      notice.maxPriceMan = price.maxPriceMan;
+      notice.houseTypes = price.houseTypes;
+    }),
+  );
+
+  const payload: ApplyhomePayload = {
+    ok: true,
+    status: "ok",
+    notices,
+    source: APPLYHOME_SOURCE,
+    applyUrl: APPLYHOME_APPLY_URL,
+    fetchedAt: new Date().toISOString(),
+    areaName,
+    note: "접수 일정·자격은 청약홈 공고 원문이 기준이에요. 분양가는 주택형별 분양최고금액 범위예요.",
+  };
+  await writePayloadCache(env, cacheKey, payload);
+  return jsonResponse(200, payload);
+}
+
 // ── 라우터 ──────────────────────────────────────────────────────────────────
 
 type Handler = (request: Request, env: Env) => Promise<Response>;
@@ -2647,6 +3499,8 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   "/api/trades": { POST: handleTrades },
   "/api/discover": { POST: handleDiscover },
   "/api/complex-info": { POST: handleComplexInfo },
+  "/api/rents": { POST: handleRents },
+  "/api/applyhome": { POST: handleApplyhome },
 };
 
 export async function handleApiRequest(request: Request, env: Env): Promise<Response> {
