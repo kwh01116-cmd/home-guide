@@ -13,5 +13,5 @@ pages_build_output_dir = "dist"
 [[d1_databases]]
 binding = "DB"
 database_name = "home-guide"
-database_id = "REPLACE_WITH_D1_ID"
+database_id = "869317f2-b427-4e4d-89c1-de40eb7d8807"
 migrations_dir = "migrations"
