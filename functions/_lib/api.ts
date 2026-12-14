@@ -1669,7 +1669,9 @@ interface DiscoverPayload {
   suggestions: DiscoverSuggestion[];
   source: string;
   fetchedAt: string;
+  /** 표시용 지역. 서울 전역이면 ["서울 전역"]. */
   districts: string[];
+  districtCount?: number;
   budgetMan: number;
   months: number;
   note: string;
@@ -1686,41 +1688,73 @@ function isDiscoverPayload(value: unknown): value is DiscoverPayload {
   );
 }
 
-const DISCOVER_MAX_DISTRICTS = 3;
 const DISCOVER_DEFAULT_MONTHS = 6;
 const DISCOVER_MAX_MONTHS = 12;
+/** 구가 많을 때(서울 전역 포함) 호출량을 줄이는 기간 상한. */
+const DISCOVER_WIDE_MAX_MONTHS = 3;
+const DISCOVER_WIDE_DISTRICT_THRESHOLD = 3;
+/** 공공데이터 동시 호출 상한. 구·월 작업을 이 개수씩만 병렬로 돌린다. */
+const DISCOVER_CONCURRENCY = 4;
+const DISCOVER_SUGGESTION_LIMIT = 30;
+
+interface DiscoverMonthCachePayload {
+  fetchedAt: string;
+  trades: MolitTrade[];
+}
+
+function isDiscoverMonthCachePayload(
+  value: unknown,
+): value is DiscoverMonthCachePayload {
+  return (
+    isPlainObject(value) &&
+    typeof value.fetchedAt === "string" &&
+    Array.isArray(value.trades)
+  );
+}
 
 async function handleDiscover(request: Request, env: Env): Promise<Response> {
   const body = await readJsonObjectBody(request, TRADE_BODY_MAX_BYTES);
   if (!body.ok) return body.response;
 
   const rawDistricts = Array.isArray(body.value.districts) ? body.value.districts : [];
-  const resolved: { lawdCd: string; district: string }[] = [];
-  for (const raw of rawDistricts) {
-    const hit = resolveLawdCd(raw);
-    if (hit && !resolved.some((r) => r.lawdCd === hit.lawdCd)) resolved.push(hit);
-  }
-  if (resolved.length === 0) {
-    return errorResponse(
-      400,
-      "DISTRICT_NOT_FOUND",
-      "검색 조건에서 서울 구를 하나 이상 골라 주세요. 예: 관악구",
+  const wantsSeoulAll =
+    rawDistricts.length === 0 ||
+    rawDistricts.some(
+      (raw) => typeof raw === "string" && /서울\s*(전역|전체)/.test(raw.trim()),
     );
+  const resolved: { lawdCd: string; district: string }[] = [];
+  if (wantsSeoulAll) {
+    // 지역 미선택 = 서울 전역(25개 구). 동작·관악 같은 기본값으로 좁히지 않는다.
+    for (const [district, lawdCd] of Object.entries(SEOUL_LAWD_CODES)) {
+      resolved.push({ district, lawdCd });
+    }
+  } else {
+    for (const raw of rawDistricts) {
+      const hit = resolveLawdCd(raw);
+      if (hit && !resolved.some((r) => r.lawdCd === hit.lawdCd)) resolved.push(hit);
+    }
+    if (resolved.length === 0) {
+      return errorResponse(
+        400,
+        "DISTRICT_NOT_FOUND",
+        "서울 구 이름이 맞는지 확인해 주세요. 비워 두면 서울 전역으로 조회해요. 예: 관악구",
+      );
+    }
   }
-  const districts = resolved.slice(0, DISCOVER_MAX_DISTRICTS);
+  const districts = resolved;
   const budgetRaw = body.value.budgetMan;
   const budgetMan =
     typeof budgetRaw === "number" && Number.isFinite(budgetRaw)
       ? Math.max(0, Math.min(1_000_000, Math.round(budgetRaw)))
       : 0;
   const monthsRaw = body.value.months;
-  const months =
+  const requestedMonths =
     monthsRaw === undefined ? DISCOVER_DEFAULT_MONTHS : monthsRaw;
   if (
-    typeof months !== "number" ||
-    !Number.isInteger(months) ||
-    months < 1 ||
-    months > DISCOVER_MAX_MONTHS
+    typeof requestedMonths !== "number" ||
+    !Number.isInteger(requestedMonths) ||
+    requestedMonths < 1 ||
+    requestedMonths > DISCOVER_MAX_MONTHS
   ) {
     return errorResponse(
       400,
@@ -1728,8 +1762,17 @@ async function handleDiscover(request: Request, env: Env): Promise<Response> {
       `조회 기간은 1~${DISCOVER_MAX_MONTHS}개월 사이여야 합니다.`,
     );
   }
+  // 서울 전역(25구×6개월=150회)을 그대로 때리지 않는다. 구가 많으면 최근
+  // 3개월로 제한하고, 결과는 예산 중앙값으로 좁힌다(aggregateDiscoverTrades).
+  const wide = districts.length > DISCOVER_WIDE_DISTRICT_THRESHOLD;
+  const months = wide
+    ? Math.min(requestedMonths, DISCOVER_WIDE_MAX_MONTHS)
+    : requestedMonths;
 
-  const cacheKey = `discover:codes1:${districts.map((d) => d.lawdCd).join(",")}:${budgetMan}:${months}`;
+  const scopeKey = wantsSeoulAll
+    ? "seoul-all"
+    : districts.map((d) => d.lawdCd).join(",");
+  const cacheKey = `discover:codes2:${scopeKey}:${budgetMan}:${months}`;
   const cached = await readPayloadCache(env, cacheKey, isDiscoverPayload);
   if (cached) return jsonResponse(200, cached);
 
@@ -1743,34 +1786,59 @@ async function handleDiscover(request: Request, env: Env): Promise<Response> {
   }
   const normalizedKey = normalizeServiceKey(serviceKey);
   const dealYmds = recentDealYmds(months);
+  const tasks = districts.flatMap((district) =>
+    dealYmds.map((dealYmd) => ({ district, dealYmd })),
+  );
   const rows: { district: string; trades: MolitTrade[] }[] = [];
   const failures: TradeUpstreamDiagnostic[] = [];
-  for (const district of districts) {
-    for (let i = 0; i < dealYmds.length; i += 4) {
-      const settled = await Promise.allSettled(
-        dealYmds
-          .slice(i, i + 4)
-          .map((dealYmd) => fetchMolitMonth(normalizedKey, district.lawdCd, dealYmd)),
+  let authFailed = false;
+  let cursor = 0;
+  // 구별 순차 큐를 동시 4개까지만 돌리고, 구·월 원본은 D1에 캐시해
+  // 예산만 바꿔 다시 조회할 때 공공데이터를 다시 때리지 않는다.
+  const worker = async () => {
+    while (!authFailed) {
+      const task = tasks[cursor];
+      cursor += 1;
+      if (!task) return;
+      const monthCacheKey =
+        `discover-month:codes1:${task.district.lawdCd}:${task.dealYmd}`;
+      const monthCached = await readPayloadCache(
+        env,
+        monthCacheKey,
+        isDiscoverMonthCachePayload,
       );
-      for (const result of settled) {
-        if (result.status === "fulfilled") {
-          rows.push({ district: district.district, trades: result.value });
-        } else if (result.reason instanceof TradeUpstreamError) {
-          failures.push(result.reason.diagnostic);
-        } else {
-          failures.push(
-            upstreamDiagnostic(
-              { lawdCd: district.lawdCd, dealYmd: dealYmds[i] ?? "", pageNo: 1 },
-              { stage: "network" },
-              normalizedKey,
-            ),
-          );
-        }
+      if (monthCached) {
+        rows.push({ district: task.district.district, trades: monthCached.trades });
+        continue;
       }
-      if (failures.some((f) => f.stage === "auth")) break;
+      try {
+        const trades = await fetchMolitMonth(
+          normalizedKey,
+          task.district.lawdCd,
+          task.dealYmd,
+        );
+        rows.push({ district: task.district.district, trades });
+        await writePayloadCache(env, monthCacheKey, {
+          fetchedAt: new Date().toISOString(),
+          trades,
+        });
+      } catch (err) {
+        const diagnostic =
+          err instanceof TradeUpstreamError
+            ? err.diagnostic
+            : upstreamDiagnostic(
+                { lawdCd: task.district.lawdCd, dealYmd: task.dealYmd, pageNo: 1 },
+                { stage: "network" },
+                normalizedKey,
+              );
+        failures.push(diagnostic);
+        if (diagnostic.stage === "auth") authFailed = true;
+      }
     }
-    if (failures.some((f) => f.stage === "auth")) break;
-  }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(DISCOVER_CONCURRENCY, tasks.length) }, worker),
+  );
   if (rows.length === 0) {
     const diagnostic = failures[0] as TradeUpstreamDiagnostic;
     console.error("discover upstream failed", diagnostic);
@@ -1780,16 +1848,17 @@ async function handleDiscover(request: Request, env: Env): Promise<Response> {
   }
   const payload: DiscoverPayload = {
     ok: true,
-    suggestions: aggregateDiscoverTrades(rows, budgetMan),
+    suggestions: aggregateDiscoverTrades(rows, budgetMan, DISCOVER_SUGGESTION_LIMIT),
     source: MOLIT_SOURCE,
     fetchedAt: new Date().toISOString(),
-    districts: districts.map((d) => d.district),
+    districts: wantsSeoulAll ? ["서울 전역"] : districts.map((d) => d.district),
+    districtCount: districts.length,
     budgetMan,
     months,
     note:
       "최근 실거래가 있는 단지 제안이에요. 지금 매물이 있다는 뜻은 아니에요. 호가는 플랫폼에서 확인해 붙여넣어 주세요." +
-      (resolved.length > districts.length
-        ? ` 지역이 많아 앞 ${DISCOVER_MAX_DISTRICTS}개 구만 조회했어요.`
+      (wide && requestedMonths > months
+        ? ` 지역이 넓어 호출량을 줄이려 최근 ${months}개월만 조회했어요.`
         : ""),
     ...(failures.length > 0 ? { warnings: { failedMonths: failures.length } } : {}),
   };

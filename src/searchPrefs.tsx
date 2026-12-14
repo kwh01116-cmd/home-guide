@@ -25,9 +25,17 @@ export function SearchPrefsEditor({ prefs, onChange, ceilingMan }: SearchPrefsEd
   return (
     <div>
       <p className="section-note" style={{ marginTop: 0 }}>
-        지역 (여러 개 가능 · 비우면 무관)
+        지역 (여러 개 가능 · 안 고르면 서울 전역)
       </p>
       <div className="chip-row chip-scroll" aria-label="지역">
+        <button
+          type="button"
+          className={prefs.districts.length === 0 ? "chip on" : "chip"}
+          aria-pressed={prefs.districts.length === 0}
+          onClick={() => onChange({ ...prefs, districts: [] })}
+        >
+          서울 전역
+        </button>
         {SEOUL_DISTRICTS.map((d) => (
           <button
             key={d}

@@ -5,7 +5,7 @@ import { useState } from "react";
 import { evaluateCandidate, formatMan, type Conditions } from "./calc";
 import type { Candidate } from "./data";
 import { DiscoverDetail } from "./discoverDetail";
-import type { SearchPrefs } from "./find";
+import { districtLabel, geocodeAddress, type SearchPrefs } from "./find";
 import {
   classifyHousingType,
   housingTypeChipText,
@@ -40,6 +40,7 @@ export interface DiscoverResult {
   source: string;
   fetchedAt: string;
   districts: string[];
+  districtCount?: number;
   budgetMan: number;
   months: number;
   note: string;
@@ -78,7 +79,10 @@ export function suggestionKey(s: DiscoverSuggestion): string {
   return `${s.district}|${s.dong}|${name}|${Math.round(s.areaSqm)}`;
 }
 
-export function suggestionToCandidate(s: DiscoverSuggestion): Candidate {
+export function suggestionToCandidate(
+  s: DiscoverSuggestion,
+  coord?: { lat: number; lng: number } | null,
+): Candidate {
   const today = new Date().toISOString().slice(0, 10);
   return {
     id: `custom-discover-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -104,6 +108,7 @@ export function suggestionToCandidate(s: DiscoverSuggestion): Candidate {
       risk: "지금 팔리는 매물이 없을 수 있어요. 호가가 실거래보다 높으면 부족액이 커져요.",
       nextAction: "플랫폼에서 이 단지 매물을 찾아 호가를 붙여넣어 다시 분석하세요.",
     },
+    ...(coord ? { lat: coord.lat, lng: coord.lng, coordApprox: true } : {}),
     source: "국토교통부 실거래 (공공데이터)",
     sourceId: "",
     checkedAt: today,
@@ -126,6 +131,18 @@ export function DiscoverPanel({
   onAdd: (candidate: Candidate) => void;
 }) {
   const [openKey, setOpenKey] = useState<string | null>(null);
+  const [addingKey, setAddingKey] = useState<string | null>(null);
+  // 추가 버튼을 누른 시점에 한 번만 지오코딩해 지도 핀에 바로 반영한다.
+  // 실패하면 좌표 없이 추가되고 지도 위치 미확인 목록에 남는다.
+  const addSuggestion = async (s: DiscoverSuggestion) => {
+    const key = suggestionKey(s);
+    if (addingKey) return;
+    setAddingKey(key);
+    const query = [s.district, s.dong, s.jibun, s.name].filter(Boolean).join(" ");
+    const coord = await geocodeAddress(query).catch(() => null);
+    setAddingKey(null);
+    onAdd(suggestionToCandidate(s, coord));
+  };
   const typeFiltered = result.suggestions.filter((s) =>
     housingTypeMatches(
       classifyHousingType(s.name, s.areaSqm),
@@ -144,7 +161,7 @@ export function DiscoverPanel({
     <section aria-label="실거래 단지 제안">
       <h2 className="section-title">실거래 단지 제안 {sorted.length}곳</h2>
       <p className="section-note">
-        {result.districts.join("·")} · 최근 {result.months}개월
+        {result.districts.length ? result.districts.join("·") : districtLabel(prefs.districts)} · 최근 {result.months}개월
         {result.budgetMan > 0 ? ` · 중앙값 ${formatMan(result.budgetMan)} 이하` : ""} ·
         부족액 적은 순
         {result.warnings ? ` · 일부 기간 조회 실패 ${result.warnings.failedMonths}건` : ""}
@@ -235,13 +252,17 @@ export function DiscoverPanel({
                   <button
                     type="button"
                     className="btn primary card-open"
-                    disabled={added}
+                    disabled={added || addingKey !== null}
                     onClick={(e) => {
                       e.stopPropagation();
-                      onAdd(suggestionToCandidate(s));
+                      void addSuggestion(s);
                     }}
                   >
-                    {added ? "이미 후보에 있어요" : "내 후보로 추가"}
+                    {added
+                      ? "이미 후보에 있어요"
+                      : addingKey === suggestionKey(s)
+                        ? "좌표 찾는 중…"
+                        : "내 후보로 추가"}
                   </button>
                 </div>
               </article>
@@ -262,7 +283,7 @@ export function DiscoverPanel({
             alreadyAdded={existingKeys.has(suggestionKey(openSuggestion))}
             onAdd={() => {
               setOpenKey(null);
-              onAdd(suggestionToCandidate(openSuggestion));
+              void addSuggestion(openSuggestion);
             }}
             onClose={() => setOpenKey(null)}
           />

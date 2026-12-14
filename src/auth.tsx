@@ -43,7 +43,11 @@ export interface UserStatePayload {
 }
 
 const EXTRA_PREFIXES = ["home-guide:journey:"];
-const EXTRA_KEYS = ["home-guide:loan-docs:v1", "home-guide:seed-trades:v1"];
+const EXTRA_KEYS = [
+  "home-guide:loan-docs:v1",
+  "home-guide:seed-trades:v1",
+  "home-guide:candidate-coords:v1",
+];
 
 /** 체크리스트·서류 체크 등 App 상태 밖의 localStorage를 모은다. */
 export function collectExtra(): Record<string, string> {

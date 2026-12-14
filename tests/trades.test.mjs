@@ -721,17 +721,84 @@ test("실거래 단지 제안 집계: 단지·면적형별 묶고 예산 중앙�
   assert.equal(within[0].areaSqm, 59.9);
 });
 
-test("단지 제안 API: 지역 없으면 400, 키 없으면 503", async () => {
+test("단지 제안 API: 지역 미선택은 서울 전역, 잘못된 지역만 400, 키 없으면 503", async () => {
   const req = (body) => new Request("https://example.com/api/discover", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  assert.equal((await handleApiRequest(req({ districts: [] }), {})).status, 400);
+  // 미선택은 400이 아니라 서울 전역 조회로 가서 키 없음 503에 닿는다.
+  assert.equal((await handleApiRequest(req({ districts: [] }), {})).status, 503);
+  assert.equal((await handleApiRequest(req({ districts: ["서울 전역"] }), {})).status, 503);
+  assert.equal((await handleApiRequest(req({ districts: ["없는구"] }), {})).status, 400);
   assert.equal(
     (await handleApiRequest(req({ districts: ["관악구"], budgetMan: 70_000 }), {})).status,
     503,
   );
+});
+
+test("단지 제안 API: 서울 전역은 25개 구·최근 3개월로 제한하고 예산으로 좁힌다", async () => {
+  const req = (body) => new Request("https://example.com/api/discover", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const lawdCodes = new Set();
+  let calls = 0;
+  let maxConcurrent = 0;
+  let concurrent = 0;
+  const db = new FakeTradeCacheD1();
+  const body = await withFetchStub(
+    async (url) => {
+      calls += 1;
+      concurrent += 1;
+      maxConcurrent = Math.max(maxConcurrent, concurrent);
+      await new Promise((r) => setTimeout(r, 1));
+      concurrent -= 1;
+      const parsed = new URL(String(url));
+      lawdCodes.add(parsed.searchParams.get("LAWD_CD"));
+      return new Response(
+        responseXml([
+          itemXml({ aptNm: "예산안단지", dealAmount: "50,000" }),
+          itemXml({ aptNm: "예산밖단지", dealAmount: "90,000", excluUseAr: "84.9" }),
+        ]),
+        { status: 200, headers: { "Content-Type": "application/xml" } },
+      );
+    },
+    async () => {
+      const res = await handleApiRequest(
+        req({ districts: [], budgetMan: 70_000, months: 6 }),
+        { MOLIT_SERVICE_KEY: TEST_KEY, DB: db },
+      );
+      assert.equal(res.status, 200);
+      return res.json();
+    },
+  );
+  assert.deepEqual(body.districts, ["서울 전역"]);
+  assert.equal(body.districtCount, 25);
+  assert.equal(body.months, 3); // 6개월 요청이어도 전역은 3개월로 제한
+  assert.equal(lawdCodes.size, 25);
+  assert.equal(calls, 75); // 25개 구 × 3개월
+  assert.ok(maxConcurrent <= 4, `동시 호출 ${maxConcurrent} > 4`);
+  assert.ok(body.suggestions.length > 0);
+  assert.ok(body.suggestions.every((s) => s.medianPriceMan <= 70_000));
+
+  // 두 번째 조회는 전체 캐시로 공공데이터를 다시 때리지 않는다.
+  let secondCalls = 0;
+  await withFetchStub(
+    async () => {
+      secondCalls += 1;
+      throw new Error("캐시가 있는데 호출하면 안 된다");
+    },
+    async () => {
+      const res = await handleApiRequest(
+        req({ districts: [], budgetMan: 70_000, months: 6 }),
+        { MOLIT_SERVICE_KEY: TEST_KEY, DB: db },
+      );
+      assert.equal(res.status, 200);
+    },
+  );
+  assert.equal(secondCalls, 0);
 });
 
 /* ---------- 단지 상세 집계: 추세·면적형·평당가 ---------- */

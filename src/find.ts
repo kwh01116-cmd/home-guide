@@ -12,6 +12,7 @@ import {
 } from "./housingType.ts";
 
 export interface SearchPrefs {
+  /** 빈 배열 = 서울 전역(25개 구). 지역을 안 고른 상태다. */
   districts: string[];
   budgetMan: number;
   rooms: number;
@@ -27,6 +28,11 @@ export const SEOUL_DISTRICTS = [
   "구로구", "금천구", "영등포구", "동작구", "관악구", "서초구", "강남구", "송파구", "강동구",
 ];
 
+/** 지역 표시 문구. 미선택이면 서울 전역으로 명시한다. */
+export function districtLabel(districts: string[]): string {
+  return districts.length ? districts.join("·") : "서울 전역";
+}
+
 export const AVOID_CHIPS = ["언덕", "저층", "복도식", "소규모 단지", "주차 부족", "북향"];
 
 export function prefsFromChips(chips: string[]): SearchPrefs {
@@ -40,7 +46,9 @@ export function prefsFromChips(chips: string[]): SearchPrefs {
   const rooms = text.match(/방\s*(\d)/);
   const walk = text.match(/도보\s*(\d+)\s*분/);
   return {
-    districts: /지역\s*무관/.test(text) ? [] : districts.length ? districts : ["관악구"],
+    // 지역 칩이 없거나 "서울 전역/무관"이면 미선택([]) = 서울 25개 구 전체.
+    // 예전처럼 관악구로 강제하지 않는다.
+    districts: /지역\s*(무관|서울\s*전역|서울\s*전체)/.test(text) ? [] : districts,
     budgetMan: /예산\s*무관/.test(text)
       ? 0
       : budgetManWon
@@ -78,7 +86,7 @@ function housingTypesFromChips(chips: string[]): HousingType[] {
  */
 export function chipsFromPrefs(p: SearchPrefs): string[] {
   const chips: string[] = [];
-  chips.push(p.districts.length ? `지역 ${p.districts.join("·")}` : "지역 무관");
+  chips.push(`지역 ${districtLabel(p.districts)}`);
   chips.push(
     p.budgetMan > 0
       ? p.budgetMan % 100 === 0
@@ -102,7 +110,7 @@ export function chipsFromPrefs(p: SearchPrefs): string[] {
 
 export function searchPhrase(p: SearchPrefs): string {
   const parts = [
-    p.districts.join(" "),
+    districtLabel(p.districts),
     p.rooms > 0 ? `방${p.rooms}` : "",
     p.budgetMan > 0 ? `${trimEok(p.budgetMan)} 이하` : "",
     p.walkMin > 0 ? `역 도보 ${p.walkMin}분` : "",
@@ -886,12 +894,20 @@ export function candidateMatchesPrefs(
   const failures: string[] = [];
   const unknowns: string[] = [];
 
-  if (p.districts.length > 0) {
+  {
     const address = c.address ?? "";
-    if (p.districts.some((d) => address.includes(d))) {
-      // 통과
-    } else if (SEOUL_DISTRICTS.some((d) => address.includes(d))) {
-      failures.push(`지역 ${p.districts.join("·")} 밖`);
+    if (p.districts.length > 0) {
+      if (p.districts.some((d) => address.includes(d))) {
+        // 통과
+      } else if (SEOUL_DISTRICTS.some((d) => address.includes(d))) {
+        failures.push(`지역 ${p.districts.join("·")} 밖`);
+      } else {
+        unknowns.push("지역 미확인");
+      }
+    } else if (SEOUL_DISTRICTS.some((d) => address.includes(d)) || /서울/.test(address)) {
+      // 서울 전역: 서울 25개 구 어디든 통과
+    } else if (/경기|인천|부산|대구|광주|대전|울산|세종|강원|충청|전라|경상|제주/.test(address)) {
+      failures.push("서울 전역 밖");
     } else {
       unknowns.push("지역 미확인");
     }

@@ -31,6 +31,7 @@ const FindPanel = lazy(() =>
 import {
   candidateMatchesPrefs,
   chipsFromPrefs,
+  districtLabel,
   prefsFromChips,
   type SearchPrefs,
 } from "./find";
@@ -182,13 +183,24 @@ function loadSaved(): SavedState | null {
     const parsed = JSON.parse(raw) as Partial<SavedState>;
     if (!parsed.conditions) return null;
     const conditions = { ...DEFAULT_CONDITIONS, ...parsed.conditions };
+    const conditionsSource =
+      parsed.conditionsSource === "user" || parsed.conditionsSource === "example"
+        ? parsed.conditionsSource
+        : inferSource(conditions);
+    const savedChips = Array.isArray(parsed.chips) ? parsed.chips : [...CONDITION_CHIPS];
+    // 예전 기본값(동작·관악)을 그대로 저장한 예시 상태는 새 기본값(서울 전역)으로 옮긴다.
+    // 사용자가 직접 고른 조건(값이 하나라도 다름)은 건드리지 않는다.
+    const legacyDefault = ["동작·관악", "7억 이하", "방 3개", "역 도보 10분", "언덕 기피"];
+    const chips =
+      conditionsSource === "example" &&
+      savedChips.length === legacyDefault.length &&
+      savedChips.every((chip, i) => chip === legacyDefault[i])
+        ? [...CONDITION_CHIPS]
+        : savedChips;
     return {
       conditions,
-      conditionsSource:
-        parsed.conditionsSource === "user" || parsed.conditionsSource === "example"
-          ? parsed.conditionsSource
-          : inferSource(conditions),
-      chips: Array.isArray(parsed.chips) ? parsed.chips : [...CONDITION_CHIPS],
+      conditionsSource,
+      chips,
       customCandidates: Array.isArray(parsed.customCandidates) ? parsed.customCandidates : [],
     };
   } catch {
@@ -197,6 +209,35 @@ function loadSaved(): SavedState | null {
 }
 
 const SEED_TRADES_KEY = "home-guide:seed-trades:v1";
+export const CANDIDATE_COORDS_KEY = "home-guide:candidate-coords:v1";
+
+interface CandidateCoord {
+  lat: number;
+  lng: number;
+}
+
+function loadCandidateCoords(): Record<string, CandidateCoord> {
+  try {
+    const raw = localStorage.getItem(CANDIDATE_COORDS_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null) return {};
+    const out: Record<string, CandidateCoord> = {};
+    for (const [id, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof value !== "object" || value === null) continue;
+      const v = value as Record<string, unknown>;
+      if (
+        typeof v.lat === "number" && Number.isFinite(v.lat) &&
+        typeof v.lng === "number" && Number.isFinite(v.lng)
+      ) {
+        out[id] = { lat: v.lat, lng: v.lng };
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
 
 interface SeedTradeOverride {
   trades: Trade[];
@@ -277,16 +318,34 @@ export default function App() {
     loadSeedTrades,
   );
   const [customCandidates, setCustomCandidates] = useState<Candidate[]>([]);
+  const [candidateCoords, setCandidateCoords] =
+    useState<Record<string, CandidateCoord>>(loadCandidateCoords);
   const candidates = useMemo(
-    () => [
-      ...SEED_CANDIDATES.map((c) => applySeedTrades(c, seedTrades[c.id])),
-      ...customCandidates,
-    ],
-    [seedTrades, customCandidates],
+    () =>
+      [
+        ...SEED_CANDIDATES.map((c) => applySeedTrades(c, seedTrades[c.id])),
+        ...customCandidates,
+      ].map((c) => {
+        const coord = candidateCoords[c.id];
+        return coord
+          ? { ...c, lat: coord.lat, lng: coord.lng, coordApprox: true }
+          : c;
+      }),
+    [seedTrades, customCandidates, candidateCoords],
   );
   useEffect(() => {
     safeSetItem(SEED_TRADES_KEY, JSON.stringify(seedTrades));
   }, [seedTrades]);
+  useEffect(() => {
+    safeSetItem(CANDIDATE_COORDS_KEY, JSON.stringify(candidateCoords));
+  }, [candidateCoords]);
+  /** 지도에서 찾은 좌표를 후보에 붙인다. 시드·내 후보 모두 저장·동기화된다. */
+  const updateCandidateCoords = (id: string, lat: number, lng: number) => {
+    setCandidateCoords((prev) => ({ ...prev, [id]: { lat, lng } }));
+    setCustomCandidates((prev) =>
+      prev.map((c) => (c.id === id ? { ...c, lat, lng, coordApprox: true } : c)),
+    );
+  };
   const [expandedId, setExpandedId] = useState<string | null>(initialRoute.candidateId);
   const [customLoaded, setCustomLoaded] = useState(false);
   const [themePref, setThemePref] = useState<ThemePref>(loadThemePref);
@@ -398,6 +457,7 @@ export default function App() {
       safeSetItem("home-guide:marks", JSON.stringify(payload.marks));
       applyExtra(payload.extra);
       setSeedTrades(loadSeedTrades());
+      setCandidateCoords(loadCandidateCoords());
       setJourneyVersion((v) => v + 1);
     },
     watchKey: JSON.stringify({
@@ -407,6 +467,7 @@ export default function App() {
       customCandidates,
       marks,
       seedTrades,
+      candidateCoords,
       journeyVersion,
     }),
   });
@@ -547,7 +608,7 @@ export default function App() {
   const currentSettingKey = settingKey(conditions, prefs);
   const settingSummary = (p: SearchPrefs) =>
     [
-      p.districts.length ? p.districts.join("·") : "지역 무관",
+      districtLabel(p.districts),
       p.budgetMan > 0 ? `${formatMan(p.budgetMan)} 이하` : "예산 무관",
       p.rooms > 0 ? `방 ${p.rooms}개` : "방 무관",
       p.walkMin > 0 ? `역 ${p.walkMin}분` : "도보 무관",
@@ -594,14 +655,7 @@ export default function App() {
   }
 
   const runDiscover = async () => {
-    if (prefs.districts.length === 0) {
-      setDiscover({
-        status: "error",
-        error: "실거래 단지 제안은 지역이 필요해요. 내 조건에서 서울 구를 골라 적용해 주세요.",
-        forKey: currentSettingKey,
-      });
-      return;
-    }
+    // 지역 미선택([])은 서울 전역 조회다. 서버가 25개 구를 제한·캐시해 조회한다.
     setDiscover({ status: "loading", forKey: currentSettingKey });
     try {
       const result = await fetchDiscover(prefs);
@@ -796,16 +850,20 @@ export default function App() {
         )}
         {tab === "map" && (
           <>
-            {(outsideFilterCount > 0 || listFilter !== "all") && (
-              <p className="section-note" style={{ margin: "8px 16px" }}>
-                목록과 같은 필터 적용 중 · {listCandidates.length}곳 표시
-                {outsideFilterCount > 0 && !showOutsideFilter
-                  ? ` · 검색 조건 밖 ${outsideFilterCount}곳 숨김`
-                  : ""}
-              </p>
-            )}
+            <p className="section-note" style={{ margin: "8px 16px" }} role="status">
+              {districtLabel(prefs.districts)} · 목록과 같은 필터 적용 중 ·{" "}
+              {listCandidates.length}곳 표시
+              {outsideFilterCount > 0 && !showOutsideFilter
+                ? ` · 검색 조건 밖 ${outsideFilterCount}곳 숨김`
+                : ""}
+            </p>
             <Suspense fallback={<LazyFallback />}>
-              <MapTab candidates={listCandidates} conditions={conditions} onOpen={openCandidate} />
+              <MapTab
+                candidates={listCandidates}
+                conditions={conditions}
+                onOpen={openCandidate}
+                onLocate={updateCandidateCoords}
+              />
             </Suspense>
           </>
         )}
@@ -846,6 +904,9 @@ export default function App() {
               <p className="section-note" style={{ marginBottom: 0 }}>
                 제안은 최근 실거래가 예산권인 단지예요. 지금 매물이 있다는 뜻은
                 아니고, 방·역도보·언덕은 실거래로 알 수 없어요.
+                {prefs.districts.length === 0
+                  ? " 서울 전역은 호출량을 줄이려 최근 3개월만 조회해요."
+                  : ""}
               </p>
             </div>
             {discoverStale && discover.status === "done" && (

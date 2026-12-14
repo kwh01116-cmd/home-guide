@@ -92,7 +92,7 @@ export function parseConsult(text: string): ConsultSlots {
       Math.min(...[t.indexOf(a), t.indexOf(a.replace(/구$/, ""))].filter((i) => i >= 0)) -
       Math.min(...[t.indexOf(b), t.indexOf(b.replace(/구$/, ""))].filter((i) => i >= 0)),
   );
-  const regionAny = /서울\s*(전체|어디든|무관)|지역\s*무관/.test(t);
+  const regionAny = /서울\s*(전역|전체|어디든|무관)|지역\s*(무관|서울\s*전역)/.test(t);
 
   const roomWord: Record<string, number> = { 원룸: 1, 투룸: 2, 쓰리룸: 3, 포룸: 4 };
   const rooms =
@@ -232,7 +232,7 @@ export function Consult({
   if (slots.cashMan !== null) slotChips.push(`현금 ${formatMan(slots.cashMan)}`);
   if (slots.incomeMan !== null) slotChips.push(`연소득 ${formatMan(slots.incomeMan)}`);
   if (slots.districts.length) slotChips.push(`지역 ${slots.districts.join("·")}`);
-  if (slots.regionAny) slotChips.push("지역 서울 전체");
+  if (slots.regionAny) slotChips.push("지역 서울 전역");
   if (slots.rooms !== null) slotChips.push(`방 ${slots.rooms}개`);
   if (slots.walkMin !== null) slotChips.push(`역도보 ${slots.walkMin}분 이내`);
   else if (slots.nearStation) slotChips.push("역도보 역세권 희망");
@@ -400,7 +400,11 @@ export function Consult({
                   ...(slots.cashMan !== null ? { cashMan: slots.cashMan } : {}),
                   ...(slots.incomeMan !== null ? { incomeMan: slots.incomeMan } : {}),
                   ...(slots.budgetMan !== null ? { budgetMan: slots.budgetMan } : {}),
-                  ...(slots.districts.length ? { districts: slots.districts } : {}),
+                  ...(slots.regionAny
+                    ? { districts: [] }
+                    : slots.districts.length
+                      ? { districts: slots.districts }
+                      : {}),
                   ...(slots.rooms !== null ? { rooms: slots.rooms } : {}),
                   ...(slots.walkMin !== null ? { walkMin: slots.walkMin } : {}),
                   ...(slots.avoids.length ? { avoids: slots.avoids } : {}),

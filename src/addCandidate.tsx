@@ -122,6 +122,7 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
   const [geoState, setGeoState] = useState<"idle" | "loading" | "done" | "fail">("idle");
   const [geoName, setGeoName] = useState("");
   const [dupAck, setDupAck] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [parsedInfo, setParsedInfo] = useState<ParsedListing | null>(null);
   // 자동 조회 결과. 단지명·주소가 바뀌면 다른 단지 결과일 수 있어 비운다.
   const [lookup, setLookup] = useState<{
@@ -228,7 +229,8 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
     }
   };
 
-  const add = () => {
+  const add = async () => {
+    if (adding) return;
     const errs = validateDraft({
       name: draft.name, priceMan: draft.priceMan, areaSqm: draft.areaSqm,
       rooms: draft.rooms, baths: draft.baths, walkMin: draft.walkMin,
@@ -238,6 +240,22 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
     if (highDup && !dupAck) errs.push("같은 매물로 보이는 후보가 있어요. 아래에서 확인 후 체크하세요");
     setErrors(errs);
     if (errs.length > 0) return;
+    // 좌표가 없으면 추가 버튼을 누른 이 시점에 한 번만 지오코딩해 지도 핀에 반영한다.
+    // 실패하면 좌표 없이 추가하고 지도 위치 미확인 목록에 남는다.
+    let lat = draft.lat;
+    let lng = draft.lng;
+    if (!lat || !lng) {
+      const query = [draft.address, draft.name].filter(Boolean).join(" ").trim();
+      if (query) {
+        setAdding(true);
+        const result = await geocodeAddress(query).catch(() => null);
+        setAdding(false);
+        if (result) {
+          lat = result.lat;
+          lng = result.lng;
+        }
+      }
+    }
     submittedRef.current = true;
     safeRemoveItem(ADD_DRAFT_KEY);
 
@@ -273,9 +291,9 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
       },
       source: draft.sourceLabel || (mode === "manual" ? "직접 입력" : "붙여넣기"),
       sourceId: draft.url,
-      lat: draft.lat || undefined,
-      lng: draft.lng || undefined,
-      coordApprox: draft.lat ? true : undefined,
+      lat: lat || undefined,
+      lng: lng || undefined,
+      coordApprox: lat ? true : undefined,
       rooms: draft.rooms || undefined,
       baths: draft.baths || undefined,
       memo: draft.memo || undefined,
@@ -369,9 +387,9 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
           <button type="button" className="chip-btn" onClick={() => copy("검색 문구", phrase)}>
             문구 복사
           </button>
-          {(prefs.districts.length ? prefs.districts : ["서울"]).map((d) => (
+          {(prefs.districts.length ? prefs.districts : ["서울 전역"]).map((d) => (
             <a key={d} className="chip-btn link-btn" target="_blank" rel="noreferrer"
-              href={`https://m.land.naver.com/search/result/${encodeURIComponent(d)}`}>
+              href={`https://m.land.naver.com/search/result/${encodeURIComponent(d === "서울 전역" ? "서울" : d)}`}>
               네이버부동산 {d}
             </a>
           ))}
@@ -663,8 +681,14 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
           <span className="section-note" role="status">{copiedIn("중개사 질문")}</span>
         )}
       </div>
-      <button type="button" className="btn primary" style={{ width: "100%" }} onClick={add}>
-        후보 추가
+      <button
+        type="button"
+        className="btn primary"
+        style={{ width: "100%" }}
+        disabled={adding}
+        onClick={() => void add()}
+      >
+        {adding ? "좌표 찾는 중…" : "후보 추가"}
       </button>
     </div>
   );

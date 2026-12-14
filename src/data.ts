@@ -210,7 +210,7 @@ export const SEED_CANDIDATES: Candidate[] = [
 ];
 
 export const CONDITION_CHIPS = [
-  "동작·관악",
+  "지역 서울 전역",
   "7억 이하",
   "방 3개",
   "역 도보 10분",

@@ -4,6 +4,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { evaluateCandidate, formatMan, type Conditions } from "./calc";
 import { isCandidateExpired, type Candidate } from "./data";
+import { geocodeAddress } from "./find";
 
 function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -15,6 +16,8 @@ interface MapProps {
   candidates: Candidate[];
   conditions: Conditions;
   onOpen: (id: string) => void;
+  /** 위치 미확인 후보의 좌표를 찾았을 때 후보에 저장한다. */
+  onLocate?: (id: string, lat: number, lng: number) => void;
 }
 
 type Located = Candidate & { lat: number; lng: number };
@@ -30,7 +33,7 @@ function escapeHtml(value: string): string {
   );
 }
 
-export function MapTab({ candidates, conditions, onOpen }: MapProps) {
+export function MapTab({ candidates, conditions, onOpen, onLocate }: MapProps) {
   const located = useMemo(
     () =>
       candidates.filter(
@@ -40,6 +43,8 @@ export function MapTab({ candidates, conditions, onOpen }: MapProps) {
   );
   const unlocated = candidates.filter((c) => c.lat === undefined || c.lng === undefined);
   const [selectedId, setSelectedId] = useState<string | null>(located[0]?.id ?? null);
+  const [locatingId, setLocatingId] = useState<string | null>(null);
+  const [locateFailedId, setLocateFailedId] = useState<string | null>(null);
   const [showRest, setShowRest] = useState(false);
   const [tileFailed, setTileFailed] = useState(false);
   const [tileRetry, setTileRetry] = useState(0);
@@ -188,20 +193,44 @@ export function MapTab({ candidates, conditions, onOpen }: MapProps) {
     });
   }, [located, selectedId, viewTick]);
 
-  // 최초 진입 시 전체 보기
-  const fittedRef = useRef(false);
+  // 후보 집합이 바뀌면(조건 변경·새 후보·좌표 확보) 선택과 화면 범위를 다시 맞춘다.
+  // 핀만 추가되고 화면 밖에 있으면 "지도에 안 나온다"로 보이므로 전체 보기로 동기화한다.
+  const locatedKey = located
+    .map((c) => `${c.id}:${c.lat.toFixed(5)},${c.lng.toFixed(5)}`)
+    .join("|");
+  const fittedKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    if (fittedRef.current || located.length === 0) return;
-    fittedRef.current = true;
+    if (selectedId && !located.some((c) => c.id === selectedId)) {
+      setSelectedId(located[0]?.id ?? null);
+    } else if (!selectedId && located.length > 0) {
+      setSelectedId(located[0].id);
+    }
+    if (located.length === 0 || fittedKeyRef.current === locatedKey) return;
+    fittedKeyRef.current = locatedKey;
     fitAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [located]);
+  }, [locatedKey]);
 
   // 선택 시 하단 목록으로 스크롤
   useEffect(() => {
     if (!selectedId) return;
     rowRefs.current.get(selectedId)?.scrollIntoView({ block: "nearest", behavior: prefersReducedMotion() ? "auto" : "smooth" });
   }, [selectedId]);
+
+  const locateCandidate = async (c: Candidate) => {
+    if (locatingId) return;
+    setLocatingId(c.id);
+    setLocateFailedId(null);
+    const query = [c.address, c.name].filter(Boolean).join(" ").trim();
+    const result = query ? await geocodeAddress(query).catch(() => null) : null;
+    setLocatingId(null);
+    if (result && onLocate) {
+      onLocate(c.id, result.lat, result.lng);
+      setSelectedId(c.id);
+    } else {
+      setLocateFailedId(c.id);
+    }
+  };
 
   const selectAndPan = (c: Located) => {
     setSelectedId(c.id);
@@ -232,6 +261,11 @@ export function MapTab({ candidates, conditions, onOpen }: MapProps) {
           </div>
         )}
       </div>
+      <p className="section-note" style={{ margin: "8px 16px 0" }} role="status">
+        지도 핀 {located.length}곳
+        {unlocated.length > 0 ? ` · 위치 미확인 ${unlocated.length}곳` : ""}
+        {candidates.length === 0 ? " · 표시할 후보가 없어요" : ""}
+      </p>
       {(() => {
         const selected = located.find((c) => c.id === selectedId) ?? located[0];
         const rest = located.filter((c) => c.id !== selected?.id);
@@ -280,42 +314,58 @@ export function MapTab({ candidates, conditions, onOpen }: MapProps) {
                 {renderRow(selected, located.indexOf(selected))}
               </ol>
             )}
-            <button
-              type="button"
-              className="expand-btn map-rest-btn"
-              aria-expanded={showRest}
-              onClick={() => setShowRest((v) => !v)}
-            >
-              {showRest ? "접기" : `나머지 ${rest.length + unlocated.length}곳 보기`}
-            </button>
-            {showRest && (
+            {rest.length > 0 && (
+              <button
+                type="button"
+                className="expand-btn map-rest-btn"
+                aria-expanded={showRest}
+                onClick={() => setShowRest((v) => !v)}
+              >
+                {showRest ? "접기" : `나머지 핀 ${rest.length}곳 보기`}
+              </button>
+            )}
+            {showRest && rest.length > 0 && (
+              <ol className="pin-list">
+                {rest.map((c) => renderRow(c, located.indexOf(c)))}
+              </ol>
+            )}
+            {unlocated.length > 0 && (
               <>
-                <ol className="pin-list">
-                  {rest.map((c) => renderRow(c, located.indexOf(c)))}
-                </ol>
-                {unlocated.length > 0 && (
-                  <>
-                    <p className="unlocated-note">
-                      <span className="unverified-badge">위치 미검증</span> 좌표 없음
-                    </p>
-                    <ul className="pin-list">
-                      {unlocated.map((c) => (
-                        <li key={c.id}>
-                          <div className="pin-row">
-                            <button type="button" className="pin-main" onClick={() => onOpen(c.id)}>
-                              <span className="pin-badge muted">?</span>
-                              <span className="pin-name">{c.name}</span>
-                              <span className="pin-price">{formatMan(c.priceMan)}</span>
-                            </button>
-                            <button type="button" className="pin-detail" onClick={() => onOpen(c.id)}>
-                              상세
-                            </button>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  </>
-                )}
+                <p className="unlocated-note">
+                  <span className="unverified-badge">위치 미확인</span>{" "}
+                  좌표가 없어 핀을 못 찍은 후보 {unlocated.length}곳
+                </p>
+                <ul className="pin-list">
+                  {unlocated.map((c) => (
+                    <li key={c.id}>
+                      <div className="pin-row">
+                        <button type="button" className="pin-main" onClick={() => onOpen(c.id)}>
+                          <span className="pin-badge muted">?</span>
+                          <span className="pin-name">
+                            {c.name}
+                            <span className="pin-approx">
+                              {" "}
+                              {c.address || "주소 미입력"}
+                              {locateFailedId === c.id ? " · 좌표를 못 찾았어요" : ""}
+                            </span>
+                          </span>
+                          <span className="pin-price">{formatMan(c.priceMan)}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="pin-detail"
+                          disabled={locatingId !== null}
+                          onClick={() => void locateCandidate(c)}
+                        >
+                          {locatingId === c.id ? "찾는 중…" : "좌표 찾기"}
+                        </button>
+                        <button type="button" className="pin-detail" onClick={() => onOpen(c.id)}>
+                          상세
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
               </>
             )}
           </>
