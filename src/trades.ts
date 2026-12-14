@@ -13,6 +13,12 @@ export interface Trade {
   buildYear: number | null; // 건축년도
   /** 지번 (예: "123-4"). 구버전 캐시·저장값에는 없을 수 있다. */
   jibun?: string;
+  /** 단지 정보(건축물대장·공동주택) 조회용 코드. 구버전 캐시에는 없을 수 있다. */
+  sggCd?: string;
+  umdCd?: string;
+  bonbun?: string;
+  bubun?: string;
+  landCd?: string;
 }
 
 /** 서버가 안전하게 추려 준 업스트림 진단. 인증키는 들어 있지 않다. */

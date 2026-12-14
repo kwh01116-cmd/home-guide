@@ -26,6 +26,13 @@ export interface DiscoverSuggestion {
   medianPriceMan: number;
   minPriceMan: number;
   maxPriceMan: number;
+  /** 단지 정보 조회용 지번 코드. 구버전 캐시 제안에는 없을 수 있다. */
+  jibun?: string;
+  sggCd?: string;
+  umdCd?: string;
+  bonbun?: string;
+  bubun?: string;
+  landCd?: string;
 }
 
 export interface DiscoverResult {

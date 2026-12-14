@@ -1,9 +1,17 @@
-// 실거래 단지 제안 상세 시트: 공공데이터 실거래만으로 단지 정보를 보여준다.
+// 실거래 단지 제안 상세 시트: 공공데이터 실거래와 단지 정보(건축물대장·
+// 공동주택 기본정보)로 보여준다. 단지 정보 API 활용신청 전에는 신청 안내를 낸다.
 // 플랫폼 매물은 수집하지 않으며, 외부 링크는 단지명 검색(확인된 패턴) 또는
 // 홈 열기+단지명 복사(검색 패턴 미확인)로 정직하게 연결한다.
 
 import { useEffect, useState } from "react";
 import { evaluateCandidate, formatMan, type Conditions } from "./calc";
+import {
+  complexInfoRows,
+  complexPartialNote,
+  fetchComplexInfo,
+  lotInputFrom,
+  type ComplexInfoResult,
+} from "./complexInfo";
 import type { DiscoverSuggestion } from "./discover";
 import type { SearchPrefs } from "./find";
 import { geocodeAddress, type GeocodeResult } from "./find";
@@ -73,6 +81,13 @@ export function DiscoverDetail({
   const [load, setLoad] = useState<LoadState>({ kind: "loading" });
   const [retryKey, setRetryKey] = useState(0);
   const [copied, setCopied] = useState<"idle" | "done" | "fail">("idle");
+  const [complex, setComplex] = useState<
+    | { kind: "idle" }
+    | { kind: "loading" }
+    | { kind: "done"; result: ComplexInfoResult }
+    | { kind: "error" }
+  >({ kind: "idle" });
+  const [complexRetry, setComplexRetry] = useState(0);
   const [geo, setGeo] = useState<
     | { kind: "idle" }
     | { kind: "loading" }
@@ -129,6 +144,28 @@ export function DiscoverDetail({
       : [];
   const budgetOk =
     prefs.budgetMan > 0 ? s.medianPriceMan <= prefs.budgetMan : null;
+  // 단지 정보 조회 입력: 실거래에 실린 지번 코드를 먼저 쓰고, 없으면 제안의 코드.
+  const lotInput = lotInputFrom(s.name, [...trades, s]);
+  const lotKey = lotInput ? JSON.stringify(lotInput) : "";
+
+  useEffect(() => {
+    if (!lotKey) {
+      setComplex({ kind: "idle" });
+      return;
+    }
+    let cancelled = false;
+    setComplex({ kind: "loading" });
+    fetchComplexInfo(JSON.parse(lotKey) as NonNullable<typeof lotInput>)
+      .then((result) => {
+        if (!cancelled) setComplex({ kind: "done", result });
+      })
+      .catch(() => {
+        if (!cancelled) setComplex({ kind: "error" });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [lotKey, complexRetry]);
 
   const runGeocode = async () => {
     setGeo({ kind: "loading" });
@@ -411,8 +448,113 @@ export function DiscoverDetail({
             {jibun ? ` ${jibun}` : " (지번 미확인)"}
           </li>
           <li>건축년도: {buildYear ? `${buildYear}년` : "미확인"}</li>
-          <li>세대수·주차·관리비: 공공데이터 연동 전이라 표시하지 않아요. 아래 외부 링크에서 확인하세요.</li>
         </ul>
+        {(complex.kind === "loading" ||
+          (complex.kind === "idle" && load.kind === "loading")) && (
+          <p className="section-note" role="status">
+            세대수·주차·난방 등 단지 정보를 불러오는 중…
+          </p>
+        )}
+        {complex.kind === "idle" && load.kind !== "loading" && (
+          <p className="section-note" role="status">
+            법정동·지번 정보가 없어 세대수·주차 정보를 조회할 수 없어요. 아래
+            외부 링크에서 확인하세요.
+          </p>
+        )}
+        {complex.kind === "error" && (
+          <div>
+            <p className="section-note" role="status">
+              세대수·주차 등 단지 정보를 불러오지 못했어요. 잠시 후 다시
+              시도해 주세요.
+            </p>
+            <button
+              type="button"
+              className="chip-btn"
+              onClick={() => setComplexRetry((k) => k + 1)}
+            >
+              단지 정보 다시 조회
+            </button>
+          </div>
+        )}
+        {complex.kind === "done" && complex.result.status === "not_registered" && (
+          <p className="section-note" role="status">
+            세대수·주차·난방 같은 단지 정보는 공공데이터 활용신청이 필요해요.
+            신청이 끝나면 이 자리에 바로 표시돼요.{" "}
+            <a
+              href="https://www.data.go.kr/data/15134735/openapi.do"
+              target="_blank"
+              rel="noreferrer"
+            >
+              건축물대장 활용신청
+            </a>{" "}
+            ·{" "}
+            <a
+              href="https://www.data.go.kr/data/15058453/openapi.do"
+              target="_blank"
+              rel="noreferrer"
+            >
+              공동주택 기본정보 활용신청
+            </a>
+          </p>
+        )}
+        {complex.kind === "done" && complex.result.status === "not_found" && (
+          <p className="section-note" role="status">
+            공공데이터에서 이 단지의 세대수·주차 정보를 찾지 못했어요. 아래
+            외부 링크에서 확인하세요.
+          </p>
+        )}
+        {complex.kind === "done" && complex.result.status === "error" && (
+          <div>
+            <p className="section-note" role="status">
+              세대수·주차 등 단지 정보를 불러오지 못했어요. 잠시 후 다시
+              시도해 주세요.
+            </p>
+            <button
+              type="button"
+              className="chip-btn"
+              onClick={() => setComplexRetry((k) => k + 1)}
+            >
+              단지 정보 다시 조회
+            </button>
+          </div>
+        )}
+        {complex.kind === "done" &&
+          complex.result.status === "ok" &&
+          complex.result.info &&
+          (() => {
+            const rows = complexInfoRows(complex.result.info);
+            const partial = complexPartialNote(complex.result);
+            if (rows.length === 0) {
+              return (
+                <p className="section-note" role="status">
+                  공공데이터에서 이 단지의 세대수·주차 정보를 찾지 못했어요.
+                  아래 외부 링크에서 확인하세요.
+                </p>
+              );
+            }
+            return (
+              <>
+                <ul className="check-list">
+                  {rows.map(([label, value]) => (
+                    <li key={label}>
+                      {label}: {value}
+                    </li>
+                  ))}
+                </ul>
+                {partial && (
+                  <p className="section-note" role="status">
+                    {partial}
+                  </p>
+                )}
+                <p className="section-note">
+                  출처: {complex.result.source || "국토교통부 공공데이터"}
+                  {complex.result.fetchedAt
+                    ? ` · 조회 ${complex.result.fetchedAt.slice(0, 10)}`
+                    : ""}
+                </p>
+              </>
+            );
+          })()}
         <div className="chip-row" style={{ marginTop: 10 }}>
           <a
             className="chip-btn link-btn"

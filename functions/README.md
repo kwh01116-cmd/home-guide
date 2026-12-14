@@ -117,6 +117,31 @@ curl -X POST "$BASE/api/trades" -H 'Content-Type: application/json' \
   실거래일/가·중앙값·최저/최고), `note`(매물 미확인 고지).
 - 키·캐시·오류 정책은 `/api/trades`와 같다.
 
+### `POST /api/complex-info` (게스트 허용)
+
+단지 정보 조회. **건축물대장 총괄표제부**(공공데이터포털 15134735)와
+**공동주택 기본정보 K-apt**(단지목록 15057332 → 기본/상세정보 15058453)를
+같은 인증키(`MOLIT_SERVICE_KEY`)로 조회해 세대수·동수·주차(세대당 계산)·
+사용승인일·난방·복도 유형·시공사·용적률/건폐율 등을 정규화해 돌려준다.
+새 Secret은 필요 없다. 단, **활용신청은 API별로 따로**라 미신청 API는
+키를 거부한다.
+
+- 입력: `name`(단지명), 법정동코드(`bjdCode` 10자리 또는
+  `sggCd`/`sigunguCd` + `umdCd`/`bjdongCd` 각 5자리), 지번
+  (`bonbun`/`bubun` 또는 `jibun` 문자열), `landCd`(선택).
+  실거래 응답이 이 코드들을 실어 주므로 클라이언트는 그대로 넘긴다.
+- 출력: `{ ok, status, info, sources: { building, kapt }, source, fetchedAt }`.
+  `status`는 `ok`(부분 실패 포함, `sources`로 구분) / `not_registered`
+  (활용신청 필요) / `not_found` / `error`. 미신청·자료 없음·일시 오류는
+  HTTP 오류가 아니라 상태로 돌려주고, 진단 코드는 응답에 넣지 않는다.
+- 한쪽만 실패하면 다른 쪽 정보는 그대로 보여준다. 실패·부분 결과는
+  캐시하지 않아 활용신청 직후 바로 동작한다. 양쪽 정상(또는 자료 없음)
+  결과만 기존 `trade_cache`에 24시간 캐시한다.
+- 건축물대장은 `_type=json` 빈 응답 사례가 있어 XML로 받는다. K-apt는
+  JSON으로 받되 XML 응답도 파싱한다.
+- 실거래 `landCd` → 건축물대장 `platGbCd` 매핑은 실호출 전 미확인이라,
+  변환값으로 자료가 없으면 대지(`0`)로 한 번 더 시도한다.
+
 ### `GET /api/health`
 
 ```json
@@ -141,6 +166,7 @@ D1 미연결이면 `503` + `"db": "not_bound"`, 쿼리 실패면 `503` + `"db": 
 | 502 | `TRADE_UPSTREAM_ERROR` | 실거래 업스트림·키 오류 (`error.details.diagnostic` 포함, 키 제외) |
 | 503 | `DB_NOT_BOUND` | D1 바인딩 없음 |
 | 503 | `TRADE_KEY_NOT_SET` | 실거래 인증키(`MOLIT_SERVICE_KEY`) 미등록 |
+| 503 | `COMPLEX_INFO_KEY_NOT_SET` | 단지 정보 조회 인증키(`MOLIT_SERVICE_KEY`) 미등록 |
 | 500 | `INTERNAL_ERROR` | 그 외 서버 오류 (상세는 노출하지 않음) |
 
 ## 보안 조치

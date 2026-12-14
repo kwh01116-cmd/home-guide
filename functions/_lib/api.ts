@@ -27,6 +27,10 @@
  * - 실거래 조회(POST /api/trades)는 게스트 허용. 공공데이터포털 인증키는
  *   secret(MOLIT_SERVICE_KEY)으로만 받고, 응답·오류 어디에도 노출하지 않는다.
  *   키가 없으면 503 TRADE_KEY_NOT_SET으로 수동 입력을 안내한다.
+ * - 단지 정보(POST /api/complex-info)도 같은 키를 재사용한다. 건축물대장·
+ *   공동주택 API는 활용신청이 API별로 따로라, 미신청이면 업스트림이 키를
+ *   거부한다. 그 경우 진단 코드를 노출하지 않고 status="not_registered"로
+ *   신청 안내만 돌려준다. 실패 응답은 캐시하지 않아 신청 직후 바로 동작한다.
  */
 
 // ── D1 최소 인터페이스 (@cloudflare/workers-types 의존성 없이) ──────────────
@@ -947,6 +951,12 @@ export interface MolitTrade {
   dong: string; // 법정동명
   buildYear: number | null;
   jibun: string; // 지번 (예: "123-4"). 응답에 없으면 ""
+  // 아래 코드는 건축물대장·공동주택 조회에 필요하다. 원본에 없으면 생략한다.
+  sggCd?: string; // 시군구 코드 5자리
+  umdCd?: string; // 법정동 코드 뒤 5자리 (sggCd+umdCd = 법정동코드 10자리)
+  bonbun?: string; // 본번 (4자리, 앞자리 0 포함 가능)
+  bubun?: string; // 부번 (4자리)
+  landCd?: string; // 지목 구분 코드 (건축물대장 platGbCd와 체계가 다를 수 있음)
 }
 
 export interface MolitXmlResult {
@@ -1013,7 +1023,7 @@ export function parseMolitTradesXml(xml: string): MolitXmlResult {
     if (!year || !month || !day || !priceMan || priceMan <= 0 || !aptNm) continue;
     if (month < 1 || month > 12 || day < 1 || day > 31) continue;
     const area = Number.parseFloat(xmlField(item, "excluUseAr"));
-    trades.push({
+    const trade: MolitTrade = {
       date: `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
       floor: parseIntOrNull(xmlField(item, "floor")),
       priceMan,
@@ -1022,7 +1032,13 @@ export function parseMolitTradesXml(xml: string): MolitXmlResult {
       dong: xmlField(item, "umdNm"),
       buildYear: parseIntOrNull(xmlField(item, "buildYear")),
       jibun: xmlField(item, "jibun"),
-    });
+    };
+    // 단지 정보 조회용 코드는 있을 때만 실어 구버전 캐시와 형태를 맞춘다.
+    for (const field of ["sggCd", "umdCd", "bonbun", "bubun", "landCd"] as const) {
+      const value = xmlField(item, field);
+      if (value) trade[field] = value;
+    }
+    trades.push(trade);
   }
   return { trades, totalCount, resultCode, resultMsg, errorCode, errorMsg };
 }
@@ -1470,7 +1486,8 @@ async function handleTrades(request: Request, env: Env): Promise<Response> {
     typeof body.value.dong === "string" && body.value.dong.trim()
       ? body.value.dong.trim()
       : dongFromAddress(body.value.address);
-  const cacheKey = `${resolved.lawdCd}:${normalizeAptName(name)}:${months}:${requestedDong}`;
+  // codes1: 지번 코드(sggCd 등) 보존 전 캐시는 단지 정보 조회에 못 쓰므로 버전을 올린다.
+  const cacheKey = `${resolved.lawdCd}:${normalizeAptName(name)}:${months}:${requestedDong}:codes1`;
   const cached = await readPayloadCache(env, cacheKey, isTradesPayload);
   if (cached) return jsonResponse(200, cached);
 
@@ -1574,6 +1591,13 @@ export interface DiscoverSuggestion {
   medianPriceMan: number;
   minPriceMan: number;
   maxPriceMan: number;
+  // 단지 정보(건축물대장·공동주택) 조회용 지번 코드. 구버전 캐시에는 없을 수 있다.
+  jibun?: string;
+  sggCd?: string;
+  umdCd?: string;
+  bonbun?: string;
+  bubun?: string;
+  landCd?: string;
 }
 
 export function aggregateDiscoverTrades(
@@ -1605,6 +1629,9 @@ export function aggregateDiscoverTrades(
         ? (prices[mid] as number)
         : Math.round(((prices[mid - 1] as number) + (prices[mid] as number)) / 2);
     if (budgetMan > 0 && median > budgetMan) continue;
+    // 지번 코드는 코드가 있는 가장 최근 거래에서 가져온다.
+    const coded =
+      trades.find((t) => t.umdCd && t.bonbun) ?? trades.find((t) => t.jibun) ?? latest;
     suggestions.push({
       name: latest.aptNm,
       district: group.district,
@@ -1618,6 +1645,12 @@ export function aggregateDiscoverTrades(
       medianPriceMan: median,
       minPriceMan: prices[0] as number,
       maxPriceMan: prices[prices.length - 1] as number,
+      ...(coded.jibun ? { jibun: coded.jibun } : {}),
+      ...(coded.sggCd ? { sggCd: coded.sggCd } : {}),
+      ...(coded.umdCd ? { umdCd: coded.umdCd } : {}),
+      ...(coded.bonbun ? { bonbun: coded.bonbun } : {}),
+      ...(coded.bubun ? { bubun: coded.bubun } : {}),
+      ...(coded.landCd ? { landCd: coded.landCd } : {}),
     });
   }
   // 거래가 잦고 최근인 단지 먼저. 부족액 정렬은 클라이언트가 내 조건으로 다시 한다.
@@ -1696,7 +1729,7 @@ async function handleDiscover(request: Request, env: Env): Promise<Response> {
     );
   }
 
-  const cacheKey = `discover:${districts.map((d) => d.lawdCd).join(",")}:${budgetMan}:${months}`;
+  const cacheKey = `discover:codes1:${districts.map((d) => d.lawdCd).join(",")}:${budgetMan}:${months}`;
   const cached = await readPayloadCache(env, cacheKey, isDiscoverPayload);
   if (cached) return jsonResponse(200, cached);
 
@@ -1764,6 +1797,645 @@ async function handleDiscover(request: Request, env: Env): Promise<Response> {
   return jsonResponse(200, payload);
 }
 
+// ── 단지 정보 (건축물대장 총괄표제부 + 공동주택 기본정보 K-apt) ─────────────
+// 같은 공공데이터포털 일반 인증키(MOLIT_SERVICE_KEY)를 재사용한다. 다만
+// 활용신청은 API별로 따로라, 미신청 API는 키를 거부한다(403 또는
+// SERVICE_KEY_IS_NOT_REGISTERED). 그 상태를 일반 오류와 구분해
+// status="not_registered"로 돌려주고, 진단 코드는 화면에 노출하지 않는다.
+// 한쪽만 실패하면 다른 쪽 정보는 그대로 보여준다(부분 실패 허용).
+// 데이터셋: 건축물대장 15134735, 공동주택 단지목록 15057332, 기본정보 15058453.
+
+const BUILDING_RECAP_ENDPOINT =
+  "https://apis.data.go.kr/1613000/BldRgstHubService/getBrRecapTitleInfo";
+const KAPT_LIST_ENDPOINT =
+  "https://apis.data.go.kr/1613000/AptListService3/getLegaldongAptList3";
+const KAPT_BASS_ENDPOINT =
+  "https://apis.data.go.kr/1613000/AptBasisInfoServiceV5/getAphusBassInfoV5";
+const KAPT_DTL_ENDPOINT =
+  "https://apis.data.go.kr/1613000/AptBasisInfoServiceV5/getAphusDtlInfoV5";
+const COMPLEX_SOURCE = "국토교통부 공공데이터 (건축물대장·공동주택 기본정보)";
+const COMPLEX_FETCH_TIMEOUT_MS = 8_000;
+
+/** ok: 정보 있음 / not_registered: 활용신청 필요 / not_found: 자료 없음 / error: 일시 오류 / skipped: 입력 부족으로 조회 안 함 */
+export type ComplexSourceStatus =
+  | "ok"
+  | "not_registered"
+  | "not_found"
+  | "error"
+  | "skipped";
+
+export interface ComplexInfo {
+  households: number | null; // 세대수
+  buildings: number | null; // 동수
+  parkingTotal: number | null; // 총 주차대수
+  parkingGround: number | null; // 지상 주차 (K-apt 상세)
+  parkingUnderground: number | null; // 지하 주차 (K-apt 상세)
+  parkingPerHousehold: number | null; // 세대당 주차 (계산값, 소수 2자리)
+  useApprovalDate: string | null; // 사용승인일 YYYY-MM-DD (또는 YYYY-MM)
+  heating: string | null; // 난방 방식 (K-apt)
+  corridorType: string | null; // 복도 유형 (K-apt)
+  builder: string | null; // 시공사 (K-apt)
+  maxFloor: number | null; // 최고층 (K-apt)
+  elevators: number | null; // 승강기 수 (K-apt 상세)
+  floorAreaRatio: number | null; // 용적률 % (건축물대장)
+  buildingCoverageRatio: number | null; // 건폐율 % (건축물대장)
+  landAreaSqm: number | null; // 대지면적 ㎡ (건축물대장)
+  totalFloorAreaSqm: number | null; // 연면적 ㎡ (건축물대장)
+  mainPurpose: string | null; // 주용도 (건축물대장)
+}
+
+const emptyComplexInfo = (): ComplexInfo => ({
+  households: null,
+  buildings: null,
+  parkingTotal: null,
+  parkingGround: null,
+  parkingUnderground: null,
+  parkingPerHousehold: null,
+  useApprovalDate: null,
+  heating: null,
+  corridorType: null,
+  builder: null,
+  maxFloor: null,
+  elevators: null,
+  floorAreaRatio: null,
+  buildingCoverageRatio: null,
+  landAreaSqm: null,
+  totalFloorAreaSqm: null,
+  mainPurpose: null,
+});
+
+export interface PublicDataItems {
+  items: Record<string, string>[];
+  resultCode: string | null;
+  errorCode: string | null; // cmmMsgHeader/returnReasonCode
+  errorText: string; // errMsg·returnAuthMsg·resultMsg 합본 (분류용, 노출 금지)
+}
+
+function stringRecord(value: unknown): Record<string, string> | null {
+  if (!isPlainObject(value)) return null;
+  const record: Record<string, string> = {};
+  for (const [key, raw] of Object.entries(value)) {
+    if (typeof raw === "string") record[key] = raw.trim();
+    else if (typeof raw === "number" && Number.isFinite(raw)) record[key] = String(raw);
+  }
+  return record;
+}
+
+/**
+ * 공공데이터 응답(XML 또는 JSON)에서 item 목록과 헤더 코드를 뽑는다.
+ * 건축물대장은 _type=json 빈 응답 사례가 있어 XML로 부르고, K-apt는
+ * JSON으로 부르되 XML이 와도 읽을 수 있게 양쪽 다 파싱한다.
+ */
+export function parsePublicDataItems(body: string): PublicDataItems {
+  const text = body.trim();
+  if (text.startsWith("{")) {
+    try {
+      const root: unknown = JSON.parse(text);
+      if (isPlainObject(root)) {
+        const cmm = isPlainObject(root.OpenAPI_ServiceResponse)
+          ? root.OpenAPI_ServiceResponse.cmmMsgHeader
+          : null;
+        if (isPlainObject(cmm)) {
+          return {
+            items: [],
+            resultCode: null,
+            errorCode: typeof cmm.returnReasonCode === "string" ? cmm.returnReasonCode : null,
+            errorText: [cmm.errMsg, cmm.returnAuthMsg]
+              .filter((v): v is string => typeof v === "string")
+              .join(" "),
+          };
+        }
+        const response = isPlainObject(root.response) ? root.response : root;
+        const header = isPlainObject(response.header) ? response.header : {};
+        const bodyObj = isPlainObject(response.body) ? response.body : {};
+        const itemsNode = isPlainObject(bodyObj.items) ? bodyObj.items : null;
+        const rawItems = itemsNode ? itemsNode.item : (bodyObj.item ?? bodyObj.items);
+        const list = Array.isArray(rawItems) ? rawItems : rawItems ? [rawItems] : [];
+        return {
+          items: list
+            .map(stringRecord)
+            .filter((r): r is Record<string, string> => r !== null),
+          resultCode:
+            typeof header.resultCode === "string"
+              ? header.resultCode
+              : typeof header.resultCode === "number"
+                ? String(header.resultCode)
+                : null,
+          errorCode: null,
+          errorText: typeof header.resultMsg === "string" ? header.resultMsg : "",
+        };
+      }
+    } catch {
+      // JSON 파싱 실패 시 아래 XML 경로로 떨어진다.
+    }
+  }
+  const items: Record<string, string>[] = [];
+  for (const itemMatch of text.matchAll(/<item>([\s\S]*?)<\/item>/g)) {
+    const record: Record<string, string> = {};
+    for (const fieldMatch of (itemMatch[1] ?? "").matchAll(
+      /<([A-Za-z][\w]*)>([\s\S]*?)<\/\1>/g,
+    )) {
+      record[fieldMatch[1] as string] = decodeXmlEntities(fieldMatch[2] ?? "");
+    }
+    items.push(record);
+  }
+  return {
+    items,
+    resultCode: xmlField(text, "resultCode") || null,
+    errorCode: xmlField(text, "returnReasonCode") || null,
+    errorText: [
+      xmlField(text, "errMsg"),
+      xmlField(text, "returnAuthMsg"),
+      xmlField(text, "resultMsg"),
+    ]
+      .filter(Boolean)
+      .join(" "),
+  };
+}
+
+/** 활용신청 미완료로 키가 거부된 응답인가. 진단 코드는 분류에만 쓴다. */
+export function isNotRegisteredResponse(
+  httpStatus: number | null,
+  parsed: PublicDataItems,
+): boolean {
+  if (httpStatus === 401 || httpStatus === 403) return true;
+  if (parsed.errorCode === "30") return true; // SERVICE_KEY_IS_NOT_REGISTERED_ERROR
+  return /SERVICE_KEY_IS_NOT_REGISTERED|SERVICE_ACCESS_DENIED|등록되지 않은 인증키|인증키가 유효하지|활용신청/.test(
+    parsed.errorText,
+  );
+}
+
+function positiveNumber(text: string | undefined): number | null {
+  if (!text) return null;
+  const value = Number.parseFloat(text.replace(/[,\s]/g, ""));
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function positiveInt(text: string | undefined): number | null {
+  const value = positiveNumber(text);
+  return value === null ? null : Math.round(value);
+}
+
+function nonEmpty(text: string | undefined): string | null {
+  const value = (text ?? "").trim();
+  return value && value !== "-" ? value : null;
+}
+
+/** "19980315" → "1998-03-15", "199803" → "1998-03". 형식이 다르면 null. */
+export function formatUseApprovalDate(text: string | undefined): string | null {
+  const digits = (text ?? "").replace(/\D/g, "");
+  if (/^\d{8}$/.test(digits)) {
+    const month = Number(digits.slice(4, 6));
+    const day = Number(digits.slice(6, 8));
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+    return `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}`;
+  }
+  if (/^\d{6}$/.test(digits)) {
+    const month = Number(digits.slice(4, 6));
+    if (month < 1 || month > 12) return null;
+    return `${digits.slice(0, 4)}-${digits.slice(4, 6)}`;
+  }
+  return null;
+}
+
+/**
+ * 실거래 landCd → 건축물대장 platGbCd 변환.
+ * 주의: 실호출 전이라 매핑이 미확인이다. 실거래 landCd는 1=대지·2=산·3=블록,
+ * 건축물대장 platGbCd는 0=대지·1=산·2=블록으로 알려져 있어 한 칸씩 당긴다.
+ * 변환값으로 못 찾으면 호출부가 대지(0)로 다시 시도하고, 그래도 없으면
+ * 자료 없음으로 정직하게 안내한다.
+ */
+export function platGbCdFromLandCd(landCd: string | undefined): string {
+  switch ((landCd ?? "").trim()) {
+    case "2":
+      return "1"; // 산
+    case "3":
+      return "2"; // 블록
+    default:
+      return "0"; // 대지 (1 또는 미상)
+  }
+}
+
+/** 건축물대장 총괄표제부 item 목록 → 단지 정보. 이름이 맞는 행, 없으면 세대수 최대 행. */
+export function buildingInfoFromItems(
+  items: Record<string, string>[],
+  name: string,
+): ComplexInfo | null {
+  if (items.length === 0) return null;
+  const query = normalizeAptName(name);
+  const named = query
+    ? items.find((item) => {
+        const bldNm = normalizeAptName(item.bldNm ?? "");
+        return bldNm.length >= 2 && (bldNm === query || bldNm.includes(query) || query.includes(bldNm));
+      })
+    : undefined;
+  const picked =
+    named ??
+    [...items].sort(
+      (a, b) => (positiveInt(b.hhldCnt) ?? 0) - (positiveInt(a.hhldCnt) ?? 0),
+    )[0];
+  if (!picked) return null;
+  return {
+    ...emptyComplexInfo(),
+    households: positiveInt(picked.hhldCnt),
+    buildings: positiveInt(picked.mainBldCnt),
+    parkingTotal: positiveInt(picked.totPkngCnt),
+    useApprovalDate: formatUseApprovalDate(picked.useAprDay),
+    floorAreaRatio: positiveNumber(picked.vlRat),
+    buildingCoverageRatio: positiveNumber(picked.bcRat),
+    landAreaSqm: positiveNumber(picked.platArea),
+    totalFloorAreaSqm: positiveNumber(picked.totArea),
+    mainPurpose: nonEmpty(picked.mainPurpsCdNm),
+  };
+}
+
+export interface KaptListEntry {
+  kaptCode: string;
+  kaptName: string;
+}
+
+export function kaptListFromItems(items: Record<string, string>[]): KaptListEntry[] {
+  return items
+    .map((item) => ({
+      kaptCode: (item.kaptCode ?? "").trim(),
+      kaptName: (item.kaptName ?? "").trim(),
+    }))
+    .filter((entry) => entry.kaptCode && entry.kaptName);
+}
+
+/** 단지명 매칭: 정확일치가 있으면 그것만, 없으면 부분일치. 못 찾으면 null(추측 금지). */
+export function matchKaptByName(
+  list: KaptListEntry[],
+  name: string,
+): KaptListEntry | null {
+  const query = normalizeAptName(name);
+  if (!query) return null;
+  const exact = list.find((entry) => normalizeAptName(entry.kaptName) === query);
+  if (exact) return exact;
+  return (
+    list.find((entry) => {
+      const kapt = normalizeAptName(entry.kaptName);
+      return kapt.length >= 2 && (kapt.includes(query) || query.includes(kapt));
+    }) ?? null
+  );
+}
+
+/** K-apt 기본정보+상세정보 item → 단지 정보. 한쪽이 비어도 다른 쪽만으로 만든다. */
+export function kaptInfoFromItems(
+  bassItems: Record<string, string>[],
+  dtlItems: Record<string, string>[],
+): ComplexInfo | null {
+  const bass = bassItems[0];
+  const dtl = dtlItems[0];
+  if (!bass && !dtl) return null;
+  const parkingGround = positiveInt(dtl?.kaptdPcnt);
+  const parkingUnderground = positiveInt(dtl?.kaptdPcntu);
+  const parkingTotal =
+    parkingGround !== null || parkingUnderground !== null
+      ? (parkingGround ?? 0) + (parkingUnderground ?? 0)
+      : null;
+  return {
+    ...emptyComplexInfo(),
+    households: positiveInt(bass?.kaptdaCnt),
+    buildings: positiveInt(bass?.kaptDongCnt),
+    parkingTotal,
+    parkingGround,
+    parkingUnderground,
+    useApprovalDate: formatUseApprovalDate(bass?.kaptUsedate),
+    heating: nonEmpty(bass?.codeHeatNm),
+    corridorType: nonEmpty(bass?.codeHallNm),
+    builder: nonEmpty(bass?.kaptBcompany),
+    maxFloor: positiveInt(bass?.kaptTopFloor),
+    elevators: positiveInt(dtl?.kaptdEcnt),
+  };
+}
+
+/**
+ * 두 출처를 합친다. 세대수·동수·사용승인일은 단지 기준인 K-apt를 먼저 쓰고,
+ * 주차는 지상/지하 구분이 있는 K-apt 상세를, 용적률·건폐율은 건축물대장을 쓴다.
+ * 둘 다 없으면 null.
+ */
+export function mergeComplexInfo(
+  building: ComplexInfo | null,
+  kapt: ComplexInfo | null,
+): ComplexInfo | null {
+  if (!building && !kapt) return null;
+  const pick = <T>(kaptValue: T | null | undefined, buildingValue: T | null | undefined): T | null =>
+    kaptValue ?? buildingValue ?? null;
+  const merged: ComplexInfo = {
+    households: pick(kapt?.households, building?.households),
+    buildings: pick(kapt?.buildings, building?.buildings),
+    parkingTotal: pick(kapt?.parkingTotal, building?.parkingTotal),
+    parkingGround: kapt?.parkingGround ?? null,
+    parkingUnderground: kapt?.parkingUnderground ?? null,
+    parkingPerHousehold: null,
+    useApprovalDate: pick(kapt?.useApprovalDate, building?.useApprovalDate),
+    heating: kapt?.heating ?? null,
+    corridorType: kapt?.corridorType ?? null,
+    builder: kapt?.builder ?? null,
+    maxFloor: kapt?.maxFloor ?? null,
+    elevators: kapt?.elevators ?? null,
+    floorAreaRatio: building?.floorAreaRatio ?? null,
+    buildingCoverageRatio: building?.buildingCoverageRatio ?? null,
+    landAreaSqm: building?.landAreaSqm ?? null,
+    totalFloorAreaSqm: building?.totalFloorAreaSqm ?? null,
+    mainPurpose: building?.mainPurpose ?? null,
+  };
+  if (merged.parkingTotal !== null && merged.households) {
+    merged.parkingPerHousehold =
+      Math.round((merged.parkingTotal / merged.households) * 100) / 100;
+  }
+  return merged;
+}
+
+interface ComplexUpstreamOutcome {
+  status: ComplexSourceStatus;
+  items: Record<string, string>[];
+  /** 서버 로그 전용 진단. 응답 본문에는 넣지 않는다. */
+  diag: { httpStatus: number | null; resultCode: string | null; errorCode: string | null };
+}
+
+async function fetchComplexUpstream(url: URL): Promise<ComplexUpstreamOutcome> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), COMPLEX_FETCH_TIMEOUT_MS);
+  let res: Response;
+  let body: string;
+  try {
+    res = await fetch(url, {
+      headers: { Accept: "application/json, application/xml" },
+      signal: controller.signal,
+    });
+    body = await res.text();
+  } catch {
+    // 오류에 URL(인증키 포함)을 싣지 않는다.
+    return {
+      status: "error",
+      items: [],
+      diag: { httpStatus: null, resultCode: null, errorCode: null },
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+  const parsed = parsePublicDataItems(body);
+  const diag = {
+    httpStatus: res.status,
+    resultCode: parsed.resultCode,
+    errorCode: parsed.errorCode,
+  };
+  if (isNotRegisteredResponse(res.status, parsed)) {
+    return { status: "not_registered", items: [], diag };
+  }
+  if (!res.ok) return { status: "error", items: [], diag };
+  // 자료 없음 코드(03/003)는 실패가 아니라 빈 결과다.
+  if (parsed.resultCode === "03" || parsed.resultCode === "003") {
+    return { status: "not_found", items: [], diag };
+  }
+  if (parsed.resultCode && !/^0+$/.test(parsed.resultCode)) {
+    return { status: "error", items: [], diag };
+  }
+  if (parsed.items.length === 0) return { status: "not_found", items: [], diag };
+  return { status: "ok", items: parsed.items, diag };
+}
+
+function complexUrl(
+  endpoint: string,
+  serviceKey: string,
+  params: Record<string, string>,
+): URL {
+  const url = new URL(endpoint);
+  url.searchParams.set("serviceKey", serviceKey);
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+  return url;
+}
+
+async function fetchBuildingInfo(
+  serviceKey: string,
+  input: {
+    name: string;
+    sigunguCd: string;
+    bjdongCd: string;
+    bonbun: string;
+    bubun: string;
+    landCd?: string;
+  },
+): Promise<{ status: ComplexSourceStatus; info: ComplexInfo | null }> {
+  // 변환값(미확인 매핑) → 대지(0) 순으로 시도한다. 자료 없음일 때만 다음 후보로 간다.
+  const candidates = [...new Set([platGbCdFromLandCd(input.landCd), "0"])];
+  let lastStatus: ComplexSourceStatus = "not_found";
+  for (const platGbCd of candidates) {
+    const outcome = await fetchComplexUpstream(
+      complexUrl(BUILDING_RECAP_ENDPOINT, serviceKey, {
+        sigunguCd: input.sigunguCd,
+        bjdongCd: input.bjdongCd,
+        platGbCd,
+        bun: input.bonbun,
+        ji: input.bubun,
+        numOfRows: "20",
+        pageNo: "1",
+        // _type=json 빈 응답 사례가 있어 XML로 받는다.
+      }),
+    );
+    if (outcome.status === "ok") {
+      const info = buildingInfoFromItems(outcome.items, input.name);
+      return { status: info ? "ok" : "not_found", info };
+    }
+    lastStatus = outcome.status;
+    if (outcome.status !== "not_found") {
+      console.error("complex-info building upstream", outcome.diag);
+      return { status: outcome.status, info: null };
+    }
+  }
+  return { status: lastStatus, info: null };
+}
+
+async function fetchKaptInfo(
+  serviceKey: string,
+  input: { name: string; bjdCode: string },
+): Promise<{ status: ComplexSourceStatus; info: ComplexInfo | null }> {
+  const listOutcome = await fetchComplexUpstream(
+    complexUrl(KAPT_LIST_ENDPOINT, serviceKey, {
+      bjdCode: input.bjdCode,
+      numOfRows: "1000",
+      pageNo: "1",
+      _type: "json",
+    }),
+  );
+  if (listOutcome.status !== "ok") {
+    if (listOutcome.status !== "not_found") {
+      console.error("complex-info kapt list upstream", listOutcome.diag);
+    }
+    return { status: listOutcome.status, info: null };
+  }
+  const matched = matchKaptByName(kaptListFromItems(listOutcome.items), input.name);
+  if (!matched) return { status: "not_found", info: null };
+
+  const [bassOutcome, dtlOutcome] = await Promise.all([
+    fetchComplexUpstream(
+      complexUrl(KAPT_BASS_ENDPOINT, serviceKey, {
+        kaptCode: matched.kaptCode,
+        _type: "json",
+      }),
+    ),
+    fetchComplexUpstream(
+      complexUrl(KAPT_DTL_ENDPOINT, serviceKey, {
+        kaptCode: matched.kaptCode,
+        _type: "json",
+      }),
+    ),
+  ]);
+  const info = kaptInfoFromItems(
+    bassOutcome.status === "ok" ? bassOutcome.items : [],
+    dtlOutcome.status === "ok" ? dtlOutcome.items : [],
+  );
+  if (info) return { status: "ok", info };
+  // 기본·상세 둘 다 실패: 미신청이면 그 상태를, 아니면 자료 없음/오류 순으로 알린다.
+  const statuses = [bassOutcome.status, dtlOutcome.status];
+  if (statuses.includes("not_registered")) {
+    console.error("complex-info kapt info upstream", bassOutcome.diag, dtlOutcome.diag);
+    return { status: "not_registered", info: null };
+  }
+  if (statuses.includes("error")) {
+    console.error("complex-info kapt info upstream", bassOutcome.diag, dtlOutcome.diag);
+    return { status: "error", info: null };
+  }
+  return { status: "not_found", info: null };
+}
+
+interface ComplexInfoPayload {
+  ok: true;
+  /** ok: 정보 있음(부분 실패 포함, sources 참조) / not_registered: 활용신청 필요 / not_found / error */
+  status: "ok" | "not_registered" | "not_found" | "error";
+  info: ComplexInfo | null;
+  sources: { building: ComplexSourceStatus; kapt: ComplexSourceStatus };
+  source: string;
+  fetchedAt: string;
+}
+
+function isComplexInfoPayload(value: unknown): value is ComplexInfoPayload {
+  return (
+    isPlainObject(value) &&
+    value.ok === true &&
+    value.status === "ok" &&
+    isPlainObject(value.info) &&
+    typeof value.fetchedAt === "string"
+  );
+}
+
+const digitCode = (value: unknown, length: number): string | null =>
+  typeof value === "string" && new RegExp(`^\\d{${length}}$`).test(value.trim())
+    ? value.trim()
+    : null;
+
+/** 본번/부번: 숫자 1~4자리면 4자리로 채운다. 없으면 null. */
+function lotNumber(value: unknown): string | null {
+  if (typeof value === "number" && Number.isInteger(value) && value >= 0) {
+    return String(value).padStart(4, "0");
+  }
+  if (typeof value === "string" && /^\d{1,4}$/.test(value.trim())) {
+    return value.trim().padStart(4, "0");
+  }
+  return null;
+}
+
+async function handleComplexInfo(request: Request, env: Env): Promise<Response> {
+  const body = await readJsonObjectBody(request, TRADE_BODY_MAX_BYTES);
+  if (!body.ok) return body.response;
+
+  const name = typeof body.value.name === "string" ? body.value.name.trim() : "";
+  if (name.length < 2 || name.length > 80 || !normalizeAptName(name)) {
+    return errorResponse(400, "VALIDATION_ERROR", "단지명을 입력해 주세요. 예: 무학아파트");
+  }
+  const bjdCode = digitCode(body.value.bjdCode, 10);
+  // 실거래 필드명(sggCd/umdCd)과 건축물대장 파라미터명(sigunguCd/bjdongCd) 모두 받는다.
+  const sigunguCd =
+    digitCode(body.value.sigunguCd, 5) ??
+    digitCode(body.value.sggCd, 5) ??
+    bjdCode?.slice(0, 5) ??
+    null;
+  const bjdongCd =
+    digitCode(body.value.bjdongCd, 5) ??
+    digitCode(body.value.umdCd, 5) ??
+    bjdCode?.slice(5) ??
+    null;
+  if (!sigunguCd || !bjdongCd) {
+    return errorResponse(
+      400,
+      "VALIDATION_ERROR",
+      "법정동코드가 필요해요. 실거래 조회로 단지 지번을 먼저 확인해 주세요.",
+    );
+  }
+  let bonbun = lotNumber(body.value.bonbun);
+  let bubun = lotNumber(body.value.bubun) ?? "0000";
+  let landCd = typeof body.value.landCd === "string" ? body.value.landCd.trim() : undefined;
+  if (!bonbun && typeof body.value.jibun === "string") {
+    // 지번 문자열("123-4", "산123-4")에서도 본번·부번을 읽는다.
+    const match = body.value.jibun.trim().match(/^(산)?\s*(\d{1,4})(?:-(\d{1,4}))?$/);
+    if (match) {
+      bonbun = (match[2] as string).padStart(4, "0");
+      bubun = (match[3] ?? "0").padStart(4, "0");
+      if (match[1] && !landCd) landCd = "2"; // 산 지번
+    }
+  }
+
+  const fullBjdCode = `${sigunguCd}${bjdongCd}`;
+  const cacheKey = `complex:${fullBjdCode}:${bonbun ?? "-"}-${bubun}:${normalizeAptName(name)}`;
+  const cached = await readPayloadCache(env, cacheKey, isComplexInfoPayload);
+  if (cached) return jsonResponse(200, cached);
+
+  const serviceKey = env.MOLIT_SERVICE_KEY?.trim();
+  if (!serviceKey) {
+    return errorResponse(
+      503,
+      "COMPLEX_INFO_KEY_NOT_SET",
+      "단지 정보 조회 키가 아직 등록되지 않았어요.",
+    );
+  }
+  const normalizedKey = normalizeServiceKey(serviceKey);
+
+  const [building, kapt] = await Promise.all([
+    bonbun
+      ? fetchBuildingInfo(normalizedKey, {
+          name,
+          sigunguCd,
+          bjdongCd,
+          bonbun,
+          bubun,
+          landCd,
+        })
+      : Promise.resolve<{ status: ComplexSourceStatus; info: ComplexInfo | null }>({
+          status: "skipped",
+          info: null,
+        }),
+    fetchKaptInfo(normalizedKey, { name, bjdCode: fullBjdCode }),
+  ]);
+
+  const info = mergeComplexInfo(building.info, kapt.info);
+  const sources = { building: building.status, kapt: kapt.status };
+  const status: ComplexInfoPayload["status"] = info
+    ? "ok"
+    : sources.building === "not_registered" || sources.kapt === "not_registered"
+      ? "not_registered"
+      : sources.building === "error" || sources.kapt === "error"
+        ? "error"
+        : "not_found";
+  const payload: ComplexInfoPayload = {
+    ok: true,
+    status,
+    info,
+    sources,
+    source: COMPLEX_SOURCE,
+    fetchedAt: new Date().toISOString(),
+  };
+  // 실패(미신청·오류·자료 없음)는 캐시하지 않는다. 활용신청 직후 바로 동작해야 하고,
+  // 한쪽만 성공한 부분 결과도 나머지 신청이 끝나면 새로 받아야 한다.
+  const cacheable =
+    status === "ok" &&
+    (sources.building === "ok" || sources.building === "not_found" || sources.building === "skipped") &&
+    (sources.kapt === "ok" || sources.kapt === "not_found");
+  if (cacheable) await writePayloadCache(env, cacheKey, payload);
+  return jsonResponse(200, payload);
+}
+
 // ── 라우터 ──────────────────────────────────────────────────────────────────
 
 type Handler = (request: Request, env: Env) => Promise<Response>;
@@ -1781,6 +2453,7 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   // 게스트 허용 (인증 없음). 교차 출처 차단은 라우터 공통 검사가 맡는다.
   "/api/trades": { POST: handleTrades },
   "/api/discover": { POST: handleDiscover },
+  "/api/complex-info": { POST: handleComplexInfo },
 };
 
 export async function handleApiRequest(request: Request, env: Env): Promise<Response> {
