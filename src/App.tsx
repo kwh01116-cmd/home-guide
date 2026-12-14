@@ -513,6 +513,12 @@ function formatEok(priceMan: number): string {
   return `${Number.isInteger(eok) ? eok.toFixed(0) : eok.toFixed(2).replace(/0$/, "")}억`;
 }
 
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (ch) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch] ?? ch,
+  );
+}
+
 function MapTab({ candidates, conditions, onOpen }: MapProps) {
   const located = useMemo(
     () =>
@@ -565,9 +571,9 @@ function MapTab({ candidates, conditions, onOpen }: MapProps) {
       const selected = c.id === selectedId;
       const icon = L.divIcon({
         className: "price-pin-wrap",
-        html: `<div class="price-pin${selected ? " selected" : ""}">${formatEok(c.priceMan)}</div>`,
-        iconSize: [64, 30],
-        iconAnchor: [32, 15],
+        html: `<div class="price-pin${selected ? " selected" : ""}" aria-label="${escapeHtml(c.name)} ${formatEok(c.priceMan)}"><span class="price-pin-price">${formatEok(c.priceMan)}</span><span class="price-pin-name">${escapeHtml(c.name)}</span></div>`,
+        iconSize: selected ? [96, 52] : [88, 46],
+        iconAnchor: selected ? [48, 26] : [44, 23],
       });
       const existing = markersRef.current.get(c.id);
       if (existing) {
