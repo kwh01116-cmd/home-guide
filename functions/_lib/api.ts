@@ -1807,6 +1807,8 @@ async function handleDiscover(request: Request, env: Env): Promise<Response> {
 
 const BUILDING_RECAP_ENDPOINT =
   "https://apis.data.go.kr/1613000/BldRgstHubService/getBrRecapTitleInfo";
+const BUILDING_TITLE_ENDPOINT =
+  "https://apis.data.go.kr/1613000/BldRgstHubService/getBrTitleInfo";
 const KAPT_LIST_ENDPOINT =
   "https://apis.data.go.kr/1613000/AptListService4/getLegaldongAptList4";
 const KAPT_BASS_ENDPOINT =
@@ -2049,6 +2051,59 @@ export function buildingInfoFromItems(
   };
 }
 
+/**
+ * 건축물대장 표제부 item 목록 → 단지 정보. 총괄표제부가 없는 소규모 단지
+ * (실호출 확인: 신동아·코스코수) 보완용. 동별 행을 합산한다.
+ */
+export function buildingTitleInfoFromItems(
+  items: Record<string, string>[],
+): ComplexInfo | null {
+  if (items.length === 0) return null;
+  const sum = (pick: (item: Record<string, string>) => number | null): number | null => {
+    let total = 0;
+    let seen = false;
+    for (const item of items) {
+      const value = pick(item);
+      if (value !== null) { total += value; seen = true; }
+    }
+    return seen ? total : null;
+  };
+  const max = (pick: (item: Record<string, string>) => number | null): number | null => {
+    let best: number | null = null;
+    for (const item of items) {
+      const value = pick(item);
+      if (value !== null && (best === null || value > best)) best = value;
+    }
+    return best;
+  };
+  const parking = sum((item) => {
+    const total = positiveInt(item.totPkngCnt);
+    if (total !== null) return total;
+    const parts = [item.indrMechUtcnt, item.oudrMechUtcnt, item.indrAutoUtcnt, item.oudrAutoUtcnt]
+      .map((v) => positiveInt(v))
+      .filter((v): v is number => v !== null);
+    return parts.length ? parts.reduce((a, b) => a + b, 0) : null;
+  });
+  const dates = items
+    .map((item) => formatUseApprovalDate(item.useAprDay))
+    .filter((v): v is string => v !== null)
+    .sort();
+  const dongNames = new Set(items.map((item) => (item.dongNm ?? "").trim()).filter(Boolean));
+  return {
+    ...emptyComplexInfo(),
+    households: sum((item) => positiveInt(item.hhldCnt)),
+    buildings: dongNames.size > 0 ? dongNames.size : items.length,
+    parkingTotal: parking,
+    useApprovalDate: dates[0] ?? null,
+    maxFloor: max((item) => positiveInt(item.grndFlrCnt)),
+    floorAreaRatio: max((item) => positiveNumber(item.vlRat)),
+    buildingCoverageRatio: max((item) => positiveNumber(item.bcRat)),
+    landAreaSqm: max((item) => positiveNumber(item.platArea)),
+    totalFloorAreaSqm: sum((item) => positiveNumber(item.totArea)),
+    mainPurpose: nonEmpty(items[0]?.mainPurpsCdNm),
+  };
+}
+
 export interface KaptListEntry {
   kaptCode: string;
   kaptName: string;
@@ -2243,6 +2298,30 @@ async function fetchBuildingInfo(
     if (outcome.status !== "not_found") {
       console.error("complex-info building upstream", outcome.diag);
       return { status: outcome.status, info: null };
+    }
+  }
+  // 총괄표제부가 없는 소규모 단지는 표제부(동별 행 합산)로 보완한다.
+  if (lastStatus === "not_found") {
+    for (const platGbCd of candidates) {
+      const outcome = await fetchComplexUpstream(
+        complexUrl(BUILDING_TITLE_ENDPOINT, serviceKey, {
+          sigunguCd: input.sigunguCd,
+          bjdongCd: input.bjdongCd,
+          platGbCd,
+          bun: input.bonbun,
+          ji: input.bubun,
+          numOfRows: "100",
+          pageNo: "1",
+        }),
+      );
+      if (outcome.status === "ok") {
+        const info = buildingTitleInfoFromItems(outcome.items);
+        if (info) return { status: "ok", info };
+      }
+      if (outcome.status !== "not_found") {
+        console.error("complex-info building title upstream", outcome.diag);
+        return { status: outcome.status, info: null };
+      }
     }
   }
   return { status: lastStatus, info: null };

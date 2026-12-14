@@ -9,6 +9,7 @@ import test from "node:test";
 import {
   aggregateDiscoverTrades,
   buildingInfoFromItems,
+  buildingTitleInfoFromItems,
   formatUseApprovalDate,
   handleApiRequest,
   isNotRegisteredResponse,
@@ -217,6 +218,20 @@ test("건축물대장 파싱: 세대수·동수·주차·용적률·사용승인
   assert.equal(info.buildingCoverageRatio, 18.2);
   assert.equal(info.mainPurpose, "공동주택");
   assert.equal(buildingInfoFromItems([], "무학"), null);
+});
+
+test("표제부 합산: 총괄표제부 없는 소규모 단지 보완", () => {
+  const info = buildingTitleInfoFromItems([
+    { dongNm: "101동", hhldCnt: "60", grndFlrCnt: "15", useAprDay: "19940114", totArea: "5000", platArea: "3000", bcRat: "20", vlRat: "200", mainPurpsCdNm: "공동주택", indrAutoUtcnt: "30", oudrAutoUtcnt: "10" },
+    { dongNm: "102동", hhldCnt: "47", grndFlrCnt: "12", useAprDay: "19940114", totArea: "4000", platArea: "3000", bcRat: "20", vlRat: "200", mainPurpsCdNm: "공동주택", indrAutoUtcnt: "20" },
+  ]);
+  assert.equal(info.households, 107);
+  assert.equal(info.buildings, 2);
+  assert.equal(info.parkingTotal, 60);
+  assert.equal(info.maxFloor, 15);
+  assert.equal(info.useApprovalDate, "1994-01-14");
+  assert.equal(info.totalFloorAreaSqm, 9000);
+  assert.equal(buildingTitleInfoFromItems([]), null);
 });
 
 test("K-apt 매칭과 기본/상세 파싱, 병합 시 세대당 주차 계산", () => {
