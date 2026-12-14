@@ -547,7 +547,8 @@ function MapTab({ candidates, conditions, onOpen }: MapProps) {
     const map = mapRef.current;
     if (!map || located.length === 0) return;
     const bounds = L.latLngBounds(located.map((c) => [c.lat, c.lng] as [number, number]));
-    map.fitBounds(bounds, { paddingTopLeft: [70, 90], paddingBottomRight: [70, 70], maxZoom: 15 });
+    // 이전 앱처럼 동네 전체가 보이는 축소 줌으로 시작 (선택 시에만 확대)
+    map.fitBounds(bounds, { paddingTopLeft: [90, 110], paddingBottomRight: [90, 90], maxZoom: 13 });
   };
 
   // 지도 초기화 (탭 진입 시 1회)
@@ -555,10 +556,12 @@ function MapTab({ candidates, conditions, onOpen }: MapProps) {
     if (!mapElRef.current || mapRef.current) return;
     const map = L.map(mapElRef.current, { scrollWheelZoom: true, zoomControl: false });
     L.control.zoom({ position: "bottomright" }).addTo(map);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    // 이전 앱과 같은 다크 베이스맵: 청회색 배경, 청록 녹지, 영어 동명 라벨
+    L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
       maxZoom: 19,
+      subdomains: "abcd",
       attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors',
+        '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions" target="_blank" rel="noreferrer">CARTO</a>',
     }).addTo(map);
     mapRef.current = map;
     return () => {
@@ -591,7 +594,10 @@ function MapTab({ candidates, conditions, onOpen }: MapProps) {
       } else {
         const marker = L.marker([c.lat, c.lng], { icon, title: c.name })
           .addTo(map)
-          .on("click", () => setSelectedId(c.id));
+          .on("click", () => {
+            setSelectedId(c.id);
+            map.setView([c.lat, c.lng], Math.max(map.getZoom(), 15), { animate: true });
+          });
         markersRef.current.set(c.id, marker);
       }
     });
@@ -620,7 +626,8 @@ function MapTab({ candidates, conditions, onOpen }: MapProps) {
 
   const selectAndPan = (c: Located) => {
     setSelectedId(c.id);
-    mapRef.current?.panTo([c.lat, c.lng], { animate: true });
+    const map = mapRef.current;
+    if (map) map.setView([c.lat, c.lng], Math.max(map.getZoom(), 15), { animate: true });
   };
 
   return (

@@ -123,8 +123,8 @@ button { font: inherit; cursor: pointer; color: inherit; }
 .map-section { }
 .map-box { position: relative; width: 100%; }
 .leaflet-map { height: min(62dvh, 620px); min-height: 420px; width: 100%; z-index: 0; background: #16202b; }
-/* OSM 타일을 다크 톤으로 */
-.leaflet-tile-pane { filter: invert(0.92) hue-rotate(185deg) saturate(0.55) brightness(0.92) contrast(0.92); }
+/* CARTO dark 베이스맵 자체가 이전 앱 톤이라 필터 없이 살짝만 밝게 */
+.leaflet-tile-pane { filter: brightness(1.12) saturate(1.05); }
 .leaflet-container { font-family: inherit; }
 .leaflet-bar { border: none !important; box-shadow: 0 4px 16px rgb(0 0 0 / 0.45) !important; border-radius: 14px; overflow: hidden; }
 .leaflet-bar a { background: #141b25 !important; color: #fff !important; border-bottom: 1px solid var(--line) !important; width: 44px !important; height: 44px !important; line-height: 44px !important; font-size: 20px !important; }
