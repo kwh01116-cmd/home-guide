@@ -1808,7 +1808,7 @@ async function handleDiscover(request: Request, env: Env): Promise<Response> {
 const BUILDING_RECAP_ENDPOINT =
   "https://apis.data.go.kr/1613000/BldRgstHubService/getBrRecapTitleInfo";
 const KAPT_LIST_ENDPOINT =
-  "https://apis.data.go.kr/1613000/AptListService3/getLegaldongAptList3";
+  "https://apis.data.go.kr/1613000/AptListService4/getLegaldongAptList4";
 const KAPT_BASS_ENDPOINT =
   "https://apis.data.go.kr/1613000/AptBasisInfoServiceV5/getAphusBassInfoV5";
 const KAPT_DTL_ENDPOINT =

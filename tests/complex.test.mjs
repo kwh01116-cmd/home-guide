@@ -182,7 +182,7 @@ const jsonRes = (body, status = 200) =>
 
 const okHandlers = {
   BldRgstHubService: () => xmlRes(BUILDING_XML),
-  AptListService3: () => jsonRes(KAPT_LIST_JSON),
+  AptListService4: () => jsonRes(KAPT_LIST_JSON),
   getAphusBassInfoV5: () => jsonRes(KAPT_BASS_JSON),
   getAphusDtlInfoV5: () => jsonRes(KAPT_DTL_JSON),
 };
@@ -308,7 +308,7 @@ test("단지 정보 성공: 양쪽 조회·병합·출처, 키는 응답에 없�
     assert.match(buildingUrl, /platGbCd=0/);
     assert.match(buildingUrl, /bun=0123/);
     assert.match(buildingUrl, /ji=0004/);
-    const listUrl = calls.find((u) => u.includes("AptListService3"));
+    const listUrl = calls.find((u) => u.includes("AptListService4"));
     assert.match(listUrl, /bjdCode=1162010100/);
     const bassUrl = calls.find((u) => u.includes("getAphusBassInfoV5"));
     assert.match(bassUrl, /kaptCode=A10000002/);
@@ -325,7 +325,7 @@ test("미신청: 403·키 거부면 not_registered, 진단 코드 비노출, 캐
   const env = { DB: new FakeTradeCacheD1(), MOLIT_SERVICE_KEY: TEST_KEY };
   const handlers = {
     BldRgstHubService: () => xmlRes(KEY_ERROR_XML, 403),
-    AptListService3: () => xmlRes(KEY_ERROR_XML),
+    AptListService4: () => xmlRes(KEY_ERROR_XML),
   };
   await withFetchStub(upstreamStub(handlers, calls), async () => {
     const res = await handleApiRequest(complexReq(INPUT), env);
@@ -351,7 +351,7 @@ test("부분 실패: 한쪽만 미신청이어도 다른 쪽 정보를 보여준
   const env = { DB: new FakeTradeCacheD1(), MOLIT_SERVICE_KEY: TEST_KEY };
   const handlers = {
     ...okHandlers,
-    AptListService3: () => xmlRes(KEY_ERROR_XML, 403),
+    AptListService4: () => xmlRes(KEY_ERROR_XML, 403),
   };
   await withFetchStub(upstreamStub(handlers), async () => {
     const res = await handleApiRequest(complexReq(INPUT), env);
@@ -368,7 +368,7 @@ test("자료 없음과 입력 검증, 키 없음", async () => {
   const env = { MOLIT_SERVICE_KEY: TEST_KEY };
   const handlers = {
     BldRgstHubService: () => xmlRes(NO_DATA_XML),
-    AptListService3: () => jsonRes(kaptJson([])),
+    AptListService4: () => jsonRes(kaptJson([])),
   };
   await withFetchStub(upstreamStub(handlers), async () => {
     const res = await handleApiRequest(complexReq(INPUT), env);
