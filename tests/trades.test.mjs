@@ -737,7 +737,7 @@ test("단지 제안 API: 지역 미선택은 서울 전역, 잘못된 지역만 
   );
 });
 
-test("단지 제안 API: 서울 전역은 25개 구·최근 3개월로 제한하고 예산으로 좁힌다", async () => {
+test("단지 제안 API: 서울 전역은 25개 구·최근 2개월로 제한하고 예산으로 좁힌다", async () => {
   const req = (body) => new Request("https://example.com/api/discover", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -776,10 +776,10 @@ test("단지 제안 API: 서울 전역은 25개 구·최근 3개월로 제한하
   );
   assert.deepEqual(body.districts, ["서울 전역"]);
   assert.equal(body.districtCount, 25);
-  assert.equal(body.months, 3); // 6개월 요청이어도 전역은 3개월로 제한
+  assert.equal(body.months, 2); // 6개월 요청이어도 전역은 2개월로 제한
   assert.equal(lawdCodes.size, 25);
-  assert.equal(calls, 75); // 25개 구 × 3개월
-  assert.ok(maxConcurrent <= 4, `동시 호출 ${maxConcurrent} > 4`);
+  assert.equal(calls, 50); // 25개 구 × 2개월
+  assert.ok(maxConcurrent <= 6, `동시 호출 ${maxConcurrent} > 6`);
   assert.ok(body.suggestions.length > 0);
   assert.ok(body.suggestions.every((s) => s.medianPriceMan <= 70_000));
 

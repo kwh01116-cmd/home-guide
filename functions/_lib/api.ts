@@ -1691,10 +1691,10 @@ function isDiscoverPayload(value: unknown): value is DiscoverPayload {
 const DISCOVER_DEFAULT_MONTHS = 6;
 const DISCOVER_MAX_MONTHS = 12;
 /** 구가 많을 때(서울 전역 포함) 호출량을 줄이는 기간 상한. */
-const DISCOVER_WIDE_MAX_MONTHS = 3;
+const DISCOVER_WIDE_MAX_MONTHS = 2;
 const DISCOVER_WIDE_DISTRICT_THRESHOLD = 3;
 /** 공공데이터 동시 호출 상한. 구·월 작업을 이 개수씩만 병렬로 돌린다. */
-const DISCOVER_CONCURRENCY = 4;
+const DISCOVER_CONCURRENCY = 6;
 const DISCOVER_SUGGESTION_LIMIT = 30;
 
 interface DiscoverMonthCachePayload {
@@ -1763,7 +1763,8 @@ async function handleDiscover(request: Request, env: Env): Promise<Response> {
     );
   }
   // 서울 전역(25구×6개월=150회)을 그대로 때리지 않는다. 구가 많으면 최근
-  // 3개월로 제한하고, 결과는 예산 중앙값으로 좁힌다(aggregateDiscoverTrades).
+  // 2개월로 제한하고, 결과는 예산 중앙값으로 좁힌다(aggregateDiscoverTrades).
+  // 운영 실측: 3개월·동시 4개는 약 20초에 일부 월이 시간 초과됐다.
   const wide = districts.length > DISCOVER_WIDE_DISTRICT_THRESHOLD;
   const months = wide
     ? Math.min(requestedMonths, DISCOVER_WIDE_MAX_MONTHS)
@@ -1793,7 +1794,7 @@ async function handleDiscover(request: Request, env: Env): Promise<Response> {
   const failures: TradeUpstreamDiagnostic[] = [];
   let authFailed = false;
   let cursor = 0;
-  // 구별 순차 큐를 동시 4개까지만 돌리고, 구·월 원본은 D1에 캐시해
+  // 구별 순차 큐를 동시 6개까지만 돌리고, 구·월 원본은 D1에 캐시해
   // 예산만 바꿔 다시 조회할 때 공공데이터를 다시 때리지 않는다.
   const worker = async () => {
     while (!authFailed) {
