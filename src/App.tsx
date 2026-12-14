@@ -237,12 +237,6 @@ export default function App() {
         {tab === "today" && guidePath && (
           <GuideCards key={guidePath} initialPath={guidePath} />
         )}
-        {tab === "today" && (
-          <Fold title="대출 대시보드" summary="한도·금리·서류·타임라인">
-            <LoanDashboard />
-          </Fold>
-        )}
-
         {tab === "map" && (
           <MapTab candidates={visibleCandidates} conditions={conditions} onOpen={openCandidate} />
         )}
@@ -258,6 +252,9 @@ export default function App() {
               {showFind ? "새 후보 찾기 접기" : "+ 새 후보 찾기"}
             </button>
             {showFind && (
+              <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-label="새 후보 찾기" onClick={() => setShowFind(false)}>
+              <div className="sheet" onClick={(e) => e.stopPropagation()}>
+              <div className="sheet-head"><h2 className="sheet-title">새 후보 찾기</h2><button type="button" className="sheet-close" aria-label="닫기" onClick={() => setShowFind(false)}>✕</button></div>
               <FindPanel
                 chips={chips}
                 conditions={conditions}
@@ -268,6 +265,8 @@ export default function App() {
                   setShowFind(false);
                 }}
               />
+              </div>
+              </div>
             )}
             <p className="section-note">부족액 적은 순</p>
             {excludedCandidates.length > 0 && (
@@ -857,8 +856,7 @@ function ConditionsTab(p: ConditionsProps) {
         <p className="hero-label">매수 상한</p>
         <p className="hero-big small">{formatMan(p.ceiling)}</p>
         <p className="hero-bottleneck">
-          대출 상한 {formatMan(p.cap)} · 살 수 있는 후보 {p.affordableCount}곳 ·{" "}
-          {p.cheapestName} 부족 {formatMan(p.cheapestShortfall)}
+          대출 상한 {formatMan(p.cap)} · 살 수 있는 후보 {p.affordableCount}곳
         </p>
       </div>
 

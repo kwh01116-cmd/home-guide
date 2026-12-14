@@ -16,7 +16,7 @@ import {
 
 interface SliderFieldProps {
   label: string;
-  hint: string;
+  hint?: string;
   value: number;
   min: number;
   max: number;
@@ -30,7 +30,7 @@ function SliderField({ label, hint, value, min, max, step, onChange }: SliderFie
     <div className="field">
       <label className="field-label">
         {label}
-        <span className="field-hint">{hint}</span>
+        {hint && <span className="field-hint">{hint}</span>}
       </label>
       <div className="field-input">
         <input
@@ -44,7 +44,6 @@ function SliderField({ label, hint, value, min, max, step, onChange }: SliderFie
           onChange={(e) => onChange(clamp(Number(e.target.value)))}
           style={{ fontSize: 18 }}
         />
-        <span className="field-unit">만원</span>
         <span className="field-eok">{formatMan(value)}</span>
       </div>
       <input
@@ -83,81 +82,29 @@ export function Simulator() {
   const ltvLoanRoom = Math.round((cashMan / (1 - LTV)) * LTV);
   const bottleneck =
     cashMan === 0
-      ? "현금이 0이라 대출만으로는 매수 상한이 잡히지 않아요."
+      ? "병목: 현금 0 — 대출만으로 상한 없음"
       : ltvLoanRoom <= effectiveCap
-        ? "병목은 자기자본(LTV)이에요. 현금이 늘면 상한이 같이 늘어요."
-        : "병목은 소득 기준 대출상한(DSR)이에요. 현금을 더 모아도 대출이 상한에 걸려요.";
+        ? "병목: 자기자본(LTV) — 현금 늘면 상한도 증가"
+        : "병목: 소득 대출상한(DSR) — 현금 늘어도 대출 상한 고정";
 
   return (
     <section aria-label="조건 시뮬레이터">
-      <h2 className="section-title">조건 시뮬레이터</h2>
-      <p className="section-note">
-        아래 값은 예시값이에요. 본인 값으로 바꿔보세요. LTV 70%·DSR 상한(소득
-        비례) 기준이며 세금·수수료는 빠져 있어요.
-      </p>
+      <p className="section-note">예시값 · LTV 70%·DSR 상한 · 세금·수수료 제외</p>
 
-      <div className="card">
-        <SliderField
-          label="보유 현금"
-          hint="계약금·중도금·잔금에 쓸 수 있는 돈"
-          value={cashMan}
-          min={0}
-          max={30_000}
-          step={100}
-          onChange={setCashMan}
-        />
-        <SliderField
-          label="연소득"
-          hint="DSR 대출상한 산정 기준"
-          value={incomeMan}
-          min={0}
-          max={15_000}
-          step={100}
-          onChange={setIncomeMan}
-        />
-        <SliderField
-          label="기존 대출"
-          hint="전액이 대출상한을 잠식한다고 가정한 보수적 계산"
-          value={debtMan}
-          min={0}
-          max={10_000}
-          step={100}
-          onChange={setDebtMan}
-        />
-        <SliderField
-          label="목표 가격"
-          hint="사고 싶은 집 가격 (예시)"
-          value={targetMan}
-          min={10_000}
-          max={150_000}
-          step={1_000}
-          onChange={setTargetMan}
-        />
-        <SliderField
-          label="월 저축"
-          hint="부족액을 모으는 속도"
-          value={monthlyMan}
-          min={0}
-          max={500}
-          step={10}
-          onChange={setMonthlyMan}
-        />
-      </div>
-
-      <div className="card" style={{ marginTop: 14 }} aria-label="시뮬레이션 결과">
+      {/* 결론 먼저: 상한 + 병목 1줄 + 숫자 3열. 입력은 아래. */}
+      <div className="card" aria-label="시뮬레이션 결과">
         <p className="hero-label">매수 상한</p>
         <p className="hero-big small">{formatMan(ceiling)}</p>
         <p className="hero-bottleneck">{bottleneck}</p>
         {debtMan > 0 && (
           <p className="card-meta" style={{ marginTop: 8 }}>
-            기존대출이 없다고 보면 상한은 {formatMan(ceilingNoDebt)}이에요. 실제
-            잠식 폭은 기존대출 금리·만기에 따라 달라져요.
+            기존대출 없으면 상한 {formatMan(ceilingNoDebt)} — 실제 잠식은 금리·만기 따라 다름
           </p>
         )}
 
         <div className="stat-3col">
           <div>
-            <p className="stat-label">목표가 필요현금</p>
+            <p className="stat-label">필요현금</p>
             <p className="stat-num">{formatMan(required)}</p>
             <p className="stat-note">대출 {formatMan(loan)} 가정</p>
           </div>
@@ -166,30 +113,68 @@ export function Simulator() {
             <p className={`stat-num${shortfall > 0 ? " warn" : ""}`}>
               {shortfall > 0 ? formatMan(shortfall) : "없음"}
             </p>
-            <p className="stat-note">
-              {shortfall > 0 ? "현금 기준" : "목표가 매수 가능 구간"}
-            </p>
+            {shortfall === 0 && <p className="stat-note">목표가 매수 가능</p>}
           </div>
           <div>
-            <p className="stat-label">저축 도달</p>
+            <p className="stat-label">저축도달</p>
             <p className="stat-num">
               {months === null ? "계산 불가" : months === 0 ? "지금" : `${months}개월`}
             </p>
-            <p className="stat-note">
-              {months === null
-                ? "월 저축을 입력하세요"
-                : months === 0
-                  ? "부족액 없음"
-                  : `월 ${formatMan(monthlyMan)} 저축 시`}
-            </p>
+            {months === null && <p className="stat-note">월저축 입력 필요</p>}
           </div>
         </div>
 
         <p className="card-meta">
-          소득 기준 DSR 대출상한 {formatMan(cap)}
-          {debtMan > 0 ? ` · 기존대출 반영 후 ${formatMan(effectiveCap)}` : ""} ·
-          취득세·중개보수·이사비 등 부대비용은 별도로 필요해요.
+          {effectiveCap !== loan && <>DSR 상한 {formatMan(effectiveCap)} · </>}
+          부대비용(취득세·중개보수·이사비) 별도
         </p>
+      </div>
+
+      <div className="card" style={{ marginTop: 14 }}>
+        <p className="stat-label" style={{ marginBottom: 4 }}>
+          값 바꾸기
+        </p>
+        <SliderField
+          label="현금"
+          value={cashMan}
+          min={0}
+          max={30_000}
+          step={100}
+          onChange={setCashMan}
+        />
+        <SliderField
+          label="연소득"
+          value={incomeMan}
+          min={0}
+          max={15_000}
+          step={100}
+          onChange={setIncomeMan}
+        />
+        <SliderField
+          label="기존대출"
+          hint="상한 전액 잠식 가정 (보수적)"
+          value={debtMan}
+          min={0}
+          max={10_000}
+          step={100}
+          onChange={setDebtMan}
+        />
+        <SliderField
+          label="목표가격"
+          value={targetMan}
+          min={10_000}
+          max={150_000}
+          step={1_000}
+          onChange={setTargetMan}
+        />
+        <SliderField
+          label="월저축"
+          value={monthlyMan}
+          min={0}
+          max={500}
+          step={10}
+          onChange={setMonthlyMan}
+        />
       </div>
     </section>
   );

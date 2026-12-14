@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { ceilingMan, dsrCapMan, formatMan, requiredCashMan } from "./calc";
 import { SEOUL_DISTRICTS } from "./find";
+import { Fold } from "./ui";
 
 // 상담: 자연어 조건을 규칙(키워드·정규식)으로 파싱해 슬롯으로 보여주고,
 // 빠진 조건을 질문 칩으로 되묻는다. 매물·시세는 만들지 않는다.
@@ -149,43 +150,43 @@ function missingQuestions(s: ConsultSlots): MissingQuestion[] {
   if (s.budgetMan === null)
     out.push({
       key: "budget",
-      question: "예산 상한은 얼마인가요?",
+      question: "예산 상한은?",
       answers: ["예산 5억 이하", "예산 7억 이하", "예산 10억 이하"],
     });
   if (s.districts.length === 0 && !s.regionAny)
     out.push({
       key: "region",
-      question: "어느 지역을 보고 있나요?",
+      question: "지역은?",
       answers: ["마포구", "은평구", "성북구", "서울 전체 무관"],
     });
   if (s.rooms === null)
     out.push({
       key: "rooms",
-      question: "방은 몇 개 필요한가요?",
+      question: "방 개수는?",
       answers: ["방 2개", "방 3개", "방 4개"],
     });
   if (s.walkMin === null && !s.nearStation)
     out.push({
       key: "walk",
-      question: "역까지 도보 몇 분까지 괜찮나요?",
+      question: "역 도보 허용 범위는?",
       answers: ["역 도보 5분", "역 도보 10분", "역 도보 15분"],
     });
   if (s.avoids.length === 0)
     out.push({
       key: "avoid",
-      question: "피하고 싶은 조건이 있나요?",
+      question: "피할 조건은?",
       answers: ["언덕은 피하고 싶어요", "저층은 피하고 싶어요", "복도식은 피하고 싶어요"],
     });
   if (s.priorities.length === 0)
     out.push({
       key: "priority",
-      question: "가장 중요한 건 무엇인가요?",
+      question: "가장 중요한 건?",
       answers: ["주차가 중요해요", "학군이 중요해요", "조용한 동네가 중요해요", "공원이 중요해요"],
     });
   if (s.cashMan === null)
     out.push({
       key: "cash",
-      question: "지금 쓸 수 있는 현금은 얼마인가요? (대출 상한 계산용)",
+      question: "현금은? (대출 상한용)",
       answers: ["현금 5천만원", "현금 1억", "현금 2억"],
     });
   return out;
@@ -196,8 +197,8 @@ function normalize(text: string): string {
   return text.replace(/([\d.]+)\s*천\s*만\s*원/g, (_, n: string) => `${Number(n) * 1000}만원`);
 }
 
-export function Consult() {
-  const [text, setText] = useState("");
+export function Consult({ initialText = "" }: { initialText?: string } = {}) {
+  const [text, setText] = useState(initialText);
   const slots = useMemo(() => parseConsult(text), [text]);
   const missing = useMemo(() => missingQuestions(slots), [slots]);
   const hasInput = text.trim().length > 0;
@@ -205,88 +206,107 @@ export function Consult() {
   const append = (phrase: string) =>
     setText((prev) => (prev.trim() ? `${prev.replace(/[.。\s]+$/, "")}, ${phrase}` : phrase));
 
-  const slotChips: [string, string][] = [];
-  if (slots.budgetMan !== null) slotChips.push(["예산", `${formatMan(slots.budgetMan)} 이하`]);
-  if (slots.cashMan !== null) slotChips.push(["현금", formatMan(slots.cashMan)]);
-  if (slots.incomeMan !== null) slotChips.push(["소득", `연 ${formatMan(slots.incomeMan)}`]);
-  if (slots.districts.length) slotChips.push(["지역", slots.districts.join("·")]);
-  if (slots.regionAny) slotChips.push(["지역", "서울 전체"]);
-  if (slots.rooms !== null) slotChips.push(["방", `${slots.rooms}개`]);
-  if (slots.walkMin !== null) slotChips.push(["역 도보", `${slots.walkMin}분 이내`]);
-  else if (slots.nearStation) slotChips.push(["역 도보", "역세권 희망"]);
-  for (const a of slots.avoids) slotChips.push(["피할 것", a]);
-  for (const p of slots.priorities) slotChips.push(["우선순위", p]);
+  // 칩은 "라벨 값" 한 덩어리 — 구분자 어절을 만들지 않는다.
+  const slotChips: string[] = [];
+  if (slots.budgetMan !== null) slotChips.push(`예산 ${formatMan(slots.budgetMan)} 이하`);
+  if (slots.cashMan !== null) slotChips.push(`현금 ${formatMan(slots.cashMan)}`);
+  if (slots.incomeMan !== null) slotChips.push(`연소득 ${formatMan(slots.incomeMan)}`);
+  if (slots.districts.length) slotChips.push(`지역 ${slots.districts.join("·")}`);
+  if (slots.regionAny) slotChips.push("지역 서울 전체");
+  if (slots.rooms !== null) slotChips.push(`방 ${slots.rooms}개`);
+  if (slots.walkMin !== null) slotChips.push(`역도보 ${slots.walkMin}분 이내`);
+  else if (slots.nearStation) slotChips.push("역도보 역세권 희망");
+  for (const a of slots.avoids) slotChips.push(`피할것 ${a}`);
+  for (const p of slots.priorities) slotChips.push(`우선 ${p}`);
 
+  // 숫자는 칩으로 한 번만. 아래 줄글은 숫자를 반복하지 않는다.
+  const numberChips: string[] = [];
   const grounds: string[] = [];
   const tradeoffs: string[] = [];
   const risks: string[] = [];
   const next: string[] = [];
 
-  if (slots.budgetMan !== null) {
-    // LTV 70%가 상한일 때의 최소 필요현금. DSR이 더 낮으면 필요현금은 늘어난다.
-    const minCash = requiredCashMan(slots.budgetMan, slots.budgetMan);
-    grounds.push(
-      `예산 ${formatMan(slots.budgetMan)}이면 LTV 70% 기준 최소 현금 ${formatMan(minCash)}이 필요해요 (세금·수수료 제외, 소득에 따른 DSR 상한이 더 낮으면 필요현금은 더 늘어요).`,
-    );
-    if (slots.cashMan !== null && slots.cashMan < minCash)
-      risks.push(
-        `현금 ${formatMan(slots.cashMan)}으로는 최소 필요현금 ${formatMan(minCash)}에 ${formatMan(minCash - slots.cashMan)} 모자라요. 예산을 낮추거나 저축 기간이 필요해요.`,
-      );
-  }
-  if (slots.cashMan !== null && slots.incomeMan !== null) {
-    const ceiling = ceilingMan(slots.cashMan, dsrCapMan(slots.incomeMan));
-    grounds.push(
-      `현금 ${formatMan(slots.cashMan)}·연소득 ${formatMan(slots.incomeMan)} 기준 매수 상한은 약 ${formatMan(ceiling)}이에요 (LTV 70%·DSR 상한 기준, 세금·수수료 제외).`,
-    );
-    if (slots.budgetMan !== null && slots.budgetMan > ceiling)
-      risks.push(`예산 ${formatMan(slots.budgetMan)}이 매수 상한 ${formatMan(ceiling)}을 넘어요.`);
-  } else if (slots.budgetMan !== null) {
-    risks.push("현금·소득이 없어 실제 대출 가능액을 확인하지 못했어요. 예산만으로는 살 수 있는지 판단할 수 없어요.");
-  }
-  if (slots.rooms !== null && slots.rooms >= 3)
-    tradeoffs.push(`방 ${slots.rooms}개를 고수하면 같은 예산에서 면적·연식·역 거리 중 하나는 양보할 가능성이 커요.`);
-  if (slots.walkMin !== null && slots.walkMin <= 5)
-    tradeoffs.push("역 도보 5분 이내로 좁히면 후보가 크게 줄어요. 10분까지 넓혔을 때와 비교해 보세요.");
-  if (slots.avoids.length >= 3)
-    tradeoffs.push(`피할 조건이 ${slots.avoids.length}개예요. 전부 필수인지, 양보 가능한 게 있는지 순서를 정하면 후보가 늘어요.`);
-  if (slots.priorities.length >= 3)
-    tradeoffs.push(`우선순위가 ${slots.priorities.length}개예요. 1순위 하나를 정해 두면 후보 비교가 쉬워져요.`);
-  if (slots.districts.length === 1 && !slots.regionAny)
-    tradeoffs.push(`${slots.districts[0]}만 보면 비교 대상이 적어요. 인접 구를 하나 더 열어 두면 가격 비교가 돼요.`);
-  if (missing.length > 0)
-    risks.push(`아직 정해지지 않은 조건이 ${missing.length}개 있어요: ${missing.map((m) => m.question.replace(/\?$/, "")).join(" / ")}`);
-  next.push("아래 질문 칩을 눌러 빠진 조건을 채워보세요.");
-  next.push("조건 시뮬레이터에서 현금·소득을 바꿔 매수 상한과 부족액을 확인하세요.");
-  if (slots.priorities.length)
-    next.push(`팩터 라이브러리에서 '${slots.priorities[0]}' 관련 팩터의 언급수·효과크기를 확인하세요.`);
-  next.push("후보를 찾으면 호가가 아니라 최근 실거래와 비교하세요. 이 상담은 매물·시세를 제공하지 않아요.");
+  const minCash =
+    slots.budgetMan !== null ? requiredCashMan(slots.budgetMan, slots.budgetMan) : null;
+  if (minCash !== null) numberChips.push(`최소현금 ${formatMan(minCash)}`);
+  const ceiling =
+    slots.cashMan !== null && slots.incomeMan !== null
+      ? ceilingMan(slots.cashMan, dsrCapMan(slots.incomeMan))
+      : null;
+  if (ceiling !== null) numberChips.push(`매수상한 ${formatMan(ceiling)}`);
+  if (minCash !== null && slots.cashMan !== null && slots.cashMan < minCash)
+    numberChips.push(`부족 ${formatMan(minCash - slots.cashMan)}`);
 
-  const conclusion = !hasInput
-    ? "조건을 문장으로 적어 주세요."
-    : slotChips.length === 0
-      ? "아직 알아들은 조건이 없어요. 예산·지역·방 개수처럼 숫자와 지역명을 넣어 적어보세요."
+  if (minCash !== null || ceiling !== null)
+    grounds.push(
+      ceiling !== null
+        ? "LTV 70%·DSR 상한 기준, 세금·수수료 제외"
+        : "최소현금은 LTV 70% 기준 — DSR 상한이 낮으면 증가, 세금·수수료 제외",
+    );
+  if (minCash !== null && slots.cashMan !== null && slots.cashMan < minCash)
+    risks.push("현금이 최소현금에 못 미침 — 예산 하향 또는 저축 기간 필요");
+  if (ceiling !== null && slots.budgetMan !== null && slots.budgetMan > ceiling)
+    risks.push("예산이 매수상한 초과");
+  else if (slots.budgetMan !== null && ceiling === null)
+    risks.push("현금·소득 없어 대출 가능액 미확인 — 예산만으로 판단 불가");
+
+  if (slots.rooms !== null && slots.rooms >= 3)
+    tradeoffs.push("방 개수 고수 시 면적·연식·역 거리 중 양보 가능성");
+  if (slots.walkMin !== null && slots.walkMin <= 5)
+    tradeoffs.push("좁은 역도보 조건이면 후보 급감 — 범위 넓혀 비교");
+  if (slots.avoids.length >= 3)
+    tradeoffs.push("피할 조건 많음 — 필수/양보 순서 정하면 후보 증가");
+  if (slots.priorities.length >= 3)
+    tradeoffs.push("우선순위 많음 — 1순위 정하면 비교 쉬움");
+  if (slots.districts.length === 1 && !slots.regionAny)
+    tradeoffs.push("한 지역만 보면 비교 대상 적음 — 인접 구 추가 권장");
+
+  next.push("시뮬레이터에서 현금·소득 바꿔 상한·부족액 확인");
+  if (slots.priorities.length)
+    next.push(`팩터에서 '${slots.priorities[0]}' 언급수·효과크기 확인`);
+  next.push("후보 호가 대신 최근 실거래와 비교");
+
+  const conclusion =
+    slotChips.length === 0
+      ? "알아들은 조건 없음 — 예산·지역·방 개수를 숫자로 적어보세요"
       : missing.length === 0
-        ? "조건이 다 모였어요. 이 조건으로 후보를 찾고 실거래와 비교할 단계예요."
-        : `조건 ${slotChips.length}개를 알아들었고, ${missing.length}개가 아직 비어 있어요.`;
+        ? "조건 완성 — 후보 찾고 실거래와 비교할 단계"
+        : `조건 ${slotChips.length}개 파악 · ${missing.length}개 비어 있음`;
+
+  const questionBlock = (m: MissingQuestion) => (
+    <div key={m.key} style={{ marginBottom: 12 }}>
+      <p style={{ margin: "0 4px 8px", fontSize: 14, fontWeight: 700 }}>{m.question}</p>
+      <div className="chip-row" style={{ marginBottom: 0 }}>
+        {m.answers.map((a) => (
+          <button key={a} type="button" className="chip" onClick={() => append(a)}>
+            {a}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
+  const analysisGroups: [string, string[]][] = [
+    ["근거", grounds],
+    ["트레이드오프", tradeoffs],
+    ["리스크", risks],
+    ["다음", next],
+  ].filter(([, items]) => items.length > 0) as [string, string[]][];
 
   return (
     <section aria-label="조건 상담">
-      <h2 className="section-title">조건 상담</h2>
-      <p className="section-note">
-        규칙 기반 분석이며 AI가 아닙니다. 키워드와 숫자를 규칙으로 읽어 조건을
-        정리할 뿐, 매물이나 시세를 지어내지 않아요.
-      </p>
+      <p className="section-note">규칙 기반 분석 · 매물·시세는 만들지 않아요</p>
 
       <div className="card">
         <label className="field-label" htmlFor="consult-input">
-          원하는 집을 문장으로 적어보세요
+          원하는 조건을 문장으로
         </label>
         <textarea
           id="consult-input"
           value={text}
           onChange={(e) => setText(e.target.value)}
           rows={3}
-          placeholder="예: 마포구나 은평구에서 예산 8억 이하, 방 3개, 역 도보 10분. 언덕은 피하고 싶고 주차가 중요해요"
+          placeholder="예: 은평구, 예산 8억 이하, 방 3개, 역 도보 10분"
           style={{
             width: "100%",
             resize: "vertical",
@@ -302,7 +322,12 @@ export function Consult() {
           }}
         />
         {hasInput && (
-          <button type="button" className="expand-btn" onClick={() => setText("")}>
+          <button
+            type="button"
+            className="chip-btn"
+            style={{ marginTop: 10 }}
+            onClick={() => setText("")}
+          >
             지우기
           </button>
         )}
@@ -310,65 +335,73 @@ export function Consult() {
 
       {hasInput && (
         <>
-          <h3 className="section-title" style={{ fontSize: 16 }}>알아들은 조건</h3>
-          {slotChips.length ? (
+          {/* 결론 1줄 먼저, 칩·숫자 다음, 줄글은 접힘 안 */}
+          <p className="conclusion" style={{ margin: "16px 4px 12px" }}>
+            {conclusion}
+          </p>
+          {slotChips.length > 0 && (
             <div className="chip-row">
-              {slotChips.map(([label, value], i) => (
-                <span key={`${label}-${value}-${i}`} className="chip on" style={{ display: "inline-flex", alignItems: "center" }}>
-                  {label} · {value}
+              {slotChips.map((chip, i) => (
+                <span
+                  key={`${chip}-${i}`}
+                  className="chip on"
+                  style={{ display: "inline-flex", alignItems: "center" }}
+                >
+                  {chip}
                 </span>
               ))}
             </div>
-          ) : (
-            <p className="section-note">아직 없음</p>
+          )}
+          {numberChips.length > 0 && (
+            <div className="chip-row" aria-label="계산 결과">
+              {numberChips.map((chip) => (
+                <span
+                  key={chip}
+                  className="chip"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    color: "var(--blue)",
+                    fontWeight: 800,
+                  }}
+                >
+                  {chip}
+                </span>
+              ))}
+            </div>
           )}
 
-          {missing.length > 0 && (
-            <>
-              <h3 className="section-title" style={{ fontSize: 16 }}>빠진 조건</h3>
-              {missing.map((m) => (
-                <div key={m.key} style={{ marginBottom: 12 }}>
-                  <p style={{ margin: "0 4px 8px", fontSize: 14, fontWeight: 700 }}>{m.question}</p>
-                  <div className="chip-row" style={{ marginBottom: 0 }}>
-                    {m.answers.map((a) => (
-                      <button key={a} type="button" className="chip" onClick={() => append(a)}>
-                        {a}
-                      </button>
+          {/* 주 행동 1개: 빠진 질문은 첫 번째만, 나머지는 접힘 */}
+          {missing.length > 0 && questionBlock(missing[0])}
+          {missing.length > 1 && (
+            <Fold title="다른 질문" summary={`${missing.length - 1}개`}>
+              {missing.slice(1).map(questionBlock)}
+            </Fold>
+          )}
+
+          <Fold
+            title="분석 근거"
+            summary={
+              tradeoffs.length + risks.length > 0
+                ? `트레이드오프 ${tradeoffs.length} · 리스크 ${risks.length}`
+                : "특이사항 없음"
+            }
+          >
+            <dl className="detail" style={{ marginTop: 0, borderTop: "none" }}>
+              {analysisGroups.map(([label, items]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>
+                    {items.map((item) => (
+                      <span key={item} style={{ display: "block" }}>
+                        {item}
+                      </span>
                     ))}
-                  </div>
+                  </dd>
                 </div>
               ))}
-            </>
-          )}
-
-          <article className="card" aria-label="분석 카드">
-            <p className="next-label">결론</p>
-            <p className="next-text">{conclusion}</p>
-            <dl className="detail">
-              {grounds.length > 0 && (
-                <div>
-                  <dt>근거</dt>
-                  <dd>{grounds.join(" ")}</dd>
-                </div>
-              )}
-              {tradeoffs.length > 0 && (
-                <div>
-                  <dt>트레이드오프</dt>
-                  <dd>{tradeoffs.join(" ")}</dd>
-                </div>
-              )}
-              {risks.length > 0 && (
-                <div>
-                  <dt>리스크</dt>
-                  <dd>{risks.join(" ")}</dd>
-                </div>
-              )}
-              <div>
-                <dt>다음 행동</dt>
-                <dd>{next.join(" ")}</dd>
-              </div>
             </dl>
-          </article>
+          </Fold>
         </>
       )}
     </section>

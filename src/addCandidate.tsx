@@ -18,7 +18,8 @@ import {
   type ParsedListing,
   type SearchPrefs,
 } from "./find";
-import { analyzeDraft } from "./candidateAnalysis";
+import { analyzeDraft, GAP_WARN_PCT } from "./candidateAnalysis";
+import { Fold } from "./ui";
 import { TradeLookup } from "./tradeLookup";
 import type { Trade, TradesResult } from "./trades";
 
@@ -157,7 +158,7 @@ export function FindPanel({ chips, conditions, existing, onAdd }: FindPanelProps
       await navigator.clipboard.writeText(text);
       setCopied(`${label} 복사됨`);
     } catch {
-      setCopied("복사 실패 — 길게 눌러 복사하세요");
+      setCopied(`${label} 복사 실패 — 길게 눌러 복사하세요`);
     }
   };
   const toggleIn = (list: string[], v: string) =>
@@ -249,7 +250,7 @@ export function FindPanel({ chips, conditions, existing, onAdd }: FindPanelProps
       <span>{label}</span>
       <span className="field-input">
         <input type="number" inputMode="decimal" min={0} step={step}
-          value={value || ""} placeholder="0" aria-label={label}
+          value={value || ""} aria-label={label}
           onChange={(e) => onChange(Number(e.target.value) || 0)} />
         <span className="field-unit">{unit}</span>
       </span>
@@ -267,76 +268,122 @@ export function FindPanel({ chips, conditions, existing, onAdd }: FindPanelProps
     </label>
   );
 
-  return (
-    <div className="card find-panel">
-      <h3 className="find-title">1. 조건으로 찾기</h3>
-      <div className="chip-row chip-scroll" aria-label="지역">
-        {SEOUL_DISTRICTS.map((d) => (
-          <button key={d} type="button"
-            className={prefs.districts.includes(d) ? "chip on" : "chip"}
-            aria-pressed={prefs.districts.includes(d)}
-            onClick={() => setPrefs({ ...prefs, districts: toggleIn(prefs.districts, d) })}>
-            {d}
-          </button>
-        ))}
-      </div>
-      <div className="find-grid">
-        <label className="find-field">
-          <span>예산 상한</span>
-          <span className="field-input">
-            <input type="number" inputMode="numeric" min={0} value={prefs.budgetMan || ""}
-              placeholder="0" aria-label="예산 상한 만원"
-              onChange={(e) => setPrefs({ ...prefs, budgetMan: Number(e.target.value) || 0 })} />
-            <span className="field-unit">만원</span>
-            <span className="field-eok">{formatMan(prefs.budgetMan)}</span>
-          </span>
-        </label>
-      </div>
-      <div className="chip-row">
-        {[1, 2, 3, 4].map((r) => (
-          <button key={r} type="button" className={prefs.rooms === r ? "chip on" : "chip"}
-            aria-pressed={prefs.rooms === r} onClick={() => setPrefs({ ...prefs, rooms: r })}>
-            방 {r}{r === 4 ? "+" : ""}
-          </button>
-        ))}
-        {[5, 10, 15, 0].map((w) => (
-          <button key={w} type="button" className={prefs.walkMin === w ? "chip on" : "chip"}
-            aria-pressed={prefs.walkMin === w} onClick={() => setPrefs({ ...prefs, walkMin: w })}>
-            {w === 0 ? "도보 무관" : `역 ${w}분`}
-          </button>
-        ))}
-        {AVOID_CHIPS.map((a) => (
-          <button key={a} type="button" className={prefs.avoids.includes(a) ? "chip on" : "chip"}
-            aria-pressed={prefs.avoids.includes(a)}
-            onClick={() => setPrefs({ ...prefs, avoids: toggleIn(prefs.avoids, a) })}>
-            {a} 제외
-          </button>
-        ))}
-      </div>
-      <p className="find-phrase">{phrase}</p>
-      <div className="find-links">
-        <button type="button" className="btn primary" onClick={() => copy("검색 문구", phrase)}>
-          검색 문구 복사
-        </button>
-        <a className="btn link-btn" target="_blank" rel="noreferrer"
-          href={`https://m.land.naver.com/search/result/${encodeURIComponent(prefs.districts[0] ?? "서울")}`}>
-          네이버부동산 열기
-        </a>
-        <a className="btn link-btn" target="_blank" rel="noreferrer"
-          href="https://www.zigbang.com/home/apt/item-catalog">직방 아파트 열기</a>
-        <a className="btn link-btn" target="_blank" rel="noreferrer" href="https://hogangnono.com/">
-          호갱노노 열기
-        </a>
-      </div>
-      <p className="section-note">
-        네이버는 지역 검색으로 열려요. 직방·호갱노노는 검색어가 전달되지 않아 문구를 복사해 붙여넣으세요.
-      </p>
+  // 결론 1줄: 숫자는 아래 3열에서 한 번만 보여주므로 문장에는 넣지 않는다.
+  const failLabels = analysis.checks.filter((c) => c.status === "fail").map((c) => c.label);
+  const unknownLabels = analysis.checks
+    .filter((c) => c.status === "unknown")
+    .map((c) => c.label);
+  const verdict = !draft.priceMan
+    ? "가격부터 입력하세요."
+    : failLabels.length > 0
+      ? `${failLabels.join("·")} 미충족이에요.`
+      : unknownLabels.length > 0
+        ? `${unknownLabels.join("·")} 확인이 필요해요.`
+        : analysis.gapPct !== null && analysis.gapPct >= GAP_WARN_PCT
+          ? "실거래 괴리부터 확인하세요."
+          : analysis.affordable
+            ? "조건 충족 · 지금 현금으로 가능해요."
+            : "조건 충족 · 부족액을 모으면 가능해요.";
 
-      <h3 className="find-title">2. 후보 추가</h3>
+  // 접힌 그룹 요약: 붙여넣기로 채워진 값을 열지 않고 확인할 수 있게 핵심만.
+  const homeSummary =
+    [
+      draft.areaSqm ? `전용 ${draft.areaSqm}㎡` : "",
+      draft.rooms ? `방${draft.rooms}` : "",
+      draft.orientation,
+      draft.hill === true ? "언덕" : draft.hill === false ? "평지" : "",
+    ]
+      .filter(Boolean)
+      .join(" · ") || "면적·방·층·향·경사";
+  const locSummary =
+    [
+      draft.stationName && draft.walkMin
+        ? `${draft.stationName} 도보 ${draft.walkMin}분`
+        : draft.stationName || (draft.walkMin ? `도보 ${draft.walkMin}분` : ""),
+      draft.lat ? "좌표 있음" : draft.address ? "주소 입력됨" : "",
+    ]
+      .filter(Boolean)
+      .join(" · ") || "역·주소·좌표";
+  const tradeSummary = draft.lastTradeMan
+    ? `${formatMan(draft.lastTradeMan)}${draft.lastTradeDate ? ` · ${draft.lastTradeDate}` : ""}`
+    : "자동 조회·직접 입력";
+  const copiedIn = (label: string) => copied.startsWith(label) ? copied : "";
+
+  return (
+    <div className="find-panel">
+      {/* 1. 찾기: 보조 경로라 접어 둔다. 검색 문구는 요약에서 한 번만 */}
+      <Fold title="조건으로 찾기" summary={phrase}>
+        <div className="chip-row chip-scroll" aria-label="지역">
+          {SEOUL_DISTRICTS.map((d) => (
+            <button key={d} type="button"
+              className={prefs.districts.includes(d) ? "chip on" : "chip"}
+              aria-pressed={prefs.districts.includes(d)}
+              onClick={() => setPrefs({ ...prefs, districts: toggleIn(prefs.districts, d) })}>
+              {d}
+            </button>
+          ))}
+        </div>
+        <div className="find-grid">
+          <label className="find-field">
+            <span>예산 상한</span>
+            <span className="field-input">
+              <input type="number" inputMode="numeric" min={0} value={prefs.budgetMan || ""}
+                aria-label="예산 상한 만원"
+                onChange={(e) => setPrefs({ ...prefs, budgetMan: Number(e.target.value) || 0 })} />
+              <span className="field-unit">만원</span>
+            </span>
+          </label>
+        </div>
+        <div className="chip-row">
+          {[1, 2, 3, 4].map((r) => (
+            <button key={r} type="button" className={prefs.rooms === r ? "chip on" : "chip"}
+              aria-pressed={prefs.rooms === r} onClick={() => setPrefs({ ...prefs, rooms: r })}>
+              방 {r}{r === 4 ? "+" : ""}
+            </button>
+          ))}
+          {[5, 10, 15, 0].map((w) => (
+            <button key={w} type="button" className={prefs.walkMin === w ? "chip on" : "chip"}
+              aria-pressed={prefs.walkMin === w} onClick={() => setPrefs({ ...prefs, walkMin: w })}>
+              {w === 0 ? "도보 무관" : `역 ${w}분`}
+            </button>
+          ))}
+          {AVOID_CHIPS.map((a) => (
+            <button key={a} type="button" className={prefs.avoids.includes(a) ? "chip on" : "chip"}
+              aria-pressed={prefs.avoids.includes(a)}
+              onClick={() => setPrefs({ ...prefs, avoids: toggleIn(prefs.avoids, a) })}>
+              {a} 제외
+            </button>
+          ))}
+        </div>
+        <div className="chip-row">
+          <button type="button" className="chip-btn" onClick={() => copy("검색 문구", phrase)}>
+            문구 복사
+          </button>
+          <a className="chip-btn link-btn" target="_blank" rel="noreferrer"
+            href={`https://m.land.naver.com/search/result/${encodeURIComponent(prefs.districts[0] ?? "서울")}`}>
+            네이버부동산
+          </a>
+          <a className="chip-btn link-btn" target="_blank" rel="noreferrer"
+            href="https://www.zigbang.com/home/apt/item-catalog">직방</a>
+          <a className="chip-btn link-btn" target="_blank" rel="noreferrer" href="https://hogangnono.com/">
+            호갱노노
+          </a>
+        </div>
+        {copiedIn("검색 문구") && (
+          <p className="section-note" role="status">{copiedIn("검색 문구")}</p>
+        )}
+        <p className="section-note">
+          네이버는 지역만 전달돼요. 직방·호갱노노는 복사한 문구를 붙여넣으세요.
+        </p>
+      </Fold>
+
+      {/* 2. 후보 추가: 필수(단지명·가격)만 열고 나머지는 그룹 접힘 */}
+      <h3 className="find-title">후보 추가</h3>
       <div className="mode-row" role="tablist" aria-label="입력 방식">
-        {([["link", "링크"], ["text", "텍스트 붙여넣기"], ["manual", "직접 입력"]] as [Mode, string][]).map(
+        {([["link", "링크"], ["text", "텍스트"], ["manual", "직접 입력"]] as [Mode, string][]).map(
           ([m, label]) => (
             <button key={m} type="button" role="tab" aria-selected={mode === m}
+              aria-label={m === "text" ? "텍스트 붙여넣기" : label}
               className={mode === m ? "chip on" : "chip"} onClick={() => setMode(m)}>
               {label}
             </button>
@@ -358,9 +405,8 @@ export function FindPanel({ chips, conditions, existing, onAdd }: FindPanelProps
             </span>
           </label>
           <p className="section-note">
-            링크만으로는 가격을 알 수 없어요. 페이지를 읽어오지 않으니, 매물 설명을 복사해
-            텍스트 탭에 붙여넣거나 아래 칸을 직접 채우세요.
-            {parsedInfo?.sourceLabel ? ` 출처: ${parsedInfo.sourceLabel}` : ""}
+            링크만으론 가격을 못 읽어요. 설명을 복사해 텍스트 탭에 붙여넣으세요.
+            {parsedInfo?.sourceLabel ? ` 출처 ${parsedInfo.sourceLabel}` : ""}
             {parsedInfo?.sourceArticleId ? ` · 매물번호 ${parsedInfo.sourceArticleId}` : ""}
           </p>
         </>
@@ -369,171 +415,182 @@ export function FindPanel({ chips, conditions, existing, onAdd }: FindPanelProps
         <>
           <textarea className="find-textarea" value={paste} rows={4}
             aria-label="매물 텍스트 붙여넣기"
-            placeholder="매물 설명을 붙여넣으세요. 예: 관악구 봉천동 ○○아파트 매매 6억 5,000 전용 84.3㎡ 방3 남향 5층/15층 사당역 도보 7분"
+            placeholder="매물 설명 붙여넣기 — ○○아파트 매매 6억5천 방3"
             onChange={(e) => {
               setPaste(e.target.value);
               if (e.target.value.trim()) applyParsed(parseListing(e.target.value));
             }} />
-          {parsedInfo && paste.trim() && (
+          {parsedInfo && paste.trim() && parsedInfo.missingFields.length > 0 && (
             <p className="section-note" role="status">
-              읽은 값: {parsedInfo.name || "단지명 ?"} · {parsedInfo.priceMan ? formatMan(parsedInfo.priceMan) : "가격 ?"}
-              {parsedInfo.areaSqm ? ` · 전용 ${parsedInfo.areaSqm}㎡` : ""}
-              {parsedInfo.missingFields.length > 0 ? ` · 직접 입력 필요: ${parsedInfo.missingFields.join(", ")}` : ""}
+              직접 입력 필요: {parsedInfo.missingFields.join(", ")}
             </p>
           )}
         </>
       )}
 
       <div className="find-grid">
-        {textField("단지명 *", draft.name, (s) => { set("name", s); setLookup(null); }, "예: 무학아파트")}
+        {textField("단지명 *", draft.name, (s) => { set("name", s); setLookup(null); }, "예: ○○아파트")}
         <label className="find-field">
           <span>가격 *</span>
           <span className="field-input">
             <input type="text" inputMode="decimal" value={priceText} aria-label="가격"
-              placeholder="6억5천 또는 65000"
+              placeholder="6억5천"
               onChange={(e) => {
                 setPriceText(e.target.value);
                 set("priceMan", parsePriceMan(e.target.value));
               }} />
-            <span className="field-eok">{draft.priceMan ? formatMan(draft.priceMan) : ""}</span>
           </span>
         </label>
-        {numField("전용면적", draft.areaSqm, (n) => set("areaSqm", n), "㎡", "0.01")}
-        {numField("방", draft.rooms, (n) => set("rooms", n), "개")}
-        {numField("욕실", draft.baths, (n) => set("baths", n), "개")}
-        {textField("층", draft.floor, (s) => set("floor", s), "예: 5층/15층")}
-        {textField("역 이름", draft.stationName, (s) => set("stationName", s), "예: 사당역")}
-        {numField("역 도보", draft.walkMin, (n) => set("walkMin", n), "분")}
-        {textField("주소", draft.address, (s) => { set("address", s); setLookup(null); }, "예: 관악구 봉천동 123-4")}
-        {numField("관리비", draft.maintenanceFeeMan, (n) => set("maintenanceFeeMan", n), "만원/월", "0.1")}
       </div>
-      <div className="chip-row" aria-label="향">
-        {["남향", "남동향", "남서향", "동향", "서향", "북향"].map((o) => (
-          <button key={o} type="button" className={draft.orientation === o ? "chip on" : "chip"}
-            aria-pressed={draft.orientation === o}
-            onClick={() => set("orientation", draft.orientation === o ? "" : o)}>
-            {o}
-          </button>
-        ))}
-      </div>
-      <div className="chip-row" aria-label="경사">
-        {([["평지", false], ["언덕", true], ["경사 모름", null]] as [string, boolean | null][]).map(
-          ([label, v]) => (
-            <button key={label} type="button" className={draft.hill === v ? "chip on" : "chip"}
-              aria-pressed={draft.hill === v} onClick={() => set("hill", v)}>
-              {label}
+
+      <Fold title="집 정보" summary={homeSummary}>
+        <div className="find-grid">
+          {numField("면적", draft.areaSqm, (n) => set("areaSqm", n), "㎡", "0.01")}
+          {numField("방", draft.rooms, (n) => set("rooms", n), "개")}
+          {numField("욕실", draft.baths, (n) => set("baths", n), "개")}
+          {textField("층", draft.floor, (s) => set("floor", s), "5층/15층")}
+          {numField("관리비", draft.maintenanceFeeMan, (n) => set("maintenanceFeeMan", n), "만원/월", "0.1")}
+        </div>
+        <div className="chip-row" aria-label="향">
+          {["남향", "남동향", "남서향", "동향", "서향", "북향"].map((o) => (
+            <button key={o} type="button" className={draft.orientation === o ? "chip on" : "chip"}
+              aria-pressed={draft.orientation === o}
+              onClick={() => set("orientation", draft.orientation === o ? "" : o)}>
+              {o}
             </button>
-          ),
-        )}
-      </div>
-      <div className="find-grid">
-        <label className="find-field">
-          <span>최근 실거래</span>
-          <span className="field-input">
-            <input type="text" inputMode="decimal" value={tradeText} aria-label="최근 실거래"
-              placeholder="5억9천 또는 59000"
-              onChange={(e) => {
-                setTradeText(e.target.value);
-                set("lastTradeMan", parsePriceMan(e.target.value));
-              }} />
-            <span className="field-eok">{draft.lastTradeMan ? formatMan(draft.lastTradeMan) : ""}</span>
-          </span>
-        </label>
-        {textField("실거래 날짜", draft.lastTradeDate, (s) => set("lastTradeDate", s), "예: 2026-05-22")}
-      </div>
-      <TradeLookup
-        key={`${draft.name}|${draft.address}`}
-        name={draft.name}
-        address={draft.address || undefined}
-        district={draft.address ? undefined : prefs.districts[0]}
-        priceMan={draft.priceMan}
-        areaSqm={draft.areaSqm}
-        onResult={onTradeResult}
-      />
-      {lookup && lookup.trades.length > 0 && (
-        <p className="section-note" role="status">
-          기준 거래로 최근 실거래 칸을 채웠어요. 후보로 추가하면 조회 결과{" "}
-          {lookup.trades.length}건이 함께 저장돼요.
-        </p>
-      )}
-      {textField("메모", draft.memo, (s) => set("memo", s), "수리 상태, 입주 일정 등")}
-
-      <div className="find-links">
-        <button type="button" className="btn" disabled={geoState === "loading"} onClick={geocode}>
-          {geoState === "loading" ? "좌표 찾는 중…" : "주소로 좌표 찾기"}
-        </button>
-        <span className="section-note" role="status">
-          {draft.lat ? `좌표 ${draft.lat.toFixed(5)}, ${draft.lng.toFixed(5)} · 지도 핀 반영` : "좌표 없으면 지도 미검증 목록에 들어가요"}
-        </span>
-      </div>
-      {geoName && <p className="section-note">{geoName}</p>}
-      <div className="find-grid">
-        {numField("위도 직접 입력", draft.lat, (n) => set("lat", n), "", "0.00001")}
-        {numField("경도 직접 입력", draft.lng, (n) => set("lng", n), "", "0.00001")}
-      </div>
-
-      <h3 className="find-title">3. 분석</h3>
-      <p className="find-phrase">{analysis.conclusion}</p>
-      <div className="stat-3col">
-        <div>
-          <p className="stat-label">필요현금</p>
-          <p className="stat-num">{analysis.requiredCashMan !== null ? formatMan(analysis.requiredCashMan) : "?"}</p>
-        </div>
-        <div>
-          <p className="stat-label">부족액</p>
-          <p className="stat-num warn">{analysis.shortfallMan !== null ? formatMan(analysis.shortfallMan) : "?"}</p>
-        </div>
-        <div>
-          <p className="stat-label">평당가</p>
-          <p className="stat-num">{analysis.pricePerPyeongMan !== null ? formatMan(analysis.pricePerPyeongMan) : "?"}</p>
-        </div>
-        <div>
-          <p className="stat-label">실거래 괴리</p>
-          <p className="stat-num">{analysis.gapPct !== null ? `${analysis.gapPct >= 0 ? "+" : ""}${analysis.gapPct}%` : "미입력"}</p>
-        </div>
-        <div>
-          <p className="stat-label">조건 적합</p>
-          <p className="stat-num">{analysis.passCount}/{analysis.totalChecks}</p>
-          <p className="stat-note">미확인 {analysis.unknownCount}</p>
-        </div>
-        <div>
-          <p className="stat-label">기존 후보 중</p>
-          <p className="stat-num">{analysis.ranks.shortfall.rank ? `${analysis.ranks.shortfall.rank}위` : "?"}</p>
-          <p className="stat-note">{analysis.ranks.shortfall.label}</p>
-        </div>
-      </div>
-      <ul className="check-list">
-        {analysis.checks.map((c) => (
-          <li key={c.label} className={`check-item ${c.status}`}>
-            <span>{c.status === "pass" ? "✓" : c.status === "fail" ? "✕" : "?"}</span>
-            {c.label} — {c.detail}
-          </li>
-        ))}
-      </ul>
-      <p className="section-note">
-        순위: {analysis.ranks.price.label} · {analysis.ranks.pricePerPyeong.label}.
-        필요현금은 세금·수수료 제외, 기존 대출은 한도에 반영되지 않아요.
-      </p>
-      {analysis.signals.length > 0 && (
-        <div className="chip-row">
-          {analysis.signals.map((s) => (
-            <span key={s} className="signal-chip">{s}</span>
           ))}
         </div>
+        <div className="chip-row" aria-label="경사">
+          {([["평지", false], ["언덕", true], ["모름", null]] as [string, boolean | null][]).map(
+            ([label, v]) => (
+              <button key={label} type="button" className={draft.hill === v ? "chip on" : "chip"}
+                aria-pressed={draft.hill === v} onClick={() => set("hill", v)}>
+                {label}
+              </button>
+            ),
+          )}
+        </div>
+        {textField("메모", draft.memo, (s) => set("memo", s), "수리·입주 일정")}
+      </Fold>
+
+      <Fold title="위치" summary={locSummary}>
+        <div className="find-grid">
+          {textField("역", draft.stationName, (s) => set("stationName", s), "사당역")}
+          {numField("도보", draft.walkMin, (n) => set("walkMin", n), "분")}
+        </div>
+        {textField("주소", draft.address, (s) => { set("address", s); setLookup(null); }, "관악구 봉천동 123-4")}
+        <div className="chip-row">
+          <button type="button" className="chip-btn" disabled={geoState === "loading"} onClick={geocode}>
+            {geoState === "loading" ? "좌표 찾는 중…" : "좌표 찾기"}
+          </button>
+          <span className="section-note" role="status">
+            {draft.lat ? "지도 핀 반영" : "없으면 지도 미검증"}
+          </span>
+        </div>
+        {geoName && <p className="section-note">{geoName}</p>}
+        <div className="find-grid">
+          {numField("위도", draft.lat, (n) => set("lat", n), "", "0.00001")}
+          {numField("경도", draft.lng, (n) => set("lng", n), "", "0.00001")}
+        </div>
+      </Fold>
+
+      <Fold title="실거래" summary={tradeSummary}>
+        <div className="find-grid">
+          <label className="find-field">
+            <span>최근 실거래</span>
+            <span className="field-input">
+              <input type="text" inputMode="decimal" value={tradeText} aria-label="최근 실거래"
+                placeholder="5억9천"
+                onChange={(e) => {
+                  setTradeText(e.target.value);
+                  set("lastTradeMan", parsePriceMan(e.target.value));
+                }} />
+            </span>
+          </label>
+          {textField("날짜", draft.lastTradeDate, (s) => set("lastTradeDate", s), "2026-05-22")}
+        </div>
+        <TradeLookup
+          key={`${draft.name}|${draft.address}`}
+          name={draft.name}
+          address={draft.address || undefined}
+          district={draft.address ? undefined : prefs.districts[0]}
+          priceMan={draft.priceMan}
+          areaSqm={draft.areaSqm}
+          onResult={onTradeResult}
+        />
+        {lookup && lookup.trades.length > 0 && (
+          <p className="section-note" role="status">추가하면 조회 결과도 함께 저장돼요.</p>
+        )}
+      </Fold>
+
+      {/* 3. 분석: 결론 1줄 + 숫자 3열 1번만, 근거는 접힘 */}
+      <p className="sheet-verdict">{verdict}</p>
+      {draft.priceMan > 0 && (
+        <>
+          <div className="stat-3col sheet-stats">
+            <div>
+              <p className="stat-label">필요현금</p>
+              <p className="stat-num nowrap">
+                {analysis.requiredCashMan !== null ? formatMan(analysis.requiredCashMan) : "?"}
+              </p>
+            </div>
+            <div>
+              <p className="stat-label">부족액</p>
+              <p className="stat-num warn nowrap">
+                {analysis.shortfallMan !== null ? formatMan(analysis.shortfallMan) : "?"}
+              </p>
+            </div>
+            <div>
+              <p className="stat-label">실거래 괴리</p>
+              <p className="stat-num nowrap">
+                {analysis.gapPct !== null
+                  ? `${analysis.gapPct >= 0 ? "+" : ""}${analysis.gapPct}%`
+                  : "미입력"}
+              </p>
+            </div>
+          </div>
+          <p className="cash-line">
+            평당 {analysis.pricePerPyeongMan !== null ? formatMan(analysis.pricePerPyeongMan) : "?"}
+            {" · "}조건 {analysis.passCount}/{analysis.totalChecks}
+            {analysis.unknownCount > 0 ? ` · 미확인 ${analysis.unknownCount}` : ""}
+          </p>
+          <Fold title="조건 체크" summary="순위·의심 신호">
+            <ul className="check-list">
+              {analysis.checks.map((c) => (
+                <li key={c.label} className={`check-item ${c.status}`}>
+                  <span>{c.status === "pass" ? "✓" : c.status === "fail" ? "✕" : "?"}</span>
+                  {c.label} — {c.detail}
+                </li>
+              ))}
+            </ul>
+            <p className="section-note">
+              순위 {analysis.ranks.shortfall.label} · {analysis.ranks.price.label} ·{" "}
+              {analysis.ranks.pricePerPyeong.label}
+            </p>
+            <p className="section-note">세금·수수료 제외 · 기존 대출은 한도에 미반영</p>
+            {analysis.signals.length > 0 && (
+              <div className="chip-row">
+                {analysis.signals.map((s) => (
+                  <span key={s} className="signal-chip">{s}</span>
+                ))}
+              </div>
+            )}
+          </Fold>
+        </>
       )}
+
       {duplicates.length > 0 && (
         <div className="dup-box" role="alert">
-          <p className="find-label">중복 의심</p>
           {duplicates.map((d) => (
             <p key={d.candidate.id} className="section-note">
-              {d.level === "high" ? "같은 매물일 수 있어요" : "같은 단지일 수 있어요"}: {d.candidate.name}
+              {d.level === "high" ? "같은 매물 의심" : "같은 단지 의심"}: {d.candidate.name}
               {" "}{formatMan(d.candidate.priceMan)} ({d.reasons.join(", ")})
             </p>
           ))}
           {highDup && (
             <label className="dup-ack">
               <input type="checkbox" checked={dupAck} onChange={(e) => setDupAck(e.target.checked)} />
-              다른 매물인 것 확인했어요, 그래도 추가
+              다른 매물 확인함 — 그래도 추가
             </label>
           )}
         </div>
@@ -543,16 +600,18 @@ export function FindPanel({ chips, conditions, existing, onAdd }: FindPanelProps
           {errors.map((e) => <li key={e}>{e}</li>)}
         </ul>
       )}
-      <div className="find-links">
-        <button type="button" className="btn" onClick={() => copy("중개사 질문", brokerQuestions(draft.name))}>
+      <div className="chip-row">
+        <button type="button" className="chip-btn"
+          onClick={() => copy("중개사 질문", brokerQuestions(draft.name))}>
           중개사 질문 복사
         </button>
-        <button type="button" className="btn primary" onClick={add}>
-          후보로 추가하고 상세 보기
-        </button>
+        {copiedIn("중개사 질문") && (
+          <span className="section-note" role="status">{copiedIn("중개사 질문")}</span>
+        )}
       </div>
-      {copied && <p className="section-note" role="status">{copied}</p>}
-      <p className="section-note">추가한 후보는 이 기기에 저장돼요. 상세에서 저장·제외·단계·삭제를 할 수 있어요.</p>
+      <button type="button" className="btn primary" style={{ width: "100%" }} onClick={add}>
+        후보 추가
+      </button>
     </div>
   );
 }

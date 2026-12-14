@@ -1,6 +1,10 @@
 // 가이드 카드 — 원본: seoul-home-intel/improvement-log.md (2026-12-14 회전 기록)
 // + 기존 앱 카드 메타(경로×단계 분류). 개인값은 전부 예시값으로 표기한다.
 // 예시 조건: 연소득 6,000만 · 현금 5,000만 · 기존대출 0 · 서울 규제지역 생애최초.
+// 화면 기준(후보 상세 시트와 동일): 닫힌 카드는 제목+핵심숫자만, 결론 1줄과
+// 근거는 열었을 때 한 번만. 벤치마크: 토스 Product Principle "One thing per
+// One page"(https://toss.tech/article/mydoc), 호갱노노식 목록(이름+가격 먼저,
+// 상세는 진입 후). 단계·카드는 한 번에 하나만 열어 목록 벽을 만들지 않는다.
 import { useMemo, useState, type CSSProperties } from "react";
 
 export type GuidePath = "now" | "save" | "jeonse" | "cheongyak";
@@ -376,27 +380,23 @@ const s = {
     border: "1px solid var(--line)", background: "var(--surface-2)",
     color: "var(--ink)", padding: "10px 16px", marginBottom: 14,
   } as CSSProperties,
-  meta: { display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 } as CSSProperties,
-  tag: {
-    fontSize: 12, fontWeight: 700, color: "var(--muted)",
-    background: "var(--surface-2)", borderRadius: 999, padding: "4px 10px",
-  } as CSSProperties,
-  verdict: { margin: "0 0 6px", fontSize: 16, fontWeight: 700, lineHeight: 1.5, wordBreak: "keep-all" } as CSSProperties,
-  key: { margin: 0, fontSize: 15, color: "var(--blue)", fontWeight: 700, wordBreak: "keep-all" } as CSSProperties,
+  verdict: { margin: "12px 0 0", paddingTop: 12, borderTop: "1px solid var(--line)", fontSize: 16, fontWeight: 800, lineHeight: 1.5, wordBreak: "keep-all" } as CSSProperties,
   source: { margin: "12px 0 0", fontSize: 12, color: "var(--faint)", lineHeight: 1.5, wordBreak: "keep-all" } as CSSProperties,
-  detailList: { margin: "14px 0 0", padding: "14px 0 0", borderTop: "1px solid var(--line)", listStyle: "none" } as CSSProperties,
+  detailList: { margin: "12px 0 0", padding: 0, listStyle: "none" } as CSSProperties,
   detailItem: {
     margin: "0 0 10px", fontSize: 15, lineHeight: 1.55, color: "#d7dee8",
     wordBreak: "keep-all", paddingLeft: 14, position: "relative",
   } as CSSProperties,
-  note: { margin: "0 4px 16px", fontSize: 13, color: "var(--muted)", lineHeight: 1.55, wordBreak: "keep-all" } as CSSProperties,
+  // 상세 마지막 "결론:" 줄은 결론 재표기가 아니라 다음 행동이라 강하게만 표시
+  actionItem: { color: "var(--ink)", fontWeight: 700 } as CSSProperties,
 };
 
 export function GuideCards({ initialPath = "all" }: { initialPath?: GuidePath | "all" }) {
   const [path, setPath] = useState<GuidePath | "all">(initialPath);
   const [query, setQuery] = useState("");
-  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
-  const [openStages, setOpenStages] = useState<ReadonlySet<GuideStage>>(new Set());
+  // 한 번에 하나만 연다 — 단계/카드가 쌓여 벽이 되지 않게
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [openStage, setOpenStage] = useState<GuideStage | null>(null);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -408,21 +408,6 @@ export function GuideCards({ initialPath = "all" }: { initialPath?: GuidePath | 
     });
   }, [path, query]);
 
-  const toggle = (id: string) =>
-    setOpen((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  const toggleStage = (stage: GuideStage) =>
-    setOpenStages((prev) => {
-      const next = new Set(prev);
-      if (next.has(stage)) next.delete(stage);
-      else next.add(stage);
-      return next;
-    });
-
   const pathChips: [GuidePath | "all", string][] = [
     ["all", "전체"],
     ["now", PATH_LABEL.now],
@@ -433,29 +418,34 @@ export function GuideCards({ initialPath = "all" }: { initialPath?: GuidePath | 
   const stages: GuideStage[] = ["money", "home", "contract", "living"];
   const searching = query.trim().length > 0;
 
+  // 닫힘: 제목 + 핵심숫자만 (목록 스캔). 열림: 결론 1줄 → 근거 → 출처.
   const renderCard = (c: GuideCard) => {
-    const isOpen = open.has(c.id);
+    const isOpen = openId === c.id;
     return (
       <article key={c.id} className="card guide-card">
         <button
           type="button"
           className="guide-card-head"
           aria-expanded={isOpen}
-          onClick={() => toggle(c.id)}
+          onClick={() => setOpenId(isOpen ? null : c.id)}
         >
-          <span className="guide-card-title">{c.title}</span>
+          <span className="guide-card-title" style={{ flex: 1, minWidth: 0 }}>{c.title}</span>
           <span className="guide-card-key">{c.key}</span>
+          <span className="fold-chevron" aria-hidden="true">{isOpen ? "접기" : "열기"}</span>
         </button>
-        <p className="guide-card-verdict">{c.verdict}</p>
         {isOpen && (
           <>
+            <p style={s.verdict}>{c.verdict}</p>
             <ul style={s.detailList}>
-              {c.detail.map((d, i) => (
-                <li key={i} style={s.detailItem}>
-                  <span style={{ position: "absolute", left: 0, color: "var(--blue)" }}>·</span>
-                  {d}
-                </li>
-              ))}
+              {c.detail.map((d, i) => {
+                const isAction = d.startsWith("결론:");
+                return (
+                  <li key={i} style={{ ...s.detailItem, ...(isAction ? s.actionItem : null) }}>
+                    <span style={{ position: "absolute", left: 0, color: "var(--blue)" }}>·</span>
+                    {isAction ? d.slice("결론:".length).trim() : d}
+                  </li>
+                );
+              })}
             </ul>
             <p style={s.source}>출처: {c.source}</p>
           </>
@@ -471,7 +461,7 @@ export function GuideCards({ initialPath = "all" }: { initialPath?: GuidePath | 
         type="search"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        placeholder={`카드 ${GUIDE_CARDS.length}개 검색 — 예: 방공제`}
+        placeholder="방공제처럼 검색"
         aria-label="가이드 카드 검색"
       />
       <div className="chip-row chip-scroll" role="group" aria-label="경로 필터">
@@ -487,23 +477,23 @@ export function GuideCards({ initialPath = "all" }: { initialPath?: GuidePath | 
           </button>
         ))}
       </div>
-      <p className="section-note">숫자는 예시 조건 기준 · 출처는 카드 안에</p>
+      <p className="section-note">예시 조건 기준</p>
       {filtered.length === 0 ? (
-        <p className="section-note">조건에 맞는 카드가 없어요. 검색어를 줄여보세요.</p>
+        <p className="section-note">없어요. 검색어를 줄여보세요.</p>
       ) : searching ? (
         <div className="card-list">{filtered.map(renderCard)}</div>
       ) : (
         stages.map((stage) => {
           const cards = filtered.filter((c) => c.stage === stage);
           if (cards.length === 0) return null;
-          const isOpen = openStages.has(stage);
+          const isOpen = openStage === stage;
           return (
             <section key={stage} className="fold">
               <button
                 type="button"
                 className="fold-head"
                 aria-expanded={isOpen}
-                onClick={() => toggleStage(stage)}
+                onClick={() => setOpenStage(isOpen ? null : stage)}
               >
                 <span className="fold-title">{STAGE_LABEL[stage]}</span>
                 <span className="fold-summary">{cards.length}개</span>

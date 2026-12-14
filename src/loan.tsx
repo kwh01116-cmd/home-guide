@@ -1,6 +1,9 @@
 // 대출 대시보드 — 원본: seoul-home-loans/dashboard-research.md + dashboard-data.json
 // (기준일 2026-12-13). 개인값 금지: 전부 예시값으로 표기하고, 이 기기에 저장된
 // 내 조건(home-guide:v1)이 있으면 그 값을 병기만 한다.
+// 화면 기준(후보 상세 시트와 동일): 결론 1줄 먼저, 8섹션은 접힘 진입 행
+// (제목+개수/숫자 요약), 안에서는 숫자·칩 먼저 줄글 최소. 벤치마크: 토스
+// Product Principle "One thing per One page"(https://toss.tech/article/mydoc).
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Fold } from "./ui";
 
@@ -130,7 +133,12 @@ const TRAPS = [
 ];
 
 const s = {
-  note: { margin: "0 4px 16px", fontSize: 13, color: "var(--muted)", lineHeight: 1.55, wordBreak: "keep-all" } as CSSProperties,
+  verdict: { margin: "0 4px 16px", fontSize: 17, fontWeight: 800, lineHeight: 1.5, wordBreak: "keep-all" } as CSSProperties,
+  chipWrap: { display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 } as CSSProperties,
+  chip: {
+    fontSize: 13, fontWeight: 600, color: "var(--muted)", background: "var(--surface-2)",
+    borderRadius: 999, padding: "6px 11px", wordBreak: "keep-all",
+  } as CSSProperties,
   source: { margin: "12px 0 0", fontSize: 12, color: "var(--faint)", lineHeight: 1.5, wordBreak: "keep-all" } as CSSProperties,
   row: {
     display: "flex", justifyContent: "space-between", alignItems: "baseline",
@@ -193,9 +201,10 @@ export function LoanDashboard() {
 
   return (
     <section aria-label="대출 대시보드">
-      <p className="section-note">기준일 {AS_OF} · 예시 조건 계산값</p>
+      <p className="section-note">예시값 · {AS_OF}</p>
+      <p style={s.verdict}>주기형이 한도 방어 1위예요</p>
 
-      <Section summary="주기형이 한도 방어 1위"
+      <Section summary={`${RATE_TYPES.length}종`}
         title="금리 유형별 한도"
         source={`스트레스 DSR 가산 공식(금융위 3단계, 수도권·규제지역) · 한도 계산 dashboard-research §3 · ${AS_OF}`}
       >
@@ -214,21 +223,15 @@ export function LoanDashboard() {
           </div>
         ))}
         <p style={{ ...s.rowSub, marginTop: 12 }}>
-          단 주택가격이 커지면 생애최초 LTV 70%와 가격상한이 먼저 묶일 수 있어요. 금리 유형은 전망이
-          아니라 한도+내구성으로 고르고, 한도 방어 순서는 주기 &gt; 혼합 &gt; 변동이에요.
-          조달 가능액 예시: 연소득 6,000만·DSR 40%·30년·금리 4.98%+스트레스 3%p 한도
-          약 2.73억, 기존 대출 없음.
+          집값이 크면 LTV 70%·가격상한이 먼저 묶여요.
         </p>
       </Section>
 
-      <Section summary="최저금리 단순 비교 금지"
+      <Section summary={`${BANKS.length}곳`}
         title="은행 금리표"
         source={`은행 공시 2026-12-11 (토스뱅크 2026-10-27 출시 기준) · 평균금리 한국은행 2026-10 신규취급 · ${AS_OF} 정리`}
       >
-        <p style={s.warn}>
-          공시 조건(금액·만기·등급·우대 반영)이 은행마다 달라 최저금리 단순 비교
-          금지. 거래실적 우대는 매월 재산정돼 유지 못 하면 금리가 올라요.
-        </p>
+        <p style={s.warn}>조건이 달라 최저금리만 비교하면 안 돼요. 우대는 매월 재산정돼요.</p>
         {BANKS.map((b) => (
           <div key={b.name} style={s.row}>
             <div style={s.rowMain}>
@@ -239,12 +242,11 @@ export function LoanDashboard() {
           </div>
         ))}
         <p style={{ ...s.rowSub, marginTop: 12 }}>
-          평균 통계: 한국은행 2026-10 신규취급 주담대 4.98%(고정 5.13%, 변동 4.90%).
-          2026-11-26 기준금리 인상 미반영.
+          평균 4.98% (한국은행 2026-10 신규, 고정 5.13%·변동 4.90%, 기준금리 인상 미반영)
         </p>
       </Section>
 
-      <Section summary="정책대출은 소득 기준부터"
+      <Section summary={`${PRODUCTS.length}종`}
         title="상품 자격"
         source={`dashboard-research §2·§8 · 신생아 특례/청년 주택드림 세부값은 가이드 카드(2026-12-14 확인) · ${AS_OF}`}
       >
@@ -252,46 +254,44 @@ export function LoanDashboard() {
           <div key={p.name} style={s.row}>
             <div style={s.rowMain}>
               <p style={s.rowTitle}>{p.name}</p>
-              <p style={s.rowSub}>
-                금리 {p.rate} · 한도 {p.limit} · 소득 {p.income} · 주택가격 {p.price}
-              </p>
-              <p style={{ ...s.rowSub, color: "var(--warn)", fontWeight: 700 }}>{p.verdict}</p>
+              <span style={s.chipWrap}>
+                <span style={s.chip}>금리 {p.rate}</span>
+                <span style={s.chip}>한도 {p.limit}</span>
+                <span style={s.chip}>소득 {p.income}</span>
+                <span style={s.chip}>집값 {p.price}</span>
+              </span>
+              <p style={{ ...s.rowSub, marginTop: 8, color: p.verdict === "주력" ? "var(--ok)" : "var(--warn)", fontWeight: 700 }}>{p.verdict}</p>
             </div>
           </div>
         ))}
-        <p style={{ ...s.rowSub, marginTop: 12 }}>
-          청년 정책대출은 상품별 소득 기준 확인: 청년 버팀목 전세자금
-          소득 5,000만 이하, 청년미래보금자리론(2027-01 예정) 7,000만 이하·4억 이하
-          비아파트. 주택드림통장은 가입 기준 완화(2026-11-30부터 7,000만)라 소득
-          상승 전 가입이 선택지예요.
-        </p>
+        <div style={s.chipWrap}>
+          <span style={s.chip}>청년 버팀목 소득 5,000만 이하</span>
+          <span style={s.chip}>청년미래보금자리론 2027-01 예정 · 7,000만 이하 · 4억 이하 비아파트</span>
+          <span style={s.chip}>주택드림통장 7,000만 이하 (2026-11-30 완화)</span>
+        </div>
       </Section>
 
-      <Section summary="DSR·LTV 중 작은 쪽"
-        title="한도 결정 요인 체크리스트"
+      <Section summary={`${LIMIT_CHECKLIST.length}개`}
+        title="한도 요인"
         source={`dashboard-research §3 · ${AS_OF}`}
       >
-        {LIMIT_CHECKLIST.map((item) => (
-          <div key={item} style={s.row}>
-            <p style={s.rowTitle}>{item}</p>
-          </div>
-        ))}
+        <div style={{ ...s.chipWrap, marginTop: 0 }}>
+          {LIMIT_CHECKLIST.map((item) => (
+            <span key={item} style={s.chip}>{item}</span>
+          ))}
+        </div>
         <p style={{ ...s.rowSub, marginTop: 12 }}>
-          생애최초 핵심 혜택은 LTV 70%+DTI 60%. 취득세 감면은 12억 이하 최대
-          200만(2028년까지)으로 작고, 우대는 1회 소진 성격이라 작은 집 먼저 사는
-          전략은 주의하세요. 전세가율 참고: 동작 약 47~52%, 관악 약 54~62%(집계법별 범위).
+          생애최초 혜택은 LTV 70%+DTI 60%가 핵심, 취득세 감면은 최대 200만(2028년까지·1회)이에요.
+          전세가율 동작 47~52% · 관악 54~62%.
         </p>
       </Section>
 
       <Section
-        summary={`${checked.size}/${DOCUMENTS.length} 준비됨`}
-        title={`서류 체크리스트 (${checked.size}/${DOCUMENTS.length})`}
+        summary={`${checked.size}/${DOCUMENTS.length}`}
+        title="서류"
         source={`dashboard-research §4 · ${AS_OF}. 체크는 이 기기에만 저장돼요.`}
       >
-        <p style={s.warn}>
-          너무 일찍 떼면 유효기간이 지나 재발급이에요. 신청 직전 일괄 발급이 원칙이고,
-          직업 관련 서류가 주담대 한도를 보장하지는 않아요.
-        </p>
+        <p style={s.warn}>신청 직전 일괄 발급하세요. 일찍 떼면 유효기간이 지나요.</p>
         {DOCUMENTS.map((d) => (
           <label key={d.name} style={s.checkLabel}>
             <input
@@ -310,8 +310,8 @@ export function LoanDashboard() {
         ))}
       </Section>
 
-      <Section summary="정식 신청은 잔금 D-30 전"
-        title="잔금 역산 타임라인"
+      <Section summary="D-30 신청"
+        title="잔금 일정"
         source={`dashboard-research §5 · ${AS_OF}`}
       >
         {TIMELINE.map((t) => (
@@ -324,11 +324,11 @@ export function LoanDashboard() {
           </div>
         ))}
         <p style={{ ...s.rowSub, marginTop: 12 }}>
-          HF 보금자리론: 승인 신청 후 60일, 실행 승인 후 30일, 신청 90일 경과 시 실행 불가.
+          보금자리론: 신청 후 60일·승인 후 30일, 신청 90일 지나면 실행 불가예요.
         </p>
       </Section>
 
-      <Section summary="인지세 절반·채권 할인" title="비용" source={`dashboard-research §6 · ${AS_OF}`}>
+      <Section summary="인지세·채권" title="비용" source={`dashboard-research §6 · ${AS_OF}`}>
         {COSTS.map((c) => (
           <div key={c.item} style={s.row}>
             <div style={s.rowMain}>
@@ -340,17 +340,20 @@ export function LoanDashboard() {
         ))}
       </Section>
 
-      <Section summary="방공제·실행일 금리 주의" title="함정·실패 사례" source={`dashboard-research §7 · ${AS_OF}`}>
+      <Section summary={`${TRAPS.length}개`} title="함정" source={`dashboard-research §7 · ${AS_OF}`}>
         {TRAPS.map((t) => (
           <div key={t} style={s.row}>
             <p style={{ ...s.rowTitle, fontWeight: 600 }}>{t}</p>
           </div>
         ))}
+        <p style={{ ...s.rowSub, marginTop: 12, fontWeight: 700, color: "var(--ink)" }}>상담 질문</p>
+        <div style={s.chipWrap}>
+          {["기존 대출 종류·만기", "급여 구조", "신용점수", "단기 재직 연환산", "MCI 가입 가능 여부", "KB 건당 3억 제한 유지 여부"].map((q) => (
+            <span key={q} style={s.chip}>{q}</span>
+          ))}
+        </div>
         <p style={{ ...s.rowSub, marginTop: 12 }}>
-          상담 전 확인 질문: 기존 대출 종류·만기, 급여 구조(인센티브 비중), 신용점수,
-          단기 재직 소득 연환산 방식, MCI 현재 가입 가능 여부, KB 건당 3억 제한 현재
-          유지 여부. 보금자리론 "신청일·실행일 중 낮은 금리"와 신용대출 "DSR
-          별도 산정" 마케팅 주장은 공식 확인 실패라 반영하지 않았어요.
+          공식 확인 안 된 마케팅 주장(낮은 금리 적용·DSR 별도 산정)은 반영하지 않았어요.
         </p>
       </Section>
     </section>

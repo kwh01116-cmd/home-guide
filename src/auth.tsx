@@ -142,8 +142,8 @@ type ApiResult =
   | { kind: "unavailable"; message: string }
   | { kind: "offline"; message: string };
 
-const UNAVAILABLE_MSG = "서버 동기화를 아직 사용할 수 없어요. 이 기기에만 저장돼요.";
-const OFFLINE_MSG = "연결이 없어요. 이 기기에 저장했고, 연결되면 다시 동기화해요.";
+const UNAVAILABLE_MSG = "서버 동기화를 아직 쓸 수 없어요.";
+const OFFLINE_MSG = "연결이 없어요. 연결되면 다시 동기화해요.";
 
 async function api(
   path: string,
@@ -287,7 +287,7 @@ export function useAuthSync({ buildPayload, applyPayload, watchKey }: HookArgs):
       setAuthStatus("guest");
       setEmail(null);
       setSyncStatus("idle");
-      setNotice("로그인이 만료됐어요. 다시 로그인하면 동기화가 이어져요.");
+      setNotice("로그인이 만료됐어요.");
     } else {
       setSyncStatus("failed");
       setNotice(res.message);
@@ -540,11 +540,11 @@ function syncLine(auth: AuthSync): string {
     case "conflict":
       return "서버 데이터 확인 필요";
     case "failed":
-      return "동기화 실패 · 이 기기에 저장됨";
+      return "동기화 실패 · 저장됨";
     case "unavailable":
-      return "서버 준비 중 · 이 기기에만 저장";
+      return "서버 준비 중";
     default:
-      return "게스트 · 이 기기에만 저장";
+      return "게스트 · 이 기기 저장";
   }
 }
 
@@ -598,10 +598,7 @@ export function AccountCard({ auth }: { auth: AuthSync }) {
           <p className="account-email">{auth.email}</p>
           {auth.syncStatus === "conflict" ? (
             <div className="account-conflict" role="alert">
-              <p>
-                서버에 저장된 데이터가 이 기기와 달라요. 서버 데이터로 바꾸면 이 기기
-                데이터는 덮어써져요.
-              </p>
+              <p>서버 데이터가 이 기기와 달라요. 불러오면 이 기기 데이터는 덮어써져요.</p>
               <div className="account-actions">
                 <button
                   type="button"
@@ -612,7 +609,7 @@ export function AccountCard({ auth }: { auth: AuthSync }) {
                 </button>
                 <button
                   type="button"
-                  className="btn"
+                  className="chip-btn"
                   onClick={() => void auth.resolveConflict(false)}
                 >
                   이 기기 데이터로 덮어쓰기
@@ -620,34 +617,35 @@ export function AccountCard({ auth }: { auth: AuthSync }) {
               </div>
             </div>
           ) : (
-            <div className="account-actions">
-              <button
-                type="button"
-                className="btn"
-                disabled={auth.busy || auth.syncStatus === "syncing"}
-                onClick={() => void auth.syncNow()}
-              >
-                지금 동기화
-              </button>
-              <button
-                type="button"
-                className="btn"
-                disabled={auth.busy}
-                onClick={() => void auth.logout()}
-              >
-                로그아웃
-              </button>
-            </div>
+            <>
+              <div className="chip-row" style={{ marginTop: 14 }}>
+                <button
+                  type="button"
+                  className="chip-btn"
+                  disabled={auth.busy || auth.syncStatus === "syncing"}
+                  onClick={() => void auth.syncNow()}
+                >
+                  지금 동기화
+                </button>
+                <button
+                  type="button"
+                  className="chip-btn"
+                  disabled={auth.busy}
+                  onClick={() => void auth.logout()}
+                >
+                  로그아웃
+                </button>
+              </div>
+              <p className="account-note">로그아웃해도 데이터는 남아요.</p>
+            </>
           )}
-          <p className="account-note">로그아웃해도 이 기기 데이터는 남아요.</p>
         </>
       )}
 
       {auth.authStatus !== "authed" && (
         <>
           <p className="account-note">
-            로그인하면 조건·후보가 서버에 저장돼 다른 기기에서도 이어져요. 안 해도 이
-            기기에서 그대로 쓸 수 있어요.
+            안 해도 이 기기에서 쓸 수 있어요. 로그인하면 다른 기기에서도 이어져요.
           </p>
           <div className="mode-row" role="group" aria-label="로그인 또는 가입">
             <button
@@ -677,7 +675,6 @@ export function AccountCard({ auth }: { auth: AuthSync }) {
                   inputMode="email"
                   value={emailInput}
                   onChange={(e) => setEmailInput(e.target.value)}
-                  placeholder="you@example.com"
                 />
               </span>
             </label>
@@ -693,7 +690,7 @@ export function AccountCard({ auth }: { auth: AuthSync }) {
               </span>
             </label>
             <button type="submit" className="btn primary account-submit" disabled={auth.busy}>
-              {auth.busy ? "처리 중…" : mode === "login" ? "로그인" : "가입하고 동기화 시작"}
+              {auth.busy ? "처리 중…" : mode === "login" ? "로그인" : "가입"}
             </button>
           </form>
         </>

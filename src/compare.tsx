@@ -2,8 +2,9 @@
 // 금액은 예시 프로필 기준이며 개인 재무값이 아니다. 판단 리포트에도
 // 개인 정보를 넣지 않는다.
 
-import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import type { Candidate } from "./data";
+import { Fold } from "./ui";
 import {
   DEFAULT_CONDITIONS,
   evaluateCandidate,
@@ -61,15 +62,6 @@ interface Row {
   bestId?: string;
 }
 
-const GROUP_LABEL_STYLE: CSSProperties = {
-  fontSize: 12,
-  fontWeight: 800,
-  color: "var(--blue)",
-  letterSpacing: "0.04em",
-  padding: "16px 12px 8px 0",
-  borderBottom: "1px solid var(--line)",
-};
-
 const FIRST_COL: CSSProperties = {
   position: "sticky",
   left: 0,
@@ -111,169 +103,156 @@ export function CompareTable({ candidates, conditions }: CompareTableProps) {
   }
   const evOf = (c: Candidate) => evaluateCandidate(c.priceMan, cond);
   const minBy = (fn: (c: Candidate) => number) =>
-    candidates.reduce((a, b) => (fn(b) < fn(a) ? b : a)).id;
+    candidates.reduce((a, b) => (fn(b) < fn(a) ? b : a));
   const minByKnown = (fn: (c: Candidate) => number, known: (c: Candidate) => boolean) => {
     const list = candidates.filter(known);
-    return list.length ? list.reduce((a, b) => (fn(b) < fn(a) ? b : a)).id : undefined;
+    return list.length ? list.reduce((a, b) => (fn(b) < fn(a) ? b : a)) : undefined;
   };
 
-  const groups: { name: string; rows: Row[] }[] = [
+  // 결론 1줄: 숫자 반복 없이 행별 최선 후보만 지목한다.
+  const bestGap = minByKnown((c) => c.gapPct, (c) => c.lastTradeMan > 0);
+  const bestShortfall = minBy((c) => evOf(c).shortfallMan);
+  const conclusion =
+    bestGap && bestGap.id === bestShortfall.id
+      ? `괴리·부족 모두 최소: ${bestGap.name}`
+      : [bestGap && `괴리 최소 ${bestGap.name}`, `부족 최소 ${bestShortfall.name}`]
+          .filter(Boolean)
+          .join(" · ");
+
+  // 보이는 표는 숫자 5행만. 줄글·메타는 접힘 안으로 (상세 시트와 같은 위계).
+  const coreRows: Row[] = [
     {
-      name: "돈",
-      rows: [
-        {
-          label: "호가",
-          bestId: minBy((c) => c.priceMan),
-          cell: (c) => <strong style={{ fontSize: 17 }}>{formatMan(c.priceMan)}</strong>,
-        },
-        {
-          label: "실거래 괴리",
-          bestId: minByKnown((c) => c.gapPct, (c) => c.lastTradeMan > 0),
-          cell: (c) => (
-            <>
-              <span style={{ color: "var(--red)", fontWeight: 700 }}>{c.lastTradeMan > 0 ? `${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "미입력"}</span>
-              {c.gapNote && (
-                <span style={{ display: "block", fontSize: 12, color: "var(--muted)" }}>
-                  {c.gapNote}
-                </span>
-              )}
-            </>
-          ),
-        },
-        {
-          label: "최근 실거래",
-          cell: (c) => (
-            <>
-              {c.lastTradeMan > 0 ? formatMan(c.lastTradeMan) : "미입력"}
-              <span style={{ display: "block", fontSize: 12, color: "var(--muted)" }}>
-                {c.lastTradeDate}
-              </span>
-            </>
-          ),
-        },
-        {
-          label: "필요현금",
-          bestId: minBy((c) => evOf(c).requiredCashMan),
-          cell: (c) => formatMan(evOf(c).requiredCashMan),
-        },
-        {
-          label: "부족액",
-          bestId: minBy((c) => evOf(c).shortfallMan),
-          cell: (c) => (
-            <span style={{ color: "var(--warn)", fontWeight: 700 }}>
-              {formatMan(evOf(c).shortfallMan)}
-            </span>
-          ),
-        },
-        { label: "대출", cell: (c) => formatMan(evOf(c).loanMan) },
-      ],
+      label: "호가",
+      bestId: minBy((c) => c.priceMan).id,
+      cell: (c) => <strong style={{ fontSize: 17 }}>{formatMan(c.priceMan)}</strong>,
     },
     {
-      name: "집",
-      rows: [
-        { label: "전용면적", cell: (c) => (c.areaSqm > 0 ? `${c.areaSqm}㎡${c.rooms ? ` · 방${c.rooms}` : ""}` : "미입력") },
-        {
-          label: "역 도보",
-          bestId: minByKnown((c) => c.stationWalkMin, (c) => c.stationWalkMin > 0),
-          cell: (c) => (c.stationWalkMin > 0 ? `${c.stationName ? `${c.stationName} ` : ""}${c.stationWalkMin}분` : "미입력"),
-        },
-        { label: "층 · 향", cell: (c) => `${c.floor} · ${c.orientation}` },
-        {
-          label: "준공 · 세대",
-          cell: (c) => (c.builtYear > 0 ? `${c.builtYear}년${c.households ? ` · ${c.households}세대` : ""}` : "미입력"),
-        },
-        { label: "강점", cell: (c) => c.strength },
-        { label: "약점", cell: (c) => c.weakness },
-      ],
+      label: "실거래 괴리",
+      bestId: bestGap?.id,
+      cell: (c) => (
+        <>
+          <span style={{ color: "var(--red)", fontWeight: 700 }}>{c.lastTradeMan > 0 ? `${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "미입력"}</span>
+          {c.gapNote && (
+            <span style={{ display: "block", fontSize: 12, color: "var(--muted)" }}>
+              {c.gapNote}
+            </span>
+          )}
+        </>
+      ),
     },
     {
-      name: "계약",
-      rows: [
-        { label: "주소", cell: (c) => c.address },
-        { label: "결론", cell: (c) => c.detail.verdict },
-        { label: "리스크", cell: (c) => c.detail.risk },
-        { label: "다음 행동", cell: (c) => c.detail.nextAction },
-        {
-          label: "출처",
-          cell: (c) => (
-            <span style={{ color: "var(--muted)", fontSize: 13 }}>
-              {c.source} {c.sourceId}
-              {c.coordApprox ? " · 좌표 근사" : ""}
-            </span>
-          ),
-        },
-      ],
+      label: "필요현금",
+      bestId: minBy((c) => evOf(c).requiredCashMan).id,
+      cell: (c) => formatMan(evOf(c).requiredCashMan),
+    },
+    {
+      label: "부족액",
+      bestId: bestShortfall.id,
+      cell: (c) => (
+        <span style={{ color: "var(--warn)", fontWeight: 700 }}>
+          {formatMan(evOf(c).shortfallMan)}
+        </span>
+      ),
+    },
+    {
+      label: "역 도보",
+      bestId: minByKnown((c) => c.stationWalkMin, (c) => c.stationWalkMin > 0)?.id,
+      cell: (c) => (c.stationWalkMin > 0 ? `${c.stationName ? `${c.stationName} ` : ""}${c.stationWalkMin}분` : "미입력"),
     },
   ];
 
-  return (
-    <section aria-label="후보 비교표">
-      <div
-        style={{
-          background: "var(--surface)",
-          border: "1px solid var(--line)",
-          borderRadius: "var(--radius)",
-          padding: "4px 0 8px 16px",
-          overflowX: "auto",
-        }}
-      >
-        <table style={{ borderCollapse: "collapse" }}>
-          <thead>
-            <tr>
-              <th style={{ ...FIRST_COL, fontSize: 12 }}>후보 {candidates.length}곳</th>
+  const detailRows: Row[] = [
+    {
+      label: "최근 실거래",
+      cell: (c) => (
+        <>
+          {c.lastTradeMan > 0 ? formatMan(c.lastTradeMan) : "미입력"}
+          <span style={{ display: "block", fontSize: 12, color: "var(--muted)" }}>
+            {c.lastTradeDate}
+          </span>
+        </>
+      ),
+    },
+    { label: "대출", cell: (c) => formatMan(evOf(c).loanMan) },
+    { label: "전용면적", cell: (c) => (c.areaSqm > 0 ? `${c.areaSqm}㎡${c.rooms ? ` · 방${c.rooms}` : ""}` : "미입력") },
+    { label: "층 · 향", cell: (c) => `${c.floor} · ${c.orientation}` },
+    {
+      label: "준공 · 세대",
+      cell: (c) => (c.builtYear > 0 ? `${c.builtYear}년${c.households ? ` · ${c.households}세대` : ""}` : "미입력"),
+    },
+    { label: "강점", cell: (c) => c.strength },
+    { label: "약점", cell: (c) => c.weakness },
+    { label: "결론", cell: (c) => c.detail.verdict },
+    { label: "리스크", cell: (c) => c.detail.risk },
+    { label: "다음 행동", cell: (c) => c.detail.nextAction },
+    { label: "주소", cell: (c) => c.address },
+    {
+      label: "출처",
+      cell: (c) => (
+        <span style={{ color: "var(--muted)", fontSize: 13 }}>
+          {c.source} {c.sourceId}
+          {c.coordApprox ? " · 좌표 근사" : ""}
+        </span>
+      ),
+    },
+  ];
+
+  const renderTable = (rows: Row[], headLabel: string) => (
+    <div
+      style={{
+        background: "var(--surface)",
+        border: "1px solid var(--line)",
+        borderRadius: "var(--radius)",
+        padding: "4px 0 8px 16px",
+        overflowX: "auto",
+      }}
+    >
+      <table style={{ borderCollapse: "collapse" }}>
+        <thead>
+          <tr>
+            <th style={{ ...FIRST_COL, fontSize: 12 }}>{headLabel}</th>
+            {candidates.map((c) => (
+              <th
+                key={c.id}
+                style={{ ...CELL, fontSize: 15, fontWeight: 800, letterSpacing: "-0.01em" }}
+              >
+                {c.name}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.label}>
+              <th style={FIRST_COL}>{row.label}</th>
               {candidates.map((c) => (
-                <th
+                <td
                   key={c.id}
-                  style={{
-                    ...CELL,
-                    fontSize: 15,
-                    fontWeight: 800,
-                    letterSpacing: "-0.01em",
-                  }}
+                  style={row.bestId === c.id ? { ...CELL, background: "var(--ok-soft)" } : CELL}
                 >
-                  {c.name}
-                </th>
+                  {row.cell(c)}
+                </td>
               ))}
             </tr>
-          </thead>
-          <tbody>
-            {groups.map((g) => (
-              <Fragment key={g.name}>
-                <tr>
-                  <th style={{ ...FIRST_COL, ...GROUP_LABEL_STYLE }}>{g.name}</th>
-                  {candidates.map((c) => (
-                    <td key={c.id} style={{ ...CELL, ...GROUP_LABEL_STYLE }} />
-                  ))}
-                </tr>
-                {g.rows.map((row) => (
-                  <tr key={`${g.name}-${row.label}`}>
-                    <th style={FIRST_COL}>{row.label}</th>
-                    {candidates.map((c) => (
-                      <td
-                        key={c.id}
-                        style={
-                          row.bestId === c.id
-                            ? { ...CELL, background: "var(--ok-soft)" }
-                            : CELL
-                        }
-                      >
-                        {row.cell(c)}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </Fragment>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <p className="section-note" style={{ marginTop: 10 }}>
-        초록 칸은 그 행에서 가장 나은 후보. 필요현금·부족액·대출은{" "}
-        {isExample
-          ? `예시 프로필 기준 (현금 ${formatMan(cond.cashMan)} · 소득 ${formatMan(cond.incomeMan)} 예시값, LTV 70%·DSR 상한, 세금·수수료 제외)`
-          : "내 조건 입력값 기준 (LTV 70%·DSR 상한, 세금·수수료 제외)"}
-        . 실거래 확인일 2026-12-13~14.
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+
+  return (
+    <section aria-label="후보 비교표">
+      <p className="conclusion" style={{ margin: "0 4px 12px" }}>
+        {conclusion}
       </p>
+      {renderTable(coreRows, `후보 ${candidates.length}곳`)}
+      <p className="section-note" style={{ margin: "10px 4px 12px" }}>
+        초록 = 행별 최선 · {isExample ? "예시 프로필" : "내 조건"} 기준 LTV 70%·DSR
+        상한, 세금·수수료 제외 · 실거래 2026-12-13~14 확인
+      </p>
+      <Fold title="집·계약 상세" summary="면적·강점·리스크·출처">
+        {renderTable(detailRows, "상세")}
+      </Fold>
     </section>
   );
 }
@@ -292,11 +271,11 @@ export function loadMarks(): Record<string, CandidateMark> {
 export interface SaveExcludeButtonsProps {
   candidateId: string;
   onChange?: (mark: CandidateMark) => void;
-  /** 카드·상세 헤더용 작은 칩 버튼 */
+  /** 호환용 — 버튼은 항상 작은 칩 크기다. */
   compact?: boolean;
 }
 
-export function SaveExcludeButtons({ candidateId, onChange, compact }: SaveExcludeButtonsProps) {
+export function SaveExcludeButtons({ candidateId, onChange }: SaveExcludeButtonsProps) {
   const [mark, setMark] = useState<CandidateMark>(null);
 
   useEffect(() => {
@@ -314,20 +293,20 @@ export function SaveExcludeButtons({ candidateId, onChange, compact }: SaveExclu
   };
 
   const btn = (active: boolean, danger = false): CSSProperties => ({
-    flex: compact ? "none" : 1,
+    flex: "none",
     minHeight: 44,
-    padding: compact ? "0 14px" : undefined,
+    padding: "0 14px",
     borderRadius: 999,
     border: `1px solid ${active ? (danger ? "var(--red)" : "var(--blue)") : "var(--line)"}`,
     background: active ? (danger ? "rgb(255 122 107 / 0.14)" : "var(--blue-soft)") : "var(--surface-2)",
     color: active ? (danger ? "var(--red)" : "var(--blue)") : "var(--ink)",
-    fontSize: compact ? 13 : 15,
+    fontSize: 13,
     fontWeight: 700,
     whiteSpace: "nowrap",
   });
 
   return (
-    <div style={{ display: "flex", gap: compact ? 6 : 10 }} role="group" aria-label="저장 또는 제외">
+    <div style={{ display: "flex", gap: 6 }} role="group" aria-label="저장 또는 제외">
       <button type="button" style={btn(mark === "saved")} onClick={() => toggle("saved")}>
         {mark === "saved" ? "저장됨" : "저장"}
       </button>
@@ -469,7 +448,7 @@ export function JourneyChecklist({ candidateId, candidateName, onChange }: Journ
       </div>
 
       <p className="stat-label" style={{ marginBottom: 10 }}>
-        {current.label} 체크리스트 · {doneCount}/{current.items.length} 완료 (이 기기에 저장됨)
+        {doneCount}/{current.items.length} 완료 · 이 기기에 저장
       </p>
       <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
         {current.items.map((item) => {
@@ -517,10 +496,10 @@ export function JourneyChecklist({ candidateId, candidateName, onChange }: Journ
         <button
           type="button"
           className="btn primary"
-          style={{ width: "100%", marginTop: 14 }}
+          style={{ flex: "none", minHeight: 44, padding: "0 18px", marginTop: 14, fontSize: 14 }}
           onClick={() => update({ ...state, stage: JOURNEY_STAGES[stageIndex + 1].id })}
         >
-          다음 단계로: {JOURNEY_STAGES[stageIndex + 1].label}
+          다음: {JOURNEY_STAGES[stageIndex + 1].label}
         </button>
       )}
     </section>
@@ -535,30 +514,28 @@ export function buildJudgmentReport(
 ): string {
   const isExample = conditions === DEFAULT_CONDITIONS;
   const sorted = [...candidates].sort((a, b) => (a.lastTradeMan > 0 ? a.gapPct : 999) - (b.lastTradeMan > 0 ? b.gapPct : 999));
+  // 헤더 2줄: 출처·순서 / 금액 기준. 숫자는 후보마다 한 번씩만.
   const lines: string[] = [
-    "[후보 판단 리포트]",
-    "실거래 확인일 2026-12-13~14 · 국토교통부 신고자료 재게시 페이지 교차 확인",
+    "[후보 판단 리포트] 실거래 2026-12-13~14 확인(국토교통부 신고자료 재게시 교차) · 괴리 작은 순",
     isExample
-      ? `금액은 예시 프로필 기준 (현금 ${formatMan(conditions.cashMan)} · 소득 ${formatMan(conditions.incomeMan)} 예시값, LTV 70%·DSR 상한, 세금·수수료 제외)`
-      : "금액은 입력한 조건 기준 (LTV 70%·DSR 상한, 세금·수수료 제외)",
-    "순서는 실거래 괴리가 작은 순",
+      ? `예시 프로필(현금 ${formatMan(conditions.cashMan)}·소득 ${formatMan(conditions.incomeMan)}) · LTV 70%·DSR 상한 · 세금·수수료 제외`
+      : "입력 조건 기준 · LTV 70%·DSR 상한 · 세금·수수료 제외",
     "",
   ];
   sorted.forEach((c, i) => {
     const ev = evaluateCandidate(c.priceMan, conditions);
     lines.push(
-      `${i + 1}. ${c.name} — 호가 ${formatMan(c.priceMan)}${c.areaSqm > 0 ? ` · 전용 ${c.areaSqm}㎡` : ""}${c.floor ? ` · ${c.floor}` : ""}${c.orientation ? ` · ${c.orientation}` : ""}`,
+      `${i + 1}. ${c.name} — ${formatMan(c.priceMan)}${c.areaSqm > 0 ? ` · 전용 ${c.areaSqm}㎡` : ""}${c.floor ? ` · ${c.floor}` : ""}${c.orientation ? ` · ${c.orientation}` : ""}`,
       `   결론: ${c.detail.verdict}`,
-      `   가격: ${c.lastTradeMan > 0 ? `최근 실거래 ${formatMan(c.lastTradeMan)} (${c.lastTradeDate}) 대비 괴리 ${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "실거래 미입력"}${c.gapNote ? ` (${c.gapNote})` : ""}`,
-      `   돈: 필요현금 ${formatMan(ev.requiredCashMan)} · 부족액 ${formatMan(ev.shortfallMan)} · 대출 ${formatMan(ev.loanMan)}`,
+      `   가격: ${c.lastTradeMan > 0 ? `실거래 ${formatMan(c.lastTradeMan)}(${c.lastTradeDate}) 대비 ${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "실거래 미입력"}${c.gapNote ? ` (${c.gapNote})` : ""} · 필요현금 ${formatMan(ev.requiredCashMan)} · 부족 ${formatMan(ev.shortfallMan)} · 대출 ${formatMan(ev.loanMan)}`,
       `   집: ${c.stationWalkMin > 0 ? `${c.stationName ?? "역"} 도보 ${c.stationWalkMin}분` : "역 도보 미입력"}${c.builtYear > 0 ? ` · ${c.builtYear}년` : ""}${c.households ? ` · ${c.households}세대` : ""} · 강점 ${c.strength} / 약점 ${c.weakness}`,
       `   리스크: ${c.detail.risk}`,
-      `   다음 행동: ${c.detail.nextAction}`,
+      `   다음: ${c.detail.nextAction}`,
       `   출처: ${c.source} ${c.sourceId}`,
       "",
     );
   });
-  lines.push("현장 확인 전 판단임. 층간소음·수압·결로·주차 실태는 임장에서 확인 필요.");
+  lines.push("현장 확인 전 판단 — 층간소음·수압·결로·주차는 임장에서 확인.");
   return lines.join("\n");
 }
 
@@ -573,7 +550,7 @@ export function JudgmentReport({ candidates, conditions }: JudgmentReportProps) 
     <button
       type="button"
       className="btn primary"
-      style={{ width: "100%" }}
+      style={{ flex: "none", minHeight: 44, padding: "0 18px", fontSize: 14 }}
       disabled={candidates.length === 0}
       onClick={async () => {
         const text = buildJudgmentReport(candidates, conditions ?? DEFAULT_CONDITIONS);
@@ -581,10 +558,10 @@ export function JudgmentReport({ candidates, conditions }: JudgmentReportProps) 
       }}
     >
       {copied === "done"
-        ? "판단 리포트 복사됨"
+        ? "복사됨"
         : copied === "fail"
           ? "복사 실패 — 다시 시도"
-          : `판단 리포트 복사 (후보 ${candidates.length}곳)`}
+          : `리포트 복사 (${candidates.length}곳)`}
     </button>
   );
 }
