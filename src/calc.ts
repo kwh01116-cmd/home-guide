@@ -1136,7 +1136,7 @@ export function evaluatePaths(
   const anyEligible = jeonseRows.some((r) => r.status === "eligible");
   const jeonse: PathVerdict = {
     id: "jeonse",
-    name: "전세 먼저",
+    name: "전세·월세",
     verdict:
       c.cashMan <= 0 ? "현금 없음" : anyEligible ? "가능권 있음" : "자격 확인 필요",
     ok: c.cashMan > 0 && anyEligible,
@@ -1150,7 +1150,8 @@ export function evaluatePaths(
       (c.region === "seoul"
         ? `서울시 이자지원(서울 전용) ${seoul.statusLabel}: 현금 ${formatMan(seoul.requiredCashMan ?? 0)}·월 약 ${seoul.monthlyInterestExampleMan}만. `
         : "서울시 이자지원은 서울 전용이라 이 지역에는 적용하지 않아요. ") +
-      "내 조건 탭 전세대출 섹션에서 혼인기간·합산 소득·순자산·주택 수를 넣으면 개인별 판정이 돼요.",
+      "내 조건 탭 전세대출 섹션에서 혼인기간·합산 소득·순자산·주택 수를 넣으면 개인별 판정이 돼요. " +
+      "월세 총비용·전세 비교와 청년 월세 지원 간이 판정은 이 경로를 열면 보여요(2026년 신청은 마감, 다음 공고 미확정).",
   };
 
   const cheongyak: PathVerdict = cheongyakPath(c);

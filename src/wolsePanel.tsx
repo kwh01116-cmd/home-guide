@@ -1,0 +1,361 @@
+// 월세 화면 — 월 총비용·전세 비교·청년 월세 지원 간이 판정.
+// 판정·숫자는 src/wolseCalc.ts 순수 함수가 단일 원천이다.
+// 구별 월세 통계는 백엔드 집계 API(POST /api/wolse, src/wolse.ts)가
+// 응답할 때만 덧붙이고, 없거나 실패해도 입력 기반 계산으로 완결된다.
+import { useState, type CSSProperties } from "react";
+import { formatMan, resolveConditions, type Conditions } from "./calc";
+import {
+  compareWolseJeonse,
+  evaluateWolseSupport,
+  LEGAL_CONVERSION_CAP_PCT,
+  LEGAL_CONVERSION_NOTE,
+  WOLSE_AS_OF,
+  WOLSE_SOURCE,
+} from "./wolseCalc";
+import {
+  fetchWolseStats,
+  WolseError,
+  type WolseStatsResult,
+} from "./wolse";
+
+const th: CSSProperties = {
+  textAlign: "left",
+  fontSize: 12,
+  color: "var(--muted)",
+  fontWeight: 700,
+  padding: "8px 8px 8px 0",
+  borderBottom: "1px solid var(--line)",
+  whiteSpace: "nowrap",
+};
+const td: CSSProperties = {
+  fontSize: 14,
+  padding: "10px 8px 10px 0",
+  borderBottom: "1px solid var(--line)",
+  verticalAlign: "top",
+  whiteSpace: "nowrap",
+  fontVariantNumeric: "tabular-nums",
+};
+const small: CSSProperties = {
+  fontSize: 12,
+  color: "var(--muted)",
+  lineHeight: 1.5,
+  wordBreak: "keep-all",
+};
+
+function statusClass(status: string): string {
+  return status === "eligible"
+    ? "verdict ok"
+    : status === "ineligible"
+      ? "verdict danger"
+      : "verdict";
+}
+
+type StatsState =
+  | { kind: "idle" }
+  | { kind: "loading" }
+  | { kind: "done"; result: WolseStatsResult }
+  | { kind: "error"; message: string };
+
+export function WolsePanel({ conditions }: { conditions: Conditions }) {
+  const c = resolveConditions(conditions);
+  // 입력 기본값은 예시값이다. 전세 보증금만 내 조건 입력이 있으면 재사용한다.
+  const [depositMan, setDepositMan] = useState(5_000);
+  const [rentMan, setRentMan] = useState(60);
+  const [jeonseDepositMan, setJeonseDepositMan] = useState(
+    c.jeonseDepositMan !== undefined && c.jeonseDepositMan > 0
+      ? c.jeonseDepositMan
+      : 20_000,
+  );
+  const [fundingRatePct, setFundingRatePct] = useState(4.6);
+  const [stats, setStats] = useState<StatsState>({ kind: "idle" });
+
+  const cmp = compareWolseJeonse({
+    wolseDepositMan: depositMan,
+    monthlyRentMan: rentMan,
+    jeonseDepositMan,
+    fundingRatePct,
+  });
+  const support = evaluateWolseSupport({
+    region: c.region,
+    ageYears: c.ageYears,
+    incomeMan: c.incomeMan > 0 ? c.incomeMan : undefined,
+    combinedIncomeMan: c.combinedIncomeMan,
+    marriageStatus: c.marriageStatus,
+    netAssetsMan: c.netAssetsMan,
+    homeCount: c.homeCount,
+    depositMan,
+    monthlyRentMan: rentMan,
+  });
+  const anySupportPossible = support.some((r) => r.status !== "ineligible");
+  const supportMonthly = Math.min(20, rentMan);
+
+  const numField = (
+    label: string,
+    hint: string,
+    value: number,
+    set: (v: number) => void,
+    unit: string,
+    money = false,
+  ) => (
+    <label className="field">
+      <span className="field-label">
+        {label}
+        <span className="field-hint">{hint}</span>
+      </span>
+      <span className="field-input">
+        <input
+          type="number"
+          inputMode="decimal"
+          min={0}
+          value={Number.isFinite(value) ? value : ""}
+          onChange={(e) => {
+            const raw = e.target.value.replace(/[^0-9.]/g, "");
+            set(raw === "" ? 0 : Number(raw));
+          }}
+          aria-label={`${label} (${unit})`}
+        />
+        <span className="field-unit">{unit}</span>
+        {money && <span className="field-eok">{formatMan(value)}</span>}
+      </span>
+    </label>
+  );
+
+  const district =
+    c.districtName && c.districtName.endsWith("구") ? c.districtName : undefined;
+  const loadStats = async () => {
+    setStats({ kind: "loading" });
+    try {
+      const result = await fetchWolseStats({
+        districts: district ? [district] : undefined,
+        months: district ? 6 : 2,
+      });
+      setStats({ kind: "done", result });
+    } catch (err) {
+      setStats({
+        kind: "error",
+        message:
+          err instanceof WolseError
+            ? err.message
+            : "월세 실거래 집계를 조회하지 못했어요. 위 입력 기반 계산은 그대로 쓸 수 있어요.",
+      });
+    }
+  };
+
+  return (
+    <section aria-label="월세 계산·청년 월세 지원 판정" className="card" style={{ marginBottom: 12 }}>
+      <p className="field-label" style={{ marginTop: 0 }}>
+        월세 vs 전세 — 월 총비용
+        <span className="field-hint">
+          보증금·월세는 예시값이에요. 나이·소득·순자산·주택 수는 내 조건 입력을 재사용해요
+        </span>
+      </p>
+
+      {numField("월세 보증금", "보증부월세 보증금", depositMan, setDepositMan, "만원", true)}
+      {numField("월세", "관리비 제외", rentMan, setRentMan, "만원/월")}
+      {numField(
+        "같은 집 전세 보증금",
+        c.jeonseDepositMan ? "내 조건 전세 보증금 재사용" : "예시 2억 — 같은 집 전세라면 얼마인지",
+        jeonseDepositMan,
+        setJeonseDepositMan,
+        "만원",
+        true,
+      )}
+      {numField(
+        "자금비용률",
+        "현금이면 기회비용, 대출이면 이자. 기본값은 은행 전세대출 예시 금리 4.6%",
+        fundingRatePct,
+        setFundingRatePct,
+        "%/년",
+      )}
+
+      <p style={{ fontSize: 17, fontWeight: 800, lineHeight: 1.5, margin: "14px 0 0", wordBreak: "keep-all" }}>
+        {cmp.verdictLabel}
+      </p>
+      <div className="stat-3col">
+        <div>
+          <p className="stat-label">월세 월 총비용</p>
+          <p className="stat-num nowrap">{cmp.wolseMonthlyTotalMan}만원</p>
+          <p className="stat-note">
+            월세 {rentMan}만 + 보증금 자금비용 {cmp.wolseDepositCostMan}만
+          </p>
+        </div>
+        <div>
+          <p className="stat-label">전세 월 총비용</p>
+          <p className="stat-num nowrap">{cmp.jeonseMonthlyTotalMan}만원</p>
+          <p className="stat-note">
+            대출 {formatMan(cmp.jeonseLoanMan)} 월이자 {cmp.jeonseLoanInterestMan}만 + 현금{" "}
+            {formatMan(cmp.jeonseCashMan)} 기회비용 {cmp.jeonseCashCostMan}만
+          </p>
+        </div>
+        <div>
+          <p className="stat-label">전월세전환율</p>
+          <p className="stat-num nowrap">
+            {cmp.conversionRatePct !== null ? `${cmp.conversionRatePct}%` : "계산 불가"}
+          </p>
+          <p className="stat-note">
+            {cmp.breakevenRentMan !== null
+              ? `손익분기 월세 ${cmp.breakevenRentMan}만원 · 자금비용률 ${fundingRatePct}%보다 전환율이 낮으면 월세가 싸요`
+              : "전세 보증금이 월세 보증금보다 커야 계산돼요"}
+          </p>
+        </div>
+      </div>
+      <p className="section-note" style={{ marginTop: 0 }}>
+        2년 차이 {cmp.diff24Man > 0 ? `월세가 ${cmp.diff24Man}만원 절약` : cmp.diff24Man < 0 ? `전세가 ${Math.abs(cmp.diff24Man)}만원 절약` : "없음"}.
+        전세 대출은 은행 예시(보증금 80%·최대 4억) 기준이에요. 버팀목·서울시 이자지원이 되면
+        자금비용률을 그 금리(예: 신혼 버팀목 예시 2.9%)로 낮춰 다시 보세요. {LEGAL_CONVERSION_NOTE}{" "}
+        (법정 상한 {LEGAL_CONVERSION_CAP_PCT}%)
+      </p>
+
+      <p className="field-label" style={{ marginTop: 18 }}>
+        청년 월세 지원 간이 판정
+        <span className="field-hint">
+          둘 다 2026년 신청 마감 · 2027년 공고 미확정 — 지금 신청할 수 있는 회차는 없어요
+        </span>
+      </p>
+      <div style={{ overflowX: "auto" }}>
+        <table
+          style={{ borderCollapse: "collapse", width: "100%", minWidth: 520 }}
+          aria-label="청년 월세 지원 판정"
+        >
+          <thead>
+            <tr>
+              <th style={th}>제도</th>
+              <th style={th}>판정</th>
+              <th style={th}>지원액</th>
+              <th style={th}>신청 시기</th>
+            </tr>
+          </thead>
+          <tbody>
+            {support.map((r) => (
+              <tr key={r.id}>
+                <td style={{ ...td, whiteSpace: "normal", minWidth: 150 }}>
+                  <strong>{r.name}</strong>
+                  <div style={small}>{r.scopeLabel}</div>
+                </td>
+                <td style={td}>
+                  <span className={statusClass(r.status)}>{r.statusLabel}</span>
+                </td>
+                <td style={td}>
+                  월 {r.supportMonthlyMan}만 × {r.supportMonths}개월
+                  <div style={small}>총 {formatMan(r.supportTotalMan)} · 생애 1회</div>
+                </td>
+                <td style={{ ...td, whiteSpace: "normal" }}>{r.windowLabel}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <ul style={{ margin: "12px 0 0", paddingLeft: 18, lineHeight: 1.65, fontSize: 14 }}>
+        {support.map((r) => (
+          <li key={r.id}>
+            <strong>
+              {r.name} {r.statusLabel}
+            </strong>{" "}
+            — {r.reasons.join(" · ")}
+          </li>
+        ))}
+      </ul>
+      {anySupportPossible && rentMan > 0 && (
+        <p className="section-note">
+          참고: 지원을 받으면 월 총비용은 {cmp.wolseMonthlyTotalMan}만원 → 약{" "}
+          {Math.round((cmp.wolseMonthlyTotalMan - supportMonthly) * 10) / 10}만원(월{" "}
+          {supportMonthly}만원 차감). 다음 공고·선정이 전제인 참고값이에요. 주거급여(중위 48%
+          이하, 서울 1인 상한 월 36.9만원)와 월세 세액공제(총급여 8,000만원 이하, 연 월세
+          1,000만원 한도 15~17%)는 별도 제도라 위 판정에 넣지 않았어요.
+        </p>
+      )}
+
+      <p className="field-label" style={{ marginTop: 18 }}>
+        구별 월세 실거래 통계
+        <span className="field-hint">
+          {district ? `${district} 최근 6개월` : "서울 전역 최근 2개월"} · 국토교통부 전월세 신고자료 집계
+        </span>
+      </p>
+      <div className="find-links">
+        <button
+          type="button"
+          className="btn"
+          disabled={stats.kind === "loading"}
+          onClick={loadStats}
+        >
+          {stats.kind === "loading" ? "조회 중…" : "구별 월세 통계 조회"}
+        </button>
+        <span className="section-note" role="status">
+          조회가 안 돼도 위 계산은 그대로 쓸 수 있어요
+        </span>
+      </div>
+      {stats.kind === "error" && (
+        <p className="section-note" role="alert">{stats.message}</p>
+      )}
+      {stats.kind === "done" && stats.result.status !== "ok" && (
+        <p className="section-note" role="status">
+          {stats.result.note ??
+            "월세 실거래 집계는 공공데이터 활용신청이 끝나면 이 자리에 표시돼요."}{" "}
+          <a href={stats.result.applyUrl} target="_blank" rel="noreferrer">
+            아파트 전월세 실거래 활용신청
+          </a>
+        </p>
+      )}
+      {stats.kind === "done" && stats.result.status === "ok" && (
+        <>
+          <div style={{ overflowX: "auto" }}>
+            <table
+              style={{ borderCollapse: "collapse", width: "100%", minWidth: 520 }}
+              aria-label="구별 월세 실거래 통계"
+            >
+              <thead>
+                <tr>
+                  <th style={th}>구</th>
+                  <th style={th}>월세 계약</th>
+                  <th style={th}>보증금 중앙값</th>
+                  <th style={th}>월세 중앙값</th>
+                  <th style={th}>전환율 추정</th>
+                </tr>
+              </thead>
+              <tbody>
+                {stats.result.stats
+                  .filter((s) => s.wolseCount > 0)
+                  .slice(0, 10)
+                  .map((s) => (
+                    <tr key={s.district}>
+                      <td style={td}>{s.district}</td>
+                      <td style={td}>
+                        {s.wolseCount}건
+                        <div style={small}>신규 {s.wolseNewCount}건 · 갱신 포함</div>
+                      </td>
+                      <td style={td}>
+                        {s.medianDepositMan !== null ? formatMan(s.medianDepositMan) : "-"}
+                      </td>
+                      <td style={td}>
+                        {s.medianMonthlyRentMan !== null
+                          ? `${s.medianMonthlyRentMan}만원`
+                          : "-"}
+                      </td>
+                      <td style={td}>
+                        {s.conversion.ratePct !== null
+                          ? `${s.conversion.ratePct}%`
+                          : "표본 부족"}
+                        <div style={small}>표본 {s.conversion.sampleCount}건</div>
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="section-note">
+            최근 {stats.result.months}개월 · 출처: {stats.result.source}
+            {stats.result.fetchedAt ? ` · 조회 ${stats.result.fetchedAt.slice(0, 10)}` : ""}.
+            전환율은 같은 단지·면적형 전세 중앙값에서 역산한 시장 추정치로 법정 상한과 달라요.
+            최근 1~2개월 계약은 신고 지연으로 빠질 수 있어요.
+          </p>
+        </>
+      )}
+
+      <p className="section-note">
+        제도 기준일 {WOLSE_AS_OF} · 출처: {WOLSE_SOURCE}. 소득은 연소득 월환산, 재산은 순자산
+        입력 재사용 간이 판정이라 실제 소득평가액·총재산가액 심사와 다를 수 있어요. 신청 전
+        복지로·서울주거포털 공고로 재확인하세요.
+      </p>
+    </section>
+  );
+}

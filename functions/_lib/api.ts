@@ -27,7 +27,8 @@
  * - 실거래 조회(POST /api/trades)는 게스트 허용. 공공데이터포털 인증키는
  *   secret(MOLIT_SERVICE_KEY)으로만 받고, 응답·오류 어디에도 노출하지 않는다.
  *   키가 없으면 503 TRADE_KEY_NOT_SET으로 수동 입력을 안내한다.
- * - 전월세 실거래(POST /api/rents)·청약홈 분양정보(POST /api/applyhome)도
+ * - 전월세 실거래(POST /api/rents)·월세 구별 집계(POST /api/wolse)·
+ *   청약홈 분양정보(POST /api/applyhome)도
  *   같은 키를 재사용한다. 활용신청은 API별로 따로라 미신청이면 진단 코드를
  *   노출하지 않고 status="not_registered" + 신청 링크 안내만 돌려준다.
  * - 단지 정보(POST /api/complex-info)도 같은 키를 재사용한다. 건축물대장·
@@ -35,6 +36,12 @@
  *   거부한다. 그 경우 진단 코드를 노출하지 않고 status="not_registered"로
  *   신청 안내만 돌려준다. 실패 응답은 캐시하지 않아 신청 직후 바로 동작한다.
  */
+
+import {
+  aggregateWolseByDistrict,
+  type WolseDistrictStat,
+  type WolseRentInput,
+} from "../../src/wolse.ts";
 
 // ── D1 최소 인터페이스 (@cloudflare/workers-types 의존성 없이) ──────────────
 
@@ -2164,6 +2171,323 @@ async function handleRents(request: Request, env: Env): Promise<Response> {
   return jsonResponse(200, payload);
 }
 
+// ── 월세 구별 집계 (전월세 실거래에서 월세만 분리) ─────────────────────────
+// POST /api/wolse { districts?: string[], months?: number }
+// - districts를 비우거나 "서울 전역"이면 서울 25개 구 전부. 개별 시군구는
+//   서울·경기 모두 resolveLawdCd로 받되 최대 25개까지다.
+// - 호출량 제한(discover 패턴): 3개 지역 이하는 최대 12개월(기본 3),
+//   그보다 넓으면 최근 2개월로 줄이고 note·requestedMonths로 드러낸다.
+//   서울 전역 2개월 = 50개 구·월 조회, 동시 4개.
+// - 캐시: 집계 결과 전체(wolse:v1:…)와 구·월 원본(wolse-month:v1:…)을
+//   trade_cache에 24시간 둔다. 원본은 집계에 필요한 필드만 줄여 저장해
+//   지역 조합을 바꿔 다시 조회해도 공공데이터를 다시 때리지 않는다.
+// - 집계 자체는 src/wolse.ts의 순수 함수가 맡는다(테스트 가능하게 분리).
+//   부분 실패 결과는 전체 캐시에 넣지 않는다(성공한 구·월 원본만 남는다).
+
+const WOLSE_DEFAULT_MONTHS = 3;
+const WOLSE_MAX_MONTHS = 12;
+const WOLSE_WIDE_MAX_MONTHS = 2;
+const WOLSE_WIDE_DISTRICT_THRESHOLD = 3;
+const WOLSE_MAX_DISTRICTS = 25;
+const WOLSE_CONCURRENCY = 4;
+
+interface WolsePayload {
+  ok: true;
+  status: "ok" | "not_registered" | "key_not_set";
+  stats: WolseDistrictStat[];
+  source: string;
+  applyUrl: string;
+  fetchedAt: string;
+  districts: string[];
+  districtCount: number;
+  months: number;
+  requestedMonths: number;
+  note?: string;
+  warnings?: { failedMonths: number };
+}
+
+function isWolsePayload(value: unknown): value is WolsePayload {
+  return (
+    isPlainObject(value) &&
+    value.ok === true &&
+    value.status === "ok" &&
+    Array.isArray(value.stats) &&
+    typeof value.fetchedAt === "string"
+  );
+}
+
+interface WolseMonthCachePayload {
+  fetchedAt: string;
+  rents: WolseRentInput[];
+}
+
+function isWolseMonthCachePayload(
+  value: unknown,
+): value is WolseMonthCachePayload {
+  return (
+    isPlainObject(value) &&
+    typeof value.fetchedAt === "string" &&
+    Array.isArray(value.rents)
+  );
+}
+
+function wolseStatusPayload(
+  status: "not_registered" | "key_not_set",
+  districtNames: string[],
+  months: number,
+  requestedMonths: number,
+): WolsePayload {
+  return {
+    ok: true,
+    status,
+    stats: aggregateWolseByDistrict(
+      districtNames.map((district) => ({ district, rents: [] })),
+    ),
+    source: MOLIT_RENT_SOURCE,
+    applyUrl: MOLIT_RENT_APPLY_URL,
+    fetchedAt: new Date().toISOString(),
+    districts: districtNames,
+    districtCount: districtNames.length,
+    months,
+    requestedMonths,
+    note:
+      status === "not_registered"
+        ? "아파트 전월세 실거래는 공공데이터 활용신청이 필요해요. 신청이 끝나면 이 자리에 바로 표시돼요."
+        : "전월세 자동 조회 키가 아직 등록되지 않았어요.",
+  };
+}
+
+async function handleWolse(request: Request, env: Env): Promise<Response> {
+  const body = await readJsonObjectBody(request, TRADE_BODY_MAX_BYTES);
+  if (!body.ok) return body.response;
+
+  if (body.value.districts !== undefined && !Array.isArray(body.value.districts)) {
+    return errorResponse(
+      400,
+      "VALIDATION_ERROR",
+      "districts는 지역 이름 배열이어야 합니다. 예: [\"관악구\", \"동작구\"]",
+    );
+  }
+  const rawDistricts = Array.isArray(body.value.districts)
+    ? body.value.districts
+    : [];
+  const wantsSeoulAll =
+    rawDistricts.length === 0 ||
+    rawDistricts.some(
+      (raw) => typeof raw === "string" && /서울\s*(전역|전체)/.test(raw.trim()),
+    );
+  const resolved: { lawdCd: string; district: string }[] = [];
+  if (wantsSeoulAll) {
+    for (const [district, lawdCd] of Object.entries(SEOUL_LAWD_CODES)) {
+      resolved.push({ district, lawdCd });
+    }
+  } else {
+    for (const raw of rawDistricts) {
+      const hit = resolveLawdCd(raw);
+      if (!hit) {
+        return errorResponse(
+          400,
+          "DISTRICT_NOT_FOUND",
+          "지역 이름이 맞는지 확인해 주세요. 비워 두면 서울 전역으로 조회해요. 예: 관악구, 성남 분당구",
+        );
+      }
+      if (!resolved.some((r) => r.lawdCd === hit.lawdCd)) resolved.push(hit);
+    }
+    if (resolved.length > WOLSE_MAX_DISTRICTS) {
+      return errorResponse(
+        400,
+        "VALIDATION_ERROR",
+        `지역은 최대 ${WOLSE_MAX_DISTRICTS}개까지 조회할 수 있습니다.`,
+      );
+    }
+  }
+  const districtNames = resolved.map((r) => r.district);
+  const wide = resolved.length > WOLSE_WIDE_DISTRICT_THRESHOLD;
+  const monthsCap = wide ? WOLSE_WIDE_MAX_MONTHS : WOLSE_MAX_MONTHS;
+  const monthsRaw = body.value.months;
+  const requestedMonths =
+    monthsRaw === undefined
+      ? wide
+        ? WOLSE_WIDE_MAX_MONTHS
+        : WOLSE_DEFAULT_MONTHS
+      : typeof monthsRaw === "string"
+        ? Number.parseInt(monthsRaw, 10)
+        : monthsRaw;
+  if (
+    typeof requestedMonths !== "number" ||
+    !Number.isInteger(requestedMonths) ||
+    requestedMonths < 1 ||
+    requestedMonths > WOLSE_MAX_MONTHS
+  ) {
+    return errorResponse(
+      400,
+      "VALIDATION_ERROR",
+      `조회 기간은 1~${WOLSE_MAX_MONTHS}개월 사이여야 합니다.`,
+    );
+  }
+  const months = Math.min(requestedMonths, monthsCap);
+
+  const scopeKey = wantsSeoulAll
+    ? "seoul-all"
+    : resolved.map((r) => r.lawdCd).join(",");
+  const cacheKey = `wolse:v1:${scopeKey}:${months}`;
+  const cached = await readPayloadCache(env, cacheKey, isWolsePayload);
+  // requestedMonths는 이번 요청 기준이라 캐시 값으로 덮지 않는다.
+  if (cached) return jsonResponse(200, { ...cached, requestedMonths });
+
+  const serviceKey = env.MOLIT_SERVICE_KEY?.trim();
+  if (!serviceKey) {
+    return jsonResponse(
+      200,
+      wolseStatusPayload("key_not_set", districtNames, months, requestedMonths),
+    );
+  }
+  const normalizedKey = normalizeServiceKey(serviceKey);
+  const dealYmds = recentDealYmds(months);
+  const tasks = resolved.flatMap((district) =>
+    dealYmds.map((dealYmd) => ({ district, dealYmd })),
+  );
+  const rowsByDistrict = new Map<string, WolseRentInput[]>(
+    districtNames.map((district) => [district, []]),
+  );
+  let succeededTasks = 0;
+  let failures: {
+    diagnostic: TradeUpstreamDiagnostic;
+    task: (typeof tasks)[number];
+  }[] = [];
+  let authFailed = false;
+
+  const runTasks = async (
+    taskList: typeof tasks,
+    concurrency: number,
+  ): Promise<void> => {
+    let cursor = 0;
+    const worker = async () => {
+      while (!authFailed) {
+        const task = taskList[cursor];
+        cursor += 1;
+        if (!task) return;
+        const monthCacheKey = `wolse-month:v1:${task.district.lawdCd}:${task.dealYmd}`;
+        const monthCached = await readPayloadCache(
+          env,
+          monthCacheKey,
+          isWolseMonthCachePayload,
+        );
+        if (monthCached) {
+          rowsByDistrict.get(task.district.district)?.push(...monthCached.rents);
+          succeededTasks += 1;
+          continue;
+        }
+        try {
+          const rents = await fetchMolitMonthWithFallback(
+            normalizedKey,
+            task.district.lawdCd,
+            task.dealYmd,
+            MOLIT_RENT_ENDPOINT,
+            parseMolitRentsXml,
+          );
+          // 집계에 필요한 필드만 남겨 캐시 크기를 줄인다.
+          const slim: WolseRentInput[] = rents.map((rent) => ({
+            depositMan: rent.depositMan,
+            monthlyRentMan: rent.monthlyRentMan,
+            areaSqm: rent.areaSqm,
+            aptNm: rent.aptNm,
+            dong: rent.dong,
+            contractType: rent.contractType,
+          }));
+          rowsByDistrict.get(task.district.district)?.push(...slim);
+          succeededTasks += 1;
+          await writePayloadCache(env, monthCacheKey, {
+            fetchedAt: new Date().toISOString(),
+            rents: slim,
+          });
+        } catch (err) {
+          const diagnostic =
+            err instanceof TradeUpstreamError
+              ? err.diagnostic
+              : upstreamDiagnostic(
+                  { lawdCd: task.district.lawdCd, dealYmd: task.dealYmd, pageNo: 1 },
+                  { stage: "network" },
+                  normalizedKey,
+                );
+          failures.push({ diagnostic, task });
+          if (diagnostic.stage === "auth") authFailed = true;
+        }
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(concurrency, taskList.length) }, worker),
+    );
+  };
+
+  await runTasks(tasks, WOLSE_CONCURRENCY);
+  // 시간 초과 등으로 빠진 구·월은 동시 2개로 한 번만 다시 시도한다.
+  if (!authFailed && failures.length > 0 && succeededTasks > 0) {
+    const retryTasks = failures.map((f) => f.task);
+    failures = [];
+    await runTasks(retryTasks, 2);
+  }
+
+  if (succeededTasks === 0) {
+    const diagnostic = failures[0]?.diagnostic as TradeUpstreamDiagnostic;
+    console.error("wolse upstream failed", diagnostic);
+    if (diagnostic.stage === "auth" || diagnostic.returnReasonCode === "30") {
+      return jsonResponse(
+        200,
+        wolseStatusPayload(
+          "not_registered",
+          districtNames,
+          months,
+          requestedMonths,
+        ),
+      );
+    }
+    return errorResponse(
+      502,
+      "RENT_UPSTREAM_ERROR",
+      tradeUpstreamMessage(diagnostic),
+      {},
+      { diagnostic },
+    );
+  }
+
+  const payload: WolsePayload = {
+    ok: true,
+    status: "ok",
+    stats: aggregateWolseByDistrict(
+      districtNames.map((district) => ({
+        district,
+        rents: rowsByDistrict.get(district) ?? [],
+      })),
+    ),
+    source: MOLIT_RENT_SOURCE,
+    applyUrl: MOLIT_RENT_APPLY_URL,
+    fetchedAt: new Date().toISOString(),
+    districts: districtNames,
+    districtCount: districtNames.length,
+    months,
+    requestedMonths,
+    note:
+      "최근 월세 계약 실거래 집계예요. 지금 월세 매물이 있다는 뜻은 아니에요." +
+      (months < requestedMonths
+        ? ` 지역이 넓어 호출량을 줄이려 최근 ${months}개월만 조회했어요.`
+        : ""),
+    ...(failures.length > 0
+      ? { warnings: { failedMonths: failures.length } }
+      : {}),
+  };
+  if (failures.length > 0) {
+    console.error("wolse upstream partial failure", {
+      failedMonths: failures.length,
+      diagnostic: failures[0]?.diagnostic,
+    });
+    // 부분 결과는 전체 캐시에 넣지 않는다. 다음 조회에서 빠진 구·월을 다시 시도한다.
+  } else {
+    await writePayloadCache(env, cacheKey, payload);
+  }
+  return jsonResponse(200, payload);
+}
+
 // ── 실거래 기반 단지 후보 제안 ─────────────────────────────────────────────
 // 플랫폼 매물을 수집하지 않는다. 공공데이터 실거래만 단지·면적형별로 묶어
 // "최근 거래가 있는 단지"를 제안한다. 현재 매물·호가 존재는 보장하지 않는다.
@@ -3599,6 +3923,7 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   "/api/discover": { POST: handleDiscover },
   "/api/complex-info": { POST: handleComplexInfo },
   "/api/rents": { POST: handleRents },
+  "/api/wolse": { POST: handleWolse },
   "/api/applyhome": { POST: handleApplyhome },
 };
 
