@@ -18,6 +18,20 @@ import {
   SEOUL_DISTRICTS,
   type SearchPrefs,
 } from "./find";
+import { GuideCards } from "./guide";
+import { LoanDashboard } from "./loan";
+import { CandidateDetail } from "./detail";
+import {
+  CompareTable,
+  JourneyChecklist,
+  JudgmentReport,
+  loadMarks,
+  SaveExcludeButtons,
+  type CandidateMark,
+} from "./compare";
+import { Consult } from "./consult";
+import { FactorLibrary } from "./factors";
+import { Simulator } from "./simulate";
 
 type Tab = "today" | "map" | "candidates" | "conditions";
 
@@ -125,6 +139,12 @@ export default function App() {
   );
   const [chips, setChips] = useState<string[]>(saved?.chips ?? [...CONDITION_CHIPS]);
   const [showFind, setShowFind] = useState(false);
+  const [marks, setMarks] = useState<Record<string, CandidateMark>>(() => loadMarks());
+  const visibleCandidates = useMemo(
+    () => candidates.filter((c) => marks[c.id] !== "excluded"),
+    [candidates, marks],
+  );
+  const excludedCandidates = candidates.filter((c) => marks[c.id] === "excluded");
   useEffect(() => {
     if (saved?.customCandidates?.length) setCustomCandidates(saved.customCandidates);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -191,11 +211,11 @@ export default function App() {
 
   const evaluated = useMemo(
     () =>
-      candidates.map((candidate) => ({
+      visibleCandidates.map((candidate) => ({
         candidate,
         eval: evaluateCandidate(candidate.priceMan, conditions),
       })),
-    [candidates, conditions],
+    [visibleCandidates, conditions],
   );
   const affordableCount = evaluated.filter((e) => e.eval.affordable).length;
   const cheapest = [...evaluated].sort(
@@ -238,9 +258,15 @@ export default function App() {
             onSeeConditions={() => setTab("conditions")}
           />
         )}
+        {tab === "today" && (
+          <>
+            <GuideCards />
+            <LoanDashboard />
+          </>
+        )}
 
         {tab === "map" && (
-          <MapTab candidates={candidates} conditions={conditions} onOpen={openCandidate} />
+          <MapTab candidates={visibleCandidates} conditions={conditions} onOpen={openCandidate} />
         )}
 
         {tab === "candidates" && (
@@ -265,6 +291,23 @@ export default function App() {
               />
             )}
             <p className="section-note">부족액 적은 순 · 세금·수수료 제외</p>
+            {excludedCandidates.length > 0 && (
+              <p className="section-note">
+                제외한 후보 {excludedCandidates.length}곳 ({excludedCandidates.map((c) => c.name).join(", ")}){" "}
+                <button
+                  type="button"
+                  className="expand-btn"
+                  onClick={() => {
+                    const next = { ...marks };
+                    excludedCandidates.forEach((c) => delete next[c.id]);
+                    try { localStorage.setItem("home-guide:marks", JSON.stringify(next)); } catch { /* 무시 */ }
+                    setMarks(next);
+                  }}
+                >
+                  되돌리기
+                </button>
+              </p>
+            )}
             <div className="card-list">
               {byShortfall.map(({ candidate, eval: ev }) => (
                 <CandidateCard
@@ -278,6 +321,8 @@ export default function App() {
                   onToggle={() =>
                     setExpandedId(expandedId === candidate.id ? null : candidate.id)
                   }
+                  conditions={conditions}
+                  onMarkChange={() => setMarks(loadMarks())}
                   onDelete={
                     candidate.id.startsWith("custom-")
                       ? () =>
@@ -289,10 +334,13 @@ export default function App() {
                 />
               ))}
             </div>
+            <CompareTable candidates={visibleCandidates} conditions={conditions} />
+            <JudgmentReport candidates={visibleCandidates} conditions={conditions} />
           </section>
         )}
 
         {tab === "conditions" && (
+          <>
           <ConditionsTab
             conditions={conditions}
             onChange={setConditions}
@@ -309,6 +357,11 @@ export default function App() {
             cheapestRequired={cheapest?.eval.requiredCashMan ?? 0}
             cheapestShortfall={cheapest?.eval.shortfallMan ?? 0}
           />
+          <Simulator />
+          <Consult />
+          <LoanDashboard />
+          <FactorLibrary />
+          </>
         )}
       </main>
 
@@ -450,6 +503,8 @@ interface CardProps {
   expanded: boolean;
   onToggle: () => void;
   onDelete?: () => void;
+  conditions?: Conditions;
+  onMarkChange?: () => void;
 }
 
 function CandidateCard(p: CardProps) {
@@ -524,36 +579,11 @@ function CandidateCard(p: CardProps) {
         </button>
       )}
       {p.expanded && (
-        <dl className="detail">
-          <div>
-            <dt>결론</dt>
-            <dd>{c.detail.verdict}</dd>
-          </div>
-          <div>
-            <dt>가격 근거</dt>
-            <dd>{c.detail.priceBasis}</dd>
-          </div>
-          <div>
-            <dt>동네</dt>
-            <dd>{c.detail.neighborhood}</dd>
-          </div>
-          <div>
-            <dt>리스크</dt>
-            <dd>{c.detail.risk}</dd>
-          </div>
-          <div>
-            <dt>다음 행동</dt>
-            <dd>{c.detail.nextAction}</dd>
-          </div>
-          <div>
-            <dt>출처</dt>
-            <dd>
-              {c.source} {c.sourceId} · 실거래 {c.lastTradeDate} {formatMan(c.lastTradeMan)}
-              {c.coordApprox ? " · 좌표 근사" : ""}
-              {c.lat === undefined ? " · 좌표 미확인" : ""}
-            </dd>
-          </div>
-        </dl>
+        <>
+          <SaveExcludeButtons candidateId={c.id} onChange={p.onMarkChange} />
+          <CandidateDetail candidate={c} conditions={p.conditions} onClose={p.onToggle} />
+          <JourneyChecklist candidateId={c.id} candidateName={c.name} />
+        </>
       )}
     </article>
   );
