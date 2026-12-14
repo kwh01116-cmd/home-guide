@@ -6,6 +6,7 @@
 
 import { useState, type CSSProperties } from "react";
 import type { Candidate } from "./data";
+import { Fold } from "./ui";
 import {
   DEFAULT_CONDITIONS,
   evaluateCandidate,
@@ -356,35 +357,9 @@ export function CandidateDetail({ candidate: c, onClose, conditions }: Candidate
         <p style={{ ...bodyStyle, fontSize: 16, fontWeight: 600, color: "var(--ink)" }}>
           {c.detail.verdict}
         </p>
-        <div className="stat-3col">
-          <div>
-            <p className="stat-label">호가</p>
-            <p className="stat-num">{formatMan(c.priceMan)}</p>
-          </div>
-          <div>
-            <p className="stat-label">실거래 괴리</p>
-            <p className="stat-num warn">+{c.gapPct}%</p>
-            {c.gapNote && <p className="stat-note">{c.gapNote}</p>}
-          </div>
-          <div>
-            <p className="stat-label">{c.stationName ?? "역"} 도보</p>
-            <p className="stat-num">{c.stationWalkMin}분</p>
-          </div>
-        </div>
-        <div className="cash-row" style={{ marginBottom: 8 }}>
-          <div>
-            <p className="stat-label">필요현금</p>
-            <p className="cash-num">{formatMan(ev.requiredCashMan)}</p>
-          </div>
-          <div>
-            <p className="stat-label">부족액</p>
-            <p className="cash-num strong">{formatMan(ev.shortfallMan)}</p>
-          </div>
-          <div>
-            <p className="stat-label">대출</p>
-            <p className="cash-num">{formatMan(ev.loanMan)}</p>
-          </div>
-        </div>
+        <p className="detail-shortfall">
+          필요현금 {formatMan(ev.requiredCashMan)} · <strong>부족 {formatMan(ev.shortfallMan)}</strong> · 대출 {formatMan(ev.loanMan)}
+        </p>
         <p style={mutedStyle}>
           {isExample
             ? `예시 프로필 기준 (현금 ${formatMan(cond.cashMan)} · 소득 ${formatMan(cond.incomeMan)} 예시값, LTV 70%·DSR 상한 적용, 세금·수수료 제외). 내 조건에서 본인 값으로 바꾸면 다시 계산됨.`
@@ -399,8 +374,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions }: Candidate
       </div>
 
       {/* 2. 가격 근거 */}
-      <div style={sectionStyle}>
-        <h3 style={h3Style}>가격 근거 — 실거래</h3>
+      <Fold title="가격 근거" summary={`괴리 +${c.gapPct}%`}>
         <p style={bodyStyle}>{c.detail.priceBasis}</p>
         <div style={{ overflowX: "auto" }}>
           <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 420 }}>
@@ -456,11 +430,10 @@ export function CandidateDetail({ candidate: c, onClose, conditions }: Candidate
             </li>
           ))}
         </ul>
-      </div>
+      </Fold>
 
       {/* 3. 동네 */}
-      <div style={sectionStyle}>
-        <h3 style={h3Style}>동네 — 원격 임장</h3>
+      <Fold title="동네" summary={`역 ${c.stationWalkMin}분`}>
         <ul style={listStyle}>
           {extra.neighborhood.map((n) => (
             <li key={n} style={liStyle}>
@@ -471,11 +444,10 @@ export function CandidateDetail({ candidate: c, onClose, conditions }: Candidate
         <p style={{ ...mutedStyle, marginBottom: 0 }}>
           원격 확인값이라 경사·소음·채광 체감은 현장 임장에서 다시 확인해야 함.
         </p>
-      </div>
+      </Fold>
 
       {/* 4. 리스크 */}
-      <div style={sectionStyle}>
-        <h3 style={h3Style}>리스크</h3>
+      <Fold title="리스크" summary={extra.risks[0] ?? "확인 필요"}>
         <ul style={listStyle}>
           {extra.risks.map((n) => (
             <li key={n} style={liStyle}>
@@ -486,11 +458,10 @@ export function CandidateDetail({ candidate: c, onClose, conditions }: Candidate
         <p style={{ ...mutedStyle, marginBottom: 0 }}>
           현장에서만 확인 가능: 층간소음, 수압, 결로·곰팡이, 실제 주차난, 누수.
         </p>
-      </div>
+      </Fold>
 
       {/* 5. 다음 행동 */}
-      <div style={sectionStyle}>
-        <h3 style={h3Style}>다음 행동</h3>
+      <Fold title="다음 행동" summary="중개사 질문 포함">
         <p style={{ ...bodyStyle, fontWeight: 600, color: "var(--ink)" }}>{c.detail.nextAction}</p>
         <p className="stat-label" style={{ marginTop: 16 }}>
           중개사 질문
@@ -516,7 +487,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions }: Candidate
               ? "복사 실패 — 길게 눌러 직접 복사"
               : "중개사 질문 복사"}
         </button>
-      </div>
+      </Fold>
 
       <p style={{ ...mutedStyle, margin: "0 4px" }}>{extra.sourceNote}</p>
     </section>

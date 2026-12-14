@@ -213,3 +213,76 @@ button { font: inherit; cursor: pointer; color: inherit; }
 .find-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .signal-chip { font-size: 13px; font-weight: 700; color: var(--warn); background: var(--warn-soft); border-radius: 999px; padding: 7px 12px; }
 .expand-btn.danger { color: var(--red); }
+
+/* ---------- UI 리파인: 위계 토큰 ----------
+   숫자 히어로 42 / 제목 17 / 본문 15 / 메타 13, 간격 16 그리드, 터치 44+ */
+.conclusion { margin: 4px 4px 16px; font-size: 17px; font-weight: 800; letter-spacing: -0.01em; word-break: keep-all; }
+.hero { padding: 20px 16px; border-radius: 20px; }
+.hero-big { font-size: 42px; margin: 4px 0 12px; }
+.hero-big.small { font-size: 38px; }
+.hero-label { font-size: 13px; }
+.hero-bottleneck { margin: 0; font-size: 14px; line-height: 1.5; word-break: keep-all; }
+.next-cta { width: 100%; min-height: 52px; margin: 16px 0; font-size: 16px; }
+.path-grid { gap: 12px; margin-bottom: 16px; }
+button.path-card { text-align: left; color: inherit; min-height: 96px; display: flex; flex-direction: column; justify-content: space-between; }
+.path-card.active { border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); }
+.path-name { font-size: 15px; font-weight: 700; }
+.path-number { display: block; margin: 16px 0 0; font-size: 21px; min-height: 26px; }
+.section-title { font-size: 17px; margin: 24px 4px 12px; }
+.section-note { font-size: 13px; margin: 0 4px 12px; }
+.card { padding: 16px; }
+.card-head h3 { font-size: 17px; }
+.card-meta { font-size: 13px; }
+.stat-3col { margin: 16px 0 12px; gap: 12px; }
+.stat-num { font-size: 21px; }
+.stat-label { font-size: 12px; }
+.cash-line { margin: 0 0 12px; font-size: 14px; color: var(--muted); }
+.cash-line strong { color: var(--warn); }
+.strength, .weakness { font-size: 14px; margin-bottom: 4px; word-break: keep-all; }
+.expand-btn { min-height: 44px; font-size: 14px; }
+
+/* 접힘 진입 행 */
+.fold { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; margin-bottom: 12px; overflow: hidden; }
+.fold-head { width: 100%; min-height: 56px; display: flex; align-items: center; gap: 12px; background: none; border: none; padding: 12px 16px; text-align: left; }
+.fold-title { font-size: 16px; font-weight: 800; flex: none; }
+.fold-summary { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fold-chevron { flex: none; font-size: 13px; font-weight: 700; color: var(--blue); }
+.fold-body { padding: 0 16px 16px; }
+.fold-body > .section-title:first-child,
+.fold-body > section > .section-title:first-child { display: none; }
+.fold-body .card { background: var(--surface-2); }
+.fold-body .card-list { gap: 12px; }
+
+/* 가이드 카드: 제목+숫자 한 줄, 결론 1줄 */
+.guide-card { padding: 16px; }
+.guide-card-head { width: 100%; min-height: 44px; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; background: none; border: none; padding: 0; text-align: left; }
+.guide-card-title { font-size: 16px; font-weight: 800; word-break: keep-all; }
+.guide-card-key { flex: none; max-width: 55%; font-size: 13px; font-weight: 700; color: var(--blue); text-align: right; word-break: keep-all; }
+.guide-card-verdict { margin: 4px 0 0; font-size: 14px; color: var(--muted); line-height: 1.5; word-break: keep-all; }
+.chip-scroll { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-bottom: 12px; }
+.chip-scroll::-webkit-scrollbar { display: none; }
+.chip-scroll .chip { flex: none; }
+
+/* 지도: 선택 1장 + 나머지 접힘 */
+.map-selected { margin-top: 16px; }
+.pin-selected-note { margin: 8px 4px 0; font-size: 13px; color: var(--muted); }
+.map-rest-btn { width: calc(100% - 32px); margin: 12px 16px; }
+.pin-name { font-size: 15px; }
+.pin-price { font-size: 16px; }
+
+/* 상세 */
+.detail-shortfall { margin: 12px 0; font-size: 15px; color: var(--muted); }
+.detail-shortfall strong { color: var(--warn); }
+
+/* 내 조건 */
+.field { padding: 12px 0; }
+.field-label { font-size: 14px; margin-bottom: 8px; }
+.field-input input { min-height: 52px; font-size: 20px; }
+.field-eok { font-size: 15px; min-width: 68px; }
+
+@media (max-width: 420px) {
+  .hero-big { font-size: 40px; }
+  .stat-num { font-size: 19px; }
+  .path-number { font-size: 19px; }
+  .guide-card-key { max-width: 48%; }
+}

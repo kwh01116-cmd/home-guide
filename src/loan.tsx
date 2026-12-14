@@ -2,6 +2,7 @@
 // (기준일 2026-12-13). 개인값 금지: 전부 예시값으로 표기하고, 이 기기에 저장된
 // 내 조건(home-guide:v1)이 있으면 그 값을 병기만 한다.
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { Fold } from "./ui";
 
 const AS_OF = "2026-12-13";
 const DOCS_KEY = "home-guide:loan-docs:v1";
@@ -150,15 +151,12 @@ const s = {
   checkbox: { width: 24, height: 24, flex: "none", accentColor: "var(--blue)" } as CSSProperties,
 };
 
-function Section({ title, children, source }: { title: string; children: ReactNode; source: string }) {
+function Section({ title, summary, children, source }: { title: string; summary: string; children: ReactNode; source: string }) {
   return (
-    <>
-      <h3 className="section-title">{title}</h3>
-      <div className="card">
-        {children}
-        <p style={s.source}>출처: {source}</p>
-      </div>
-    </>
+    <Fold title={title} summary={summary}>
+      {children}
+      <p style={s.source}>출처: {source}</p>
+    </Fold>
   );
 }
 
@@ -195,16 +193,9 @@ export function LoanDashboard() {
 
   return (
     <section aria-label="대출 대시보드">
-      <h2 className="section-title">대출 대시보드</h2>
-      <p style={s.note}>
-        기준일 {AS_OF}. 한도 숫자는 예시 조건(인정소득 1억 · DSR 40% · 30년 ·
-        약정금리 4.5% 가정 · 기존부채 2,000만 차감 후) 계산값이에요.
-        {conditions
-          ? ` 이 기기에 저장된 내 조건: 연소득 ${fmtMan(conditions.incomeMan)} · 현금 ${fmtMan(conditions.cashMan)} · 기존대출 ${fmtMan(conditions.existingDebtMan)}.`
-          : " 내 조건을 입력하면 소득 비례 환산값을 함께 보여줘요."}
-      </p>
+      <p className="section-note">기준일 {AS_OF} · 예시 조건 계산값</p>
 
-      <Section
+      <Section summary="주기형이 한도 방어 1위"
         title="금리 유형별 한도"
         source={`스트레스 DSR 가산 공식(금융위 3단계, 수도권·규제지역) · 한도 계산 dashboard-research §3 · ${AS_OF}`}
       >
@@ -230,7 +221,7 @@ export function LoanDashboard() {
         </p>
       </Section>
 
-      <Section
+      <Section summary="최저금리 단순 비교 금지"
         title="은행 금리표"
         source={`은행 공시 2026-12-11 (토스뱅크 2026-10-27 출시 기준) · 평균금리 한국은행 2026-10 신규취급 · ${AS_OF} 정리`}
       >
@@ -253,7 +244,7 @@ export function LoanDashboard() {
         </p>
       </Section>
 
-      <Section
+      <Section summary="정책대출은 소득 기준부터"
         title="상품 자격"
         source={`dashboard-research §2·§8 · 신생아 특례/청년 주택드림 세부값은 가이드 카드(2026-12-14 확인) · ${AS_OF}`}
       >
@@ -276,7 +267,7 @@ export function LoanDashboard() {
         </p>
       </Section>
 
-      <Section
+      <Section summary="DSR·LTV 중 작은 쪽"
         title="한도 결정 요인 체크리스트"
         source={`dashboard-research §3 · ${AS_OF}`}
       >
@@ -293,6 +284,7 @@ export function LoanDashboard() {
       </Section>
 
       <Section
+        summary={`${checked.size}/${DOCUMENTS.length} 준비됨`}
         title={`서류 체크리스트 (${checked.size}/${DOCUMENTS.length})`}
         source={`dashboard-research §4 · ${AS_OF}. 체크는 이 기기에만 저장돼요.`}
       >
@@ -318,7 +310,7 @@ export function LoanDashboard() {
         ))}
       </Section>
 
-      <Section
+      <Section summary="정식 신청은 잔금 D-30 전"
         title="잔금 역산 타임라인"
         source={`dashboard-research §5 · ${AS_OF}`}
       >
@@ -336,7 +328,7 @@ export function LoanDashboard() {
         </p>
       </Section>
 
-      <Section title="비용" source={`dashboard-research §6 · ${AS_OF}`}>
+      <Section summary="인지세 절반·채권 할인" title="비용" source={`dashboard-research §6 · ${AS_OF}`}>
         {COSTS.map((c) => (
           <div key={c.item} style={s.row}>
             <div style={s.rowMain}>
@@ -348,7 +340,7 @@ export function LoanDashboard() {
         ))}
       </Section>
 
-      <Section title="함정·실패 사례" source={`dashboard-research §7 · ${AS_OF}`}>
+      <Section summary="방공제·실행일 금리 주의" title="함정·실패 사례" source={`dashboard-research §7 · ${AS_OF}`}>
         {TRAPS.map((t) => (
           <div key={t} style={s.row}>
             <p style={{ ...s.rowTitle, fontWeight: 600 }}>{t}</p>

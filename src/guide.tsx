@@ -3,7 +3,7 @@
 // 예시 조건: 연소득 1억 · 현금 4,000만 · 기존대출 2,000만 · 서울 규제지역 생애최초.
 import { useMemo, useState, type CSSProperties } from "react";
 
-type GuidePath = "now" | "save" | "jeonse" | "cheongyak";
+export type GuidePath = "now" | "save" | "jeonse" | "cheongyak";
 type GuideStage = "money" | "home" | "contract" | "living";
 
 const PATH_LABEL: Record<GuidePath, string> = {
@@ -392,22 +392,21 @@ const s = {
   note: { margin: "0 4px 16px", fontSize: 13, color: "var(--muted)", lineHeight: 1.55, wordBreak: "keep-all" } as CSSProperties,
 };
 
-export function GuideCards() {
-  const [path, setPath] = useState<GuidePath | "all">("all");
-  const [stage, setStage] = useState<GuideStage | "all">("all");
+export function GuideCards({ initialPath = "all" }: { initialPath?: GuidePath | "all" }) {
+  const [path, setPath] = useState<GuidePath | "all">(initialPath);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const [openStages, setOpenStages] = useState<ReadonlySet<GuideStage>>(new Set());
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return GUIDE_CARDS.filter((c) => {
       if (path !== "all" && !c.paths.includes(path)) return false;
-      if (stage !== "all" && c.stage !== stage) return false;
       if (!q) return true;
       const hay = [c.title, c.verdict, c.key, ...c.detail].join(" ").toLowerCase();
       return q.split(/\s+/).every((w) => hay.includes(w));
     });
-  }, [path, stage, query]);
+  }, [path, query]);
 
   const toggle = (id: string) =>
     setOpen((prev) => {
@@ -416,105 +415,104 @@ export function GuideCards() {
       else next.add(id);
       return next;
     });
+  const toggleStage = (stage: GuideStage) =>
+    setOpenStages((prev) => {
+      const next = new Set(prev);
+      if (next.has(stage)) next.delete(stage);
+      else next.add(stage);
+      return next;
+    });
 
   const pathChips: [GuidePath | "all", string][] = [
-    ["all", "전체 경로"],
+    ["all", "전체"],
     ["now", PATH_LABEL.now],
     ["save", PATH_LABEL.save],
     ["jeonse", PATH_LABEL.jeonse],
     ["cheongyak", PATH_LABEL.cheongyak],
   ];
-  const stageChips: [GuideStage | "all", string][] = [
-    ["all", "전체 단계"],
-    ["money", STAGE_LABEL.money],
-    ["home", STAGE_LABEL.home],
-    ["contract", STAGE_LABEL.contract],
-    ["living", STAGE_LABEL.living],
-  ];
+  const stages: GuideStage[] = ["money", "home", "contract", "living"];
+  const searching = query.trim().length > 0;
+
+  const renderCard = (c: GuideCard) => {
+    const isOpen = open.has(c.id);
+    return (
+      <article key={c.id} className="card guide-card">
+        <button
+          type="button"
+          className="guide-card-head"
+          aria-expanded={isOpen}
+          onClick={() => toggle(c.id)}
+        >
+          <span className="guide-card-title">{c.title}</span>
+          <span className="guide-card-key">{c.key}</span>
+        </button>
+        <p className="guide-card-verdict">{c.verdict}</p>
+        {isOpen && (
+          <>
+            <ul style={s.detailList}>
+              {c.detail.map((d, i) => (
+                <li key={i} style={s.detailItem}>
+                  <span style={{ position: "absolute", left: 0, color: "var(--blue)" }}>·</span>
+                  {d}
+                </li>
+              ))}
+            </ul>
+            <p style={s.source}>출처: {c.source}</p>
+          </>
+        )}
+      </article>
+    );
+  };
 
   return (
     <section aria-label="가이드 카드">
-      <h2 className="section-title">가이드 카드 {GUIDE_CARDS.length}개</h2>
-      <p style={s.note}>
-        숫자는 예시 조건(연소득 1억 · 현금 4,000만 · 기존대출 2,000만 · 서울 규제지역
-        생애최초) 기준이에요. 카드마다 출처와 확인 날짜를 적어뒀으니, 계약 전에는
-        공식 안내로 다시 확인하세요.
-      </p>
       <input
         style={s.search}
         type="search"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        placeholder="검색 — 예: 방공제, 청약 가점, 양도세"
+        placeholder={`카드 ${GUIDE_CARDS.length}개 검색 — 예: 방공제`}
         aria-label="가이드 카드 검색"
       />
-      <div className="chip-row" role="group" aria-label="경로 필터">
+      <div className="chip-row chip-scroll" role="group" aria-label="경로 필터">
         {pathChips.map(([id, label]) => (
           <button
             key={id}
             type="button"
             className={`chip${path === id ? " on" : ""}`}
+            aria-pressed={path === id}
             onClick={() => setPath(id)}
           >
             {label}
           </button>
         ))}
       </div>
-      <div className="chip-row" role="group" aria-label="단계 필터">
-        {stageChips.map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            className={`chip${stage === id ? " on" : ""}`}
-            onClick={() => setStage(id)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-      <p className="section-note">{filtered.length}개 카드</p>
+      <p className="section-note">숫자는 예시 조건 기준 · 출처는 카드 안에</p>
       {filtered.length === 0 ? (
         <p className="section-note">조건에 맞는 카드가 없어요. 검색어를 줄여보세요.</p>
+      ) : searching ? (
+        <div className="card-list">{filtered.map(renderCard)}</div>
       ) : (
-        <div className="card-list">
-          {filtered.map((c) => {
-            const isOpen = open.has(c.id);
-            return (
-              <article key={c.id} className="card">
-                <div style={s.meta}>
-                  {c.paths.map((p) => (
-                    <span key={p} style={s.tag}>{PATH_LABEL[p]}</span>
-                  ))}
-                  <span style={s.tag}>{STAGE_LABEL[c.stage]}</span>
-                </div>
-                <div className="card-head">
-                  <h3>{c.title}</h3>
-                </div>
-                <p style={s.verdict}>{c.verdict}</p>
-                <p style={s.key}>{c.key}</p>
-                <button
-                  type="button"
-                  className="expand-btn"
-                  aria-expanded={isOpen}
-                  onClick={() => toggle(c.id)}
-                >
-                  {isOpen ? "접기" : "상세 보기"}
-                </button>
-                {isOpen && (
-                  <ul style={s.detailList}>
-                    {c.detail.map((d, i) => (
-                      <li key={i} style={s.detailItem}>
-                        <span style={{ position: "absolute", left: 0, color: "var(--blue)" }}>·</span>
-                        {d}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                <p style={s.source}>출처: {c.source}</p>
-              </article>
-            );
-          })}
-        </div>
+        stages.map((stage) => {
+          const cards = filtered.filter((c) => c.stage === stage);
+          if (cards.length === 0) return null;
+          const isOpen = openStages.has(stage);
+          return (
+            <section key={stage} className="fold">
+              <button
+                type="button"
+                className="fold-head"
+                aria-expanded={isOpen}
+                onClick={() => toggleStage(stage)}
+              >
+                <span className="fold-title">{STAGE_LABEL[stage]}</span>
+                <span className="fold-summary">{cards.length}개</span>
+                <span className="fold-chevron" aria-hidden="true">{isOpen ? "접기" : "열기"}</span>
+              </button>
+              {isOpen && <div className="fold-body card-list">{cards.map(renderCard)}</div>}
+            </section>
+          );
+        })
       )}
     </section>
   );

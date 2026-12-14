@@ -18,7 +18,8 @@ import {
   SEOUL_DISTRICTS,
   type SearchPrefs,
 } from "./find";
-import { GuideCards } from "./guide";
+import { GuideCards, type GuidePath } from "./guide";
+import { Fold } from "./ui";
 import { LoanDashboard } from "./loan";
 import { CandidateDetail } from "./detail";
 import {
@@ -139,6 +140,7 @@ export default function App() {
   );
   const [chips, setChips] = useState<string[]>(saved?.chips ?? [...CONDITION_CHIPS]);
   const [showFind, setShowFind] = useState(false);
+  const [guidePath, setGuidePath] = useState<GuidePath | null>(null);
   const [marks, setMarks] = useState<Record<string, CandidateMark>>(() => loadMarks());
   const visibleCandidates = useMemo(
     () => candidates.filter((c) => marks[c.id] !== "excluded"),
@@ -255,14 +257,17 @@ export default function App() {
             cheapestShortfall={cheapest?.eval.shortfallMan ?? 0}
             candidateCount={candidates.length}
             onSeeCandidates={() => setTab("candidates")}
-            onSeeConditions={() => setTab("conditions")}
+            onPath={(path) => setGuidePath((prev) => (prev === path ? null : path))}
+            activePath={guidePath}
           />
         )}
+        {tab === "today" && guidePath && (
+          <GuideCards key={guidePath} initialPath={guidePath} />
+        )}
         {tab === "today" && (
-          <>
-            <GuideCards />
+          <Fold title="대출 대시보드" summary="한도·금리·서류·타임라인">
             <LoanDashboard />
-          </>
+          </Fold>
         )}
 
         {tab === "map" && (
@@ -290,7 +295,7 @@ export default function App() {
                 }}
               />
             )}
-            <p className="section-note">부족액 적은 순 · 세금·수수료 제외</p>
+            <p className="section-note">부족액 적은 순</p>
             {excludedCandidates.length > 0 && (
               <p className="section-note">
                 제외한 후보 {excludedCandidates.length}곳 ({excludedCandidates.map((c) => c.name).join(", ")}){" "}
@@ -334,8 +339,12 @@ export default function App() {
                 />
               ))}
             </div>
-            <CompareTable candidates={visibleCandidates} conditions={conditions} />
-            <JudgmentReport candidates={visibleCandidates} conditions={conditions} />
+            <Fold title="비교표" summary={`${visibleCandidates.length}곳 한눈에`}>
+              <CompareTable candidates={visibleCandidates} conditions={conditions} />
+            </Fold>
+            <Fold title="판단 리포트" summary="복사해서 공유">
+              <JudgmentReport candidates={visibleCandidates} conditions={conditions} />
+            </Fold>
           </section>
         )}
 
@@ -357,10 +366,18 @@ export default function App() {
             cheapestRequired={cheapest?.eval.requiredCashMan ?? 0}
             cheapestShortfall={cheapest?.eval.shortfallMan ?? 0}
           />
-          <Simulator />
-          <Consult />
-          <LoanDashboard />
-          <FactorLibrary />
+          <Fold title="대출 대시보드" summary="한도·금리·서류·타임라인">
+            <LoanDashboard />
+          </Fold>
+          <Fold title="조건 시뮬레이터" summary="현금·소득 바꿔보기">
+            <Simulator />
+          </Fold>
+          <Fold title="조건 상담" summary="문장으로 조건 입력">
+            <Consult />
+          </Fold>
+          <Fold title="팩터 219개" summary="집값·살기 요인 검색">
+            <FactorLibrary />
+          </Fold>
           </>
         )}
       </main>
@@ -400,92 +417,74 @@ interface TodayProps {
   cheapestShortfall: number;
   candidateCount: number;
   onSeeCandidates: () => void;
-  onSeeConditions: () => void;
+  onPath: (path: GuidePath) => void;
+  activePath: GuidePath | null;
 }
 
 function TodayTab(p: TodayProps) {
-  const paths = [
+  const paths: { id: GuidePath; name: string; verdict: string; ok: boolean; number: string }[] = [
     {
+      id: "now",
       name: "지금 사기",
       verdict: p.affordableCount > 0 ? "가능" : "불가",
       ok: p.affordableCount > 0,
-      number: `상한 ${formatMan(p.ceiling)}`,
-      note: `후보 ${p.candidateCount}곳 중 살 수 있는 곳 ${p.affordableCount}곳`,
+      number: `${p.affordableCount}곳`,
     },
     {
+      id: "save",
       name: "저축 후 사기",
       verdict: "현실적",
       ok: true,
       number: `부족 ${formatMan(p.cheapestShortfall)}`,
-      note: `${p.cheapestName} 필요현금 ${formatMan(p.cheapestRequired)} 기준`,
     },
     {
+      id: "jeonse",
       name: "전세 먼저",
       verdict: "검토",
       ok: false,
       number: `현금 ${formatMan(p.cashMan)}`,
-      note: "전세보증금 반환액 확인 후 재계산",
     },
     {
+      id: "cheongyak",
       name: "청약",
       verdict: "장기",
       ok: false,
-      number: "자격 확인 필요",
-      note: "신혼부부·소득 기준부터 확인",
+      number: "자격 확인",
     },
   ];
 
   return (
     <section aria-label="오늘의 결론">
+      <p className="conclusion">
+        후보 {p.candidateCount}곳 중 지금 살 수 있는 곳 {p.affordableCount}곳
+      </p>
       <div className="hero">
-        <p className="hero-label">지금 살 수 있는 곳</p>
-        <p className="hero-big">
-          {p.affordableCount}
-          <span className="hero-unit">곳</span>
+        <p className="hero-label">매수 상한</p>
+        <p className="hero-big">{formatMan(p.ceiling)}</p>
+        <p className="hero-bottleneck">
+          병목 <strong>현금</strong> · 가장 가까운 곳 부족 {formatMan(p.cheapestShortfall)}
         </p>
-        <div className="hero-grid">
-          <div>
-            <p className="hero-sub-label">매수 상한</p>
-            <p className="hero-sub-num">{formatMan(p.ceiling)}</p>
-          </div>
-          <div>
-            <p className="hero-sub-label">보유 현금</p>
-            <p className="hero-sub-num">{formatMan(p.cashMan)}</p>
-          </div>
-          <div>
-            <p className="hero-sub-label">대출 상한 (DSR)</p>
-            <p className="hero-sub-num">{formatMan(p.cap)}</p>
-          </div>
-        </div>
-        <p className="hero-bottleneck">병목 <strong>현금</strong> · LTV 70%, 가격의 30% 필요</p>
       </div>
 
-      <div className="next-action">
-        <p className="next-label">다음 행동</p>
-        <p className="next-text">
-          {p.cheapestName} 부족액 {formatMan(p.cheapestShortfall)} 저축 계획 · 센텀 좌표 확인
-        </p>
-        <div className="next-buttons">
-          <button type="button" className="btn primary" onClick={p.onSeeCandidates}>
-            후보 보기
-          </button>
-          <button type="button" className="btn" onClick={p.onSeeConditions}>
-            내 조건 바꾸기
-          </button>
-        </div>
-      </div>
+      <button type="button" className="btn primary next-cta" onClick={p.onSeeCandidates}>
+        다음 행동 · 후보 {p.candidateCount}곳 보기
+      </button>
 
-      <h2 className="section-title">경로 4개</h2>
-      <div className="path-grid">
+      <div className="path-grid" role="group" aria-label="경로 4개">
         {paths.map((path) => (
-          <article key={path.name} className="path-card">
-            <div className="path-head">
-              <h3>{path.name}</h3>
+          <button
+            key={path.id}
+            type="button"
+            className={`path-card${p.activePath === path.id ? " active" : ""}`}
+            aria-expanded={p.activePath === path.id}
+            onClick={() => p.onPath(path.id)}
+          >
+            <span className="path-head">
+              <span className="path-name">{path.name}</span>
               <span className={path.ok ? "verdict ok" : "verdict"}>{path.verdict}</span>
-            </div>
-            <p className="path-number">{path.number}</p>
-            <p className="path-note">{path.note}</p>
-          </article>
+            </span>
+            <span className="path-number">{path.number}</span>
+          </button>
         ))}
       </div>
     </section>
@@ -515,9 +514,7 @@ function CandidateCard(p: CardProps) {
         <div>
           <h3>{c.name}</h3>
           <p className="card-meta">
-            {c.address} · {c.areaSqm}㎡
-            {c.builtYear > 0 ? ` · ${c.builtYear}년` : ""}
-            {c.households ? ` · ${c.households}세대` : ""}
+            {c.areaSqm}㎡{c.builtYear > 0 ? ` · ${c.builtYear}년` : ""}
             {c.orientation ? ` · ${c.orientation} ${c.floor}` : ""}
           </p>
         </div>
@@ -534,7 +531,6 @@ function CandidateCard(p: CardProps) {
         <div>
           <p className="stat-label">실거래 괴리</p>
           <p className="stat-num warn">+{c.gapPct}%</p>
-          {c.gapNote && <p className="stat-note">{c.gapNote}</p>}
         </div>
         <div>
           <p className="stat-label">{c.stationName ?? "역"} 도보</p>
@@ -542,20 +538,9 @@ function CandidateCard(p: CardProps) {
         </div>
       </div>
 
-      <div className="cash-row">
-        <div>
-          <p className="stat-label">필요현금</p>
-          <p className="cash-num">{formatMan(p.requiredCashMan)}</p>
-        </div>
-        <div>
-          <p className="stat-label">부족액</p>
-          <p className="cash-num strong">{formatMan(p.shortfallMan)}</p>
-        </div>
-        <div>
-          <p className="stat-label">대출</p>
-          <p className="cash-num">{formatMan(p.loanMan)}</p>
-        </div>
-      </div>
+      <p className="cash-line">
+        필요현금 {formatMan(p.requiredCashMan)} · <strong>부족 {formatMan(p.shortfallMan)}</strong>
+      </p>
 
       <p className="strength">
         <span aria-hidden="true">＋</span> {c.strength}
@@ -621,6 +606,7 @@ function MapTab({ candidates, conditions, onOpen }: MapProps) {
   const unlocated = candidates.filter((c) => c.lat === undefined || c.lng === undefined);
   const [selectedId, setSelectedId] = useState<string | null>(located[0]?.id ?? null);
   const [layers, setLayers] = useState<string[]>([]);
+  const [showRest, setShowRest] = useState(false);
   const toggleLayer = (layer: string) =>
     setLayers((prev) => (prev.includes(layer) ? prev.filter((l) => l !== layer) : [...prev, layer]));
   const mapElRef = useRef<HTMLDivElement | null>(null);
@@ -738,16 +724,12 @@ function MapTab({ candidates, conditions, onOpen }: MapProps) {
           전체 보기
         </button>
       </div>
-      <p className="map-summary">
-        후보 {located.length}곳 표시 중 · 핀을 누르면 아래 목록과 동기화돼요
-        {layers.length > 0 ? ` · ${layers.join("·")} 레이어 선택됨` : ""}
-      </p>
-
-      <h2 className="section-title map-list-title">후보 {candidates.length}곳</h2>
-      <ol className="pin-list">
-        {located.map((c, i) => {
+      {(() => {
+        const selected = located.find((c) => c.id === selectedId) ?? located[0];
+        const rest = located.filter((c) => c.id !== selected?.id);
+        const renderRow = (c: Located, i: number) => {
           const ev = evaluateCandidate(c.priceMan, conditions);
-          const selected = c.id === selectedId;
+          const isSel = c.id === selectedId;
           return (
             <li
               key={c.id}
@@ -756,57 +738,80 @@ function MapTab({ candidates, conditions, onOpen }: MapProps) {
                 else rowRefs.current.delete(c.id);
               }}
             >
-              <div className={`pin-row${selected ? " selected" : ""}`}>
+              <div className={`pin-row${isSel ? " selected" : ""}`}>
                 <button
                   type="button"
                   className="pin-main"
-                  aria-pressed={selected}
+                  aria-pressed={isSel}
                   onClick={() => selectAndPan(c)}
                 >
                   <span className="pin-badge">{i + 1}</span>
                   <span className="pin-name">
                     {c.name}
-                    <span className="pin-approx"> {Math.round(c.areaSqm / 3.3058)}평 · 역 {c.stationWalkMin}분{c.coordApprox ? " · 좌표 근사" : ""}</span>
+                    <span className="pin-approx"> 역 {c.stationWalkMin}분{c.coordApprox ? " · 좌표 근사" : ""}</span>
                   </span>
                   <span className="pin-price">{formatMan(c.priceMan)}</span>
-                  <span className="pin-shortfall">부족 {formatMan(ev.shortfallMan)}</span>
                 </button>
                 <button type="button" className="pin-detail" onClick={() => onOpen(c.id)}>
                   상세
                 </button>
               </div>
+              {isSel && (
+                <p className="pin-selected-note">
+                  괴리 +{c.gapPct}% · 부족 {formatMan(ev.shortfallMan)}
+                </p>
+              )}
             </li>
           );
-        })}
-      </ol>
-
-      {unlocated.length > 0 && (
-        <>
-          <p className="unlocated-note">
-            <span className="unverified-badge">위치 미검증</span> 좌표가 없어 핀을 찍지 않았어요
-          </p>
-          <ul className="pin-list">
-            {unlocated.map((c) => {
-              const ev = evaluateCandidate(c.priceMan, conditions);
-              return (
-                <li key={c.id}>
-                  <div className="pin-row">
-                    <button type="button" className="pin-main" onClick={() => onOpen(c.id)}>
-                      <span className="pin-badge muted">?</span>
-                      <span className="pin-name">{c.name}</span>
-                      <span className="pin-price">{formatMan(c.priceMan)}</span>
-                      <span className="pin-shortfall">부족 {formatMan(ev.shortfallMan)}</span>
-                    </button>
-                    <button type="button" className="pin-detail" onClick={() => onOpen(c.id)}>
-                      상세
-                    </button>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </>
-      )}
+        };
+        return (
+          <>
+            {selected && (
+              <ol className="pin-list map-selected">
+                {renderRow(selected, located.indexOf(selected))}
+              </ol>
+            )}
+            <button
+              type="button"
+              className="expand-btn map-rest-btn"
+              aria-expanded={showRest}
+              onClick={() => setShowRest((v) => !v)}
+            >
+              {showRest ? "접기" : `나머지 ${rest.length + unlocated.length}곳 보기`}
+            </button>
+            {showRest && (
+              <>
+                <ol className="pin-list">
+                  {rest.map((c) => renderRow(c, located.indexOf(c)))}
+                </ol>
+                {unlocated.length > 0 && (
+                  <>
+                    <p className="unlocated-note">
+                      <span className="unverified-badge">위치 미검증</span> 좌표 없음
+                    </p>
+                    <ul className="pin-list">
+                      {unlocated.map((c) => (
+                        <li key={c.id}>
+                          <div className="pin-row">
+                            <button type="button" className="pin-main" onClick={() => onOpen(c.id)}>
+                              <span className="pin-badge muted">?</span>
+                              <span className="pin-name">{c.name}</span>
+                              <span className="pin-price">{formatMan(c.priceMan)}</span>
+                            </button>
+                            <button type="button" className="pin-detail" onClick={() => onOpen(c.id)}>
+                              상세
+                            </button>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </>
+            )}
+          </>
+        );
+      })()}
     </section>
   );
 }
@@ -1075,33 +1080,16 @@ function ConditionsTab(p: ConditionsProps) {
       <div className="hero compact">
         <p className="hero-label">매수 상한</p>
         <p className="hero-big small">{formatMan(p.ceiling)}</p>
-        <div className="hero-grid">
-          <div>
-            <p className="hero-sub-label">대출 상한 (DSR)</p>
-            <p className="hero-sub-num">{formatMan(p.cap)}</p>
-          </div>
-          <div>
-            <p className="hero-sub-label">살 수 있는 후보</p>
-            <p className="hero-sub-num">{p.affordableCount}곳</p>
-          </div>
-          <div>
-            <p className="hero-sub-label">{p.cheapestName} 부족액</p>
-            <p className="hero-sub-num">{formatMan(p.cheapestShortfall)}</p>
-          </div>
-        </div>
         <p className="hero-bottleneck">
-          {p.cheapestName} 필요현금 {formatMan(p.cheapestRequired)} · 세금·수수료 제외 ·
-          입력값은 이 기기에 저장됩니다.
+          대출 상한 {formatMan(p.cap)} · 살 수 있는 후보 {p.affordableCount}곳 ·{" "}
+          {p.cheapestName} 부족 {formatMan(p.cheapestShortfall)}
         </p>
       </div>
 
       <div className="card">
         {fields.map((f) => (
           <label key={f.key} className="field">
-            <span className="field-label">
-              {f.label}
-              <span className="field-hint">{f.hint}</span>
-            </span>
+            <span className="field-label">{f.label}</span>
             <span className="field-input">
               <input
                 type="number"
@@ -1136,10 +1124,7 @@ function ConditionsTab(p: ConditionsProps) {
           );
         })}
       </div>
-      <p className="section-note">
-        기본값은 예시값(현금 5,000만 · 소득 6,000만 · 기존대출 0)입니다. 본인 값으로 바꿔 쓰세요.
-        LTV 70% · DSR 상한은 소득 1억 = 4.23억(변동형) 기준 비례 계산
-      </p>
+      <p className="section-note">예시값입니다. 본인 값으로 바꿔 쓰세요.</p>
     </section>
   );
 }
