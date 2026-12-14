@@ -98,6 +98,7 @@ import {
   suggestionKey,
   type DiscoverResult,
 } from "./discover";
+import { groupByComplex } from "./grouping";
 import {
   AccountCard,
   applyExtra,
@@ -703,6 +704,7 @@ export default function App() {
   const renderCandidateCard = (
     candidate: Candidate,
     ev: ReturnType<typeof evaluateCandidate>,
+    variantSelector?: React.ReactNode,
   ) => (
     <CandidateCard
       key={candidate.id}
@@ -721,6 +723,7 @@ export default function App() {
       matchUnknowns={matchOf(candidate).unknowns}
       onOpen={() => openCandidate(candidate.id)}
       onMarkChange={() => setMarks(loadMarks())}
+      variantSelector={variantSelector}
       onDelete={
         candidate.id.startsWith("custom-")
           ? () => {
@@ -739,6 +742,60 @@ export default function App() {
   );
   const myList = byShortfall.filter((e) => e.candidate.id.startsWith("custom-"));
   const exampleList = byShortfall.filter((e) => !e.candidate.id.startsWith("custom-"));
+  type CandidateEntry = (typeof byShortfall)[number];
+  const groupCandidateEntries = (entries: CandidateEntry[]) =>
+    groupByComplex(entries, {
+      name: (e) => e.candidate.name,
+      district: (e) => e.candidate.address.split(/\s+/)[0] ?? "",
+      dong: (e) => e.candidate.address.split(/\s+/)[1] ?? "",
+      areaSqm: (e) => e.candidate.areaSqm,
+    });
+  const isUnknownCandidateGroup = (
+    group: ReturnType<typeof groupCandidateEntries>[number],
+  ) =>
+    group.variants.every(
+      (e) => classifyHousingType(e.candidate.name, e.candidate.areaSqm).type === "unknown",
+    );
+  const renderCandidateGroups = (entries: CandidateEntry[]) => {
+    const groups = groupCandidateEntries(entries);
+    const known = groups.filter((g) => !isUnknownCandidateGroup(g));
+    const unknown = groups.filter(isUnknownCandidateGroup);
+    const renderGroups = (list: typeof groups) => (
+      <div className="card-list">
+        {list.map((group) => (
+          <CandidateGroupCard
+            key={group.key}
+            variants={group.variants}
+            renderCard={renderCandidateCard}
+          />
+        ))}
+      </div>
+    );
+    return (
+      <>
+        {known.length > 0 && renderGroups(known)}
+        {unknown.length > 0 && (
+          <>
+            <h3 className="section-title">유형 미확인 {unknown.length}곳</h3>
+            <p className="section-note">
+              아파트인지 오피스텔인지 근거가 약한 후보예요. 대출·세금 전제가
+              달라질 수 있어 따로 모았어요.
+            </p>
+            {renderGroups(unknown)}
+          </>
+        )}
+      </>
+    );
+  };
+  const myGroupCount = groupCandidateEntries(myList).length;
+  const exampleEntries: CandidateEntry[] = [
+    ...exampleList,
+    ...listExpired.map((candidate) => ({
+      candidate,
+      eval: evaluateCandidate(candidate.priceMan, conditions),
+    })),
+  ];
+  const exampleGroupCount = groupCandidateEntries(exampleEntries).length;
 
   return (
     <div className="app">
@@ -1093,21 +1150,17 @@ export default function App() {
               </div>
             ) : (
             <>
-              <h2 className="section-title">내 후보 {myList.length}곳</h2>
+              <h2 className="section-title">내 후보 {myGroupCount}곳</h2>
               {myList.length === 0 ? (
                 <p className="section-note">
                   아직 직접 추가한 후보가 없어요. 위 실거래 제안에서 추가하거나,
                   플랫폼 매물을 붙여넣어 추가해 보세요.
                 </p>
               ) : (
-                <div className="card-list">
-                  {myList.map(({ candidate, eval: ev }) =>
-                    renderCandidateCard(candidate, ev),
-                  )}
-                </div>
+                renderCandidateGroups(myList)
               )}
               <h2 className="section-title">
-                예시 후보 {exampleList.length + listExpired.length}곳{" "}
+                예시 후보 {exampleGroupCount}곳{" "}
                 <button
                   type="button"
                   className="expand-btn"
@@ -1118,17 +1171,7 @@ export default function App() {
                 </button>
               </h2>
               {showExamples ? (
-                <div className="card-list">
-                  {exampleList.map(({ candidate, eval: ev }) =>
-                    renderCandidateCard(candidate, ev),
-                  )}
-                  {listExpired.map((candidate) =>
-                    renderCandidateCard(
-                      candidate,
-                      evaluateCandidate(candidate.priceMan, conditions),
-                    ),
-                  )}
-                </div>
+                renderCandidateGroups(exampleEntries)
               ) : (
                 <p className="section-note">
                   예시 후보를 숨겼어요. 홈 결론은{" "}
@@ -1406,6 +1449,7 @@ interface CardProps {
   onOpen: () => void;
   onDelete?: () => void;
   onMarkChange?: () => void;
+  variantSelector?: React.ReactNode;
 }
 
 function CandidateCard(p: CardProps) {
@@ -1464,6 +1508,7 @@ function CandidateCard(p: CardProps) {
         {p.stageMemo && <span className="signal-chip">메모: {p.stageMemo}</span>}
       </div>
 
+      {p.variantSelector}
       <div className="stat-3col">
         <div>
           <p className="stat-label">가격</p>
@@ -1521,6 +1566,44 @@ function CandidateCard(p: CardProps) {
       </div>
     </article>
   );
+}
+
+function CandidateGroupCard({
+  variants,
+  renderCard,
+}: {
+  variants: { candidate: Candidate; eval: ReturnType<typeof evaluateCandidate> }[];
+  renderCard: (
+    candidate: Candidate,
+    ev: ReturnType<typeof evaluateCandidate>,
+    variantSelector?: React.ReactNode,
+  ) => React.ReactNode;
+}) {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected =
+    variants.find((e) => e.candidate.id === selectedId) ??
+    [...variants].sort((a, b) => a.eval.shortfallMan - b.eval.shortfallMan)[0]!;
+  const selector =
+    variants.length > 1 ? (
+      <div
+        className="chip-row"
+        role="group"
+        aria-label={`${selected.candidate.name} 면적형 선택`}
+      >
+        {variants.map((e) => (
+          <button
+            key={e.candidate.id}
+            type="button"
+            className={e.candidate.id === selected.candidate.id ? "chip on" : "chip"}
+            aria-pressed={e.candidate.id === selected.candidate.id}
+            onClick={() => setSelectedId(e.candidate.id)}
+          >
+            전용 {e.candidate.areaSqm}㎡ · {formatMan(e.candidate.priceMan)}
+          </button>
+        ))}
+      </div>
+    ) : undefined;
+  return <>{renderCard(selected.candidate, selected.eval, selector)}</>;
 }
 
 /* ---------- 내 조건 ---------- */

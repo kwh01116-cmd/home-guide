@@ -7,6 +7,8 @@
 import { useState } from "react";
 import { formatMan, JEONSE_SUPPORT, resolveConditions, type Conditions } from "./calc";
 import { districtLabel, parsePriceMan, SEOUL_DISTRICTS, type SearchPrefs } from "./find";
+import { groupByComplex } from "./grouping";
+import { classifyHousingType, housingTypeChipText } from "./housingType";
 import {
   fetchApplyhome,
   fetchRents,
@@ -43,6 +45,7 @@ export function JeonseSupplyPanel({
   const [district, setDistrict] = useState(prefs.districts[0] ?? "");
   const [budgetText, setBudgetText] = useState(capMan > 0 ? String(capMan) : "");
   const [state, setState] = useState<LoadState<RentsResult>>({ kind: "idle" });
+  const [selectedByGroup, setSelectedByGroup] = useState<Record<string, string>>({});
 
   const districts = prefs.districts.length > 0 ? prefs.districts.slice(0, 3) : district ? [district] : [];
   const budgetMan = parsePriceMan(budgetText);
@@ -144,7 +147,7 @@ export function JeonseSupplyPanel({
       {result && result.status === "ok" && (
         <>
           <p className="section-note" role="status">
-            {result.districts.join("·")} · 최근 {result.months}개월 · {result.suggestions.length}곳
+            {result.districts.join("·")} · 최근 {result.months}개월 · 면적형 {result.suggestions.length}개
             {result.warnings ? ` · 일부 기간 조회 실패 ${result.warnings.failedMonths}건` : ""}
           </p>
           {result.note && <p className="section-note">{result.note}</p>}
@@ -153,54 +156,101 @@ export function JeonseSupplyPanel({
               예산권 전세 계약 단지를 찾지 못했어요. 보증금 예산을 올리거나 다른 구로 조회해 보세요.
             </p>
           ) : (
-            <div className="card-list">
-              {result.suggestions.map((s) => (
-                <article
-                  className="card"
-                  key={`${s.district}|${s.dong}|${s.name}|${Math.round(s.areaSqm)}`}
-                >
-                  <h3>{s.name}</h3>
-                  <p className="card-meta">
-                    {s.district} {s.dong}
-                    {s.areaSqm > 0 ? ` · 전용 ${s.areaSqm}㎡` : ""}
-                    {s.buildYear ? ` · ${s.buildYear}년` : ""}
-                  </p>
-                  <div className="stat-3col">
-                    <div>
-                      <p className="stat-label">전세 중앙값</p>
-                      <p className="stat-num">{formatMan(s.medianDepositMan)}</p>
-                      <p className="stat-note">
-                        {formatMan(s.minDepositMan)}~{formatMan(s.maxDepositMan)}
+            <>
+              {(() => {
+                const groups = groupByComplex(result.suggestions, {
+                  name: (x) => x.name,
+                  district: (x) => x.district,
+                  dong: (x) => x.dong,
+                  areaSqm: (x) => x.areaSqm,
+                });
+                const variantKey = (x: (typeof result.suggestions)[number]) =>
+                  `${x.district}|${x.dong}|${x.name}|${Math.round(x.areaSqm)}`;
+                const renderGroup = (group: (typeof groups)[number]) => {
+                  const s =
+                    group.variants.find((x) => variantKey(x) === selectedByGroup[group.key]) ??
+                    group.variants[0]!;
+                  const cls = classifyHousingType(s.name, s.areaSqm);
+                  return (
+                    <article className="card" key={group.key}>
+                      <h3>{s.name}</h3>
+                      <p className="card-meta">
+                        {s.district} {s.dong}
+                        {s.areaSqm > 0 ? ` · 전용 ${s.areaSqm}㎡` : ""}
+                        {s.buildYear ? ` · ${s.buildYear}년` : ""}
                       </p>
-                    </div>
-                    <div>
-                      <p className="stat-label">전세 계약</p>
-                      <p className="stat-num">{s.jeonseCount}건</p>
-                      <p className="stat-note">최근 {s.latestDate}</p>
-                    </div>
-                    <div>
-                      <p className="stat-label">최근 전세</p>
-                      <p className="stat-num">{formatMan(s.latestDepositMan)}</p>
-                      <p className="stat-note">
-                        {s.medianMonthlyRentMan !== null
-                          ? `월세 중앙값 ${formatMan(s.medianMonthlyRentMan)}`
-                          : "월세 표본 없음"}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="chip-row">
-                    <a
-                      className="chip-btn link-btn"
-                      target="_blank"
-                      rel="noreferrer"
-                      href={`https://m.land.naver.com/search/result/${encodeURIComponent(`${s.district} ${s.dong} ${s.name}`)}`}
-                    >
-                      네이버부동산에서 단지 검색
-                    </a>
-                  </div>
-                </article>
-              ))}
-            </div>
+                      <div className="chip-row" style={{ margin: "8px 0 0" }}>
+                        <span className="signal-chip">{housingTypeChipText(cls)}</span>
+                      </div>
+                      {group.variants.length > 1 && (
+                        <div className="chip-row" role="group" aria-label={`${s.name} 면적형 선택`}>
+                          {group.variants.map((v) => (
+                            <button
+                              key={variantKey(v)}
+                              type="button"
+                              className={variantKey(v) === variantKey(s) ? "chip on" : "chip"}
+                              aria-pressed={variantKey(v) === variantKey(s)}
+                              onClick={() =>
+                                setSelectedByGroup((prev) => ({ ...prev, [group.key]: variantKey(v) }))
+                              }
+                            >
+                              전용 {v.areaSqm}㎡ · {formatMan(v.medianDepositMan)}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <div className="stat-3col">
+                        <div>
+                          <p className="stat-label">전세 중앙값</p>
+                          <p className="stat-num">{formatMan(s.medianDepositMan)}</p>
+                          <p className="stat-note">{formatMan(s.minDepositMan)}~{formatMan(s.maxDepositMan)}</p>
+                        </div>
+                        <div>
+                          <p className="stat-label">전세 계약</p>
+                          <p className="stat-num">{s.jeonseCount}건</p>
+                          <p className="stat-note">최근 {s.latestDate}</p>
+                        </div>
+                        <div>
+                          <p className="stat-label">최근 전세</p>
+                          <p className="stat-num">{formatMan(s.latestDepositMan)}</p>
+                          <p className="stat-note">
+                            {s.medianMonthlyRentMan !== null
+                              ? `월세 중앙값 ${formatMan(s.medianMonthlyRentMan)}`
+                              : "월세 표본 없음"}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="chip-row">
+                        <a
+                          className="chip-btn link-btn"
+                          target="_blank"
+                          rel="noreferrer"
+                          href={`https://m.land.naver.com/search/result/${encodeURIComponent(`${s.district} ${s.dong} ${s.name}`)}`}
+                        >
+                          네이버부동산에서 단지 검색
+                        </a>
+                      </div>
+                    </article>
+                  );
+                };
+                const unknown = groups.filter((g) =>
+                  g.variants.every((x) => classifyHousingType(x.name, x.areaSqm).type === "unknown"),
+                );
+                const known = groups.filter((g) => !unknown.includes(g));
+                return (
+                  <>
+                    {known.length > 0 && <div className="card-list">{known.map(renderGroup)}</div>}
+                    {unknown.length > 0 && (
+                      <>
+                        <h4 className="section-title">유형 미확인 {unknown.length}곳</h4>
+                        <p className="section-note">아파트인지 오피스텔인지 근거가 약한 단지예요.</p>
+                        <div className="card-list">{unknown.map(renderGroup)}</div>
+                      </>
+                    )}
+                  </>
+                );
+              })()}
+            </>
           )}
           <p className="section-note">
             출처: {result.source}

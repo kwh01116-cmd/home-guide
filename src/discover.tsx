@@ -12,6 +12,7 @@ import {
   housingTypeMatches,
 } from "./housingType";
 import { Sheet } from "./ui";
+import { groupByComplex } from "./grouping";
 
 export interface DiscoverSuggestion {
   name: string;
@@ -131,6 +132,7 @@ export function DiscoverPanel({
   onAdd: (candidate: Candidate) => void;
 }) {
   const [openKey, setOpenKey] = useState<string | null>(null);
+  const [selectedByGroup, setSelectedByGroup] = useState<Record<string, string>>({});
   const [addingKey, setAddingKey] = useState<string | null>(null);
   // 추가 버튼을 누른 시점에 한 번만 지오코딩해 지도 핀에 바로 반영한다.
   // 실패하면 좌표 없이 추가되고 지도 위치 미확인 목록에 남는다.
@@ -155,42 +157,42 @@ export function DiscoverPanel({
       evaluateCandidate(a.latestPriceMan, conditions).shortfallMan -
       evaluateCandidate(b.latestPriceMan, conditions).shortfallMan,
   );
+  // 같은 단지의 면적형은 카드 하나로 묶고, 카드 안에서 면적형을 고른다.
+  const groups = groupByComplex(sorted, {
+    name: (s) => s.name,
+    district: (s) => s.district,
+    dong: (s) => s.dong,
+    areaSqm: (s) => s.areaSqm,
+  }).sort(
+    (a, b) =>
+      Math.min(...a.variants.map((s) => evaluateCandidate(s.latestPriceMan, conditions).shortfallMan)) -
+      Math.min(...b.variants.map((s) => evaluateCandidate(s.latestPriceMan, conditions).shortfallMan)),
+  );
+  const selectedOf = (group: (typeof groups)[number]) =>
+    group.variants.find((s) => suggestionKey(s) === selectedByGroup[group.key]) ??
+    [...group.variants].sort(
+      (a, b) =>
+        evaluateCandidate(a.latestPriceMan, conditions).shortfallMan -
+        evaluateCandidate(b.latestPriceMan, conditions).shortfallMan,
+    )[0]!;
+  const isUnknownGroup = (group: (typeof groups)[number]) =>
+    group.variants.every(
+      (s) => classifyHousingType(s.name, s.areaSqm).type === "unknown",
+    );
+  const knownGroups = groups.filter((g) => !isUnknownGroup(g));
+  const unknownGroups = groups.filter(isUnknownGroup);
   const openSuggestion =
     sorted.find((s) => suggestionKey(s) === openKey) ?? null;
-  return (
-    <section aria-label="실거래 단지 제안">
-      <h2 className="section-title">실거래 단지 제안 {sorted.length}곳</h2>
-      <p className="section-note">
-        {result.districts.length ? result.districts.join("·") : districtLabel(prefs.districts)} · 최근 {result.months}개월
-        {result.budgetMan > 0 ? ` · 중앙값 ${formatMan(result.budgetMan)} 이하` : ""} ·
-        부족액 적은 순
-        {result.warnings ? ` · 일부 기간 조회 실패 ${result.warnings.failedMonths}건` : ""}
-      </p>
-      <p className="section-note">{result.note}</p>
-      {hiddenByType > 0 && (
-        <p className="section-note" role="status">
-          주거 유형 조건으로 {hiddenByType}곳을 숨겼어요. 유형 미확인 단지는
-          숨기지 않아요.
-        </p>
-      )}
-      {sorted.length === 0 ? (
-        <div className="card" role="status">
-          <h3>조건에 맞는 최근 거래 단지가 없어요</h3>
-          <p className="card-meta">
-            예산을 올리거나 지역을 넓혀 다시 적용해 보세요. 거래가 드문 지역은
-            제안이 비어 있을 수 있어요.
-          </p>
-        </div>
-      ) : (
-        <div className="card-list">
-          {sorted.map((s) => {
+  const renderGroup = (group: (typeof groups)[number]) => {
+
+            const s = selectedOf(group);
             const ev = evaluateCandidate(s.latestPriceMan, conditions);
             const added = existingKeys.has(suggestionKey(s));
             const cls = classifyHousingType(s.name, s.areaSqm);
             return (
               <article
                 className="card card-tappable"
-                key={suggestionKey(s)}
+                key={group.key}
                 onClick={() => setOpenKey(suggestionKey(s))}
               >
                 <div className="card-head">
@@ -216,6 +218,24 @@ export function DiscoverPanel({
                     <div className="chip-row" style={{ margin: "8px 0 0" }}>
                       <span className="signal-chip">{housingTypeChipText(cls)}</span>
                     </div>
+                    {group.variants.length > 1 && (
+                      <div className="chip-row" style={{ margin: "8px 0 0" }} role="group" aria-label={`${s.name} 면적형 선택`}>
+                        {group.variants.map((v) => (
+                          <button
+                            key={suggestionKey(v)}
+                            type="button"
+                            className={suggestionKey(v) === suggestionKey(s) ? "chip on" : "chip"}
+                            aria-pressed={suggestionKey(v) === suggestionKey(s)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedByGroup((prev) => ({ ...prev, [group.key]: suggestionKey(v) }));
+                            }}
+                          >
+                            전용 {v.areaSqm}㎡ · {formatMan(v.latestPriceMan)}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                   <span className={ev.affordable ? "verdict ok" : "verdict"}>
                     {ev.affordable
@@ -271,8 +291,44 @@ export function DiscoverPanel({
                 </div>
               </article>
             );
-          })}
+  };
+  return (
+    <section aria-label="실거래 단지 제안">
+      <h2 className="section-title">실거래 단지 제안 {groups.length}곳</h2>
+      <p className="section-note">
+        {result.districts.length ? result.districts.join("·") : districtLabel(prefs.districts)} · 최근 {result.months}개월
+        {result.budgetMan > 0 ? ` · 중앙값 ${formatMan(result.budgetMan)} 이하` : ""} ·
+        부족액 적은 순
+        {result.warnings ? ` · 일부 기간 조회 실패 ${result.warnings.failedMonths}건` : ""}
+      </p>
+      <p className="section-note">{result.note}</p>
+      {hiddenByType > 0 && (
+        <p className="section-note" role="status">
+          주거 유형 조건으로 면적형 {hiddenByType}개를 숨겼어요. 유형 미확인 단지는
+          아래 별도 섹션에 모아 보여줘요.
+        </p>
+      )}
+      {sorted.length === 0 ? (
+        <div className="card" role="status">
+          <h3>조건에 맞는 최근 거래 단지가 없어요</h3>
+          <p className="card-meta">
+            예산을 올리거나 지역을 넓혀 다시 적용해 보세요. 거래가 드문 지역은
+            제안이 비어 있을 수 있어요.
+          </p>
         </div>
+      ) : (
+        <>
+          {knownGroups.length > 0 && (
+            <div className="card-list">{knownGroups.map(renderGroup)}</div>
+          )}
+          {unknownGroups.length > 0 && (
+            <>
+              <h3 className="section-title">유형 미확인 {unknownGroups.length}곳</h3>
+              <p className="section-note">아파트인지 오피스텔인지 근거가 약한 단지예요. 대출·세금 전제가 달라질 수 있어 따로 모았어요.</p>
+              <div className="card-list">{unknownGroups.map(renderGroup)}</div>
+            </>
+          )}
+        </>
       )}
       {openSuggestion && (
         <Sheet
