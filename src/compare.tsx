@@ -292,9 +292,11 @@ export function loadMarks(): Record<string, CandidateMark> {
 export interface SaveExcludeButtonsProps {
   candidateId: string;
   onChange?: (mark: CandidateMark) => void;
+  /** 카드·상세 헤더용 작은 칩 버튼 */
+  compact?: boolean;
 }
 
-export function SaveExcludeButtons({ candidateId, onChange }: SaveExcludeButtonsProps) {
+export function SaveExcludeButtons({ candidateId, onChange, compact }: SaveExcludeButtonsProps) {
   const [mark, setMark] = useState<CandidateMark>(null);
 
   useEffect(() => {
@@ -312,18 +314,20 @@ export function SaveExcludeButtons({ candidateId, onChange }: SaveExcludeButtons
   };
 
   const btn = (active: boolean, danger = false): CSSProperties => ({
-    flex: 1,
-    minHeight: 48,
+    flex: compact ? "none" : 1,
+    minHeight: 44,
+    padding: compact ? "0 14px" : undefined,
     borderRadius: 999,
     border: `1px solid ${active ? (danger ? "var(--red)" : "var(--blue)") : "var(--line)"}`,
     background: active ? (danger ? "rgb(255 122 107 / 0.14)" : "var(--blue-soft)") : "var(--surface-2)",
     color: active ? (danger ? "var(--red)" : "var(--blue)") : "var(--ink)",
-    fontSize: 15,
+    fontSize: compact ? 13 : 15,
     fontWeight: 700,
+    whiteSpace: "nowrap",
   });
 
   return (
-    <div style={{ display: "flex", gap: 10 }} role="group" aria-label="저장 또는 제외">
+    <div style={{ display: "flex", gap: compact ? 6 : 10 }} role="group" aria-label="저장 또는 제외">
       <button type="button" style={btn(mark === "saved")} onClick={() => toggle("saved")}>
         {mark === "saved" ? "저장됨" : "저장"}
       </button>

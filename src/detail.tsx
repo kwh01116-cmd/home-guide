@@ -14,6 +14,7 @@ import {
   type Conditions,
 } from "./calc";
 import { TradeLookup } from "./tradeLookup";
+import { SaveExcludeButtons } from "./compare";
 import { formatGapPct, type TradesResult } from "./trades";
 
 interface DetailTrade {
@@ -249,14 +250,6 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-const sectionStyle: CSSProperties = {
-  background: "var(--surface)",
-  border: "1px solid var(--line)",
-  borderRadius: "var(--radius)",
-  padding: 20,
-  marginBottom: 14,
-};
-const h3Style: CSSProperties = { margin: "0 0 12px", fontSize: 16, letterSpacing: "-0.01em" };
 const bodyStyle: CSSProperties = {
   margin: "0 0 8px",
   fontSize: 15,
@@ -294,9 +287,10 @@ export interface CandidateDetailProps {
    * 없으면(시드 후보) 조회 결과는 이 화면에서만 보이는 임시 상태다.
    */
   onTradesUpdate?: (result: TradesResult) => void;
+  onMarkChange?: () => void;
 }
 
-export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpdate }: CandidateDetailProps) {
+export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpdate, onMarkChange }: CandidateDetailProps) {
   const [copied, setCopied] = useState<"idle" | "done" | "fail">("idle");
   const cond = conditions ?? DEFAULT_CONDITIONS;
   const isExample = conditions === undefined;
@@ -328,9 +322,10 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
 
   return (
     <section aria-label={`${c.name} 상세`}>
-      <div style={{ display: "flex", alignItems: "flex-start", gap: 12, marginBottom: 14 }}>
+      {/* 시트 헤더: 단지명 + 닫기. 카드 정보는 아래 숫자 3열에서 한 번만 */}
+      <div className="sheet-head">
         <div style={{ flex: 1, minWidth: 0 }}>
-          <h2 style={{ margin: "0 0 4px", fontSize: 22, letterSpacing: "-0.02em" }}>{c.name}</h2>
+          <h2 className="sheet-title">{c.name}</h2>
           <p className="card-meta">
             {c.address}
             {c.areaSqm > 0 ? ` · 전용 ${c.areaSqm}㎡` : " · 면적 미입력"}
@@ -347,45 +342,49 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
             {c.memo ? ` · 메모: ${c.memo}` : ""}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="상세 닫기"
-          style={{
-            flex: "none",
-            minWidth: 48,
-            minHeight: 48,
-            borderRadius: 999,
-            border: "1px solid var(--line)",
-            background: "var(--surface-2)",
-            fontSize: 15,
-            fontWeight: 700,
-          }}
-        >
-          닫기
+        <button type="button" className="sheet-close" onClick={onClose} aria-label="상세 닫기">
+          ✕
         </button>
       </div>
 
-      {/* 1. 결론 */}
-      <div style={sectionStyle}>
-        <h3 style={h3Style}>결론</h3>
-        <p style={{ ...bodyStyle, fontSize: 16, fontWeight: 600, color: "var(--ink)" }}>
-          {c.detail.verdict}
-        </p>
-        <p className="detail-shortfall">
-          필요현금 {formatMan(ev.requiredCashMan)} · <strong>부족 {formatMan(ev.shortfallMan)}</strong> · 대출 {formatMan(ev.loanMan)}
-        </p>
-        <p style={mutedStyle}>
-          {isExample
-            ? `예시 프로필 기준 (현금 ${formatMan(cond.cashMan)} · 소득 ${formatMan(cond.incomeMan)} 예시값, LTV 70%·DSR 상한 적용, 세금·수수료 제외). 내 조건에서 본인 값으로 바꾸면 다시 계산됨.`
-            : "내 조건 입력값 기준 (LTV 70%·DSR 상한 적용, 세금·수수료 제외)."}
-        </p>
-        <p className="strength">
-          <span>강점</span> {c.strength}
-        </p>
-        <p className="weakness" style={{ marginBottom: 0 }}>
-          <span>약점</span> {c.weakness}
-        </p>
+      {/* 결론 1줄 + 숫자 3열 1번만 */}
+      <p className="sheet-verdict">{c.detail.verdict}</p>
+      <div className="stat-3col sheet-stats">
+        <div>
+          <p className="stat-label">가격</p>
+          <p className="stat-num nowrap">{formatMan(c.priceMan)}</p>
+        </div>
+        <div>
+          <p className="stat-label">실거래 괴리</p>
+          <p className="stat-num warn nowrap">
+            {c.lastTradeMan > 0 ? `${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "미입력"}
+          </p>
+        </div>
+        <div>
+          <p className="stat-label">{c.stationName ?? "역"} 도보</p>
+          <p className="stat-num nowrap">{c.stationWalkMin > 0 ? `${c.stationWalkMin}분` : "미입력"}</p>
+        </div>
+      </div>
+      <p className="cash-line">
+        <span className="nowrap">필요현금 {formatMan(ev.requiredCashMan)}</span>
+        {" · "}
+        <strong className="nowrap">부족 {formatMan(ev.shortfallMan)}</strong>
+        {" · "}
+        <span className="nowrap">대출 {formatMan(ev.loanMan)}</span>
+      </p>
+      <p style={mutedStyle}>
+        {isExample
+          ? `예시 프로필 기준 (현금 ${formatMan(cond.cashMan)} · 소득 ${formatMan(cond.incomeMan)} 예시값, LTV 70%·DSR 상한, 세금·수수료 제외)`
+          : "내 조건 입력값 기준 (LTV 70%·DSR 상한, 세금·수수료 제외)"}
+      </p>
+      <p className="strength">
+        <span>강점</span> {c.strength}
+      </p>
+      <p className="weakness">
+        <span>약점</span> {c.weakness}
+      </p>
+      <div className="sheet-actions">
+        <SaveExcludeButtons candidateId={c.id} compact onChange={onMarkChange} />
       </div>
 
       {/* 2. 가격 근거 */}

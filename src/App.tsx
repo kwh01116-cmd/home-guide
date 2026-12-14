@@ -154,8 +154,8 @@ export default function App() {
 
   const openCandidate = (id: string) => {
     setExpandedId(id);
-    setTab("candidates");
   };
+  const detailCandidate = candidates.find((c) => c.id === expandedId) ?? null;
 
   // 직접 추가한 후보의 실거래 자동 조회 결과를 저장한다.
   // 시드 후보는 저장 대상이 아니라 상세 화면의 임시 상태로만 보인다.
@@ -190,14 +190,20 @@ export default function App() {
     );
   };
 
-  // 추가·선택한 후보 상세로 스크롤
+  // 상세 시트: 배경 스크롤 잠금 + Esc 닫기
   useEffect(() => {
-    if (!expandedId || tab !== "candidates") return;
-    const t = setTimeout(() => {
-      document.getElementById(`candidate-${expandedId}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, 60);
-    return () => clearTimeout(t);
-  }, [expandedId, tab]);
+    if (!expandedId) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setExpandedId(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [expandedId]);
 
   return (
     <div className="app">
@@ -290,17 +296,8 @@ export default function App() {
                   requiredCashMan={ev.requiredCashMan}
                   shortfallMan={ev.shortfallMan}
                   affordable={ev.affordable}
-                  expanded={expandedId === candidate.id}
-                  onToggle={() =>
-                    setExpandedId(expandedId === candidate.id ? null : candidate.id)
-                  }
-                  conditions={conditions}
+                  onOpen={() => setExpandedId(candidate.id)}
                   onMarkChange={() => setMarks(loadMarks())}
-                  onTradesUpdate={
-                    candidate.id.startsWith("custom-")
-                      ? (result) => updateCustomTrades(candidate, result)
-                      : undefined
-                  }
                   onDelete={
                     candidate.id.startsWith("custom-")
                       ? () => {
@@ -365,6 +362,36 @@ export default function App() {
           </>
         )}
       </main>
+
+      {detailCandidate && (
+        <div
+          className="sheet-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${detailCandidate.name} 상세`}
+          onClick={() => setExpandedId(null)}
+        >
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <CandidateDetail
+              candidate={detailCandidate}
+              conditions={conditions}
+              onClose={() => setExpandedId(null)}
+              onMarkChange={() => setMarks(loadMarks())}
+              onTradesUpdate={
+                detailCandidate.id.startsWith("custom-")
+                  ? (result) => updateCustomTrades(detailCandidate, result)
+                  : undefined
+              }
+            />
+            <Fold title="진행 단계" summary="검토중 → 계약검토 체크리스트">
+              <JourneyChecklist
+                candidateId={detailCandidate.id}
+                candidateName={detailCandidate.name}
+              />
+            </Fold>
+          </div>
+        </div>
+      )}
 
       <nav className="tabbar" aria-label="주요 탭">
         {TABS.map((t) => (
@@ -483,12 +510,9 @@ interface CardProps {
   requiredCashMan: number;
   shortfallMan: number;
   affordable: boolean;
-  expanded: boolean;
-  onToggle: () => void;
+  onOpen: () => void;
   onDelete?: () => void;
-  conditions?: Conditions;
   onMarkChange?: () => void;
-  onTradesUpdate?: (result: TradesResult) => void;
 }
 
 function CandidateCard(p: CardProps) {
@@ -526,7 +550,9 @@ function CandidateCard(p: CardProps) {
       </div>
 
       <p className="cash-line">
-        필요현금 {formatMan(p.requiredCashMan)} · <strong>부족 {formatMan(p.shortfallMan)}</strong>
+        <span className="nowrap">필요현금 {formatMan(p.requiredCashMan)}</span>
+        {" · "}
+        <strong className="nowrap">부족 {formatMan(p.shortfallMan)}</strong>
       </p>
 
       <p className="strength">
@@ -536,32 +562,22 @@ function CandidateCard(p: CardProps) {
         <span aria-hidden="true">－</span> {c.weakness}
       </p>
 
-      <button
-        type="button"
-        className="expand-btn"
-        aria-expanded={p.expanded}
-        onClick={p.onToggle}
-      >
-        {p.expanded ? "상세 접기" : "상세 펼치기"}
-      </button>
-
-      {p.onDelete && (
-        <button type="button" className="expand-btn danger" onClick={p.onDelete}>
-          이 후보 삭제
+      <div className="card-actions">
+        <button type="button" className="btn primary card-open" onClick={p.onOpen}>
+          상세 보기
         </button>
-      )}
-      {p.expanded && (
-        <>
-          <SaveExcludeButtons candidateId={c.id} onChange={p.onMarkChange} />
-          <CandidateDetail
-            candidate={c}
-            conditions={p.conditions}
-            onClose={p.onToggle}
-            onTradesUpdate={p.onTradesUpdate}
-          />
-          <JourneyChecklist candidateId={c.id} candidateName={c.name} />
-        </>
-      )}
+        <SaveExcludeButtons candidateId={c.id} compact onChange={p.onMarkChange} />
+        {p.onDelete && (
+          <button
+            type="button"
+            className="chip-btn danger"
+            aria-label={`${c.name} 후보 삭제`}
+            onClick={p.onDelete}
+          >
+            삭제
+          </button>
+        )}
+      </div>
     </article>
   );
 }
