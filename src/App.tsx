@@ -477,7 +477,7 @@ function TodayTab(p: TodayProps) {
       </div>
 
       <button type="button" className="btn primary next-cta" onClick={p.onSeeCandidates}>
-        다음 행동 · 후보 {p.candidateCount}곳 보기
+        후보 보기
       </button>
 
       <div className="path-grid" role="group" aria-label="경로 4개">

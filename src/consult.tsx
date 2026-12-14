@@ -295,7 +295,6 @@ export function Consult({ initialText = "" }: { initialText?: string } = {}) {
 
   return (
     <section aria-label="조건 상담">
-      <p className="section-note">규칙 기반 분석 · 매물·시세는 만들지 않아요</p>
 
       <div className="card">
         <label className="field-label" htmlFor="consult-input">

@@ -124,16 +124,9 @@ export function Simulator() {
           </div>
         </div>
 
-        <p className="card-meta">
-          {effectiveCap !== loan && <>DSR 상한 {formatMan(effectiveCap)} · </>}
-          부대비용(취득세·중개보수·이사비) 별도
-        </p>
       </div>
 
       <div className="card" style={{ marginTop: 14 }}>
-        <p className="stat-label" style={{ marginBottom: 4 }}>
-          값 바꾸기
-        </p>
         <SliderField
           label="현금"
           value={cashMan}

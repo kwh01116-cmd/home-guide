@@ -254,32 +254,26 @@ export function LoanDashboard() {
           <div key={p.name} style={s.row}>
             <div style={s.rowMain}>
               <p style={s.rowTitle}>{p.name}</p>
-              <span style={s.chipWrap}>
-                <span style={s.chip}>금리 {p.rate}</span>
-                <span style={s.chip}>한도 {p.limit}</span>
-                <span style={s.chip}>소득 {p.income}</span>
-                <span style={s.chip}>집값 {p.price}</span>
-              </span>
+              <p style={s.rowSub}>금리 {p.rate} · 한도 {p.limit}</p>
+              <p style={s.rowSub}>소득 {p.income} · 집값 {p.price}</p>
               <p style={{ ...s.rowSub, marginTop: 8, color: p.verdict === "주력" ? "var(--ok)" : "var(--warn)", fontWeight: 700 }}>{p.verdict}</p>
             </div>
           </div>
         ))}
-        <div style={s.chipWrap}>
-          <span style={s.chip}>청년 버팀목 소득 5,000만 이하</span>
-          <span style={s.chip}>청년미래보금자리론 2027-01 예정 · 7,000만 이하 · 4억 이하 비아파트</span>
-          <span style={s.chip}>주택드림통장 7,000만 이하 (2026-11-30 완화)</span>
-        </div>
+        <p style={{ ...s.rowSub, marginTop: 12 }}>
+          청년 버팀목 소득 5,000만 이하 · 청년미래보금자리론 2027-01 예정 7,000만 이하 4억 이하 비아파트 · 주택드림통장 7,000만 이하 (2026-11-30 완화)
+        </p>
       </Section>
 
       <Section summary={`${LIMIT_CHECKLIST.length}개`}
         title="한도 요인"
         source={`dashboard-research §3 · ${AS_OF}`}
       >
-        <div style={{ ...s.chipWrap, marginTop: 0 }}>
+        <ul style={{ margin: 0, paddingLeft: 18 }}>
           {LIMIT_CHECKLIST.map((item) => (
-            <span key={item} style={s.chip}>{item}</span>
+            <li key={item} style={{ ...s.rowSub, margin: "0 0 6px" }}>{item}</li>
           ))}
-        </div>
+        </ul>
         <p style={{ ...s.rowSub, marginTop: 12 }}>
           생애최초 혜택은 LTV 70%+DTI 60%가 핵심, 취득세 감면은 최대 200만(2028년까지·1회)이에요.
           전세가율 동작 47~52% · 관악 54~62%.
