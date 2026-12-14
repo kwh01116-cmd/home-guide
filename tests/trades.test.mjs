@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  aggregateDiscoverTrades,
   dongFromAddress,
   handleApiRequest,
   matchTradesByName,
@@ -686,4 +687,42 @@ test("조회 기간 6/24개월이 서버 호출 수와 응답에 반영된다", 
       },
     );
   }
+});
+
+
+test("실거래 단지 제안 집계: 단지·면적형별 묶고 예산 중앙값으로 거른다", () => {
+  const trade = (aptNm, dong, priceMan, date, areaSqm = 59.9) => ({
+    date, floor: 5, priceMan, areaSqm, aptNm, dong, buildYear: 2000,
+  });
+  const rows = [{
+    district: "관악구",
+    trades: [
+      trade("가아파트", "봉천동", 50_000, "2026-11-01"),
+      trade("가아파트", "봉천동", 52_000, "2026-12-01"),
+      trade("가아파트", "봉천동", 90_000, "2026-12-02", 84.9),
+      trade("나아파트", "신림동", 95_000, "2026-12-03"),
+    ],
+  }];
+  const all = aggregateDiscoverTrades(rows, 0);
+  assert.equal(all.length, 3);
+  assert.equal(all[0].name, "가아파트");
+  assert.equal(all[0].tradeCount, 2);
+  assert.equal(all[0].medianPriceMan, 51_000);
+  assert.equal(all[0].latestPriceMan, 52_000);
+  const within = aggregateDiscoverTrades(rows, 60_000);
+  assert.equal(within.length, 1);
+  assert.equal(within[0].areaSqm, 59.9);
+});
+
+test("단지 제안 API: 지역 없으면 400, 키 없으면 503", async () => {
+  const req = (body) => new Request("https://example.com/api/discover", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  assert.equal((await handleApiRequest(req({ districts: [] }), {})).status, 400);
+  assert.equal(
+    (await handleApiRequest(req({ districts: ["관악구"], budgetMan: 70_000 }), {})).status,
+    503,
+  );
 });

@@ -11,6 +11,7 @@ import {
   hillOfCandidate,
   parseAddDraftSnapshot,
   prefsFromChips,
+  searchPhrase,
 } from "../src/find.ts";
 
 test("검색 조건 칩 인코딩 왕복 (무관 포함)", () => {
@@ -105,4 +106,30 @@ test("초안 스냅샷: 복원·빈 초안·깨진 JSON", () => {
     parseAddDraftSnapshot(JSON.stringify({ mode: "text", paste: "", link: "", priceText: "", draft: {} })),
     null,
   );
+});
+
+
+test("검색 문구: 방 무관이면 방0이 들어가지 않는다", () => {
+  const phrase = searchPhrase({
+    districts: ["관악구"], budgetMan: 0, rooms: 0, walkMin: 0, avoids: [],
+  });
+  assert.ok(!phrase.includes("방0"));
+});
+
+test("피할 조건 저층·북향이 후보 필터에 반영된다", () => {
+  const prefs = {
+    districts: [], budgetMan: 0, rooms: 0, walkMin: 0, avoids: ["저층", "북향"],
+  };
+  const low = candidateMatchesPrefs(
+    { address: "관악구 봉천동", priceMan: 50_000, floor: "저층/14층", orientation: "남동향" },
+    prefs,
+  );
+  assert.equal(low.matches, false);
+  assert.ok(low.failures.includes("저층"));
+  const north = candidateMatchesPrefs(
+    { address: "관악구 봉천동", priceMan: 50_000, floor: "10층/14층", orientation: "북향" },
+    prefs,
+  );
+  assert.equal(north.matches, false);
+  assert.ok(north.failures.includes("북향"));
 });

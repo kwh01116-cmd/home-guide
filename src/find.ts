@@ -75,7 +75,7 @@ export function chipsFromPrefs(p: SearchPrefs): string[] {
 export function searchPhrase(p: SearchPrefs): string {
   const parts = [
     p.districts.join(" "),
-    `방${p.rooms}`,
+    p.rooms > 0 ? `방${p.rooms}` : "",
     p.budgetMan > 0 ? `${trimEok(p.budgetMan)} 이하` : "",
     p.walkMin > 0 ? `역 도보 ${p.walkMin}분` : "",
     "아파트 매매",
@@ -813,6 +813,8 @@ export interface FilterCandidateLike {
   stationWalkMin?: number;
   address?: string;
   hill?: boolean | null;
+  floor?: string;
+  orientation?: string;
   strength?: string;
   weakness?: string;
   detail?: { verdict?: string; neighborhood?: string; risk?: string };
@@ -878,6 +880,16 @@ export function candidateMatchesPrefs(
     const hill = hillOfCandidate(c);
     if (hill === true) failures.push("언덕");
     else if (hill === null) unknowns.push("언덕 여부 미확인");
+  }
+  if (p.avoids.includes("저층")) {
+    const floor = c.floor ?? "";
+    if (/저층/.test(floor) || /^[12]층/.test(floor)) failures.push("저층");
+    else if (!floor) unknowns.push("층 미확인");
+  }
+  if (p.avoids.includes("북향")) {
+    const orientation = c.orientation ?? "";
+    if (orientation.includes("북")) failures.push("북향");
+    else if (!orientation) unknowns.push("향 미확인");
   }
   return { matches: failures.length === 0, failures, unknowns };
 }

@@ -1,0 +1,188 @@
+// 실거래 기반 단지 후보 제안: 공공데이터 실거래만 묶어 보여준다.
+// 플랫폼 매물 수집은 하지 않으며, 제안 단지에 지금 매물이 있다는 뜻이 아니다.
+
+import { evaluateCandidate, formatMan, type Conditions } from "./calc";
+import type { Candidate } from "./data";
+import type { SearchPrefs } from "./find";
+
+export interface DiscoverSuggestion {
+  name: string;
+  district: string;
+  dong: string;
+  areaSqm: number;
+  buildYear: number | null;
+  tradeCount: number;
+  latestDate: string;
+  latestPriceMan: number;
+  latestFloor: number | null;
+  medianPriceMan: number;
+  minPriceMan: number;
+  maxPriceMan: number;
+}
+
+export interface DiscoverResult {
+  suggestions: DiscoverSuggestion[];
+  source: string;
+  fetchedAt: string;
+  districts: string[];
+  budgetMan: number;
+  months: number;
+  note: string;
+  warnings?: { failedMonths: number };
+}
+
+export async function fetchDiscover(
+  prefs: SearchPrefs,
+  fetchFn: typeof fetch = fetch,
+): Promise<DiscoverResult> {
+  const res = await fetchFn("/api/discover", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      districts: prefs.districts,
+      budgetMan: prefs.budgetMan,
+      months: 6,
+    }),
+  });
+  const body = (await res.json().catch(() => null)) as
+    | (DiscoverResult & { ok: true })
+    | { ok: false; error?: { message?: string } }
+    | null;
+  if (!res.ok || !body || !("suggestions" in body)) {
+    const message =
+      body && "error" in body && body.error?.message
+        ? body.error.message
+        : "단지 제안을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.";
+    throw new Error(message);
+  }
+  return body;
+}
+
+export function suggestionKey(s: DiscoverSuggestion): string {
+  const name = s.name.replace(/[\s·\-_]/g, "").replace(/아파트$/, "");
+  return `${s.district}|${s.dong}|${name}|${Math.round(s.areaSqm)}`;
+}
+
+export function suggestionToCandidate(s: DiscoverSuggestion): Candidate {
+  const today = new Date().toISOString().slice(0, 10);
+  return {
+    id: `custom-discover-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    name: s.name,
+    // 호가가 아니라 최근 실거래가를 기준가로 둔다. 화면·상세에 명시한다.
+    priceMan: s.latestPriceMan,
+    areaSqm: s.areaSqm,
+    address: `${s.district} ${s.dong}`.trim(),
+    stationWalkMin: 0,
+    gapPct: 0,
+    gapNote: "기준가가 실거래라 괴리 0",
+    lastTradeMan: s.latestPriceMan,
+    lastTradeDate: s.latestDate,
+    builtYear: s.buildYear ?? 0,
+    orientation: "",
+    floor: s.latestFloor ? `최근 거래 ${s.latestFloor}층` : "",
+    strength: `최근 6개월 실거래 ${s.tradeCount}건 · 중앙값 ${formatMan(s.medianPriceMan)}`,
+    weakness: "현재 매물·호가 미확인",
+    detail: {
+      verdict: "실거래로 찾은 단지예요. 실제 매물 호가를 확인해야 판단할 수 있어요.",
+      priceBasis: `기준가 ${formatMan(s.latestPriceMan)}는 ${s.latestDate} 실거래예요 (호가 아님). 최근 거래 ${s.tradeCount}건, ${formatMan(s.minPriceMan)}~${formatMan(s.maxPriceMan)}.`,
+      neighborhood: `${s.district} ${s.dong}. 역 도보·언덕은 아직 확인하지 않았어요.`,
+      risk: "지금 팔리는 매물이 없을 수 있어요. 호가가 실거래보다 높으면 부족액이 커져요.",
+      nextAction: "플랫폼에서 이 단지 매물을 찾아 호가를 붙여넣어 다시 분석하세요.",
+    },
+    source: "국토교통부 실거래 (공공데이터)",
+    sourceId: "",
+    checkedAt: today,
+    addedAt: today,
+    memo: "실거래 단지 제안에서 추가",
+  };
+}
+
+export function DiscoverPanel({
+  result,
+  conditions,
+  existingKeys,
+  onAdd,
+}: {
+  result: DiscoverResult;
+  conditions: Conditions;
+  existingKeys: Set<string>;
+  onAdd: (candidate: Candidate) => void;
+}) {
+  const sorted = [...result.suggestions].sort(
+    (a, b) =>
+      evaluateCandidate(a.latestPriceMan, conditions).shortfallMan -
+      evaluateCandidate(b.latestPriceMan, conditions).shortfallMan,
+  );
+  return (
+    <section aria-label="실거래 단지 제안">
+      <h2 className="section-title">실거래 단지 제안 {sorted.length}곳</h2>
+      <p className="section-note">
+        {result.districts.join("·")} · 최근 {result.months}개월
+        {result.budgetMan > 0 ? ` · 중앙값 ${formatMan(result.budgetMan)} 이하` : ""} ·
+        부족액 적은 순
+        {result.warnings ? ` · 일부 기간 조회 실패 ${result.warnings.failedMonths}건` : ""}
+      </p>
+      <p className="section-note">{result.note}</p>
+      {sorted.length === 0 ? (
+        <div className="card" role="status">
+          <h3>조건에 맞는 최근 거래 단지가 없어요</h3>
+          <p className="card-meta">
+            예산을 올리거나 지역을 넓혀 다시 적용해 보세요. 거래가 드문 지역은
+            제안이 비어 있을 수 있어요.
+          </p>
+        </div>
+      ) : (
+        <div className="card-list">
+          {sorted.map((s) => {
+            const ev = evaluateCandidate(s.latestPriceMan, conditions);
+            const added = existingKeys.has(suggestionKey(s));
+            return (
+              <article className="card" key={suggestionKey(s)}>
+                <div className="card-head">
+                  <div>
+                    <h3>{s.name}</h3>
+                    <p className="card-meta">
+                      {s.district} {s.dong}
+                      {s.areaSqm > 0 ? ` · 전용 ${s.areaSqm}㎡` : ""}
+                      {s.buildYear ? ` · ${s.buildYear}년` : ""}
+                    </p>
+                  </div>
+                  <span className={ev.affordable ? "verdict ok" : "verdict"}>
+                    {ev.affordable ? "실거래가면 가능" : "현금 부족"}
+                  </span>
+                </div>
+                <div className="stat-3col">
+                  <div>
+                    <p className="stat-label">최근 실거래</p>
+                    <p className="stat-num">{formatMan(s.latestPriceMan)}</p>
+                    <p className="stat-note">{s.latestDate}</p>
+                  </div>
+                  <div>
+                    <p className="stat-label">거래 건수</p>
+                    <p className="stat-num">{s.tradeCount}건</p>
+                    <p className="stat-note">중앙값 {formatMan(s.medianPriceMan)}</p>
+                  </div>
+                  <div>
+                    <p className="stat-label">부족액</p>
+                    <p className="stat-num">{formatMan(ev.shortfallMan)}</p>
+                    <p className="stat-note">필요현금 {formatMan(ev.requiredCashMan)}</p>
+                  </div>
+                </div>
+                <div className="card-actions">
+                  <button
+                    type="button"
+                    className="btn primary card-open"
+                    disabled={added}
+                    onClick={() => onAdd(suggestionToCandidate(s))}
+                  >
+                    {added ? "이미 후보에 있어요" : "내 후보로 추가"}
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}

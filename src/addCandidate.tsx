@@ -369,10 +369,12 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
           <button type="button" className="chip-btn" onClick={() => copy("검색 문구", phrase)}>
             문구 복사
           </button>
-          <a className="chip-btn link-btn" target="_blank" rel="noreferrer"
-            href={`https://m.land.naver.com/search/result/${encodeURIComponent(prefs.districts[0] ?? "서울")}`}>
-            네이버부동산
-          </a>
+          {(prefs.districts.length ? prefs.districts : ["서울"]).map((d) => (
+            <a key={d} className="chip-btn link-btn" target="_blank" rel="noreferrer"
+              href={`https://m.land.naver.com/search/result/${encodeURIComponent(d)}`}>
+              네이버부동산 {d}
+            </a>
+          ))}
           <a className="chip-btn link-btn" target="_blank" rel="noreferrer"
             href="https://www.zigbang.com/home/apt/item-catalog">직방</a>
           <a className="chip-btn link-btn" target="_blank" rel="noreferrer" href="https://hogangnono.com/">

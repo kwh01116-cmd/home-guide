@@ -1367,10 +1367,11 @@ function isTradesPayload(value: unknown): value is TradesPayload {
 }
 
 /** 캐시 조회. 테이블이 없거나(마이그레이션 미적용) 깨졌으면 조용히 null. */
-async function readTradeCache(
+async function readPayloadCache<T extends { fetchedAt: string }>(
   env: Env,
   cacheKey: string,
-): Promise<TradesPayload | null> {
+  validate: (value: unknown) => value is T,
+): Promise<T | null> {
   if (!env.DB) return null;
   try {
     const row = await env.DB
@@ -1382,17 +1383,17 @@ async function readTradeCache(
     if (!Number.isFinite(fetchedAtMs)) return null;
     if (Date.now() - fetchedAtMs > TRADE_CACHE_TTL_MS) return null; // 24시간 지남
     const payload: unknown = JSON.parse(row.payload_json);
-    return isTradesPayload(payload) ? payload : null;
+    return validate(payload) ? payload : null;
   } catch {
     return null;
   }
 }
 
 /** 캐시 저장. 실패해도 응답에는 영향이 없다. */
-async function writeTradeCache(
+async function writePayloadCache(
   env: Env,
   cacheKey: string,
-  payload: TradesPayload,
+  payload: { fetchedAt: string },
 ): Promise<void> {
   if (!env.DB) return;
   try {
@@ -1468,7 +1469,7 @@ async function handleTrades(request: Request, env: Env): Promise<Response> {
       ? body.value.dong.trim()
       : dongFromAddress(body.value.address);
   const cacheKey = `${resolved.lawdCd}:${normalizeAptName(name)}:${months}:${requestedDong}`;
-  const cached = await readTradeCache(env, cacheKey);
+  const cached = await readPayloadCache(env, cacheKey, isTradesPayload);
   if (cached) return jsonResponse(200, cached);
 
   const serviceKey = env.MOLIT_SERVICE_KEY?.trim();
@@ -1548,8 +1549,216 @@ async function handleTrades(request: Request, env: Env): Promise<Response> {
     });
     // 부분 결과는 캐시하지 않는다. 다음 조회에서 빠진 월을 다시 시도한다.
   } else {
-    await writeTradeCache(env, cacheKey, payload);
+    await writePayloadCache(env, cacheKey, payload);
   }
+  return jsonResponse(200, payload);
+}
+
+
+// ── 실거래 기반 단지 후보 제안 ─────────────────────────────────────────────
+// 플랫폼 매물을 수집하지 않는다. 공공데이터 실거래만 단지·면적형별로 묶어
+// "최근 거래가 있는 단지"를 제안한다. 현재 매물·호가 존재는 보장하지 않는다.
+
+export interface DiscoverSuggestion {
+  name: string;
+  district: string;
+  dong: string;
+  areaSqm: number;
+  buildYear: number | null;
+  tradeCount: number;
+  latestDate: string;
+  latestPriceMan: number;
+  latestFloor: number | null;
+  medianPriceMan: number;
+  minPriceMan: number;
+  maxPriceMan: number;
+}
+
+export function aggregateDiscoverTrades(
+  rows: { district: string; trades: MolitTrade[] }[],
+  budgetMan: number,
+  limit = 20,
+): DiscoverSuggestion[] {
+  const groups = new Map<string, { district: string; trades: MolitTrade[] }>();
+  for (const row of rows) {
+    for (const trade of row.trades) {
+      if (!trade.aptNm || trade.priceMan <= 0) continue;
+      const areaKey = trade.areaSqm > 0 ? String(Math.round(trade.areaSqm)) : "0";
+      const key = [row.district, trade.dong, normalizeAptName(trade.aptNm), areaKey].join("|");
+      const group = groups.get(key) ?? { district: row.district, trades: [] };
+      group.trades.push(trade);
+      groups.set(key, group);
+    }
+  }
+  const suggestions: DiscoverSuggestion[] = [];
+  for (const group of groups.values()) {
+    const trades = [...group.trades].sort(
+      (a, b) => b.date.localeCompare(a.date) || b.priceMan - a.priceMan,
+    );
+    const latest = trades[0] as MolitTrade;
+    const prices = trades.map((t) => t.priceMan).sort((a, b) => a - b);
+    const mid = Math.floor(prices.length / 2);
+    const median =
+      prices.length % 2 === 1
+        ? (prices[mid] as number)
+        : Math.round(((prices[mid - 1] as number) + (prices[mid] as number)) / 2);
+    if (budgetMan > 0 && median > budgetMan) continue;
+    suggestions.push({
+      name: latest.aptNm,
+      district: group.district,
+      dong: latest.dong,
+      areaSqm: latest.areaSqm,
+      buildYear: latest.buildYear,
+      tradeCount: trades.length,
+      latestDate: latest.date,
+      latestPriceMan: latest.priceMan,
+      latestFloor: latest.floor,
+      medianPriceMan: median,
+      minPriceMan: prices[0] as number,
+      maxPriceMan: prices[prices.length - 1] as number,
+    });
+  }
+  // 거래가 잦고 최근인 단지 먼저. 부족액 정렬은 클라이언트가 내 조건으로 다시 한다.
+  return suggestions
+    .sort(
+      (a, b) =>
+        b.tradeCount - a.tradeCount ||
+        b.latestDate.localeCompare(a.latestDate) ||
+        a.medianPriceMan - b.medianPriceMan,
+    )
+    .slice(0, limit);
+}
+
+interface DiscoverPayload {
+  ok: true;
+  suggestions: DiscoverSuggestion[];
+  source: string;
+  fetchedAt: string;
+  districts: string[];
+  budgetMan: number;
+  months: number;
+  note: string;
+  warnings?: { failedMonths: number };
+}
+
+function isDiscoverPayload(value: unknown): value is DiscoverPayload {
+  return (
+    isPlainObject(value) &&
+    value.ok === true &&
+    Array.isArray(value.suggestions) &&
+    typeof value.fetchedAt === "string" &&
+    Array.isArray(value.districts)
+  );
+}
+
+const DISCOVER_MAX_DISTRICTS = 3;
+const DISCOVER_DEFAULT_MONTHS = 6;
+const DISCOVER_MAX_MONTHS = 12;
+
+async function handleDiscover(request: Request, env: Env): Promise<Response> {
+  const body = await readJsonObjectBody(request, TRADE_BODY_MAX_BYTES);
+  if (!body.ok) return body.response;
+
+  const rawDistricts = Array.isArray(body.value.districts) ? body.value.districts : [];
+  const resolved: { lawdCd: string; district: string }[] = [];
+  for (const raw of rawDistricts) {
+    const hit = resolveLawdCd(raw);
+    if (hit && !resolved.some((r) => r.lawdCd === hit.lawdCd)) resolved.push(hit);
+  }
+  if (resolved.length === 0) {
+    return errorResponse(
+      400,
+      "DISTRICT_NOT_FOUND",
+      "검색 조건에서 서울 구를 하나 이상 골라 주세요. 예: 관악구",
+    );
+  }
+  const districts = resolved.slice(0, DISCOVER_MAX_DISTRICTS);
+  const budgetRaw = body.value.budgetMan;
+  const budgetMan =
+    typeof budgetRaw === "number" && Number.isFinite(budgetRaw)
+      ? Math.max(0, Math.min(1_000_000, Math.round(budgetRaw)))
+      : 0;
+  const monthsRaw = body.value.months;
+  const months =
+    monthsRaw === undefined ? DISCOVER_DEFAULT_MONTHS : monthsRaw;
+  if (
+    typeof months !== "number" ||
+    !Number.isInteger(months) ||
+    months < 1 ||
+    months > DISCOVER_MAX_MONTHS
+  ) {
+    return errorResponse(
+      400,
+      "VALIDATION_ERROR",
+      `조회 기간은 1~${DISCOVER_MAX_MONTHS}개월 사이여야 합니다.`,
+    );
+  }
+
+  const cacheKey = `discover:${districts.map((d) => d.lawdCd).join(",")}:${budgetMan}:${months}`;
+  const cached = await readPayloadCache(env, cacheKey, isDiscoverPayload);
+  if (cached) return jsonResponse(200, cached);
+
+  const serviceKey = env.MOLIT_SERVICE_KEY?.trim();
+  if (!serviceKey) {
+    return errorResponse(
+      503,
+      "TRADE_KEY_NOT_SET",
+      "실거래 자동 조회 키가 아직 등록되지 않았어요. 검색어로 플랫폼에서 직접 찾아 붙여넣어 주세요.",
+    );
+  }
+  const normalizedKey = normalizeServiceKey(serviceKey);
+  const dealYmds = recentDealYmds(months);
+  const rows: { district: string; trades: MolitTrade[] }[] = [];
+  const failures: TradeUpstreamDiagnostic[] = [];
+  for (const district of districts) {
+    for (let i = 0; i < dealYmds.length; i += 4) {
+      const settled = await Promise.allSettled(
+        dealYmds
+          .slice(i, i + 4)
+          .map((dealYmd) => fetchMolitMonth(normalizedKey, district.lawdCd, dealYmd)),
+      );
+      for (const result of settled) {
+        if (result.status === "fulfilled") {
+          rows.push({ district: district.district, trades: result.value });
+        } else if (result.reason instanceof TradeUpstreamError) {
+          failures.push(result.reason.diagnostic);
+        } else {
+          failures.push(
+            upstreamDiagnostic(
+              { lawdCd: district.lawdCd, dealYmd: dealYmds[i] ?? "", pageNo: 1 },
+              { stage: "network" },
+              normalizedKey,
+            ),
+          );
+        }
+      }
+      if (failures.some((f) => f.stage === "auth")) break;
+    }
+    if (failures.some((f) => f.stage === "auth")) break;
+  }
+  if (rows.length === 0) {
+    const diagnostic = failures[0] as TradeUpstreamDiagnostic;
+    console.error("discover upstream failed", diagnostic);
+    return errorResponse(502, "TRADE_UPSTREAM_ERROR", tradeUpstreamMessage(diagnostic), {}, {
+      diagnostic,
+    });
+  }
+  const payload: DiscoverPayload = {
+    ok: true,
+    suggestions: aggregateDiscoverTrades(rows, budgetMan),
+    source: MOLIT_SOURCE,
+    fetchedAt: new Date().toISOString(),
+    districts: districts.map((d) => d.district),
+    budgetMan,
+    months,
+    note:
+      "최근 실거래가 있는 단지 제안이에요. 지금 매물이 있다는 뜻은 아니에요. 호가는 플랫폼에서 확인해 붙여넣어 주세요." +
+      (resolved.length > districts.length
+        ? ` 지역이 많아 앞 ${DISCOVER_MAX_DISTRICTS}개 구만 조회했어요.`
+        : ""),
+    ...(failures.length > 0 ? { warnings: { failedMonths: failures.length } } : {}),
+  };
+  if (failures.length === 0) await writePayloadCache(env, cacheKey, payload);
   return jsonResponse(200, payload);
 }
 
@@ -1569,6 +1778,7 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   "/api/state": { GET: handleGetState, PUT: handlePutState },
   // 게스트 허용 (인증 없음). 교차 출처 차단은 라우터 공통 검사가 맡는다.
   "/api/trades": { POST: handleTrades },
+  "/api/discover": { POST: handleDiscover },
 };
 
 export async function handleApiRequest(request: Request, env: Env): Promise<Response> {

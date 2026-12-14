@@ -80,6 +80,12 @@ const Simulator = lazy(() =>
   import("./simulate").then((m) => ({ default: m.Simulator })),
 );
 import {
+  DiscoverPanel,
+  fetchDiscover,
+  suggestionKey,
+  type DiscoverResult,
+} from "./discover";
+import {
   AccountCard,
   applyExtra,
   collectExtra,
@@ -309,6 +315,24 @@ export default function App() {
   const [showOutsideFilter, setShowOutsideFilter] = useState(false);
   const [journeyVersion, setJourneyVersion] = useState(0);
   const [showFind, setShowFind] = useState(false);
+  /** 조건 적용 직후 무엇이 달라졌는지 보여주는 요약. 닫을 때까지 남는다. */
+  const [appliedNotice, setAppliedNotice] = useState<string[] | null>(null);
+  const [discover, setDiscover] = useState<{
+    status: "idle" | "loading" | "error" | "done";
+    result?: DiscoverResult;
+    error?: string;
+    forKey?: string;
+  }>({ status: "idle" });
+  const [showExamples, setShowExamples] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("home-guide:show-examples") !== "0";
+    } catch {
+      return true;
+    }
+  });
+  useEffect(() => {
+    safeSetItem("home-guide:show-examples", showExamples ? "1" : "0");
+  }, [showExamples]);
   const [guidePath, setGuidePath] = useState<GuidePath | null>(null);
   const [marks, setMarks] = useState<Record<string, CandidateMark>>(() => loadMarks());
   const visibleCandidates = useMemo(
@@ -384,7 +408,6 @@ export default function App() {
 
   const diagnosis = diagnose(conditions);
   const ceiling = diagnosis.ceilingMan;
-  const cap = diagnosis.effectiveCapMan;
 
   const evaluated = useMemo(
     () =>
@@ -394,8 +417,15 @@ export default function App() {
       })),
     [activeCandidates, conditions],
   );
-  const affordableCount = evaluated.filter((e) => e.eval.affordable).length;
-  const cheapest = [...evaluated].sort(
+  // 내 후보가 있으면 홈 결론은 내 후보 기준, 없으면 예시 후보 기준이라고 표시한다.
+  const myActive = activeCandidates.filter((c) => c.id.startsWith("custom-"));
+  const focusCandidates = myActive.length > 0 ? myActive : activeCandidates;
+  const focusKind = myActive.length > 0 ? "내 후보" : "예시 후보";
+  const focusEvaluated = evaluated.filter((e) =>
+    focusCandidates.some((c) => c.id === e.candidate.id),
+  );
+  const affordableCount = focusEvaluated.filter((e) => e.eval.affordable).length;
+  const cheapest = [...focusEvaluated].sort(
     (a, b) => a.eval.shortfallMan - b.eval.shortfallMan,
   )[0];
   const listIds = new Set(listCandidates.map((c) => c.id));
@@ -482,28 +512,160 @@ export default function App() {
 
 
   const applyConsult = (patch: ConsultApplyPatch) => {
-    if (patch.cashMan !== undefined || patch.incomeMan !== undefined) {
-      const c = resolveConditions(conditions);
-      updateConditions({
+    const c = resolveConditions(conditions);
+    applySettings(
+      {
         ...c,
         ...(patch.cashMan !== undefined ? { cashMan: patch.cashMan } : {}),
         ...(patch.incomeMan !== undefined ? { incomeMan: patch.incomeMan } : {}),
-      });
-    }
-    setPrefs({
-      ...prefs,
-      ...(patch.budgetMan !== undefined ? { budgetMan: patch.budgetMan } : {}),
-      ...(patch.districts ? { districts: patch.districts } : {}),
-      ...(patch.rooms !== undefined ? { rooms: patch.rooms } : {}),
-      ...(patch.walkMin !== undefined ? { walkMin: patch.walkMin } : {}),
-      ...(patch.avoids
-        ? { avoids: [...new Set([...prefs.avoids, ...patch.avoids])] }
-        : {}),
-    });
+      },
+      {
+        ...prefs,
+        ...(patch.budgetMan !== undefined ? { budgetMan: patch.budgetMan } : {}),
+        ...(patch.districts ? { districts: patch.districts } : {}),
+        ...(patch.rooms !== undefined ? { rooms: patch.rooms } : {}),
+        ...(patch.walkMin !== undefined ? { walkMin: patch.walkMin } : {}),
+        ...(patch.avoids
+          ? { avoids: [...new Set([...prefs.avoids, ...patch.avoids])] }
+          : {}),
+      },
+      "상담 조건",
+    );
   };
   const applySimulator = (patch: SimulatorApplyPatch) => {
-    updateConditions({ ...resolveConditions(conditions), ...patch });
+    applySettings({ ...resolveConditions(conditions), ...patch }, prefs, "시뮬레이터 조건");
   };
+
+  /* ---------- 조건 적용: 초안 → 적용 → 무엇이 달라졌는지 ---------- */
+  const settingKey = (c: Conditions, p: SearchPrefs) =>
+    JSON.stringify({ c: resolveConditions(c), p });
+  const currentSettingKey = settingKey(conditions, prefs);
+  const settingSummary = (p: SearchPrefs) =>
+    [
+      p.districts.length ? p.districts.join("·") : "지역 무관",
+      p.budgetMan > 0 ? `${formatMan(p.budgetMan)} 이하` : "예산 무관",
+      p.rooms > 0 ? `방 ${p.rooms}개` : "방 무관",
+      p.walkMin > 0 ? `역 ${p.walkMin}분` : "도보 무관",
+      ...(p.avoids.length ? [`${p.avoids.join("·")} 제외`] : []),
+    ].join(" · ");
+  const statsFor = (c: Conditions, p: SearchPrefs) => {
+    const focus = myActive.length > 0 ? myActive : activeCandidates;
+    const evals = focus.map((cand) => evaluateCandidate(cand.priceMan, c));
+    return {
+      ceiling: diagnose(c).ceilingMan,
+      affordable: evals.filter((e) => e.affordable).length,
+      focusCount: focus.length,
+      matchCount: visibleCandidates.filter(
+        (cand) => candidateMatchesPrefs(cand, p).matches,
+      ).length,
+      visibleCount: visibleCandidates.length,
+      cheapestShortfall: evals.length
+        ? Math.min(...evals.map((e) => e.shortfallMan))
+        : null,
+    };
+  };
+  function applySettings(
+    nextConditions: Conditions,
+    nextPrefs: SearchPrefs,
+    label = "새 조건",
+  ) {
+    const before = statsFor(conditions, prefs);
+    const after = statsFor(nextConditions, nextPrefs);
+    updateConditions(nextConditions);
+    setPrefs(nextPrefs);
+    const lines = [
+      `세팅: ${settingSummary(nextPrefs)}`,
+      `매수 상한 ${formatMan(before.ceiling)} → ${formatMan(after.ceiling)}`,
+      `${focusKind} ${after.focusCount}곳 중 살 수 있는 곳 ${before.affordable}곳 → ${after.affordable}곳` +
+        (after.cheapestShortfall !== null
+          ? ` · 가장 가까운 부족 ${formatMan(after.cheapestShortfall)}`
+          : ""),
+      `검색 조건 충족 후보 ${before.matchCount}곳 → ${after.matchCount}곳 (전체 ${after.visibleCount}곳 중) · 목록·지도·가이드에 반영됐어요`,
+    ];
+    setAppliedNotice([`${label} 적용 완료`, ...lines]);
+  }
+
+  const runDiscover = async () => {
+    if (prefs.districts.length === 0) {
+      setDiscover({
+        status: "error",
+        error: "실거래 단지 제안은 지역이 필요해요. 내 조건에서 서울 구를 골라 적용해 주세요.",
+        forKey: currentSettingKey,
+      });
+      return;
+    }
+    setDiscover({ status: "loading", forKey: currentSettingKey });
+    try {
+      const result = await fetchDiscover(prefs);
+      setDiscover({ status: "done", result, forKey: currentSettingKey });
+    } catch (err) {
+      setDiscover({
+        status: "error",
+        error: err instanceof Error ? err.message : "단지 제안을 불러오지 못했어요.",
+        forKey: currentSettingKey,
+      });
+    }
+  };
+  const discoverStale =
+    discover.status !== "idle" && discover.forKey !== currentSettingKey;
+  const existingSuggestionKeys = new Set(
+    candidates.map((c) => {
+      const parts = c.address.split(/\s+/);
+      return suggestionKey({
+        name: c.name,
+        district: parts[0] ?? "",
+        dong: parts[1] ?? "",
+        areaSqm: c.areaSqm,
+        buildYear: null,
+        tradeCount: 0,
+        latestDate: "",
+        latestPriceMan: 0,
+        latestFloor: null,
+        medianPriceMan: 0,
+        minPriceMan: 0,
+        maxPriceMan: 0,
+      });
+    }),
+  );
+
+  const renderCandidateCard = (
+    candidate: Candidate,
+    ev: ReturnType<typeof evaluateCandidate>,
+    affordable: boolean,
+  ) => (
+    <CandidateCard
+      key={candidate.id}
+      candidate={candidate}
+      loanMan={ev.loanMan}
+      requiredCashMan={ev.requiredCashMan}
+      closingCostsMan={ev.closingCostsMan}
+      shortfallMan={ev.shortfallMan}
+      affordable={affordable}
+      saved={marks[candidate.id] === "saved"}
+      stageLabel={JOURNEY_STAGE_LABELS[journeyOf(candidate.id).stage]}
+      stageMemo={journeyOf(candidate.id).memo}
+      matchFailures={matchOf(candidate).failures}
+      matchUnknowns={matchOf(candidate).unknowns}
+      onOpen={() => openCandidate(candidate.id)}
+      onMarkChange={() => setMarks(loadMarks())}
+      onDelete={
+        candidate.id.startsWith("custom-")
+          ? () => {
+              if (!window.confirm(`${candidate.name} 후보를 삭제할까요?`)) return;
+              setCustomCandidates((prev) => prev.filter((c) => c.id !== candidate.id));
+              safeRemoveItem(`home-guide:journey:${candidate.id}`);
+              const next = { ...marks };
+              delete next[candidate.id];
+              safeSetItem("home-guide:marks", JSON.stringify(next));
+              setMarks(next);
+              if (expandedId === candidate.id) closeCandidate();
+            }
+          : undefined
+      }
+    />
+  );
+  const myList = byShortfall.filter((e) => e.candidate.id.startsWith("custom-"));
+  const exampleList = byShortfall.filter((e) => !e.candidate.id.startsWith("custom-"));
 
   return (
     <div className="app">
@@ -515,6 +677,9 @@ export default function App() {
               {conditionsSource === "example" ? "예시 조건" : "내 조건"}
             </span>
             <span className="source-badge">예시 후보 포함</span>
+            <span className="source-badge">
+              {auth.authStatus === "authed" ? "로그인됨" : "게스트"}
+            </span>
             <button
               type="button"
               className="theme-toggle"
@@ -537,6 +702,43 @@ export default function App() {
           <button type="button" className="chip-btn" onClick={() => setStorageError(false)}>
             닫기
           </button>
+        </div>
+      )}
+
+      {appliedNotice && (
+        <div className="applied-banner" role="status">
+          <h2>{appliedNotice[0]}</h2>
+          <ul>
+            {appliedNotice.slice(1).map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+          <div className="card-actions">
+            <button
+              type="button"
+              className="btn primary"
+              onClick={() => {
+                setAppliedNotice(null);
+                navigate("candidates");
+              }}
+            >
+              바뀐 후보 보기
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setAppliedNotice(null);
+                navigate("candidates");
+                void runDiscover();
+              }}
+            >
+              실거래 단지 제안 받기
+            </button>
+            <button type="button" className="chip-btn" onClick={() => setAppliedNotice(null)}>
+              닫기
+            </button>
+          </div>
         </div>
       )}
 
@@ -563,8 +765,9 @@ export default function App() {
             bottleneckExplanation={diagnosis.explanation}
             cheapestName={cheapest?.candidate.name ?? null}
             cheapestShortfall={cheapest?.eval.shortfallMan ?? null}
-            candidateCount={activeCandidates.length}
-            candidatePricesMan={activeCandidates.map((c) => c.priceMan)}
+            candidateCount={focusCandidates.length}
+            candidateKind={focusKind}
+            candidatePricesMan={focusCandidates.map((c) => c.priceMan)}
             excludedCount={excludedCandidates.length}
             expiredCount={expiredCandidates.length}
             onSeeCandidates={() => navigate("candidates")}
@@ -576,7 +779,7 @@ export default function App() {
         {tab === "today" && guidePath && (
           <Suspense fallback={<LazyFallback />}>
           <GuideCards
-            key={guidePath}
+            key={guidePath + currentSettingKey}
             initialPath={guidePath}
             conditions={conditions}
             conditionsSource={conditionsSource}
@@ -601,6 +804,65 @@ export default function App() {
 
         {tab === "candidates" && (
           <section aria-label="후보 목록">
+            <div className="card setting-summary">
+              <p className="field-label" style={{ marginTop: 0 }}>
+                현재 세팅
+                <span className="field-hint">
+                  {conditionsSource === "example" ? "예시 조건" : "내 조건"} · 상한{" "}
+                  {formatMan(ceiling)}
+                </span>
+              </p>
+              <p className="card-meta" style={{ margin: 0 }}>
+                {settingSummary(prefs)} · 조건 충족{" "}
+                {visibleCandidates.length - outsideFilterCount}곳 / 전체{" "}
+                {visibleCandidates.length}곳 · 내 후보 {customCandidates.length}곳 ·
+                예시 후보 {candidates.length - customCandidates.length}곳
+              </p>
+              <div className="card-actions">
+                <button type="button" className="btn" onClick={() => navigate("conditions")}>
+                  조건 바꾸기
+                </button>
+                <button
+                  type="button"
+                  className="btn primary"
+                  disabled={discover.status === "loading"}
+                  onClick={() => void runDiscover()}
+                >
+                  {discover.status === "loading"
+                    ? "실거래 조회 중…"
+                    : discover.status === "done" && !discoverStale
+                      ? "실거래 단지 제안 다시 받기"
+                      : "새 조건으로 실거래 단지 제안 받기"}
+                </button>
+              </div>
+              <p className="section-note" style={{ marginBottom: 0 }}>
+                제안은 최근 실거래가 예산권인 단지예요. 지금 매물이 있다는 뜻은
+                아니고, 방·역도보·언덕은 실거래로 알 수 없어요.
+              </p>
+            </div>
+            {discoverStale && discover.status === "done" && (
+              <div className="card" role="status" style={{ marginBottom: 16 }}>
+                <h3>조건이 바뀌어 이전 제안은 낡았어요</h3>
+                <p className="card-meta">위 버튼으로 새 조건 제안을 다시 받아 주세요.</p>
+              </div>
+            )}
+            {discover.status === "error" && !discoverStale && (
+              <div className="card" role="alert" style={{ marginBottom: 16 }}>
+                <h3>단지 제안을 받지 못했어요</h3>
+                <p className="card-meta">{discover.error}</p>
+              </div>
+            )}
+            {discover.status === "done" && discover.result && !discoverStale && (
+              <DiscoverPanel
+                result={discover.result}
+                conditions={conditions}
+                existingKeys={existingSuggestionKeys}
+                onAdd={(c) => {
+                  setCustomCandidates((prev) => [...prev, c]);
+                  openCandidate(c.id);
+                }}
+              />
+            )}
             <button
               type="button"
               className="btn primary find-open"
@@ -728,63 +990,51 @@ export default function App() {
                 </div>
               </div>
             ) : (
-            <div className="card-list">
-              {byShortfall.map(({ candidate, eval: ev }) => (
-                <CandidateCard
-                  key={candidate.id}
-                  candidate={candidate}
-                  loanMan={ev.loanMan}
-                  requiredCashMan={ev.requiredCashMan}
-                  closingCostsMan={ev.closingCostsMan}
-                  shortfallMan={ev.shortfallMan}
-                  affordable={ev.affordable}
-                  saved={marks[candidate.id] === "saved"}
-                  stageLabel={JOURNEY_STAGE_LABELS[journeyOf(candidate.id).stage]}
-                  stageMemo={journeyOf(candidate.id).memo}
-                  matchFailures={matchOf(candidate).failures}
-                  matchUnknowns={matchOf(candidate).unknowns}
-                  onOpen={() => openCandidate(candidate.id)}
-                  onMarkChange={() => setMarks(loadMarks())}
-                  onDelete={
-                    candidate.id.startsWith("custom-")
-                      ? () => {
-                          if (!window.confirm(`${candidate.name} 후보를 삭제할까요?`)) return;
-                          setCustomCandidates((prev) =>
-                            prev.filter((c) => c.id !== candidate.id),
-                          );
-                          safeRemoveItem(`home-guide:journey:${candidate.id}`);
-                          const next = { ...marks };
-                          delete next[candidate.id];
-                          safeSetItem("home-guide:marks", JSON.stringify(next));
-                          setMarks(next);
-                          if (expandedId === candidate.id) closeCandidate();
-                        }
-                      : undefined
-                  }
-                />
-              ))}
-              {listExpired.map((candidate) => {
-                const ev = evaluateCandidate(candidate.priceMan, conditions);
-                return (
-                  <CandidateCard
-                    key={candidate.id}
-                    candidate={candidate}
-                    loanMan={ev.loanMan}
-                    requiredCashMan={ev.requiredCashMan}
-                    closingCostsMan={ev.closingCostsMan}
-                    shortfallMan={ev.shortfallMan}
-                    affordable={false}
-                    saved={marks[candidate.id] === "saved"}
-                    stageLabel={JOURNEY_STAGE_LABELS[journeyOf(candidate.id).stage]}
-                    stageMemo={journeyOf(candidate.id).memo}
-                    matchFailures={matchOf(candidate).failures}
-                    matchUnknowns={matchOf(candidate).unknowns}
-                    onOpen={() => openCandidate(candidate.id)}
-                    onMarkChange={() => setMarks(loadMarks())}
-                  />
-                );
-              })}
-            </div>
+            <>
+              <h2 className="section-title">내 후보 {myList.length}곳</h2>
+              {myList.length === 0 ? (
+                <p className="section-note">
+                  아직 직접 추가한 후보가 없어요. 위 실거래 제안에서 추가하거나,
+                  플랫폼 매물을 붙여넣어 추가해 보세요.
+                </p>
+              ) : (
+                <div className="card-list">
+                  {myList.map(({ candidate, eval: ev }) =>
+                    renderCandidateCard(candidate, ev, ev.affordable),
+                  )}
+                </div>
+              )}
+              <h2 className="section-title">
+                예시 후보 {exampleList.length + listExpired.length}곳{" "}
+                <button
+                  type="button"
+                  className="expand-btn"
+                  aria-pressed={!showExamples}
+                  onClick={() => setShowExamples((v) => !v)}
+                >
+                  {showExamples ? "예시 숨기기" : "예시 보기"}
+                </button>
+              </h2>
+              {showExamples ? (
+                <div className="card-list">
+                  {exampleList.map(({ candidate, eval: ev }) =>
+                    renderCandidateCard(candidate, ev, ev.affordable),
+                  )}
+                  {listExpired.map((candidate) =>
+                    renderCandidateCard(
+                      candidate,
+                      evaluateCandidate(candidate.priceMan, conditions),
+                      false,
+                    ),
+                  )}
+                </div>
+              ) : (
+                <p className="section-note">
+                  예시 후보를 숨겼어요. 홈 결론은{" "}
+                  {myActive.length > 0 ? "내 후보" : "예시 후보"} 기준으로 계산돼요.
+                </p>
+              )}
+            </>
             )}
             {listCandidates.length > 0 && (
               <>
@@ -802,16 +1052,17 @@ export default function App() {
         {tab === "conditions" && (
           <>
           <ConditionsTab
+            key={currentSettingKey + conditionsSource}
             conditions={conditions}
             conditionsSource={conditionsSource}
-            onChange={updateConditions}
             prefs={prefs}
-            onPrefsChange={setPrefs}
             ceiling={ceiling}
-            cap={cap}
-            bottleneckLabel={diagnosis.bottleneckLabel}
             affordableCount={affordableCount}
-            candidateCount={activeCandidates.length}
+            candidateCount={focusCandidates.length}
+            candidateKind={focusKind}
+            onApply={(nextConditions, nextPrefs) =>
+              applySettings(nextConditions, nextPrefs)
+            }
           />
           <div className="card theme-card">
             <p className="field-label">
@@ -832,7 +1083,6 @@ export default function App() {
               ))}
             </div>
           </div>
-          <AccountCard auth={auth} />
           <Fold title="대출 대시보드" summary="한도·금리·서류·타임라인">
             <Suspense fallback={<LazyFallback />}><LoanDashboard /></Suspense>
           </Fold>
@@ -844,6 +1094,34 @@ export default function App() {
           </Fold>
           <Fold title="팩터 219개" summary="집값·살기 요인 검색">
             <Suspense fallback={<LazyFallback />}><FactorLibrary /></Suspense>
+          </Fold>
+          {/* 계정은 맨 뒤. 게스트로 다 쓸 수 있고, 로그인은 기기 간 동기화용이다.
+              충돌·재설정 링크로 들어온 경우만 펼쳐서 보여준다. */}
+          <Fold
+            key={
+              auth.syncStatus === "conflict" ||
+              new URLSearchParams(window.location.search).has("reset_token")
+                ? "account-open"
+                : "account-closed"
+            }
+            title="계정 · 동기화"
+            summary={
+              auth.authStatus === "authed"
+                ? `${auth.email ?? "로그인됨"} · ${
+                    auth.syncStatus === "conflict"
+                      ? "충돌 확인 필요"
+                      : auth.syncStatus === "failed"
+                        ? "동기화 실패"
+                        : "동기화됨"
+                  }`
+                : "게스트 · 이 기기에만 저장"
+            }
+            defaultOpen={
+              auth.syncStatus === "conflict" ||
+              new URLSearchParams(window.location.search).has("reset_token")
+            }
+          >
+            <AccountCard auth={auth} />
           </Fold>
           </>
         )}
@@ -905,6 +1183,7 @@ interface TodayProps {
   cheapestName: string | null;
   cheapestShortfall: number | null;
   candidateCount: number;
+  candidateKind: string;
   candidatePricesMan: number[];
   excludedCount: number;
   expiredCount: number;
@@ -929,7 +1208,7 @@ function TodayTab(p: TodayProps) {
             : p.excludedCount > 0
               ? "후보를 전부 제외해 비교할 곳이 없어요"
               : "아직 비교할 후보가 없어요"
-          : `후보 ${p.candidateCount}곳 중 지금 살 수 있는 곳 ${p.affordableCount}곳${
+          : `${p.candidateKind} ${p.candidateCount}곳 중 지금 살 수 있는 곳 ${p.affordableCount}곳${
               p.expiredCount > 0 ? ` (만료 ${p.expiredCount}곳 제외)` : ""
             }`}
       </p>
@@ -1043,6 +1322,12 @@ function CandidateCard(p: CardProps) {
       </div>
 
       <div className="chip-row" aria-label="저장·단계·조건">
+        <span className="signal-chip">
+          {c.id.startsWith("custom-") ? "내 후보" : "예시 후보"}
+        </span>
+        {c.source.startsWith("국토교통부 실거래") && (
+          <span className="signal-chip">기준가=실거래 · 호가 미확인</span>
+        )}
         {p.saved && <span className="signal-chip">저장됨</span>}
         {p.stageLabel && <span className="signal-chip">{p.stageLabel}</span>}
         {p.matchFailures && p.matchFailures.length > 0 ? (
@@ -1117,23 +1402,32 @@ function CandidateCard(p: CardProps) {
 interface ConditionsProps {
   conditions: Conditions;
   conditionsSource: ConditionsSource;
-  onChange: (next: Conditions) => void;
   prefs: SearchPrefs;
-  onPrefsChange: (next: SearchPrefs) => void;
   ceiling: number;
-  cap: number;
-  bottleneckLabel: string;
   affordableCount: number;
   candidateCount: number;
+  candidateKind: string;
+  onApply: (nextConditions: Conditions, nextPrefs: SearchPrefs) => void;
 }
 
+/**
+ * 조건 편집은 초안으로만 바뀐다. "이 조건 적용하기"를 눌러야
+ * 홈 결론·후보·지도·가이드에 반영되고, 적용 요약이 뜬다.
+ */
 function ConditionsTab(p: ConditionsProps) {
-  const c = resolveConditions(p.conditions);
+  const [draft, setDraft] = useState<Conditions>(() => resolveConditions(p.conditions));
+  const [draftPrefs, setDraftPrefs] = useState<SearchPrefs>(p.prefs);
+  const c = resolveConditions(draft);
   const isExample = p.conditionsSource === "example";
+  const dirty =
+    JSON.stringify(c) !== JSON.stringify(resolveConditions(p.conditions)) ||
+    JSON.stringify(draftPrefs) !== JSON.stringify(p.prefs);
+  const draftDiagnosis = diagnose(c);
+
   const set = (key: "cashMan" | "incomeMan" | "existingDebtMan" | "monthlySavingMan") =>
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const value = Number(e.target.value.replace(/[^0-9]/g, ""));
-      p.onChange({ ...c, [key]: Number.isFinite(value) ? value : 0 });
+      setDraft({ ...c, [key]: Number.isFinite(value) ? value : 0 });
     };
 
   const fields: {
@@ -1152,41 +1446,44 @@ function ConditionsTab(p: ConditionsProps) {
   ];
 
   const premiseChips: { label: string; active: boolean; onClick: () => void }[] = [
-    { label: "서울", active: c.region === "seoul", onClick: () => p.onChange({ ...c, region: "seoul" }) },
-    { label: "수도권", active: c.region === "capital", onClick: () => p.onChange({ ...c, region: "capital" }) },
-    { label: "그 외 지역", active: c.region === "other", onClick: () => p.onChange({ ...c, region: "other" }) },
+    { label: "서울", active: c.region === "seoul", onClick: () => setDraft({ ...c, region: "seoul" }) },
+    { label: "수도권", active: c.region === "capital", onClick: () => setDraft({ ...c, region: "capital" }) },
+    { label: "그 외 지역", active: c.region === "other", onClick: () => setDraft({ ...c, region: "other" }) },
     {
       label: c.regulated ? "규제지역" : "비규제지역",
       active: c.regulated,
-      onClick: () => p.onChange({ ...c, regulated: !c.regulated }),
+      onClick: () => setDraft({ ...c, regulated: !c.regulated }),
     },
     {
       label: c.firstHome ? "생애최초" : "생애최초 아님",
       active: c.firstHome,
-      onClick: () => p.onChange({ ...c, firstHome: !c.firstHome }),
+      onClick: () => setDraft({ ...c, firstHome: !c.firstHome }),
     },
   ];
 
   return (
     <section aria-label="내 조건">
       <div className="hero compact">
-        <p className="hero-label">매수 상한 · {isExample ? "예시 조건" : "내 조건"}</p>
-        <p className="hero-big small">{formatMan(p.ceiling)}</p>
+        <p className="hero-label">
+          매수 상한 · {dirty ? "적용 전 미리보기" : isExample ? "예시 조건" : "내 조건"}
+        </p>
+        <p className="hero-big small">{formatMan(draftDiagnosis.ceilingMan)}</p>
         <p className="hero-bottleneck">
-          병목 {p.bottleneckLabel} · 대출 상한 {formatMan(p.cap)}
-          {c.existingDebtMan > 0 ? ` (기존대출 ${formatMan(c.existingDebtMan)} 차감 후)` : ""} ·{" "}
-          {p.candidateCount === 0
-            ? "비교할 후보 없음"
-            : `살 수 있는 후보 ${p.affordableCount}곳`}
+          병목 {draftDiagnosis.bottleneckLabel} · 대출 상한{" "}
+          {formatMan(draftDiagnosis.effectiveCapMan)}
+          {c.existingDebtMan > 0 ? ` (기존대출 ${formatMan(c.existingDebtMan)} 차감 후)` : ""}
+          {dirty
+            ? ` · 지금 적용된 상한은 ${formatMan(p.ceiling)}`
+            : ` · ${p.candidateKind} ${p.candidateCount}곳 중 살 수 있는 곳 ${p.affordableCount}곳`}
         </p>
         <p className="card-meta" style={{ marginTop: 8 }}>{ASSUMPTION_TEXT}</p>
       </div>
 
       <div className="card">
         <p className="section-note" style={{ marginTop: 0 }}>
-          {isExample
-            ? "지금은 예시 숫자예요. 본인 값으로 바꾸면 내 조건으로 저장돼요."
-            : "내 숫자로 계산 중이에요. 이 기기에 저장돼요."}
+          {isExample && !dirty
+            ? "지금은 예시 숫자예요. 본인 값으로 바꾸고 적용하면 내 조건이 돼요."
+            : "값을 바꾸는 것만으로는 반영되지 않아요. 아래 적용 버튼을 눌러야 홈·후보·지도·가이드가 새 세팅으로 다시 계산돼요."}
         </p>
         {fields.map((f) => (
           <label key={f.key} className="field">
@@ -1230,16 +1527,43 @@ function ConditionsTab(p: ConditionsProps) {
 
       <h2 className="section-title">검색 조건</h2>
       <p className="section-note">
-        여기서 고친 지역·예산·방·역도보·언덕 조건이 후보 목록과 지도 필터에
-        바로 적용돼요.
+        지역·예산·방·역도보·피할 조건을 고르고 적용하면 후보 목록과 지도가
+        그 조건으로 다시 구성돼요. 실거래 단지 제안도 이 지역·예산으로 받아요.
       </p>
       <div className="card">
         <SearchPrefsEditor
-          prefs={p.prefs}
-          onChange={p.onPrefsChange}
-          ceilingMan={p.ceiling}
+          prefs={draftPrefs}
+          onChange={setDraftPrefs}
+          ceilingMan={draftDiagnosis.ceilingMan}
         />
       </div>
+
+      {dirty && (
+        <div className="apply-bar" role="status">
+          <p>
+            바뀐 조건이 있어요. 아직 적용 안 됐어요.
+            <br />
+            상한 {formatMan(p.ceiling)} → {formatMan(draftDiagnosis.ceilingMan)}
+          </p>
+          <button
+            type="button"
+            className="chip-btn"
+            onClick={() => {
+              setDraft(resolveConditions(p.conditions));
+              setDraftPrefs(p.prefs);
+            }}
+          >
+            되돌리기
+          </button>
+          <button
+            type="button"
+            className="btn primary"
+            onClick={() => p.onApply(c, draftPrefs)}
+          >
+            이 조건 적용하기
+          </button>
+        </div>
+      )}
     </section>
   );
 }

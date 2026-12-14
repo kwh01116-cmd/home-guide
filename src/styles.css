@@ -459,3 +459,24 @@ img, svg { max-width: 100%; }
   /* 320px에서 필요현금 한 줄 고정이 화면을 넘긴다(실측 325px) */
   .cash-line .nowrap { white-space: normal; }
 }
+
+/* ---------- 조건 적용 / 세팅 요약 ---------- */
+.applied-banner {
+  margin: 12px 16px 0; padding: 14px 16px;
+  border: 1px solid var(--blue); border-radius: var(--radius);
+  background: var(--surface); color: var(--ink);
+}
+.applied-banner h2 { margin: 0 0 6px; font-size: 16px; }
+.applied-banner ul { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.6; word-break: keep-all; }
+.applied-banner .card-actions { margin-top: 12px; }
+.apply-bar {
+  position: sticky; bottom: calc(var(--tabbar-h) + 10px); z-index: 40;
+  display: flex; align-items: center; gap: 10px;
+  margin-top: 16px; padding: 12px 14px;
+  border: 1px solid var(--blue); border-radius: var(--radius);
+  background: var(--surface); box-shadow: 0 8px 28px rgb(0 0 0 / 0.35);
+}
+.apply-bar p { flex: 1; margin: 0; font-size: 14px; font-weight: 700; line-height: 1.45; word-break: keep-all; }
+.apply-bar .btn { flex: 0 0 auto; padding: 0 18px; }
+.setting-summary { margin-bottom: 16px; }
+.setting-summary .card-actions { margin-top: 12px; }
