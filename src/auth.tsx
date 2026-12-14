@@ -129,6 +129,8 @@ export function sanitizePayload(value: unknown): UserStatePayload | null {
   if (!isRecord(value)) return null;
   const num = (v: unknown, fallback: number) =>
     typeof v === "number" && Number.isFinite(v) ? v : fallback;
+  const optNum = (v: unknown) =>
+    typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined;
   const rawConditions = isRecord(value.conditions) ? value.conditions : {};
   const marks: Record<string, CandidateMark> = {};
   if (isRecord(value.marks)) {
@@ -184,6 +186,19 @@ export function sanitizePayload(value: unknown): UserStatePayload | null {
         typeof rawConditions.dualIncome === "boolean"
           ? rawConditions.dualIncome
           : undefined,
+      marriageStatus:
+        rawConditions.marriageStatus === "married" ||
+        rawConditions.marriageStatus === "planned" ||
+        rawConditions.marriageStatus === "unmarried"
+          ? rawConditions.marriageStatus
+          : undefined,
+      marriageYears: optNum(rawConditions.marriageYears),
+      ageYears: optNum(rawConditions.ageYears),
+      netAssetsMan: optNum(rawConditions.netAssetsMan),
+      homeCount: optNum(rawConditions.homeCount),
+      jeonseDepositMan: optNum(rawConditions.jeonseDepositMan),
+      jeonseHomePriceMan: optNum(rawConditions.jeonseHomePriceMan),
+      jeonseSeniorDebtMan: optNum(rawConditions.jeonseSeniorDebtMan),
     },
     conditionsSource:
       value.conditionsSource === "user" || value.conditionsSource === "example"

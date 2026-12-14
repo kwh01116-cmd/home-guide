@@ -50,6 +50,7 @@ const ApplyhomePanel = lazy(() =>
   import("./supplyPanels").then((m) => ({ default: m.ApplyhomePanel })),
 );
 import { Fold, Sheet } from "./ui";
+import { JeonseLoanSection } from "./jeonsePanel";
 const LoanDashboard = lazy(() =>
   import("./loan").then((m) => ({ default: m.LoanDashboard })),
 );
@@ -1903,6 +1904,13 @@ function ConditionsTab(p: ConditionsProps) {
           ))}
         </div>
       </div>
+
+      <Fold
+        title="전세대출 자격 · 보증금"
+        summary="혼인·합산소득·순자산·주택 수·보증금 입력 · 상품별 판정"
+      >
+        <JeonseLoanSection conditions={c} onChange={(next) => setDraft(next)} />
+      </Fold>
 
       {dirty && (
         <div className="apply-bar" role="status">

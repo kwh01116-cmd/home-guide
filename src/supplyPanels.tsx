@@ -6,6 +6,7 @@
 
 import { useState } from "react";
 import { formatMan, JEONSE_SUPPORT, resolveConditions, type Conditions } from "./calc";
+import { ReturnGuaranteeBadge } from "./jeonsePanel";
 import { districtLabel, parsePriceMan, type SearchPrefs } from "./find";
 import { addressMatchesEntry, entriesForSido, entryByName, SIDO_LABEL } from "./regions";
 import { groupByComplex } from "./grouping";
@@ -19,12 +20,23 @@ import {
   type RentsResult,
 } from "./rents";
 
-/** 현금으로 감당 가능한 전세 보증금 상한(신혼 이자지원 전제, calc와 같은 식). */
-export function jeonseDepositCapMan(cashMan: number): number {
+/**
+ * 현금으로 감당 가능한 전세 보증금 상한.
+ * 보증금−현금 ≤ min(보증금×비율, 대출상한) 이므로
+ * 상한 = min(현금/(1−비율), 현금+대출상한, 보증금 상한).
+ * 기본값은 서울시 이자지원(90%·최대 3억) 전제다.
+ */
+export function jeonseDepositCapMan(
+  cashMan: number,
+  loanRatio: number = JEONSE_SUPPORT.depositLoanRatio,
+  loanCapMan: number = JEONSE_SUPPORT.loanCapMan,
+  depositCapMan: number = Number.POSITIVE_INFINITY,
+): number {
   if (cashMan <= 0) return 0;
   return Math.min(
-    Math.floor(cashMan / (1 - JEONSE_SUPPORT.depositLoanRatio)),
-    Math.floor(JEONSE_SUPPORT.loanCapMan / JEONSE_SUPPORT.depositLoanRatio),
+    Math.floor(cashMan / (1 - loanRatio)),
+    cashMan + loanCapMan,
+    depositCapMan,
   );
 }
 
@@ -75,12 +87,24 @@ export function JeonseSupplyPanel({
       <p className="section-note">
         최근 3개월 아파트 전세 계약을 단지·면적형별로 묶어 보증금 중앙값이
         예산권인 단지를 보여줘요. 지금 전세 매물이 있다는 뜻은 아니에요.
-        {cond.region !== "seoul"
-          ? " 서울시 신혼 이자지원은 서울 전용이라 경기에서는 보증금 상한을 그 전제로 계산하지 않아요. 예산을 직접 입력하세요."
-          : capMan > 0
-            ? ` 현금 ${formatMan(cond.cashMan)} 기준 보증금 상한은 약 ${formatMan(capMan)}예요(신혼 이자지원·대출 90% 전제 추정).`
-            : ""}
       </p>
+      {cond.cashMan > 0 && (
+        <p className="section-note">
+          현금 {formatMan(cond.cashMan)} 기준 보증금 상한(자격 충족 전제 추정) —{" "}
+          {cond.region === "seoul"
+            ? `서울시 이자지원(서울 전용) 약 ${formatMan(capMan)} · `
+            : "서울시 이자지원은 서울 전용이라 제외 · "}
+          신혼 버팀목 약{" "}
+          {formatMan(jeonseDepositCapMan(cond.cashMan, 0.8, cond.region === "other" ? 16_000 : 25_000, cond.region === "other" ? 30_000 : 40_000))}{" "}
+          · 은행 약 {formatMan(jeonseDepositCapMan(cond.cashMan, 0.8, 40_000))}.
+          상품별 자격은 내 조건 탭 전세대출 섹션에서 확인하세요.
+        </p>
+      )}
+      <ReturnGuaranteeBadge
+        depositMan={budgetMan > 0 ? budgetMan : cond.jeonseDepositMan}
+        homePriceMan={cond.jeonseHomePriceMan}
+        seniorDebtMan={cond.jeonseSeniorDebtMan}
+      />
       {prefs.districts.length > 0 ? (
         <p className="section-note">지역: {districtLabel(prefs.districts.slice(0, 3), prefs.sido ?? "seoul")} (검색 조건)</p>
       ) : (
@@ -223,6 +247,7 @@ export function JeonseSupplyPanel({
                           </p>
                         </div>
                       </div>
+                      <ReturnGuaranteeBadge depositMan={s.medianDepositMan} />
                       <div className="chip-row">
                         <a
                           className="chip-btn link-btn"

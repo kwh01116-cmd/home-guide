@@ -11,6 +11,7 @@ import {
   type RentsResult,
 } from "./rents";
 import { isNonApartmentName } from "./trades";
+import { ReturnGuaranteeBadge } from "./jeonsePanel";
 
 const thStyle: CSSProperties = {
   textAlign: "left",
@@ -211,6 +212,12 @@ export function RentLookup({
               </p>
             </div>
           </div>
+          {summary.medianJeonseMan !== null && (
+            <ReturnGuaranteeBadge
+              depositMan={summary.medianJeonseMan}
+              homePriceMan={basePriceMan}
+            />
+          )}
           {summary.medianMonthlyRentMan !== null && (
             <p className="section-note">
               월세 {summary.wolseCount}건 · 보증금 중앙값{" "}

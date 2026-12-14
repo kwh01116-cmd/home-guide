@@ -29,6 +29,10 @@
 //   출처·기준일은 REGION_PREMISE_SOURCE(2026-12-15 확인).
 
 import {
+  evaluateJeonseLoans,
+  type MarriageStatus,
+} from "./jeonse.ts";
+import {
   entryByName,
   premiseForSelection,
   REGION_PREMISE_SOURCE,
@@ -84,6 +88,9 @@ export function assumptionText(conditions?: Conditions): string {
         existingDebtTermYears: undefined, bangGongjeExempt: undefined,
         combinedIncomeMan: undefined, newlywedOrMultiChild: undefined,
         dualIncome: undefined,
+        marriageStatus: undefined, marriageYears: undefined, ageYears: undefined,
+        netAssetsMan: undefined, homeCount: undefined, jeonseDepositMan: undefined,
+        jeonseHomePriceMan: undefined, jeonseSeniorDebtMan: undefined,
       };
   const region =
     c.districtName ||
@@ -166,6 +173,23 @@ export interface Conditions {
   newlywedOrMultiChild?: boolean;
   /** 맞벌이 여부(신생아 특례 상향 요건). */
   dualIncome?: boolean;
+  /* --- 전세대출 개인별 판정 입력(미입력이면 확인 필요) --- */
+  /** 혼인 상태. 결혼 예정 포함. */
+  marriageStatus?: MarriageStatus;
+  /** 혼인기간(년). marriageStatus가 married일 때 쓴다. */
+  marriageYears?: number;
+  /** 만 나이(년). 청년전용 판정용. */
+  ageYears?: number;
+  /** 순자산(만원). 버팀목 상한 3.45억 판정용. */
+  netAssetsMan?: number;
+  /** 보유 주택 수. 0보다 크면 정책 전세대출 불가 쪽. */
+  homeCount?: number;
+  /** 전세 보증금(만원). */
+  jeonseDepositMan?: number;
+  /** 전세 주택가격(만원). 전세가율·반환보증 90% 규칙용. */
+  jeonseHomePriceMan?: number;
+  /** 선순위채권(만원). 반환보증 90% 규칙용. */
+  jeonseSeniorDebtMan?: number;
 }
 
 export interface ResolvedConditions {
@@ -184,6 +208,14 @@ export interface ResolvedConditions {
   combinedIncomeMan: number | undefined;
   newlywedOrMultiChild: boolean | undefined;
   dualIncome: boolean | undefined;
+  marriageStatus: MarriageStatus | undefined;
+  marriageYears: number | undefined;
+  ageYears: number | undefined;
+  netAssetsMan: number | undefined;
+  homeCount: number | undefined;
+  jeonseDepositMan: number | undefined;
+  jeonseHomePriceMan: number | undefined;
+  jeonseSeniorDebtMan: number | undefined;
 }
 
 // 공개용 예시값이다. 실제 사용자는 내 조건 탭에서 본인 값으로 바꾼다.
@@ -203,10 +235,22 @@ export const DEFAULT_CONDITIONS: ResolvedConditions = {
   combinedIncomeMan: undefined,
   newlywedOrMultiChild: undefined,
   dualIncome: undefined,
+  marriageStatus: undefined,
+  marriageYears: undefined,
+  ageYears: undefined,
+  netAssetsMan: undefined,
+  homeCount: undefined,
+  jeonseDepositMan: undefined,
+  jeonseHomePriceMan: undefined,
+  jeonseSeniorDebtMan: undefined,
 };
 
 const nonNeg = (v: number | undefined, fallback: number): number =>
   typeof v === "number" && Number.isFinite(v) ? Math.max(0, v) : fallback;
+
+/** 선택 입력: 미입력·비정상값은 undefined로 남겨 "확인 필요" 판정을 유지한다. */
+const optNonNeg = (v: number | undefined): number | undefined =>
+  typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined;
 
 /** 누락된 전제를 기본 전제(서울·규제·생애최초)로 채운다. */
 export function resolveConditions(c: Conditions): ResolvedConditions {
@@ -243,6 +287,19 @@ export function resolveConditions(c: Conditions): ResolvedConditions {
     newlywedOrMultiChild:
       typeof c.newlywedOrMultiChild === "boolean" ? c.newlywedOrMultiChild : undefined,
     dualIncome: typeof c.dualIncome === "boolean" ? c.dualIncome : undefined,
+    marriageStatus:
+      c.marriageStatus === "married" ||
+      c.marriageStatus === "planned" ||
+      c.marriageStatus === "unmarried"
+        ? c.marriageStatus
+        : undefined,
+    marriageYears: optNonNeg(c.marriageYears),
+    ageYears: optNonNeg(c.ageYears),
+    netAssetsMan: optNonNeg(c.netAssetsMan),
+    homeCount: optNonNeg(c.homeCount),
+    jeonseDepositMan: optNonNeg(c.jeonseDepositMan),
+    jeonseHomePriceMan: optNonNeg(c.jeonseHomePriceMan),
+    jeonseSeniorDebtMan: optNonNeg(c.jeonseSeniorDebtMan),
   };
 }
 
@@ -940,6 +997,27 @@ export const JEONSE_SUPPORT = {
   combinedIncomeLimitMan: 13_000,
 } as const;
 
+/** 조건 → 전세대출 판정 입력. 신청인 소득은 연 소득 입력을 재사용한다. */
+export function jeonseInputFromConditions(
+  conditions: Conditions,
+  depositOverrideMan?: number,
+) {
+  const c = resolveConditions(conditions);
+  return {
+    region: c.region,
+    marriageStatus: c.marriageStatus,
+    marriageYears: c.marriageYears,
+    ageYears: c.ageYears,
+    combinedIncomeMan: c.combinedIncomeMan,
+    applicantIncomeMan: c.incomeMan > 0 ? c.incomeMan : undefined,
+    netAssetsMan: c.netAssetsMan,
+    homeCount: c.homeCount,
+    depositMan: depositOverrideMan ?? c.jeonseDepositMan,
+    homePriceMan: c.jeonseHomePriceMan,
+    seniorDebtMan: c.jeonseSeniorDebtMan,
+  };
+}
+
 /**
  * 4경로(지금 사기·저축 후·전세 먼저·청약) 판정을 실제 입력으로 계산한다.
  * 후보가 없으면 부족액을 0으로 만들지 않고 null + '후보 없음'으로 반환한다.
@@ -1044,38 +1122,35 @@ export function evaluatePaths(
     };
   }
 
-  // 전세: 서울시 신혼 이자지원은 서울 전용. 경기에서는 같은 전제를 쓰지 않는다.
-  if (c.region !== "seoul") {
-    const jeonse: PathVerdict = {
-      id: "jeonse",
-      name: "전세 먼저",
-      verdict: c.cashMan > 0 ? "검토" : "현금 없음",
-      ok: c.cashMan > 0,
-      numberMan: null,
-      numberLabel: "보증금 상한 별도 확인",
-      detail:
-        "서울시 신혼 임차보증금 이자지원(대출 최대 3억·보증금 90%)은 서울 전용이라 " +
-        "경기 전제에는 적용하지 않아요. 경기 지자체 지원·일반 전세대출 한도를 따로 확인하세요.",
-    };
-    return [now, save, jeonse, cheongyakPath(c)];
-  }
-  // 전세: 보증금의 90%까지 최대 3억 대출 전제 → 현금으로 감당 가능한 보증금 상한.
-  const maxDepositByCash = Math.floor(c.cashMan / (1 - JEONSE_SUPPORT.depositLoanRatio));
-  const maxDepositByLoan = Math.floor(
-    JEONSE_SUPPORT.loanCapMan / JEONSE_SUPPORT.depositLoanRatio,
-  );
-  const maxDeposit = Math.min(maxDepositByCash, maxDepositByLoan);
-  const jeonseIncomeOver = c.incomeMan > JEONSE_SUPPORT.combinedIncomeLimitMan;
+  // 전세: 상품을 섞지 않는다. 서울시 이자지원(서울 전용·90%·최대 3억)과
+  // 신혼 버팀목(80%·최대 2.5억)·은행(80%·최대 4억)은 필요현금·월이자가 다르다.
+  // 보증금 입력이 없으면 3.3억 예시로 분리해 보여준다.
+  const jeonseDepositMan =
+    c.jeonseDepositMan !== undefined && c.jeonseDepositMan > 0
+      ? c.jeonseDepositMan
+      : 33_000;
+  const jeonseRows = evaluateJeonseLoans(jeonseInputFromConditions(c, jeonseDepositMan));
+  const newlywed = jeonseRows.find((r) => r.id === "newlywed")!;
+  const bank = jeonseRows.find((r) => r.id === "bank")!;
+  const seoul = jeonseRows.find((r) => r.id === "seoul")!;
+  const anyEligible = jeonseRows.some((r) => r.status === "eligible");
   const jeonse: PathVerdict = {
     id: "jeonse",
     name: "전세 먼저",
-    verdict: jeonseIncomeOver ? "이자지원 소득 초과" : c.cashMan > 0 ? "검토" : "현금 없음",
-    ok: !jeonseIncomeOver && c.cashMan > 0,
-    numberMan: c.cashMan > 0 ? maxDeposit : null,
-    numberLabel: c.cashMan > 0 ? `보증금 약 ${formatMan(maxDeposit)}까지` : "현금 0",
-    detail: jeonseIncomeOver
-      ? "입력 소득만으로 신혼 이자지원 합산 소득 상한(1.3억)을 넘어요. 일반 전세대출은 별도 확인이 필요해요."
-      : "신혼 이자지원(대출 최대 3억·보증금 90%) 전제 추정이에요. 합산 소득·혼인기간 등 자격 확인이 필요해요.",
+    verdict:
+      c.cashMan <= 0 ? "현금 없음" : anyEligible ? "가능권 있음" : "자격 확인 필요",
+    ok: c.cashMan > 0 && anyEligible,
+    numberMan: jeonseDepositMan,
+    numberLabel:
+      `보증금 ${formatMan(jeonseDepositMan)}${c.jeonseDepositMan ? "" : " 예시"} · ` +
+      `신혼 현금 ${formatMan(newlywed.requiredCashMan ?? 0)} / 은행 ${formatMan(bank.requiredCashMan ?? 0)}`,
+    detail:
+      `상품별 판정 — 신혼 버팀목 ${newlywed.statusLabel}(월 ${newlywed.monthlyInterestExampleMan}만), ` +
+      `은행 ${bank.statusLabel}(월 ${bank.monthlyInterestExampleMan}만), ` +
+      (c.region === "seoul"
+        ? `서울시 이자지원(서울 전용) ${seoul.statusLabel}: 현금 ${formatMan(seoul.requiredCashMan ?? 0)}·월 약 ${seoul.monthlyInterestExampleMan}만. `
+        : "서울시 이자지원은 서울 전용이라 이 지역에는 적용하지 않아요. ") +
+      "내 조건 탭 전세대출 섹션에서 혼인기간·합산 소득·순자산·주택 수를 넣으면 개인별 판정이 돼요.",
   };
 
   const cheongyak: PathVerdict = cheongyakPath(c);

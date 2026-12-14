@@ -206,9 +206,11 @@ test('4경로 판정: 실제 입력 반영', () => {
   const rich = evaluatePaths({ ...EXAMPLE, cashMan: 50000 }, [56500]);
   assert.equal(rich.find((p) => p.id === 'now').verdict, '가능');
   assert.equal(rich.find((p) => p.id === 'save').verdict, '지금 가능');
-  // 소득이 합산 상한을 넘으면 전세 이자지원 초과로 바뀐다.
-  const high = evaluatePaths({ ...EXAMPLE, incomeMan: 14000 }, [56500]);
-  assert.equal(high.find((p) => p.id === 'jeonse').verdict, '이자지원 소득 초과');
+  // 전세 경로는 상품을 분리해 보여준다(90% 숫자는 서울시 이자지원 전용).
+  const jeonse = paths.find((p) => p.id === 'jeonse');
+  assert.match(jeonse.numberLabel, /신혼 현금 8,000만원/);
+  assert.match(jeonse.numberLabel, /은행 6,600만원/);
+  assert.match(jeonse.detail, /서울시 이자지원/);
 });
 
 test('정책대출 판정: 고정 예시가 아니라 입력 소득 기준', () => {
