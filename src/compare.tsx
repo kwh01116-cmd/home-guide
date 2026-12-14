@@ -112,6 +112,10 @@ export function CompareTable({ candidates, conditions }: CompareTableProps) {
   const evOf = (c: Candidate) => evaluateCandidate(c.priceMan, cond);
   const minBy = (fn: (c: Candidate) => number) =>
     candidates.reduce((a, b) => (fn(b) < fn(a) ? b : a)).id;
+  const minByKnown = (fn: (c: Candidate) => number, known: (c: Candidate) => boolean) => {
+    const list = candidates.filter(known);
+    return list.length ? list.reduce((a, b) => (fn(b) < fn(a) ? b : a)).id : undefined;
+  };
 
   const groups: { name: string; rows: Row[] }[] = [
     {
@@ -124,10 +128,10 @@ export function CompareTable({ candidates, conditions }: CompareTableProps) {
         },
         {
           label: "실거래 괴리",
-          bestId: minBy((c) => c.gapPct),
+          bestId: minByKnown((c) => c.gapPct, (c) => c.lastTradeMan > 0),
           cell: (c) => (
             <>
-              <span style={{ color: "var(--red)", fontWeight: 700 }}>+{c.gapPct}%</span>
+              <span style={{ color: "var(--red)", fontWeight: 700 }}>{c.lastTradeMan > 0 ? `${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "미입력"}</span>
               {c.gapNote && (
                 <span style={{ display: "block", fontSize: 12, color: "var(--muted)" }}>
                   {c.gapNote}
@@ -140,7 +144,7 @@ export function CompareTable({ candidates, conditions }: CompareTableProps) {
           label: "최근 실거래",
           cell: (c) => (
             <>
-              {formatMan(c.lastTradeMan)}
+              {c.lastTradeMan > 0 ? formatMan(c.lastTradeMan) : "미입력"}
               <span style={{ display: "block", fontSize: 12, color: "var(--muted)" }}>
                 {c.lastTradeDate}
               </span>
@@ -167,16 +171,16 @@ export function CompareTable({ candidates, conditions }: CompareTableProps) {
     {
       name: "집",
       rows: [
-        { label: "전용면적", cell: (c) => `${c.areaSqm}㎡` },
+        { label: "전용면적", cell: (c) => (c.areaSqm > 0 ? `${c.areaSqm}㎡${c.rooms ? ` · 방${c.rooms}` : ""}` : "미입력") },
         {
           label: "역 도보",
-          bestId: minBy((c) => c.stationWalkMin),
-          cell: (c) => `${c.stationName ? `${c.stationName} ` : ""}${c.stationWalkMin}분`,
+          bestId: minByKnown((c) => c.stationWalkMin, (c) => c.stationWalkMin > 0),
+          cell: (c) => (c.stationWalkMin > 0 ? `${c.stationName ? `${c.stationName} ` : ""}${c.stationWalkMin}분` : "미입력"),
         },
         { label: "층 · 향", cell: (c) => `${c.floor} · ${c.orientation}` },
         {
           label: "준공 · 세대",
-          cell: (c) => `${c.builtYear}년${c.households ? ` · ${c.households}세대` : ""}`,
+          cell: (c) => (c.builtYear > 0 ? `${c.builtYear}년${c.households ? ` · ${c.households}세대` : ""}` : "미입력"),
         },
         { label: "강점", cell: (c) => c.strength },
         { label: "약점", cell: (c) => c.weakness },
@@ -526,7 +530,7 @@ export function buildJudgmentReport(
   conditions: Conditions = DEFAULT_CONDITIONS,
 ): string {
   const isExample = conditions === DEFAULT_CONDITIONS;
-  const sorted = [...candidates].sort((a, b) => a.gapPct - b.gapPct);
+  const sorted = [...candidates].sort((a, b) => (a.lastTradeMan > 0 ? a.gapPct : 999) - (b.lastTradeMan > 0 ? b.gapPct : 999));
   const lines: string[] = [
     "[후보 판단 리포트]",
     "실거래 확인일 2026-12-13~14 · 국토교통부 신고자료 재게시 페이지 교차 확인",
@@ -539,11 +543,11 @@ export function buildJudgmentReport(
   sorted.forEach((c, i) => {
     const ev = evaluateCandidate(c.priceMan, conditions);
     lines.push(
-      `${i + 1}. ${c.name} — 호가 ${formatMan(c.priceMan)} · 전용 ${c.areaSqm}㎡ · ${c.floor} · ${c.orientation}`,
+      `${i + 1}. ${c.name} — 호가 ${formatMan(c.priceMan)}${c.areaSqm > 0 ? ` · 전용 ${c.areaSqm}㎡` : ""}${c.floor ? ` · ${c.floor}` : ""}${c.orientation ? ` · ${c.orientation}` : ""}`,
       `   결론: ${c.detail.verdict}`,
-      `   가격: 최근 실거래 ${formatMan(c.lastTradeMan)} (${c.lastTradeDate}) 대비 괴리 +${c.gapPct}%${c.gapNote ? ` (${c.gapNote})` : ""}`,
+      `   가격: ${c.lastTradeMan > 0 ? `최근 실거래 ${formatMan(c.lastTradeMan)} (${c.lastTradeDate}) 대비 괴리 ${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "실거래 미입력"}${c.gapNote ? ` (${c.gapNote})` : ""}`,
       `   돈: 필요현금 ${formatMan(ev.requiredCashMan)} · 부족액 ${formatMan(ev.shortfallMan)} · 대출 ${formatMan(ev.loanMan)}`,
-      `   집: ${c.stationName ?? "역"} 도보 ${c.stationWalkMin}분 · ${c.builtYear}년${c.households ? ` · ${c.households}세대` : ""} · 강점 ${c.strength} / 약점 ${c.weakness}`,
+      `   집: ${c.stationWalkMin > 0 ? `${c.stationName ?? "역"} 도보 ${c.stationWalkMin}분` : "역 도보 미입력"}${c.builtYear > 0 ? ` · ${c.builtYear}년` : ""}${c.households ? ` · ${c.households}세대` : ""} · 강점 ${c.strength} / 약점 ${c.weakness}`,
       `   리스크: ${c.detail.risk}`,
       `   다음 행동: ${c.detail.nextAction}`,
       `   출처: ${c.source} ${c.sourceId}`,

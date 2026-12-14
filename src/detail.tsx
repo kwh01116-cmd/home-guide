@@ -295,15 +295,15 @@ export function CandidateDetail({ candidate: c, onClose, conditions }: Candidate
   const isExample = conditions === undefined;
   const ev = evaluateCandidate(c.priceMan, cond);
   const extra: DetailExtra = EXTRA[c.id] ?? {
-    trades: [
+    trades: c.lastTradeMan > 0 ? [
       {
         date: c.lastTradeDate,
         floor: "-",
         priceMan: c.lastTradeMan,
         sameType: true,
-        note: "최근 실거래 (상세 표 미수집)",
+        note: "직접 입력한 실거래",
       },
-    ],
+    ] : [],
     priceNotes: [c.detail.priceBasis],
     neighborhood: [c.detail.neighborhood],
     risks: [c.detail.risk],
@@ -313,7 +313,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions }: Candidate
 
   const questionText = [
     `[${c.name}] 중개사 확인 질문`,
-    `호가 ${formatMan(c.priceMan)} · 전용 ${c.areaSqm}㎡ · ${c.floor} · ${c.orientation}`,
+    `호가 ${formatMan(c.priceMan)}${c.areaSqm > 0 ? ` · 전용 ${c.areaSqm}㎡` : ""}${c.floor ? ` · ${c.floor}` : ""}${c.orientation ? ` · ${c.orientation}` : ""}`,
     "",
     ...extra.brokerQuestions.map((q, i) => `${i + 1}. ${q}`),
   ].join("\n");
@@ -324,12 +324,19 @@ export function CandidateDetail({ candidate: c, onClose, conditions }: Candidate
         <div style={{ flex: 1, minWidth: 0 }}>
           <h2 style={{ margin: "0 0 4px", fontSize: 22, letterSpacing: "-0.02em" }}>{c.name}</h2>
           <p className="card-meta">
-            {c.address} · 전용 {c.areaSqm}㎡ · {c.floor} · {c.orientation} · {c.builtYear}년
+            {c.address}
+            {c.areaSqm > 0 ? ` · 전용 ${c.areaSqm}㎡` : " · 면적 미입력"}
+            {c.rooms ? ` · 방${c.rooms}${c.baths ? `/욕실${c.baths}` : ""}` : ""}
+            {c.floor ? ` · ${c.floor}` : ""}{c.orientation ? ` · ${c.orientation}` : ""}
+            {c.builtYear > 0 ? ` · ${c.builtYear}년` : ""}
             {c.households ? ` · ${c.households}세대` : ""}
+            {c.maintenanceFeeMan ? ` · 관리비 ${c.maintenanceFeeMan}만원` : ""}
           </p>
           <p className="card-meta">
-            출처 {c.source} {c.sourceId}
-            {c.coordApprox ? " · 좌표 근사" : ""}
+            출처 {c.source}{c.sourceId && !c.sourceId.startsWith("http") ? ` ${c.sourceId}` : ""}
+            {c.addedAt ? ` · ${c.addedAt} 추가` : ""}
+            {c.coordApprox ? " · 좌표 근사" : c.lat ? "" : " · 좌표 미확인"}
+            {c.memo ? ` · 메모: ${c.memo}` : ""}
           </p>
         </div>
         <button
@@ -374,7 +381,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions }: Candidate
       </div>
 
       {/* 2. 가격 근거 */}
-      <Fold title="가격 근거" summary={`괴리 +${c.gapPct}%`}>
+      <Fold title="가격 근거" summary={c.lastTradeMan > 0 ? `괴리 ${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "실거래 미입력"}>
         <p style={bodyStyle}>{c.detail.priceBasis}</p>
         <div style={{ overflowX: "auto" }}>
           <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 420 }}>
@@ -433,7 +440,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions }: Candidate
       </Fold>
 
       {/* 3. 동네 */}
-      <Fold title="동네" summary={`역 ${c.stationWalkMin}분`}>
+      <Fold title="동네" summary={c.stationWalkMin > 0 ? `${c.stationName ?? "역"} ${c.stationWalkMin}분` : "역 도보 미입력"}>
         <ul style={listStyle}>
           {extra.neighborhood.map((n) => (
             <li key={n} style={liStyle}>

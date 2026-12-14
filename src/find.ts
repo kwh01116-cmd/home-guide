@@ -1,5 +1,7 @@
 // 새 후보 찾기: 조건 → 검색 문구, 붙여넣은 매물 텍스트 분석.
 // 플랫폼 수집·스크래핑은 하지 않는다. 사용자가 직접 본 매물을 붙여넣는 방식만 지원.
+// 링크만 붙여넣은 경우에도 페이지를 열어 읽지 않는다. 도메인 등 링크 자체의
+// 단서만 표시하고, 단지명·가격은 추정하지 않은 채 직접 입력을 안내한다.
 
 export interface SearchPrefs {
   districts: string[];
@@ -50,75 +52,704 @@ function trimEok(man: number): string {
   return `${Number.isInteger(eok) ? eok : eok.toFixed(2).replace(/0$/, "")}억`;
 }
 
+/* ------------------------------------------------------------------ */
+/* 붙여넣기 파싱                                                        */
+/* ------------------------------------------------------------------ */
+
 export interface ParsedListing {
+  // 기존 필드 (호환 유지)
   name: string;
-  priceMan: number;
-  areaSqm: number;
-  floor: string;
-  orientation: string;
-  rooms: number;
-  walkMin: number;
+  priceMan: number; // 만원. 못 찾으면 0
+  areaSqm: number; // 전용면적 ㎡. 못 찾으면 0 (공급면적을 넣지 않는다)
+  floor: string; // 예: "7층/15층", "저층"
+  orientation: string; // 예: "남동향"
+  rooms: number; // 못 찾으면 0
+  walkMin: number; // 역 도보 분. 못 찾으면 0
   address: string;
   url: string;
-  signals: string[];
+  signals: string[]; // 확인이 필요한 단서·누락 안내
+  // 확장 필드
+  /** 입력 형태: 링크만 / 텍스트만 / 링크+텍스트 / 빈 입력 */
+  sourceKind: "url" | "text" | "mixed" | "empty";
+  /** 링크 도메인 (www 제외). 링크가 없으면 "" */
+  sourceDomain: string;
+  /** 알려진 매물 플랫폼 이름. 모르면 도메인, 링크 없으면 "" */
+  sourceLabel: string;
+  /** 링크 경로·쿼리에서 읽은 매물 번호(articleNo 등). 없으면 "" */
+  sourceArticleId: string;
+  baths: number; // 욕실 수. 못 찾으면 0
+  supplyAreaSqm: number; // 공급면적 ㎡. 못 찾으면 0
+  floorNum: number; // 해당 층 (지하는 음수). 못 찾으면 0
+  totalFloors: number; // 총층. 못 찾으면 0
+  stationName: string; // 예: "사당역". 못 찾으면 ""
+  district: string; // 예: "관악구"
+  dong: string; // 예: "봉천동"
+  maintenanceFeeMan: number; // 월 관리비(만원). 못 찾으면 0
+  moveIn: string; // 입주 단서 원문 요약. 없으면 ""
+  parking: string; // 주차 단서 요약. 없으면 ""
+  parkingPerHousehold: number; // 세대당 주차 대수. 못 찾으면 0
+  structure: string; // 복도식/계단식/타워형/판상형 등. 없으면 ""
+  terrain: string; // "언덕" | "평지" | ""
+  hasTenant: boolean; // 세입자·임차 승계 단서
+  hasLoan: boolean; // 융자·근저당 단서
+  isUrgentSale: boolean; // 급매 주장 단서
+  /** 아직 비어 있어 직접 입력이 필요한 항목 이름들 */
+  missingFields: string[];
+}
+
+const KNOWN_SOURCES: Array<[RegExp, string]> = [
+  [/(^|\.)land\.naver\.com$/, "네이버부동산"],
+  [/(^|\.)new\.land\.naver\.com$/, "네이버부동산"],
+  [/(^|\.)zigbang\.com$/, "직방"],
+  [/(^|\.)dabangapp\.com$/, "다방"],
+  [/(^|\.)hogangnono\.com$/, "호갱노노"],
+  [/(^|\.)zippoom\.com$/, "집품"],
+  [/(^|\.)asil\.kr$/, "아실"],
+  [/(^|\.)kbland\.kr$/, "KB부동산"],
+  [/(^|\.)r114\.com$/, "부동산114"],
+  [/(^|\.)mk\.co\.kr$/, "매경부동산"],
+  [/(^|\.)hankyung\.com$/, "한경부동산"],
+  [/(^|\.)etoday\.co\.kr$/, "이투데이부동산"],
+  [/(^|\.)peterpanz\.com$/, "피터팬의 좋은방 구하기"],
+  [/(^|\.)serve\.co\.kr$/, "부동산써브"],
+  [/(^|\.)budongsan\.co\.kr$/, "부동산뱅크"],
+];
+
+/** 링크 도메인으로 출처 이름을 돌려준다. 링크가 아니거나 모르면 도메인/빈 문자열. */
+export function listingSourceLabel(url: string): string {
+  const host = hostOf(url);
+  if (!host) return "";
+  return KNOWN_SOURCES.find(([re]) => re.test(host))?.[1] ?? host;
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "").toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+function articleIdOf(url: string): string {
+  try {
+    const u = new URL(url);
+    for (const key of ["articleNo", "article_no", "itemId", "item_id", "id", "no", "idx"]) {
+      const v = u.searchParams.get(key);
+      if (v && /^[\w-]{3,}$/.test(v)) return v;
+    }
+    // 경로 끝의 긴 숫자 id (예: /articles/12345678)
+    const seg = u.pathname.split("/").filter(Boolean).pop() ?? "";
+    if (/^\d{5,}$/.test(seg)) return seg;
+  } catch {
+    /* 링크 형식이 아니면 무시 */
+  }
+  return "";
+}
+
+const toNum = (s: string) => Number(s.replace(/,/g, ""));
+
+/**
+ * 금액 표기를 만원 숫자로 바꾼다. 못 읽으면 0.
+ * 예: "5억 6,500만원"→56500, "5.65억"→56500, "6억5천"→65000,
+ *     "56,500만원"→56500, "56500"→56500(직접 입력용 맨숫자는 만원으로 본다)
+ */
+export function parsePriceMan(text: string): number {
+  const t = text.replace(/\s+/g, " ").trim();
+  const eok = t.match(/(\d+(?:\.\d+)?)\s*억(.*)$/);
+  if (eok) {
+    let man = Math.round(Number(eok[1]) * 10_000);
+    // 억 뒤 꼬리: "6천5백만원" / "6,500만원" / "6500" / "5천" 모두 처리
+    let rest = (eok[2] ?? "").trim();
+    const units: Array<[RegExp, number]> = [
+      [/^(\d[\d,]*)\s*천\s*(?:만\s*원|만원|만)?/, 1_000],
+      [/^(\d[\d,]*)\s*백\s*(?:만\s*원|만원|만)?/, 100],
+      [/^(\d[\d,]*)\s*십\s*(?:만\s*원|만원|만)?/, 10],
+      [/^(\d[\d,]*)\s*(?:만\s*원|만원|만)/, 1],
+      [/^(\d[\d,]*)(?![\d,])/, 1],
+    ];
+    for (let i = 0; i < 4 && rest; i++) {
+      const hit = units.map(([re, mul]) => {
+        const m = rest.match(re);
+        return m ? { m, mul } : null;
+      }).find(Boolean);
+      if (!hit) break;
+      man += toNum(hit.m[1]) * hit.mul;
+      rest = rest.slice(hit.m[0].length).trim();
+      // 꼬리가 가격과 무관한 문구로 이어지면 중단 (예: "5억 전용 84㎡")
+      if (!/^\d/.test(rest)) break;
+    }
+    return man;
+  }
+  const manwon = t.match(/(\d[\d,]*)\s*만\s*원/);
+  if (manwon) return toNum(manwon[1]);
+  const bare = t.match(/^[\d,]+$/);
+  if (bare) return toNum(bare[0]);
+  return 0;
+}
+
+/** 금액 앞 맥락으로 매매가가 아닌 금액(전세·보증금·실거래·융자 등)을 거른다. */
+function priceFromText(t: string): number {
+  interface Cand { man: number; score: number; index: number }
+  const cands: Cand[] = [];
+  const push = (man: number, index: number, raw: string) => {
+    if (man < 1_000 || man > 2_000_000) return; // 1천만원 미만/200억 초과는 매매가로 보지 않음
+    const before = t.slice(Math.max(0, index - 16), index);
+    const after = t.slice(index + raw.length, index + raw.length + 8);
+    let score = 0;
+    if (/(매매가|호가|가격|매매)\s*[:：]?\s*$/.test(before)) score += 3;
+    else if (/(매매|호가)/.test(before)) score += 1;
+    // 전세·보증금·월세·융자·대출·실거래·관리비에 붙은 금액은 매매가가 아니다
+    if (/(전세|보증금|월세|융자|대출|근저당|실거래|관리비|장기수선)/.test(before)) score -= 5;
+    if (/^(에|으로)?\s*(전세|보증금)/.test(after)) score -= 5;
+    cands.push({ man, score, index });
+  };
+
+  for (const m of t.matchAll(
+    /(\d+(?:\.\d+)?)\s*억(?:\s*\d[\d,]*\s*(?:천|백|십)?\s*(?:만\s*원|만원|만)?)*/g,
+  )) {
+    push(parsePriceMan(m[0]), m.index, m[0]);
+  }
+  for (const m of t.matchAll(/(\d[\d,]{3,})\s*만\s*원/g)) {
+    // 억 표기에 이미 포함된 "…만원" 꼬리는 중복 후보로 넣지 않는다
+    if (/억\s*$/.test(t.slice(Math.max(0, m.index - 12), m.index).replace(/[\d,.\s]+$/, ""))) continue;
+    push(toNum(m[1]), m.index, m[0]);
+  }
+  cands.sort((a, b) => b.score - a.score || a.index - b.index);
+  return cands.find((c) => c.score > -5)?.man ?? 0;
+}
+
+function areasFromText(t: string): { areaSqm: number; supplyAreaSqm: number; notes: string[] } {
+  const notes: string[] = [];
+  let areaSqm = 0;
+  let supplyAreaSqm = 0;
+  const PYEONG = 3.3058;
+  const round1 = (n: number) => Math.round(n * 10) / 10;
+
+  // "공급/전용 114.2/84.9㎡" 또는 "전용/공급 84.9/114.2㎡"
+  const slash = t.match(/(공급|전용)\s*\/\s*(공급|전용)\s*([\d.]+)\s*\/\s*([\d.]+)\s*(?:㎡|m2|제곱)/i);
+  if (slash) {
+    const [first, second] = [Number(slash[3]), Number(slash[4])];
+    if (slash[1] === "전용") { areaSqm = first; supplyAreaSqm = second; }
+    else { supplyAreaSqm = first; areaSqm = second; }
+  }
+
+  if (!supplyAreaSqm) {
+    const supply = t.match(/공급\s*(?:면적)?\s*[:：]?\s*([\d.]+)\s*(㎡|m2|제곱|평)/i);
+    if (supply) {
+      supplyAreaSqm = supply[2] === "평"
+        ? round1(Number(supply[1]) * PYEONG)
+        : Number(supply[1]);
+    }
+  }
+  if (!areaSqm) {
+    const excl = t.match(/전용\s*(?:면적)?\s*[:：]?\s*([\d.]+)\s*(㎡|m2|제곱|평)/i)
+      ?? t.match(/([\d.]+)\s*(㎡|m2|제곱)\s*\(?\s*전용/i);
+    if (excl) {
+      areaSqm = excl[2] === "평" ? round1(Number(excl[1]) * PYEONG) : Number(excl[1]);
+    }
+  }
+  // 라벨 없는 ㎡: 공급으로 이미 잡힌 값과 같으면 전용으로 중복 채택하지 않는다
+  if (!areaSqm) {
+    for (const m of t.matchAll(/([\d.]+)\s*(?:㎡|m2|제곱)/gi)) {
+      const v = Number(m[1]);
+      if (v > 0 && v !== supplyAreaSqm) { areaSqm = v; break; }
+    }
+  }
+  // 평 표기: "34평형"은 보통 공급 기준이라 전용으로 넣지 않는다
+  if (!areaSqm && !supplyAreaSqm) {
+    const pyeongType = t.match(/([\d.]+)\s*평형/);
+    const barePyeong = t.match(/([\d.]+)\s*평(?![형])/);
+    if (pyeongType) {
+      supplyAreaSqm = round1(Number(pyeongType[1]) * PYEONG);
+      notes.push("평형 표기는 공급 기준일 수 있어요. 전용면적을 확인하세요");
+    } else if (barePyeong) {
+      areaSqm = round1(Number(barePyeong[1]) * PYEONG);
+      notes.push("평을 ㎡로 환산한 값이에요. 전용면적인지 확인하세요");
+    }
+  } else if (!areaSqm && supplyAreaSqm) {
+    notes.push("공급면적만 찾았어요. 전용면적을 직접 입력하세요");
+  }
+  return { areaSqm, supplyAreaSqm, notes };
+}
+
+function stationFromText(t: string): { stationName: string; walkMin: number; note: string } {
+  // "사당역 도보 7분" / "2호선 사당역까지 도보 약 7분"
+  const near = t.match(/([가-힣A-Za-z0-9]{1,12}역)(?:까지|에서)?\s*(?:도보|걸어서)\s*(?:약\s*)?(\d+)\s*분/);
+  // "도보 7분 사당역" 순서
+  const reversed = t.match(/(?:도보|걸어서)\s*(?:약\s*)?(\d+)\s*분[^가-힣]{0,4}([가-힣A-Za-z0-9]{1,12}역)/);
+  const cleanStation = (raw: string) =>
+    raw.replace(/^(?:\d+호선|지하철|인근|가까운|도보)/, "").trim();
+
+  if (near && !/^(지하철역|전철역)$/.test(near[1])) {
+    return { stationName: cleanStation(near[1]), walkMin: Number(near[2]), note: "" };
+  }
+  if (reversed && !/^(지하철역|전철역)$/.test(reversed[2])) {
+    return { stationName: cleanStation(reversed[2]), walkMin: Number(reversed[1]), note: "" };
+  }
+  const walkOnly = t.match(/(?:역\s*)?(?:도보|걸어서)\s*(?:약\s*)?(\d+)\s*분/);
+  const stationOnly = t.match(/(?:^|[\s,·/])([가-힣]{2,10}역)(?=[\s,·/]|$)/);
+  const distOnly = t.match(/([가-힣]{2,10}역)(?:까지|에서)?\s*(?:약\s*)?(\d[\d,]*)\s*(m|미터)/);
+  if (distOnly) {
+    return {
+      stationName: cleanStation(distOnly[1]),
+      walkMin: walkOnly ? Number(walkOnly[1]) : 0,
+      note: walkOnly ? "" : `역까지 ${distOnly[2]}m 표기만 있어요. 도보 시간을 확인하세요`,
+    };
+  }
+  return {
+    stationName: stationOnly ? cleanStation(stationOnly[1]) : "",
+    walkMin: walkOnly ? Number(walkOnly[1]) : 0,
+    note: "",
+  };
+}
+
+function addressFromText(t: string): { address: string; district: string; dong: string } {
+  const district = SEOUL_DISTRICTS.find((d) => t.includes(d))
+    ?? t.match(/([가-힣]{2,4}구)(?=[\s,·]|$)/)?.[1]
+    ?? "";
+  // "101동" 같은 건물 동, "동향"은 주소 동이 아니다
+  const dong = [...t.matchAll(/([가-힣]{1,6}동)(?=[\s,·]|$)/g)]
+    .map((m) => m[1])
+    .find((d) => !/^(동향|공동|이동|자동)$/.test(d)) ?? "";
+  const lot = dong
+    ? t.match(new RegExp(`${dong}\\s*(\\d+(?:-\\d+)?)(?:번지)?(?=[\\s,·]|$)`))?.[1] ?? ""
+    : "";
+  // 도로명주소: "관악로29길 12", "사당로 123-4"
+  const road = t.match(/([가-힣0-9]{2,}(?:대로|로|길))\s*(\d+(?:-\d+)?)(?=[\s,·]|$)/);
+  const city = /서울(?:특별시|시)?/.test(t) ? "서울특별시" : "";
+
+  const parts = road && !lot
+    ? [city, district, `${road[1]} ${road[2]}`]
+    : [city, district, dong, lot];
+  return { address: parts.filter(Boolean).join(" "), district, dong };
+}
+
+function nameFromText(
+  t: string,
+  firstLine: string,
+  district: string,
+  dong: string,
+): string {
+  const labeled = t.match(/(?:단지명|아파트명|건물명|단지)\s*[:：]\s*([가-힣A-Za-z0-9· ]{2,30})/);
+  if (labeled) return labeled[1].trim().slice(0, 40);
+
+  const suffixed = t.match(/([가-힣A-Za-z0-9· ]{2,30}?(?:아파트|연립주택|연립|빌라|오피스텔|타운하우스|맨션))/);
+  if (suffixed) {
+    // 앞부분에 주소·가격 문구가 섞였으면 마지막 조각만 이름으로 본다
+    let name = suffixed[1].split(/[,·/|]/).pop() ?? suffixed[1];
+    name = name
+      .replace(/\[[^\]]*\]/g, " ")
+      .replace(/[가-힣A-Za-z0-9]+역\s*(?:도보|걸어서)\s*(?:약\s*)?\d+\s*분/g, " ")
+      .replace(/(?:도보|걸어서)\s*(?:약\s*)?\d+\s*분/g, " ")
+      .replace(/서울특별시|서울시/g, "")
+      .replace(district, "")
+      .replace(dong, "")
+      .replace(/^(?:매매|급매|전세|신규|추천)\s*/g, "")
+      .replace(/[가-힣0-9]+(?:대로|로|길)\s*\d+(?:-\d+)?/g, "") // 도로명주소 제거
+      .replace(/\d+(?:-\d+)?(?:번지)?(?=\s)/g, "") // 번지 제거
+      .replace(/\d+(?:\.\d+)?\s*(?:억|만원|㎡|평|층|호|동)\b/g, "")
+      .replace(/^[\d\s,-]+/, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (name.length >= 2) return name.slice(0, 40);
+  }
+
+  // 접미사 없는 단지명: 첫 줄이 짧고 가격·링크·라벨 문구가 없을 때만
+  const line = firstLine.trim();
+  if (
+    line.length >= 2 && line.length <= 30
+    && !/https?:|억|만원|㎡|도보|매매|전세|층|관리비/.test(line)
+    && line !== district && line !== dong
+  ) {
+    return line.replace(district, "").replace(dong, "").replace(/\s+/g, " ").trim().slice(0, 40);
+  }
+  return "";
 }
 
 export function parseListing(text: string): ParsedListing {
-  const t = text.replace(/\s+/g, " ").trim();
+  const raw = text ?? "";
+  const url = raw.match(/https?:\/\/[^\s"'<>]+/)?.[0]?.replace(/[)\].,]+$/, "") ?? "";
+  // 링크는 본문 분석에서 빼서 도메인·경로가 단지명으로 오인되지 않게 한다
+  const body = url ? raw.replace(url, " ") : raw;
+  const t = body.replace(/\s+/g, " ").trim();
+  const firstLine = body.split("\n").map((s) => s.trim()).find(Boolean) ?? "";
   const signals: string[] = [];
 
-  // 가격: "5억 6,500" / "5억6500" / "56,500만원" / "5.65억"
-  let priceMan = 0;
-  const eok = t.match(/([\d.]+)\s*억(?:\s*([\d,]{1,5}))?/);
-  if (eok) {
-    priceMan = Math.round(Number(eok[1]) * 10_000) + (eok[2] ? Number(eok[2].replace(/,/g, "")) : 0);
+  const sourceDomain = hostOf(url);
+  const sourceLabel = listingSourceLabel(url);
+  const sourceArticleId = articleIdOf(url);
+  const sourceKind: ParsedListing["sourceKind"] =
+    !url && !t ? "empty" : url && !t ? "url" : url ? "mixed" : "text";
+
+  if (sourceKind === "url") {
+    signals.push(
+      `${sourceLabel || "링크"} 링크만으로는 단지명·가격을 알 수 없어요. 매물 화면의 텍스트를 함께 붙여넣거나 직접 입력하세요`,
+    );
+  }
+
+  const priceMan = t ? priceFromText(t) : 0;
+  if (t && !priceMan) signals.push("가격을 못 찾았어요. 직접 입력하세요");
+
+  const { areaSqm, supplyAreaSqm, notes: areaNotes } = t
+    ? areasFromText(t)
+    : { areaSqm: 0, supplyAreaSqm: 0, notes: [] as string[] };
+  signals.push(...areaNotes);
+  if (t && !areaSqm && !supplyAreaSqm) signals.push("면적을 못 찾았어요");
+
+  // 층: "7층/15층", "7/15층", "지하1층", "저층"
+  let floorNum = 0;
+  let totalFloors = 0;
+  let floor = "";
+  const floorPair = t.match(/(지하\s*)?(\d+)\s*층?\s*\/\s*(?:총\s*)?(\d+)\s*층/);
+  const floorSingle = t.match(/(지하|지상)?\s*(\d+)\s*층/);
+  if (floorPair) {
+    floorNum = Number(floorPair[2]) * (floorPair[1] ? -1 : 1);
+    totalFloors = Number(floorPair[3]);
+    floor = `${floorPair[1] ? "지하" : ""}${floorPair[2]}층/${floorPair[3]}층`;
+  } else if (floorSingle) {
+    floorNum = Number(floorSingle[2]) * (floorSingle[1] === "지하" ? -1 : 1);
+    floor = `${floorSingle[1] === "지하" ? "지하" : ""}${floorSingle[2]}층`;
+    const total = t.match(/총\s*(\d+)\s*층/);
+    if (total) { totalFloors = Number(total[1]); floor = `${floor}/${total[1]}층`; }
   } else {
-    const man = t.match(/([\d,]{4,})\s*만\s*원/);
-    if (man) priceMan = Number(man[1].replace(/,/g, ""));
+    floor = t.match(/(저층|중층|고층|최상층|탑층)/)?.[1] ?? "";
+    if (floor === "탑층") signals.push("탑층 표기 — 누수·단열 이력을 확인하세요");
   }
-  if (!priceMan) signals.push("가격을 못 찾았어요. 직접 입력하세요");
 
-  // 면적: 전용 84.3㎡ 우선, 없으면 평 환산
-  let areaSqm = 0;
-  const sqm = t.match(/(?:전용\s*)?([\d.]+)\s*(?:㎡|m2|제곱)/i);
-  if (sqm) areaSqm = Number(sqm[1]);
-  else {
-    const pyeong = t.match(/([\d.]+)\s*평/);
-    if (pyeong) areaSqm = Math.round(Number(pyeong[1]) * 3.3058 * 10) / 10;
+  const orientation = t.match(/(남동향|남서향|북동향|북서향|정남향|남향|동향|서향|북향)/)?.[1]
+    ?? (t.match(/향\s*[:：]?\s*(남동|남서|북동|북서|남|동|서|북)(?=[\s,·]|$)/)
+      ? `${t.match(/향\s*[:：]?\s*(남동|남서|북동|북서|남|동|서|북)(?=[\s,·]|$)/)![1]}향`
+      : "");
+  if (orientation === "북향") signals.push("북향 — 채광을 현장에서 확인하세요");
+
+  // 방/욕실: "방3 화장실2", "3룸", "침실 3개", "방/욕실 3/2"
+  const roomBath = t.match(/방\s*\/\s*(?:욕실|화장실)\s*[:：]?\s*(\d)\s*\/\s*(\d)/);
+  const rooms = roomBath
+    ? Number(roomBath[1])
+    : Number(t.match(/(?:방|침실)\s*(\d)\s*(?:개|룸)?/)?.[1] ?? t.match(/(\d)\s*룸/)?.[1] ?? 0);
+  const baths = roomBath
+    ? Number(roomBath[2])
+    : Number(t.match(/(?:욕실|화장실)\s*(\d)\s*(?:개)?/)?.[1] ?? 0);
+
+  const { stationName, walkMin, note: stationNote } = stationFromText(t);
+  if (stationNote) signals.push(stationNote);
+  if (t && !walkMin && !stationNote) signals.push("역 도보 정보 없음");
+
+  const { address, district, dong } = addressFromText(t);
+  const name = t ? nameFromText(t, firstLine, district, dong) : "";
+
+  // 관리비: "관리비 월 18만원", "관리비 18.5만원", "관리비 약 20만"
+  const fee = t.match(/관리비\s*(?:는|은)?\s*(?:월\s*)?(?:약\s*)?(\d+(?:\.\d+)?)\s*만\s*원?/);
+  const maintenanceFeeMan = fee ? Number(fee[1]) : 0;
+  if (/장기수선충당금/.test(t)) signals.push("장기수선충당금 언급 — 정산 주체를 확인하세요");
+
+  // 입주·세입자·융자·급매 신호
+  const moveInMatch = t.match(
+    /(즉시\s*입주(?:\s*가능)?|입주\s*협의|입주\s*가능일?\s*[:：]?\s*[\d./년월일 ]{0,14}|공실|주인\s*거주|세입자\s*거주|임차인\s*거주|전세\s*안고|전세\s*승계)/,
+  );
+  const moveIn = moveInMatch ? moveInMatch[1].replace(/\s+/g, " ").trim() : "";
+  const hasTenant = /세입자|임차인|전세\s*안고|전세\s*승계|임차\s*승계/.test(t);
+  const hasLoan = /융자|근저당|담보대출/.test(t);
+  const isUrgentSale = /급매|급처분|시세보다\s*(?:싸|저렴)|가격\s*인하|호가\s*인하/.test(t);
+
+  if (isUrgentSale) signals.push("급매 주장 — 실거래로 검증 필요");
+  if (/전세/.test(t) && /매매/.test(t) && !hasTenant) {
+    signals.push("매매·전세 동시 표기 — 임차 승계 확인");
   }
-  if (!areaSqm) signals.push("면적을 못 찾았어요");
+  if (hasTenant) signals.push("세입자 거주·승계 단서 — 만기·명도 일정 확인");
+  if (hasLoan) signals.push("융자·근저당 언급 — 등기부 확인");
+  if (/공실/.test(t)) signals.push("공실 표기 — 즉시 입주 가능 여부 확인");
+  if (/누수|결로|곰팡이/.test(t)) signals.push("누수·결로 언급 — 이력과 보수 범위를 확인하세요");
+  if (/엘리베이터\s*(?:없음|무)|승강기\s*(?:없음|무)/.test(t)) signals.push("엘리베이터 없음 표기");
+  if (/재건축|리모델링/.test(t)) signals.push("재건축·리모델링 언급 — 추진 단계와 분담금을 확인하세요");
 
-  const floorMatch = t.match(/(\d+)\s*층\s*\/\s*(\d+)\s*층/);
-  const floor = floorMatch
-    ? `${floorMatch[1]}층/${floorMatch[2]}층`
-    : (t.match(/(저층|중층|고층)/)?.[1] ?? "");
+  // 언덕/평지, 구조, 주차 단서
+  const terrain = /언덕|경사|고지대|오르막/.test(t)
+    ? "언덕"
+    : /평지|평탄/.test(t) ? "평지" : "";
+  if (terrain === "언덕") signals.push("언덕·경사 단서 — 실제 경사를 확인하세요");
 
-  const orientation = t.match(/(남동향|남서향|남향|동향|서향|북향)/)?.[1] ?? "";
-  const rooms = Number(t.match(/방\s*(\d)/)?.[1] ?? 0);
-  const walkMin = Number(t.match(/도보\s*(\d+)\s*분/)?.[1] ?? 0);
-  const url = t.match(/https?:\/\/\S+/)?.[0] ?? "";
+  const structure = t.match(/(복도식|계단식|타워형|판상형|혼합식)/)?.[1] ?? "";
+  if (structure === "복도식") signals.push("복도식 — 방음·프라이버시를 확인하세요");
 
-  const district = SEOUL_DISTRICTS.find((d) => t.includes(d)) ?? "";
-  const dong = t.match(/([가-힣]{2,}동)(?=[\s,·]|$)/)?.[1] ?? "";
-  const address = [district, dong].filter(Boolean).join(" ");
+  const parkingPerHousehold = Number(
+    t.match(/세대당\s*(?:주차\s*)?(\d+(?:\.\d+)?)\s*대/)?.[1]
+      ?? t.match(/주차\s*[:：]?\s*세대당\s*(\d+(?:\.\d+)?)/)?.[1]
+      ?? 0,
+  );
+  const parkingTotal = t.match(/주차\s*(?:총\s*)?(\d[\d,]*)\s*대/)?.[1] ?? "";
+  const parking = [
+    parkingPerHousehold ? `세대당 ${parkingPerHousehold}대` : "",
+    parkingTotal ? `총 ${parkingTotal}대` : "",
+    /주차\s*(?:부족|어려움|힘듦|불편)/.test(t) ? "주차 부족 언급" : "",
+    /주차\s*(?:여유|넉넉|편리)/.test(t) ? "주차 여유 언급" : "",
+    /기계식\s*주차/.test(t) ? "기계식 주차" : "",
+  ].filter(Boolean).join(" · ");
+  if (parkingPerHousehold > 0 && parkingPerHousehold < 1) {
+    signals.push(`세대당 주차 ${parkingPerHousehold}대 — 주차난 가능성을 확인하세요`);
+  }
+  if (/주차\s*(?:부족|어려움|힘듦|불편)/.test(t)) signals.push("주차 부족 언급 — 야간 주차 상황을 확인하세요");
 
-  // 이름: "○○아파트/연립/빌라" 패턴, 없으면 첫 줄
-  const nameMatch = t.match(/([가-힣A-Za-z0-9· ]{2,24}?(?:아파트|연립|빌라|오피스텔))/);
-  const firstLine = text.split("\n").map((s) => s.trim()).find(Boolean) ?? "";
-  const name = (nameMatch?.[1] ?? firstLine)
-    .replace(district, "")
-    .replace(dong, "")
-    .slice(0, 40)
+  if (t && !url) signals.push("원본 링크 없음 — 매물 실존 확인 필요");
+
+  const missingFields = [
+    !name && "단지명",
+    !priceMan && "가격",
+    !areaSqm && "전용면적",
+    !address && "주소",
+    !walkMin && "역 도보",
+  ].filter((v): v is string => Boolean(v));
+
+  return {
+    name, priceMan, areaSqm, floor, orientation, rooms, walkMin, address, url, signals,
+    sourceKind, sourceDomain, sourceLabel, sourceArticleId,
+    baths, supplyAreaSqm, floorNum, totalFloors,
+    stationName, district, dong, maintenanceFeeMan,
+    moveIn, parking, parkingPerHousehold, structure, terrain,
+    hasTenant, hasLoan, isUrgentSale, missingFields,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* 주소 지오코딩 (키 없는 공개 Nominatim)                                */
+/* ------------------------------------------------------------------ */
+
+export interface GeocodeResult {
+  lat: number;
+  lng: number;
+  displayName: string;
+}
+
+/**
+ * 주소를 좌표로 바꾼다. 실패·타임아웃·범위 밖 좌표면 null.
+ *
+ * 호출 규칙: 반드시 사용자가 버튼을 눌렀을 때만 1회 호출한다.
+ * 입력 중 자동완성·일괄 변환·주기 호출 금지 (Nominatim 이용 정책: 초당 1회 이하).
+ * 매물 페이지를 읽어오는 스크래핑과는 무관하며, 주소 문자열만 질의한다.
+ */
+export async function geocodeAddress(
+  address: string,
+  options?: { timeoutMs?: number },
+): Promise<GeocodeResult | null> {
+  const raw = (address ?? "").replace(/\s+/g, " ").trim();
+  if (!raw) return null;
+
+  // 실측: "서울특별시 … , 대한민국" 형태는 Nominatim에서 빈 결과가 나온다.
+  // "관악구 봉천동" / "봉천동 관악구 서울" 형태가 맞는다. 번지까지는 잘 안 잡혀
+  // 동 단위 근사 좌표가 될 수 있다 (UI에서 근사 표기 + 결과 주소 확인 필요).
+  const cleaned = raw
+    .replace(/서울특별시/g, "서울")
+    .replace(/,?\s*(대한민국|한국|Korea)\s*$/i, "")
     .trim();
+  const district = SEOUL_DISTRICTS.find((d) => cleaned.includes(d)) ?? "";
+  const dong = cleaned.match(/([가-힣]{1,6}동)(?=[\s,·]|$)/)?.[1] ?? "";
+  const attempts = [
+    cleaned,
+    cleaned.replace(/\s*\d+(?:-\d+)?(?:번지)?\s*$/, "").trim(),
+    dong && district ? `${dong} ${district} 서울` : "",
+    district ? `${district} 서울` : "",
+  ].filter((q, i, arr) => q && arr.indexOf(q) === i);
 
-  if (/급매|시세보다|급처분/.test(t)) signals.push("급매 주장 — 실거래로 검증 필요");
-  if (/전세/.test(t) && /매매/.test(t)) signals.push("매매·전세 동시 표기 — 임차 승계 확인");
-  if (/세입자|임차인/.test(t)) signals.push("세입자 거주 — 만기·명도 일정 확인");
-  if (/융자|근저당/.test(t)) signals.push("융자·근저당 언급 — 등기부 확인");
-  if (!url) signals.push("원본 링크 없음 — 매물 실존 확인 필요");
-  if (!walkMin) signals.push("역 도보 정보 없음");
+  for (let i = 0; i < attempts.length; i++) {
+    if (i > 0) await new Promise((r) => setTimeout(r, 1_100)); // 정책: 초당 1회 이하
+    const params = new URLSearchParams({
+      q: attempts[i],
+      format: "jsonv2",
+      limit: "1",
+      countrycodes: "kr",
+      "accept-language": "ko",
+    });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), options?.timeoutMs ?? 8_000);
+    try {
+      const res = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, {
+        headers: { Accept: "application/json" },
+        signal: controller.signal,
+      });
+      if (!res.ok) continue;
+      const data: unknown = await res.json();
+      if (!Array.isArray(data) || data.length === 0) continue;
+      const first = data[0] as { lat?: string; lon?: string; display_name?: string };
+      const lat = Number(first.lat);
+      const lng = Number(first.lon);
+      if (!isKoreaCoord(lat, lng)) continue;
+      return { lat, lng, displayName: first.display_name ?? raw };
+    } catch {
+      continue; // 네트워크 실패·타임아웃이면 다음 형태로
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return null;
+}
 
-  return { name, priceMan, areaSqm, floor, orientation, rooms, walkMin, address, url, signals };
+function isKoreaCoord(lat: number, lng: number): boolean {
+  return Number.isFinite(lat) && Number.isFinite(lng)
+    && lat >= 33 && lat <= 39.5 && lng >= 124 && lng <= 132;
+}
+
+/* ------------------------------------------------------------------ */
+/* 중복 감지                                                            */
+/* ------------------------------------------------------------------ */
+
+/** 후보·초안 공통의 구조적 타입. data.ts의 Candidate를 import하지 않아 순환을 피한다. */
+export interface CandidateLike {
+  id?: string;
+  name?: string;
+  priceMan?: number;
+  areaSqm?: number;
+  address?: string;
+  url?: string;
+  sourceId?: string;
+}
+
+export type ListingDraftLike = CandidateLike;
+
+/**
+ * 단지명 비교용 정규화: 공백·기호 제거, 소문자화,
+ * "아파트/연립/빌라/오피스텔" 같은 접미사를 떼어 "무학"과 "무학아파트"를 같게 본다.
+ */
+export function normalizeName(name: string): string {
+  return (name ?? "")
+    .toLowerCase()
+    .replace(/\(주\)|주식회사/g, "")
+    .replace(/[\s·・.,\-_/()[\]]/g, "")
+    .replace(/(아파트|연립주택|연립|빌라|오피스텔|타운하우스|맨션|단지)$/, "");
+}
+
+export interface DuplicateMatch<T extends CandidateLike = CandidateLike> {
+  candidate: T;
+  /** high: 같은 매물일 가능성이 큼 / possible: 같은 단지일 수 있어 확인 필요 */
+  level: "high" | "possible";
+  reasons: string[];
+}
+
+/** 같은 단지·같은 링크 후보를 모두 찾는다. 경고 표시용이며 자동 병합하지 않는다. */
+export function findDuplicates<T extends CandidateLike>(
+  candidates: readonly T[],
+  draft: ListingDraftLike,
+): Array<DuplicateMatch<T>> {
+  const draftName = normalizeName(draft.name ?? "");
+  const draftUrl = (draft.url ?? draft.sourceId ?? "").trim();
+  const matches: Array<DuplicateMatch<T>> = [];
+
+  for (const candidate of candidates) {
+    if (draft.id && candidate.id === draft.id) continue; // 자기 자신 수정 중
+    const reasons: string[] = [];
+    let level: "high" | "possible" | null = null;
+
+    const candUrl = (candidate.url ?? candidate.sourceId ?? "").trim();
+    if (draftUrl && candUrl && draftUrl === candUrl) {
+      reasons.push("원본 링크가 같아요");
+      level = "high";
+    }
+
+    const candName = normalizeName(candidate.name ?? "");
+    const sameName = draftName.length >= 2 && candName.length >= 2
+      && (draftName === candName || draftName.includes(candName) || candName.includes(draftName));
+    if (sameName) {
+      reasons.push("단지명이 같아요");
+      level = level ?? "possible";
+
+      const price = draft.priceMan ?? 0;
+      const candPrice = candidate.priceMan ?? 0;
+      if (price > 0 && candPrice > 0) {
+        if (price === candPrice) { reasons.push("가격도 같아요"); level = "high"; }
+        else if (Math.abs(price - candPrice) / candPrice <= 0.01) {
+          reasons.push("가격이 거의 같아요");
+          level = "high";
+        }
+      }
+      const area = draft.areaSqm ?? 0;
+      const candArea = candidate.areaSqm ?? 0;
+      if (area > 0 && candArea > 0 && Math.abs(area - candArea) <= 1) {
+        reasons.push("전용면적도 같아요");
+        level = "high";
+      }
+    } else if (
+      draft.address && candidate.address
+      && draft.address.replace(/\s/g, "") === candidate.address.replace(/\s/g, "")
+      && (draft.priceMan ?? 0) > 0 && draft.priceMan === candidate.priceMan
+    ) {
+      reasons.push("주소와 가격이 같아요");
+      level = "possible";
+    }
+
+    if (level) matches.push({ candidate, level, reasons });
+  }
+  return matches.sort((a, b) => (a.level === b.level ? 0 : a.level === "high" ? -1 : 1));
+}
+
+/** 가장 유력한 중복 후보 하나만 돌려준다. 없으면 null. */
+export function findDuplicate<T extends CandidateLike>(
+  candidates: readonly T[],
+  draft: ListingDraftLike,
+): DuplicateMatch<T> | null {
+  return findDuplicates(candidates, draft)[0] ?? null;
+}
+
+/* ------------------------------------------------------------------ */
+/* 입력 검증                                                            */
+/* ------------------------------------------------------------------ */
+
+export interface DraftLike extends CandidateLike {
+  rooms?: number;
+  baths?: number;
+  walkMin?: number;
+  stationWalkMin?: number;
+  maintenanceFeeMan?: number;
+  lat?: number;
+  lng?: number;
+}
+
+/**
+ * 후보 초안 검증. 에러 메시지 배열을 돌려준다 (빈 배열 = 통과).
+ * 필수: 단지명, 가격. 나머지는 입력된 경우에만 범위 검사한다.
+ */
+export function validateDraft(draft: DraftLike): string[] {
+  const errors: string[] = [];
+  const name = (draft.name ?? "").trim();
+  if (!name) errors.push("단지명을 입력하세요");
+  else if (name.length > 60) errors.push("단지명이 너무 길어요 (60자 이하)");
+
+  const price = draft.priceMan ?? 0;
+  if (!Number.isFinite(price) || price <= 0) errors.push("가격을 입력하세요");
+  else if (price < 1_000) errors.push("가격이 너무 낮아요. 만원 단위인지 확인하세요 (예: 5억 = 50000)");
+  else if (price > 2_000_000) errors.push("가격이 너무 높아요. 만원 단위인지 확인하세요 (200억 초과)");
+
+  const area = draft.areaSqm ?? 0;
+  if (area !== 0 && (!Number.isFinite(area) || area < 10 || area > 500)) {
+    errors.push("전용면적이 비정상 범위예요 (10~500㎡). 평을 넣었다면 ㎡로 바꿔 입력하세요");
+  }
+
+  const walk = draft.walkMin ?? draft.stationWalkMin ?? 0;
+  if (walk !== 0 && (!Number.isFinite(walk) || walk < 0 || walk > 60)) {
+    errors.push("역 도보 시간이 비정상 범위예요 (0~60분)");
+  }
+
+  const rooms = draft.rooms ?? 0;
+  if (rooms !== 0 && (!Number.isInteger(rooms) || rooms < 1 || rooms > 10)) {
+    errors.push("방 개수가 비정상 범위예요 (1~10개)");
+  }
+  const baths = draft.baths ?? 0;
+  if (baths !== 0 && (!Number.isInteger(baths) || baths < 1 || baths > 6)) {
+    errors.push("욕실 개수가 비정상 범위예요 (1~6개)");
+  }
+
+  const fee = draft.maintenanceFeeMan ?? 0;
+  if (fee !== 0 && (!Number.isFinite(fee) || fee < 0 || fee > 500)) {
+    errors.push("관리비가 비정상 범위예요 (월 0~500만원)");
+  }
+
+  const hasLat = draft.lat !== undefined && draft.lat !== 0;
+  const hasLng = draft.lng !== undefined && draft.lng !== 0;
+  if (hasLat !== hasLng) {
+    errors.push("좌표는 위도·경도를 함께 입력하세요");
+  } else if (hasLat && hasLng && !isKoreaCoord(draft.lat as number, draft.lng as number)) {
+    errors.push("좌표가 한국 범위 밖이에요. 위도·경도 순서를 확인하세요");
+  }
+
+  return errors;
 }
 
 export function brokerQuestions(name: string): string {

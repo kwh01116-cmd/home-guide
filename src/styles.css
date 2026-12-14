@@ -286,3 +286,18 @@ button.path-card { text-align: left; color: inherit; min-height: 96px; display: 
   .path-number { font-size: 19px; }
   .guide-card-key { max-width: 48%; }
 }
+
+/* 후보 추가 */
+.mode-row { display: flex; gap: 8px; margin-bottom: 14px; }
+.mode-row .chip { flex: 1; min-height: 48px; }
+.check-list { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.check-item { min-height: 44px; display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; word-break: keep-all; }
+.check-item span { flex: none; width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 800; background: var(--surface-3); }
+.check-item.pass span { color: var(--ok); }
+.check-item.fail span { color: var(--red); }
+.check-item.unknown { color: var(--muted); }
+.dup-box { border: 1px solid var(--warn); background: var(--warn-soft); border-radius: 14px; padding: 14px; margin-bottom: 14px; }
+.dup-ack { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; font-weight: 700; }
+.dup-ack input { width: 22px; height: 22px; flex: none; }
+.error-list { margin: 0 0 14px; padding: 14px 14px 14px 32px; border: 1px solid var(--red); border-radius: 14px; color: var(--red); font-size: 14px; font-weight: 600; line-height: 1.6; }
+.find-field input[type="url"] { flex: 1; min-width: 0; min-height: 54px; font-size: 15px; border: 1px solid var(--line); border-radius: 14px; padding: 8px 14px; color: var(--ink); background: var(--surface-2); }

@@ -32,6 +32,15 @@ export interface Candidate {
   lat?: number;
   lng?: number;
   coordApprox?: boolean;
+  /** 직접 추가 후보의 확장 필드 (시드 후보는 비어 있을 수 있음) */
+  rooms?: number;
+  baths?: number;
+  memo?: string;
+  url?: string;
+  maintenanceFeeMan?: number;
+  hill?: boolean | null;
+  signals?: string[];
+  addedAt?: string;
 }
 
 export const SEED_CANDIDATES: Candidate[] = [

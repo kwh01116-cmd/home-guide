@@ -9,15 +9,7 @@ import {
   type Conditions,
 } from "./calc";
 import { CONDITION_CHIPS, SEED_CANDIDATES, type Candidate } from "./data";
-import {
-  AVOID_CHIPS,
-  brokerQuestions,
-  parseListing,
-  prefsFromChips,
-  searchPhrase,
-  SEOUL_DISTRICTS,
-  type SearchPrefs,
-} from "./find";
+import { FindPanel } from "./addCandidate";
 import { GuideCards, type GuidePath } from "./guide";
 import { Fold } from "./ui";
 import { LoanDashboard } from "./loan";
@@ -232,6 +224,15 @@ export default function App() {
     setTab("candidates");
   };
 
+  // 추가·선택한 후보 상세로 스크롤
+  useEffect(() => {
+    if (!expandedId || tab !== "candidates") return;
+    const t = setTimeout(() => {
+      document.getElementById(`candidate-${expandedId}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 60);
+    return () => clearTimeout(t);
+  }, [expandedId, tab]);
+
   return (
     <div className="app">
       {tab !== "map" && (
@@ -288,6 +289,7 @@ export default function App() {
               <FindPanel
                 chips={chips}
                 conditions={conditions}
+                existing={candidates}
                 onAdd={(c) => {
                   setCustomCandidates((prev) => [...prev, c]);
                   setExpandedId(c.id);
@@ -330,10 +332,20 @@ export default function App() {
                   onMarkChange={() => setMarks(loadMarks())}
                   onDelete={
                     candidate.id.startsWith("custom-")
-                      ? () =>
+                      ? () => {
+                          if (!window.confirm(`${candidate.name} 후보를 삭제할까요?`)) return;
                           setCustomCandidates((prev) =>
                             prev.filter((c) => c.id !== candidate.id),
-                          )
+                          );
+                          try {
+                            localStorage.removeItem(`home-guide:journey:${candidate.id}`);
+                            const next = { ...marks };
+                            delete next[candidate.id];
+                            localStorage.setItem("home-guide:marks", JSON.stringify(next));
+                            setMarks(next);
+                          } catch { /* 무시 */ }
+                          if (expandedId === candidate.id) setExpandedId(null);
+                        }
                       : undefined
                   }
                 />
@@ -509,13 +521,15 @@ interface CardProps {
 function CandidateCard(p: CardProps) {
   const c = p.candidate;
   return (
-    <article className="card">
+    <article className="card" id={`candidate-${c.id}`}>
       <div className="card-head">
         <div>
           <h3>{c.name}</h3>
           <p className="card-meta">
-            {c.areaSqm}㎡{c.builtYear > 0 ? ` · ${c.builtYear}년` : ""}
-            {c.orientation ? ` · ${c.orientation} ${c.floor}` : ""}
+            {c.areaSqm > 0 ? `${c.areaSqm}㎡` : "면적 미입력"}
+            {c.rooms ? ` · 방${c.rooms}` : ""}
+            {c.builtYear > 0 ? ` · ${c.builtYear}년` : ""}
+            {c.orientation || c.floor ? ` · ${c.orientation} ${c.floor}` : ""}
           </p>
         </div>
         <span className={p.affordable ? "verdict ok" : "verdict"}>
@@ -530,11 +544,11 @@ function CandidateCard(p: CardProps) {
         </div>
         <div>
           <p className="stat-label">실거래 괴리</p>
-          <p className="stat-num warn">+{c.gapPct}%</p>
+          <p className="stat-num warn">{c.lastTradeMan > 0 ? `${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "미입력"}</p>
         </div>
         <div>
           <p className="stat-label">{c.stationName ?? "역"} 도보</p>
-          <p className="stat-num">{c.stationWalkMin}분</p>
+          <p className="stat-num">{c.stationWalkMin > 0 ? `${c.stationWalkMin}분` : "미입력"}</p>
         </div>
       </div>
 
@@ -655,7 +669,7 @@ function MapTab({ candidates, conditions, onOpen }: MapProps) {
       const selected = c.id === selectedId;
       const icon = L.divIcon({
         className: "price-pin-wrap",
-        html: `<div class="price-pin${selected ? " selected" : ""}" aria-label="${escapeHtml(c.name)} ${formatEok(c.priceMan)}"><span class="price-pin-price">${formatEok(c.priceMan)}</span><span class="price-pin-meta">괴리 +${c.gapPct}% · 역 ${c.stationWalkMin}분${c.coordApprox ? " (대략)" : ""}</span></div>`,
+        html: `<div class="price-pin${selected ? " selected" : ""}" aria-label="${escapeHtml(c.name)} ${formatEok(c.priceMan)}"><span class="price-pin-price">${formatEok(c.priceMan)}</span><span class="price-pin-meta">${c.lastTradeMan > 0 ? `괴리 ${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "괴리 미입력"} · 역 ${c.stationWalkMin > 0 ? `${c.stationWalkMin}분` : "도보 미입력"}${c.coordApprox ? " (대략)" : ""}</span></div>`,
         iconSize: selected ? [168, 58] : [152, 52],
         iconAnchor: selected ? [84, 29] : [76, 26],
       });
@@ -748,7 +762,7 @@ function MapTab({ candidates, conditions, onOpen }: MapProps) {
                   <span className="pin-badge">{i + 1}</span>
                   <span className="pin-name">
                     {c.name}
-                    <span className="pin-approx"> 역 {c.stationWalkMin}분{c.coordApprox ? " · 좌표 근사" : ""}</span>
+                    <span className="pin-approx"> 역 {c.stationWalkMin > 0 ? `${c.stationWalkMin}분` : "도보 미입력"}{c.coordApprox ? " · 좌표 근사" : ""}</span>
                   </span>
                   <span className="pin-price">{formatMan(c.priceMan)}</span>
                 </button>
@@ -758,7 +772,7 @@ function MapTab({ candidates, conditions, onOpen }: MapProps) {
               </div>
               {isSel && (
                 <p className="pin-selected-note">
-                  괴리 +{c.gapPct}% · 부족 {formatMan(ev.shortfallMan)}
+                  {c.lastTradeMan > 0 ? `괴리 ${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "괴리 미입력"} · 부족 {formatMan(ev.shortfallMan)}
                 </p>
               )}
             </li>
@@ -813,238 +827,6 @@ function MapTab({ candidates, conditions, onOpen }: MapProps) {
         );
       })()}
     </section>
-  );
-}
-
-/* ---------- 새 후보 찾기 ---------- */
-
-interface FindProps {
-  chips: string[];
-  conditions: Conditions;
-  onAdd: (c: Candidate) => void;
-}
-
-function FindPanel({ chips, conditions, onAdd }: FindProps) {
-  const [prefs, setPrefs] = useState<SearchPrefs>(() => prefsFromChips(chips));
-  const [paste, setPaste] = useState("");
-  const [copied, setCopied] = useState("");
-  const parsed = useMemo(() => parseListing(paste), [paste]);
-  const [name, setName] = useState("");
-  const [priceMan, setPriceMan] = useState(0);
-  const [areaSqm, setAreaSqm] = useState(0);
-  const [walkMin, setWalkMin] = useState(0);
-  const [lastTradeMan, setLastTradeMan] = useState(0);
-
-  useEffect(() => {
-    if (!paste.trim()) return;
-    setName(parsed.name);
-    setPriceMan(parsed.priceMan);
-    setAreaSqm(parsed.areaSqm);
-    setWalkMin(parsed.walkMin);
-  }, [paste, parsed.name, parsed.priceMan, parsed.areaSqm, parsed.walkMin]);
-
-  const phrase = searchPhrase(prefs);
-  const ev = priceMan > 0 ? evaluateCandidate(priceMan, conditions) : null;
-  const gapPct =
-    priceMan > 0 && lastTradeMan > 0
-      ? Math.round(((priceMan - lastTradeMan) / lastTradeMan) * 1000) / 10
-      : null;
-
-  const copy = async (label: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(label);
-    } catch {
-      setCopied("복사 실패 — 길게 눌러 복사하세요");
-    }
-  };
-
-  const toggleIn = (list: string[], value: string) =>
-    list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
-
-  const add = () => {
-    if (!name.trim() || priceMan <= 0) return;
-    onAdd({
-      id: `custom-${Date.now()}`,
-      name: name.trim(),
-      priceMan,
-      areaSqm,
-      address: parsed.address || prefs.districts.join("·"),
-      stationWalkMin: walkMin,
-      gapPct: gapPct ?? 0,
-      gapNote: gapPct === null ? "실거래 미입력" : undefined,
-      lastTradeMan,
-      lastTradeDate: lastTradeMan > 0 ? "직접 입력" : "미확인",
-      builtYear: 0,
-      orientation: parsed.orientation,
-      floor: parsed.floor,
-      strength: walkMin > 0 && walkMin <= prefs.walkMin ? `역 도보 ${walkMin}분` : "직접 추가한 후보",
-      weakness: parsed.signals[0] ?? "현장 확인 필요",
-      detail: {
-        verdict: ev
-          ? `필요현금 ${formatMan(ev.requiredCashMan)} · 부족 ${formatMan(ev.shortfallMan)}`
-          : "가격 확인 필요",
-        priceBasis:
-          gapPct !== null
-            ? `호가 ${formatMan(priceMan)} vs 입력 실거래 ${formatMan(lastTradeMan)}, ${gapPct >= 0 ? "+" : ""}${gapPct}%`
-            : "실거래 미입력 — 국토부 실거래가에서 확인 후 입력",
-        neighborhood: parsed.address || prefs.districts.join("·"),
-        risk: parsed.signals.join(" · ") || "미확인",
-        nextAction: "중개사 질문으로 실존·명도·융자 확인",
-      },
-      source: parsed.url ? "붙여넣기" : "직접 입력",
-      sourceId: parsed.url,
-    });
-  };
-
-  const numField = (
-    label: string,
-    value: number,
-    set: (n: number) => void,
-    unit: string,
-  ) => (
-    <label className="find-field">
-      <span>{label}</span>
-      <span className="field-input">
-        <input
-          type="number"
-          inputMode="decimal"
-          min={0}
-          value={value || ""}
-          placeholder="0"
-          aria-label={label}
-          onChange={(e) => set(Number(e.target.value) || 0)}
-        />
-        <span className="field-unit">{unit}</span>
-      </span>
-    </label>
-  );
-
-  return (
-    <div className="card find-panel">
-      <h3 className="find-title">1. 조건으로 찾기</h3>
-      <p className="find-label">지역</p>
-      <div className="chip-row">
-        {SEOUL_DISTRICTS.map((d) => (
-          <button
-            key={d}
-            type="button"
-            className={prefs.districts.includes(d) ? "chip on" : "chip"}
-            aria-pressed={prefs.districts.includes(d)}
-            onClick={() => setPrefs({ ...prefs, districts: toggleIn(prefs.districts, d) })}
-          >
-            {d}
-          </button>
-        ))}
-      </div>
-      <div className="find-grid">
-        {numField("예산 상한", prefs.budgetMan, (n) => setPrefs({ ...prefs, budgetMan: n }), "만원")}
-      </div>
-      <p className="find-label">방 · 역 도보 · 피할 것</p>
-      <div className="chip-row">
-        {[1, 2, 3, 4].map((r) => (
-          <button key={r} type="button" className={prefs.rooms === r ? "chip on" : "chip"}
-            aria-pressed={prefs.rooms === r} onClick={() => setPrefs({ ...prefs, rooms: r })}>
-            방 {r}{r === 4 ? "+" : ""}
-          </button>
-        ))}
-        {[5, 10, 15, 0].map((w) => (
-          <button key={w} type="button" className={prefs.walkMin === w ? "chip on" : "chip"}
-            aria-pressed={prefs.walkMin === w} onClick={() => setPrefs({ ...prefs, walkMin: w })}>
-            {w === 0 ? "도보 무관" : `역 ${w}분`}
-          </button>
-        ))}
-        {AVOID_CHIPS.map((a) => (
-          <button key={a} type="button" className={prefs.avoids.includes(a) ? "chip on" : "chip"}
-            aria-pressed={prefs.avoids.includes(a)}
-            onClick={() => setPrefs({ ...prefs, avoids: toggleIn(prefs.avoids, a) })}>
-            {a} 제외
-          </button>
-        ))}
-      </div>
-
-      <p className="find-phrase">{phrase}</p>
-      <div className="find-links">
-        <button type="button" className="btn primary" onClick={() => copy("검색 문구", phrase)}>
-          검색 문구 복사
-        </button>
-        <a className="btn link-btn" target="_blank" rel="noreferrer"
-          href={`https://m.land.naver.com/search/result/${encodeURIComponent(prefs.districts[0] ?? "서울")}`}>
-          네이버부동산 열기
-        </a>
-        <a className="btn link-btn" target="_blank" rel="noreferrer"
-          href="https://www.zigbang.com/home/apt/item-catalog">
-          직방 아파트 열기
-        </a>
-        <a className="btn link-btn" target="_blank" rel="noreferrer" href="https://hogangnono.com/">
-          호갱노노 열기
-        </a>
-      </div>
-      <p className="section-note">
-        네이버는 지역 검색으로 열려요. 직방·호갱노노는 검색어가 전달되지 않아요 — 문구를 복사해
-        붙여넣으세요. 실거래는 국토교통부 실거래가 공개시스템에서 단지명으로 확인하세요.
-      </p>
-
-      <h3 className="find-title">2. 매물 붙여넣어 분석</h3>
-      <textarea
-        className="find-textarea"
-        value={paste}
-        onChange={(e) => setPaste(e.target.value)}
-        placeholder="매물 링크나 설명을 붙여넣으세요. 예: 관악구 봉천동 ○○아파트 매매 6억 5,000 전용 84.3㎡ 방3 남향 5층/15층 역 도보 7분"
-        aria-label="매물 텍스트 붙여넣기"
-        rows={4}
-      />
-      {paste.trim() && parsed.signals.length > 0 && (
-        <div className="chip-row">
-          {parsed.signals.map((s) => (
-            <span key={s} className="signal-chip">{s}</span>
-          ))}
-        </div>
-      )}
-      <label className="find-field">
-        <span>단지명</span>
-        <span className="field-input">
-          <input type="text" value={name} aria-label="단지명"
-            onChange={(e) => setName(e.target.value)} placeholder="직접 입력 가능" />
-        </span>
-      </label>
-      <div className="find-grid">
-        {numField("가격", priceMan, setPriceMan, "만원")}
-        {numField("전용면적", areaSqm, setAreaSqm, "㎡")}
-        {numField("역 도보", walkMin, setWalkMin, "분")}
-        {numField("최근 실거래", lastTradeMan, setLastTradeMan, "만원")}
-      </div>
-
-      {ev && (
-        <div className="stat-3col">
-          <div>
-            <p className="stat-label">필요현금</p>
-            <p className="stat-num">{formatMan(ev.requiredCashMan)}</p>
-          </div>
-          <div>
-            <p className="stat-label">부족액</p>
-            <p className="stat-num warn">{formatMan(ev.shortfallMan)}</p>
-          </div>
-          <div>
-            <p className="stat-label">실거래 괴리</p>
-            <p className="stat-num">{gapPct === null ? "미입력" : `${gapPct >= 0 ? "+" : ""}${gapPct}%`}</p>
-          </div>
-        </div>
-      )}
-
-      <div className="find-links">
-        <button type="button" className="btn"
-          onClick={() => copy("중개사 질문", brokerQuestions(name))}>
-          중개사 질문 복사
-        </button>
-        <button type="button" className="btn primary" disabled={!name.trim() || priceMan <= 0}
-          onClick={add}>
-          후보로 추가
-        </button>
-      </div>
-      {copied && <p className="section-note" role="status">{copied} 복사됨</p>}
-      <p className="section-note">추가한 후보는 이 기기에 저장되고 목록·지도(좌표 미확인)에 반영돼요.</p>
-    </div>
   );
 }
 
