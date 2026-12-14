@@ -58,6 +58,7 @@ test("유형 필터: 빈 선택은 전체, 미확인은 숨기지 않는다", ()
 
 test("유형 조건 칩 왕복 + 기존 저장 조건은 전체로 읽힌다", () => {
   const prefs = {
+    sido: "seoul",
     districts: ["관악구"],
     budgetMan: 70_000,
     rooms: 3,

@@ -56,6 +56,7 @@ export async function fetchDiscover(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
+      sido: prefs.sido ?? "seoul",
       districts: prefs.districts,
       budgetMan: prefs.budgetMan,
       months: 6,
@@ -296,7 +297,7 @@ export function DiscoverPanel({
     <section aria-label="실거래 단지 제안">
       <h2 className="section-title">실거래 단지 제안 {groups.length}곳</h2>
       <p className="section-note">
-        {result.districts.length ? result.districts.join("·") : districtLabel(prefs.districts)} · 최근 {result.months}개월
+        {result.districts.length ? result.districts.join("·") : districtLabel(prefs.districts, prefs.sido ?? "seoul")} · 최근 {result.months}개월
         {result.budgetMan > 0 ? ` · 중앙값 ${formatMan(result.budgetMan)} 이하` : ""} ·
         부족액 적은 순
         {result.warnings ? ` · 일부 기간 조회 실패 ${result.warnings.failedMonths}건` : ""}

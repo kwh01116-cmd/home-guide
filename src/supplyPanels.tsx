@@ -1,12 +1,13 @@
 // 전세·청약 경로 실데이터 패널: 오늘 탭에서 경로를 고르면 가이드 카드 위에 뜬다.
 // - 전세 먼저: 구 단위 전월세 실거래 집계(POST /api/rents 집계 모드)로
 //   보증금 예산권 단지를 제안한다. 현재 전세 매물 존재는 보장하지 않는다.
-// - 청약: 청약홈 분양정보(POST /api/applyhome) 서울 공고 목록.
+// - 청약: 청약홈 분양정보(POST /api/applyhome) 선택 시도 공고 목록.
 // 활용신청 전에는 신청 안내+링크를 보여주고, 가이드 카드는 그대로 쓸 수 있다.
 
 import { useState } from "react";
 import { formatMan, JEONSE_SUPPORT, resolveConditions, type Conditions } from "./calc";
-import { districtLabel, parsePriceMan, SEOUL_DISTRICTS, type SearchPrefs } from "./find";
+import { districtLabel, parsePriceMan, type SearchPrefs } from "./find";
+import { addressMatchesEntry, entriesForSido, entryByName, SIDO_LABEL } from "./regions";
 import { groupByComplex } from "./grouping";
 import { classifyHousingType, housingTypeChipText } from "./housingType";
 import {
@@ -74,24 +75,26 @@ export function JeonseSupplyPanel({
       <p className="section-note">
         최근 3개월 아파트 전세 계약을 단지·면적형별로 묶어 보증금 중앙값이
         예산권인 단지를 보여줘요. 지금 전세 매물이 있다는 뜻은 아니에요.
-        {capMan > 0
-          ? ` 현금 ${formatMan(cond.cashMan)} 기준 보증금 상한은 약 ${formatMan(capMan)}예요(신혼 이자지원·대출 90% 전제 추정).`
-          : ""}
+        {cond.region !== "seoul"
+          ? " 서울시 신혼 이자지원은 서울 전용이라 경기에서는 보증금 상한을 그 전제로 계산하지 않아요. 예산을 직접 입력하세요."
+          : capMan > 0
+            ? ` 현금 ${formatMan(cond.cashMan)} 기준 보증금 상한은 약 ${formatMan(capMan)}예요(신혼 이자지원·대출 90% 전제 추정).`
+            : ""}
       </p>
       {prefs.districts.length > 0 ? (
-        <p className="section-note">지역: {districtLabel(prefs.districts.slice(0, 3))} (검색 조건)</p>
+        <p className="section-note">지역: {districtLabel(prefs.districts.slice(0, 3), prefs.sido ?? "seoul")} (검색 조건)</p>
       ) : (
         <label className="find-field">
-          <span>구 선택</span>
+          <span>시군구 선택</span>
           <span className="field-input">
             <select
-              aria-label="전세 조회 구"
+              aria-label="전세 조회 시군구"
               value={district}
               onChange={(e) => setDistrict(e.target.value)}
             >
-              <option value="">구를 골라 주세요</option>
-              {SEOUL_DISTRICTS.map((d) => (
-                <option key={d} value={d}>{d}</option>
+              <option value="">시군구를 골라 주세요</option>
+              {entriesForSido(prefs.sido ?? "seoul").map((e) => (
+                <option key={e.name} value={e.name}>{e.name}</option>
               ))}
             </select>
           </span>
@@ -123,7 +126,7 @@ export function JeonseSupplyPanel({
         </button>
         <span className="section-note" role="status">
           {districts.length === 0
-            ? "구를 먼저 골라 주세요 (서울 전역 집계는 호출량이 커서 받지 않아요)"
+            ? "시군구를 먼저 골라 주세요 (전역 집계는 호출량이 커서 받지 않아요)"
             : budgetMan > 0
               ? `보증금 중앙값 ${formatMan(budgetMan)} 이하`
               : "예산 무관"}
@@ -153,7 +156,7 @@ export function JeonseSupplyPanel({
           {result.note && <p className="section-note">{result.note}</p>}
           {result.suggestions.length === 0 ? (
             <p className="section-note">
-              예산권 전세 계약 단지를 찾지 못했어요. 보증금 예산을 올리거나 다른 구로 조회해 보세요.
+              예산권 전세 계약 단지를 찾지 못했어요. 보증금 예산을 올리거나 다른 지역으로 조회해 보세요.
             </p>
           ) : (
             <>
@@ -278,7 +281,7 @@ export function ApplyhomePanel({
   const lookup = async () => {
     setState({ kind: "loading" });
     try {
-      const result = await fetchApplyhome("서울");
+      const result = await fetchApplyhome(SIDO_LABEL[prefs.sido ?? "seoul"]);
       setState({ kind: "done", result });
     } catch (err) {
       setState({
@@ -295,14 +298,17 @@ export function ApplyhomePanel({
   const notices = result
     ? onlyMyDistricts && prefs.districts.length > 0
       ? result.notices.filter((n) =>
-          prefs.districts.some((d) => n.address.includes(d)),
+          prefs.districts.some((d) => {
+            const entry = entryByName(d);
+            return entry ? addressMatchesEntry(n.address, entry) : n.address.includes(d);
+          }),
         )
       : result.notices
     : [];
 
   return (
     <section aria-label="청약홈 분양 공고" className="card" style={{ marginBottom: 12 }}>
-      <h3 style={{ marginTop: 0 }}>청약홈 분양 공고 (서울)</h3>
+      <h3 style={{ marginTop: 0 }}>청약홈 분양 공고 ({SIDO_LABEL[prefs.sido ?? "seoul"]})</h3>
       <p className="section-note">
         최근 공고 중 접수 예정·진행 중인 APT 분양을 보여줘요. 자격·일정은
         청약홈 공고 원문이 기준이에요.
@@ -326,7 +332,7 @@ export function ApplyhomePanel({
             aria-pressed={onlyMyDistricts}
             onClick={() => setOnlyMyDistricts((v) => !v)}
           >
-            {districtLabel(prefs.districts)}만
+            {districtLabel(prefs.districts, prefs.sido ?? "seoul")}만
           </button>
         )}
       </div>
@@ -350,7 +356,7 @@ export function ApplyhomePanel({
           <p className="section-note" role="status">
             {result.areaName} · {notices.length}건
             {onlyMyDistricts && prefs.districts.length > 0
-              ? ` (${districtLabel(prefs.districts)} 주소 기준, 전체 ${result.notices.length}건)`
+              ? ` (${districtLabel(prefs.districts, prefs.sido ?? "seoul")} 주소 기준, 전체 ${result.notices.length}건)`
               : ""}
           </p>
           {notices.length === 0 ? (

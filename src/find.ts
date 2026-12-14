@@ -4,6 +4,15 @@
 // 단서만 표시하고, 단지명·가격은 추정하지 않은 채 직접 입력을 안내한다.
 
 import {
+  addressMatchesEntry,
+  entryByName,
+  entryFromAddress,
+  GYEONGGI_ENTRIES,
+  regionLabel,
+  SEOUL_ENTRIES,
+  type Sido,
+} from "./regions.ts";
+import {
   classifyHousingType,
   housingTypeMatches,
   HOUSING_TYPE_LABELS,
@@ -12,7 +21,9 @@ import {
 } from "./housingType.ts";
 
 export interface SearchPrefs {
-  /** 빈 배열 = 서울 전역(25개 구). 지역을 안 고른 상태다. */
+  /** 검색 시도. districts가 비면 이 시도 전역이다. */
+  sido: Sido;
+  /** 빈 배열 = sido 전역(서울 25개 구 / 경기 47개 시군구). */
   districts: string[];
   budgetMan: number;
   rooms: number;
@@ -22,15 +33,12 @@ export interface SearchPrefs {
   housingTypes: HousingType[];
 }
 
-export const SEOUL_DISTRICTS = [
-  "종로구", "중구", "용산구", "성동구", "광진구", "동대문구", "중랑구", "성북구",
-  "강북구", "도봉구", "노원구", "은평구", "서대문구", "마포구", "양천구", "강서구",
-  "구로구", "금천구", "영등포구", "동작구", "관악구", "서초구", "강남구", "송파구", "강동구",
-];
+export const SEOUL_DISTRICTS = SEOUL_ENTRIES.map((e) => e.name);
+export const GYEONGGI_DISTRICTS = GYEONGGI_ENTRIES.map((e) => e.name);
 
-/** 지역 표시 문구. 미선택이면 서울 전역으로 명시한다. */
-export function districtLabel(districts: string[]): string {
-  return districts.length ? districts.join("·") : "서울 전역";
+/** 지역 표시 문구. 미선택이면 시도 전역으로 명시한다. */
+export function districtLabel(districts: string[], sido: Sido = "seoul"): string {
+  return regionLabel(sido, districts);
 }
 
 export const AVOID_CHIPS = ["언덕", "저층", "복도식", "소규모 단지", "주차 부족", "북향"];
@@ -38,17 +46,40 @@ export const AVOID_CHIPS = ["언덕", "저층", "복도식", "소규모 단지",
 export function prefsFromChips(chips: string[]): SearchPrefs {
   const text = chips.join(" ");
   // 명시적 "무관" 칩이 있으면 기본값으로 되돌리지 않는다(값 편집 결과 보존).
-  const districts = SEOUL_DISTRICTS.filter((d) =>
+  // 지역 칩: "지역 서울 전역" / "지역 경기 전역" / "지역 성남 분당구·수원 영통구".
+  // 기존 저장 칩(서울 구 이름·서울 전역)은 그대로 읽힌다(하위호환).
+  const regionChip = chips.find((c) => c.startsWith("지역")) ?? "";
+  const gyeonggiAll = /경기\s*(전역|전체)/.test(text);
+  const seoulAll = /서울\s*(전역|전체)/.test(text) || /지역\s*무관/.test(text);
+  const named = (names: string[]) =>
+    names
+      .filter((d) => regionChip.includes(d))
+      .sort((a, b) => regionChip.indexOf(a) - regionChip.indexOf(b));
+  const gyeonggiNamed = named(GYEONGGI_DISTRICTS);
+  const seoulNamed = named(SEOUL_DISTRICTS);
+  // 칩이 아닌 곳(상담 문장 등)에서 온 구 이름도 기존처럼 읽는다.
+  const seoulLoose = SEOUL_DISTRICTS.filter((d) =>
     chips.some((c) => c.includes(d.replace(/구$/, ""))),
   );
+  const sido: Sido =
+    gyeonggiAll || (gyeonggiNamed.length > 0 && seoulNamed.length === 0)
+      ? "gyeonggi"
+      : "seoul";
+  const districts =
+    gyeonggiAll || seoulAll
+      ? []
+      : sido === "gyeonggi"
+        ? gyeonggiNamed
+        : seoulNamed.length
+          ? seoulNamed
+          : seoulLoose;
   const budget = text.match(/([\d.]+)\s*억/);
   const budgetManWon = text.match(/([\d,]+)\s*만원\s*이하/);
   const rooms = text.match(/방\s*(\d)/);
   const walk = text.match(/도보\s*(\d+)\s*분/);
   return {
-    // 지역 칩이 없거나 "서울 전역/무관"이면 미선택([]) = 서울 25개 구 전체.
-    // 예전처럼 관악구로 강제하지 않는다.
-    districts: /지역\s*(무관|서울\s*전역|서울\s*전체)/.test(text) ? [] : districts,
+    sido,
+    districts,
     budgetMan: /예산\s*무관/.test(text)
       ? 0
       : budgetManWon
@@ -86,7 +117,7 @@ function housingTypesFromChips(chips: string[]): HousingType[] {
  */
 export function chipsFromPrefs(p: SearchPrefs): string[] {
   const chips: string[] = [];
-  chips.push(`지역 ${districtLabel(p.districts)}`);
+  chips.push(`지역 ${districtLabel(p.districts, p.sido ?? "seoul")}`);
   chips.push(
     p.budgetMan > 0
       ? p.budgetMan % 100 === 0
@@ -110,7 +141,7 @@ export function chipsFromPrefs(p: SearchPrefs): string[] {
 
 export function searchPhrase(p: SearchPrefs): string {
   const parts = [
-    districtLabel(p.districts),
+    districtLabel(p.districts, p.sido ?? "seoul"),
     p.rooms > 0 ? `방${p.rooms}개` : "",
     p.budgetMan > 0 ? `${trimEok(p.budgetMan)} 이하` : "",
     p.walkMin > 0 ? `역 도보 ${p.walkMin}분 이내` : "",
@@ -125,7 +156,7 @@ export function searchPhrase(p: SearchPrefs): string {
 /** 전세 경로용 검색 문구. 보증금 예산은 매매 예산과 달라 따로 받는다. */
 export function jeonseSearchPhrase(p: SearchPrefs, depositBudgetMan: number): string {
   const parts = [
-    districtLabel(p.districts),
+    districtLabel(p.districts, p.sido ?? "seoul"),
     p.rooms > 0 ? `방${p.rooms}개` : "",
     depositBudgetMan > 0 ? `보증금 ${trimEok(depositBudgetMan)} 이하` : "",
     p.walkMin > 0 ? `역 도보 ${p.walkMin}분 이내` : "",
@@ -158,12 +189,13 @@ export function platformSearches(p: SearchPrefs): PlatformSearch[] {
   const typeLabel = p.housingTypes?.length
     ? p.housingTypes.map((t) => HOUSING_TYPE_LABELS[t]).join(" ")
     : "아파트";
-  const districts = p.districts.length ? p.districts : ["서울"];
+  const sidoName = (p.sido ?? "seoul") === "gyeonggi" ? "경기" : "서울";
+  const districts = p.districts.length ? p.districts : [sidoName];
   const naver = districts.map((d) => ({
     platform: "네이버부동산",
-    label: `네이버부동산 ${d === "서울" ? "서울 전역" : d}`,
+    label: `네이버부동산 ${d === sidoName ? `${sidoName} 전역` : d}`,
     href: `https://m.land.naver.com/search/result/${encodeURIComponent(`${d} ${typeLabel}`)}`,
-    phrase: searchPhrase({ ...p, districts: d === "서울" ? [] : [d] }),
+    phrase: searchPhrase({ ...p, districts: d === sidoName ? [] : [d] }),
     note: "지역·유형은 검색어로 전달돼요. 예산·방·도보는 플랫폼 필터로 맞추세요.",
   }));
   const phrase = searchPhrase(p);
@@ -456,7 +488,8 @@ function stationFromText(t: string): { stationName: string; walkMin: number; not
 }
 
 function addressFromText(t: string): { address: string; district: string; dong: string } {
-  const district = SEOUL_DISTRICTS.find((d) => t.includes(d))
+  const entry = entryFromAddress(t);
+  const district = entry?.name
     ?? t.match(/([가-힣]{2,4}구)(?=[\s,·]|$)/)?.[1]
     ?? "";
   // "101동" 같은 건물 동, "동향"은 주소 동이 아니다
@@ -468,11 +501,21 @@ function addressFromText(t: string): { address: string; district: string; dong: 
     : "";
   // 도로명주소: "관악로29길 12", "사당로 123-4"
   const road = t.match(/([가-힣0-9]{2,}(?:대로|로|길))\s*(\d+(?:-\d+)?)(?=[\s,·]|$)/);
-  const city = /서울(?:특별시|시)?/.test(t) ? "서울특별시" : "";
+  const city = entry
+    ? entry.sido === "seoul"
+      ? "서울특별시"
+      : `경기도 ${entry.city}`
+    : /서울(?:특별시|시)?/.test(t)
+      ? "서울특별시"
+      : /경기(?:도)?/.test(t)
+        ? "경기도"
+        : "";
+  // 경기 구는 표시이름("성남 분당구") 대신 행정주소("경기도 성남시 분당구")로 적는다.
+  const districtPart = entry?.gu && entry.sido === "gyeonggi" ? entry.gu : district;
 
   const parts = road && !lot
-    ? [city, district, `${road[1]} ${road[2]}`]
-    : [city, district, dong, lot];
+    ? [city, districtPart, `${road[1]} ${road[2]}`]
+    : [city, districtPart, dong, lot];
   return { address: parts.filter(Boolean).join(" "), district, dong };
 }
 
@@ -493,7 +536,7 @@ function nameFromText(
       .replace(/\[[^\]]*\]/g, " ")
       .replace(/[가-힣A-Za-z0-9]+역\s*(?:도보|걸어서)\s*(?:약\s*)?\d+\s*분/g, " ")
       .replace(/(?:도보|걸어서)\s*(?:약\s*)?\d+\s*분/g, " ")
-      .replace(/서울특별시|서울시/g, "")
+      .replace(/서울특별시|서울시|경기도/g, "")
       .replace(district, "")
       .replace(dong, "")
       .replace(/^(?:매매|급매|전세|신규|추천)\s*/g, "")
@@ -513,7 +556,7 @@ function nameFromText(
     .replace(/[\d.]+[A-Za-z]?\s*(?:㎡|m2|평형|평)/gi, " ")
     .replace(/\d+(?:\.\d+)?\s*억(?:\s*[\d,]+\s*(?:천|백|십)?\s*(?:만원|만)?)?/g, " ")
     .replace(/(?:매매|전세|월세|급매|신규|추천)\b/g, " ")
-    .replace(/서울특별시|서울시/g, " ")
+    .replace(/서울특별시|서울시|경기도/g, " ")
     .replace(district, " ")
     .replace(dong, " ")
     .replace(/\s+/g, " ")
@@ -795,13 +838,15 @@ export async function geocodeAddress(
     .replace(/서울특별시/g, "서울")
     .replace(/,?\s*(대한민국|한국|Korea)\s*$/i, "")
     .trim();
-  const district = SEOUL_DISTRICTS.find((d) => cleaned.includes(d)) ?? "";
+  const entry = entryFromAddress(cleaned);
+  const district = entry?.name ?? "";
+  const sidoName = entry?.sido === "gyeonggi" ? "경기도" : "서울";
   const dong = cleaned.match(/([가-힣]{1,6}동)(?=[\s,·]|$)/)?.[1] ?? "";
   const attempts = [
     cleaned,
     cleaned.replace(/\s*\d+(?:-\d+)?(?:번지)?\s*$/, "").trim(),
-    dong && district ? `${dong} ${district} 서울` : "",
-    district ? `${district} 서울` : "",
+    dong && district ? `${dong} ${district} ${sidoName}` : "",
+    district ? `${district} ${sidoName}` : "",
   ].filter((q, i, arr) => q && arr.indexOf(q) === i);
 
   for (let i = 0; i < attempts.length; i++) {
@@ -1075,18 +1120,28 @@ export function candidateMatchesPrefs(
 
   {
     const address = c.address ?? "";
+    const sido = p.sido ?? "seoul";
+    const addressEntry = entryFromAddress(address);
     if (p.districts.length > 0) {
-      if (p.districts.some((d) => address.includes(d))) {
+      const selected = p.districts
+        .map((d) => entryByName(d))
+        .filter((e): e is NonNullable<typeof e> => Boolean(e));
+      if (selected.some((e) => addressMatchesEntry(address, e))) {
         // 통과
-      } else if (SEOUL_DISTRICTS.some((d) => address.includes(d))) {
+      } else if (addressEntry || /서울|경기|인천|부산|대구|광주|대전|울산|세종|강원|충청|전라|경상|제주/.test(address)) {
         failures.push(`지역 ${p.districts.join("·")} 밖`);
       } else {
         unknowns.push("지역 미확인");
       }
-    } else if (SEOUL_DISTRICTS.some((d) => address.includes(d)) || /서울/.test(address)) {
-      // 서울 전역: 서울 25개 구 어디든 통과
-    } else if (/경기|인천|부산|대구|광주|대전|울산|세종|강원|충청|전라|경상|제주/.test(address)) {
-      failures.push("서울 전역 밖");
+    } else if (addressEntry) {
+      // 전역: 같은 시도면 통과, 다른 시도면 위반
+      if (addressEntry.sido !== sido) failures.push(`${districtLabel([], sido)} 밖`);
+    } else if (sido === "seoul" && /서울/.test(address)) {
+      // 서울 전역 통과
+    } else if (sido === "gyeonggi" && /경기/.test(address)) {
+      // 경기 전역 통과
+    } else if (/서울|경기|인천|부산|대구|광주|대전|울산|세종|강원|충청|전라|경상|제주/.test(address)) {
+      failures.push(`${districtLabel([], sido)} 밖`);
     } else {
       unknowns.push("지역 미확인");
     }

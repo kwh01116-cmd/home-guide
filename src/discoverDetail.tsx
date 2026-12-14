@@ -461,7 +461,7 @@ export function DiscoverDetail({
       <Fold title="단지 정보·위치" summary={`${s.district} ${s.dong}${jibun ? ` ${jibun}` : ""}`}>
         <ul className="check-list">
           <li>
-            주소: 서울특별시 {s.district} {s.dong}
+            주소: {s.district} {s.dong}
             {jibun ? ` ${jibun}` : " (지번 미확인)"}
           </li>
           <li>건축년도: {buildYear ? `${buildYear}년` : "미확인"}</li>

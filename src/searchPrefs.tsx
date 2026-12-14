@@ -2,7 +2,14 @@
 // 내 조건 탭과 후보 추가의 "조건으로 찾기"가 같은 상태를 공유한다.
 
 import { formatMan } from "./calc";
-import { AVOID_CHIPS, SEOUL_DISTRICTS, type SearchPrefs } from "./find";
+import { AVOID_CHIPS, type SearchPrefs } from "./find";
+import {
+  entriesForSido,
+  premiseForSelection,
+  REGION_PREMISE_SOURCE,
+  SIDO_LABEL,
+  type Sido,
+} from "./regions";
 import {
   HOUSING_TYPE_LABELS,
   SELECTABLE_HOUSING_TYPES,
@@ -25,8 +32,24 @@ export function SearchPrefsEditor({ prefs, onChange, ceilingMan }: SearchPrefsEd
   return (
     <div>
       <p className="section-note" style={{ marginTop: 0 }}>
-        지역 (여러 개 가능 · 안 고르면 서울 전역)
+        지역 (시도 먼저 · 시군구 여러 개 가능 · 안 고르면 전역)
       </p>
+      <div className="chip-row" role="group" aria-label="시도">
+        {(["seoul", "gyeonggi"] as Sido[]).map((sido) => (
+          <button
+            key={sido}
+            type="button"
+            className={(prefs.sido ?? "seoul") === sido ? "chip on" : "chip"}
+            aria-pressed={(prefs.sido ?? "seoul") === sido}
+            onClick={() =>
+              (prefs.sido ?? "seoul") !== sido &&
+              onChange({ ...prefs, sido, districts: [] })
+            }
+          >
+            {SIDO_LABEL[sido]}
+          </button>
+        ))}
+      </div>
       <div className="chip-row chip-scroll" aria-label="지역">
         <button
           type="button"
@@ -34,9 +57,11 @@ export function SearchPrefsEditor({ prefs, onChange, ceilingMan }: SearchPrefsEd
           aria-pressed={prefs.districts.length === 0}
           onClick={() => onChange({ ...prefs, districts: [] })}
         >
-          서울 전역
+          {SIDO_LABEL[prefs.sido ?? "seoul"]} 전역
         </button>
-        {SEOUL_DISTRICTS.map((d) => (
+        {entriesForSido(prefs.sido ?? "seoul").map((entry) => {
+          const d = entry.name;
+          return (
           <button
             key={d}
             type="button"
@@ -45,9 +70,16 @@ export function SearchPrefsEditor({ prefs, onChange, ceilingMan }: SearchPrefsEd
             onClick={() => onChange({ ...prefs, districts: toggleIn(prefs.districts, d) })}
           >
             {d}
+            {entry.regulated ? " · 규제" : ""}
           </button>
-        ))}
+          );
+        })}
       </div>
+      <p className="section-note" role="status">
+        {premiseForSelection(prefs.sido ?? "seoul", prefs.districts).label} 전제:{" "}
+        {premiseForSelection(prefs.sido ?? "seoul", prefs.districts).note}.{" "}
+        {REGION_PREMISE_SOURCE}
+      </p>
       <div className="find-grid">
         <label className="find-field">
           <span>찾기 예산 상한</span>

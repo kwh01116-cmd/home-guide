@@ -5,6 +5,7 @@ import "leaflet/dist/leaflet.css";
 import { evaluateCandidate, formatMan, type Conditions } from "./calc";
 import { isCandidateExpired, type Candidate } from "./data";
 import { geocodeAddress } from "./find";
+import { SIDO_MAP_VIEW, type Sido } from "./regions";
 
 function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -15,6 +16,8 @@ function prefersReducedMotion(): boolean {
 interface MapProps {
   candidates: Candidate[];
   conditions: Conditions;
+  /** 후보 핀이 없을 때 지도 폴백 중심을 정하는 선택 시도 */
+  sido?: Sido;
   onOpen: (id: string) => void;
   /** 위치 미확인 후보의 좌표를 찾았을 때 후보에 저장한다. */
   onLocate?: (id: string, lat: number, lng: number) => void;
@@ -33,7 +36,7 @@ function escapeHtml(value: string): string {
   );
 }
 
-export function MapTab({ candidates, conditions, onOpen, onLocate }: MapProps) {
+export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocate }: MapProps) {
   const located = useMemo(
     () =>
       candidates.filter(
@@ -78,7 +81,7 @@ export function MapTab({ candidates, conditions, onOpen, onLocate }: MapProps) {
         { paddingTopLeft: [90, 110], paddingBottomRight: [90, 90], maxZoom: 13 },
       );
     } else {
-      map.setView([37.48, 126.95], 12);
+      map.setView(SIDO_MAP_VIEW[sido].center, SIDO_MAP_VIEW[sido].zoom);
     }
     const bump = () => setViewTick((v) => v + 1);
     map.on("zoomend moveend", bump);

@@ -22,8 +22,18 @@
 // - 방공제(서울 5,500만원): 면제(MCI·MCG 가입 등)가 확인된 경우에만
 //   면제로 확정한다. 미확인이면 구간 상단에 차감을 반영해 경계로 강등하고,
 //   면제 불가가 확인되면 점값 대출에서 차감한다.
-// - 주택가격별 대출상한(규제지역): 15억 이하 6억 / 15억 초과~25억 4억 /
-//   25억 초과 2억.
+// - 주택가격별 대출상한(수도권·규제지역 전체): 15억 이하 6억 /
+//   15억 초과~25억 4억 / 25억 초과 2억. 경기 비규제에도 적용된다.
+// - 지역 전제(규제·방공제)는 src/regions.ts 표를 따르고, 선택 지역이
+//   확정되면 Conditions.districtName으로 들어와 방공제 금액을 정한다.
+//   출처·기준일은 REGION_PREMISE_SOURCE(2026-12-15 확인).
+
+import {
+  entryByName,
+  premiseForSelection,
+  REGION_PREMISE_SOURCE,
+  type Sido,
+} from "./regions.ts";
 
 export const ASSUMPTIONS = {
   regionLabel: "서울",
@@ -69,14 +79,16 @@ export function assumptionText(conditions?: Conditions): string {
     ? resolveConditions(conditions)
     : {
         cashMan: 0, incomeMan: 0, existingDebtMan: 0, monthlySavingMan: 0,
-        region: "seoul" as Region, regulated: true, firstHome: true,
+        region: "seoul" as Region, regulated: true, districtName: undefined, firstHome: true,
         existingDebtType: undefined, existingDebtRatePct: undefined,
         existingDebtTermYears: undefined, bangGongjeExempt: undefined,
         combinedIncomeMan: undefined, newlywedOrMultiChild: undefined,
         dualIncome: undefined,
       };
   const region =
-    c.region === "seoul" ? "서울" : c.region === "capital" ? "수도권" : "그 외 지역";
+    c.districtName ||
+    (c.region === "seoul" ? "서울" : c.region === "capital" ? "수도권(경기)" : "그 외 지역");
+  const bangMan = bangGongjeManFor(c);
   const debt =
     c.existingDebtMan <= 0
       ? "기존대출 없음"
@@ -89,8 +101,8 @@ export function assumptionText(conditions?: Conditions): string {
     c.bangGongjeExempt === true
       ? "방공제 면제 확인됨(MCI·MCG 등)"
       : c.bangGongjeExempt === false
-        ? `방공제 차감 반영(${region === "서울" ? formatMan(ASSUMPTIONS.bangGongjeSeoulMan) : "지역별 금액 확인 필요"})`
-        : `방공제 면제 미확인 — MCI·MCG 가입 등으로 면제되지 않으면 대출이 ${region === "서울" ? formatMan(ASSUMPTIONS.bangGongjeSeoulMan) : "지역별 방공제만큼"} 줄 수 있어 경계 판정`;
+        ? `방공제 차감 반영(${bangMan !== null ? formatMan(bangMan) : "지역별 금액 확인 필요"})`
+        : `방공제 면제 미확인 — MCI·MCG 가입 등으로 면제되지 않으면 대출이 ${bangMan !== null ? formatMan(bangMan) : "지역별 방공제만큼"} 줄 수 있어 경계 판정`;
   return (
     `${region}·${c.regulated ? "규제지역" : "비규제지역"}·${c.firstHome ? "생애최초" : "생애최초 아님"} 전제 · ` +
     `LTV ${Math.round(ltvFor(c) * 100)}% · 입력 소득 1인 기준 · ` +
@@ -98,7 +110,7 @@ export function assumptionText(conditions?: Conditions): string {
     `${ASSUMPTIONS.stressAddonPp.toFixed(2)}%p, ${ASSUMPTIONS.termYears}년, 순수 원리금 환산의 약 88.7%로 할인) · ` +
     `${debt} · 필요현금에 취득세·중개 추정 포함, 등기·채권 등 부대비용 약 ` +
     `${ASSUMPTIONS.registrationCostsLowMan}~${ASSUMPTIONS.registrationCostsHighMan}만원은 구간 상단에 반영 · ` +
-    `${bang} · 담보가치=호가 전제 · ${ASSUMPTIONS.asOf} 기준`
+    `${bang} · 담보가치=호가 전제 · ${ASSUMPTIONS.asOf} 기준 · 지역 전제 출처: ${REGION_PREMISE_SOURCE}`
   );
 }
 
@@ -135,6 +147,11 @@ export interface Conditions {
   monthlySavingMan?: number;
   region?: Region;
   regulated?: boolean;
+  /**
+   * 선택 지역 표시이름("성남 분당구"·"과천시"·"서울 전역"·"경기 전역").
+   * 있으면 방공제 금액을 지역 표에서 확정한다. 수동 전제 토글은 override로 남는다.
+   */
+  districtName?: string;
   firstHome?: boolean;
   /** 기존대출 종류. 미입력/unknown이면 환산 구간으로 표시한다. */
   existingDebtType?: ExistingDebtType;
@@ -158,6 +175,7 @@ export interface ResolvedConditions {
   monthlySavingMan: number;
   region: Region;
   regulated: boolean;
+  districtName: string | undefined;
   firstHome: boolean;
   existingDebtType: ExistingDebtType | undefined;
   existingDebtRatePct: number | undefined;
@@ -176,6 +194,7 @@ export const DEFAULT_CONDITIONS: ResolvedConditions = {
   monthlySavingMan: 200,
   region: "seoul",
   regulated: true,
+  districtName: undefined,
   firstHome: true,
   existingDebtType: undefined,
   existingDebtRatePct: undefined,
@@ -198,6 +217,10 @@ export function resolveConditions(c: Conditions): ResolvedConditions {
     monthlySavingMan: nonNeg(c.monthlySavingMan, DEFAULT_CONDITIONS.monthlySavingMan),
     region: c.region ?? DEFAULT_CONDITIONS.region,
     regulated: c.regulated ?? DEFAULT_CONDITIONS.regulated,
+    districtName:
+      typeof c.districtName === "string" && c.districtName.trim()
+        ? c.districtName.trim()
+        : undefined,
     firstHome: c.firstHome ?? DEFAULT_CONDITIONS.firstHome,
     existingDebtType:
       c.existingDebtType === "credit" || c.existingDebtType === "mortgage"
@@ -235,9 +258,16 @@ export function ltvFor(conditions: Conditions): number {
     : ASSUMPTIONS.ltvRegulated;
 }
 
-/** 주택가격별 대출상한(만원). 비규제지역은 상한 없음(Infinity). */
-export function priceLoanCapMan(priceMan: number, regulated = true): number {
-  if (!regulated || !Number.isFinite(priceMan)) return Infinity;
+/**
+ * 주택가격별 대출상한(만원). 수도권(서울·경기)·규제지역 전체에 적용되므로
+ * 경기 비규제도 상한이 있다. 그 외 지역 비규제만 상한 없음(Infinity).
+ */
+export function priceLoanCapMan(
+  priceMan: number,
+  regulated = true,
+  region: Region = "seoul",
+): number {
+  if ((!regulated && region === "other") || !Number.isFinite(priceMan)) return Infinity;
   if (priceMan <= 150_000) return 60_000;
   if (priceMan <= 250_000) return 40_000;
   return 20_000;
@@ -387,10 +417,41 @@ export function existingDebtDeduction(
   };
 }
 
-/** 방공제 금액(만원). 서울만 확정값, 그 외 지역은 null(확인 필요). */
+/**
+ * 방공제 금액(만원). 선택 지역(districtName)이 확정되면 지역 표 값을 쓴다
+ * (서울 5,500만 / 경기 과밀권 등 4,800만 / 안산·광주·파주·이천·평택 2,800만 /
+ * 그 밖 경기 2,500만). 남양주·시흥은 동 단위로 갈려 null, 전역·미선택도
+ * 확정 불가라 null이다(구간·경계 판정으로 처리).
+ */
 export function bangGongjeManFor(conditions: Conditions): number | null {
   const c = resolveConditions(conditions);
+  if (c.districtName) {
+    const entry = entryByName(c.districtName);
+    if (entry) return entry.bangGongjeMan;
+    if (c.districtName === "서울 전역") return ASSUMPTIONS.bangGongjeSeoulMan;
+    if (c.districtName === "경기 전역") return null;
+  }
   return c.region === "seoul" ? ASSUMPTIONS.bangGongjeSeoulMan : null;
+}
+
+/**
+ * 선택 지역(시도+시군구)을 계산 전제에 연동한다.
+ * 규제·방공제가 확정되는 선택이면 region/regulated/districtName을 맞추고,
+ * 혼합·전역이라 확정 불가면 region만 맞추고 regulated는 기존 값을 유지한다
+ * (수동 토글 override가 그 값을 바꾼다).
+ */
+export function conditionsForRegionSelection(
+  conditions: Conditions,
+  sido: Sido,
+  districts: string[],
+): Conditions {
+  const premise = premiseForSelection(sido, districts);
+  return {
+    ...conditions,
+    region: premise.region,
+    ...(premise.regulated !== null ? { regulated: premise.regulated } : {}),
+    districtName: premise.label,
+  };
 }
 
 /**
@@ -417,11 +478,12 @@ export function loanFor(
 ): number {
   if (!Number.isFinite(priceMan) || priceMan <= 0) return 0;
   const ltv = conditions ? ltvFor(conditions) : LTV;
-  const regulated = conditions ? resolveConditions(conditions).regulated : true;
+  const resolved = conditions ? resolveConditions(conditions) : null;
+  const regulated = resolved ? resolved.regulated : true;
   return Math.min(
     Math.round(priceMan * ltv),
     Math.max(0, capMan),
-    priceLoanCapMan(priceMan, regulated),
+    priceLoanCapMan(priceMan, regulated, resolved?.region ?? "seoul"),
   );
 }
 
@@ -868,7 +930,10 @@ export interface PathVerdict {
   detail: string;
 }
 
-/** 서울시 신혼 임차보증금 이자지원 전제(가이드 카드 기준): 대출 최대 3억, 보증금 90%. */
+/**
+ * 서울시 신혼 임차보증금 이자지원 전제(가이드 카드 기준): 대출 최대 3억,
+ * 보증금 90%. 서울 전용 제도라 경기 선택 시에는 적용하지 않는다.
+ */
 export const JEONSE_SUPPORT = {
   loanCapMan: 30_000,
   depositLoanRatio: 0.9,
@@ -979,6 +1044,21 @@ export function evaluatePaths(
     };
   }
 
+  // 전세: 서울시 신혼 이자지원은 서울 전용. 경기에서는 같은 전제를 쓰지 않는다.
+  if (c.region !== "seoul") {
+    const jeonse: PathVerdict = {
+      id: "jeonse",
+      name: "전세 먼저",
+      verdict: c.cashMan > 0 ? "검토" : "현금 없음",
+      ok: c.cashMan > 0,
+      numberMan: null,
+      numberLabel: "보증금 상한 별도 확인",
+      detail:
+        "서울시 신혼 임차보증금 이자지원(대출 최대 3억·보증금 90%)은 서울 전용이라 " +
+        "경기 전제에는 적용하지 않아요. 경기 지자체 지원·일반 전세대출 한도를 따로 확인하세요.",
+    };
+    return [now, save, jeonse, cheongyakPath(c)];
+  }
   // 전세: 보증금의 90%까지 최대 3억 대출 전제 → 현금으로 감당 가능한 보증금 상한.
   const maxDepositByCash = Math.floor(c.cashMan / (1 - JEONSE_SUPPORT.depositLoanRatio));
   const maxDepositByLoan = Math.floor(
@@ -998,7 +1078,12 @@ export function evaluatePaths(
       : "신혼 이자지원(대출 최대 3억·보증금 90%) 전제 추정이에요. 합산 소득·혼인기간 등 자격 확인이 필요해요.",
   };
 
-  const cheongyak: PathVerdict = {
+  const cheongyak: PathVerdict = cheongyakPath(c);
+  return [now, save, jeonse, cheongyak];
+}
+
+function cheongyakPath(c: ResolvedConditions): PathVerdict {
+  return {
     id: "cheongyak",
     name: "청약",
     verdict: "자격 확인",
@@ -1012,8 +1097,6 @@ export function evaluatePaths(
       "통장 가입기간·무주택·혼인기간 입력이 없어 자격은 판정하지 않아요. " +
       "당첨돼도 계약금·중도금 현금은 매수와 같은 병목이에요.",
   };
-
-  return [now, save, jeonse, cheongyak];
 }
 
 /* ---------------- 정책대출 판정 ---------------- */
@@ -1194,7 +1277,7 @@ export interface RateTypeLimit {
   debtDeduction: DebtDeduction;
   /** 기존대출 차감 후 DSR 상한 */
   effectiveCapMan: number;
-  /** 규제지역 가격별 대출상한의 최대값(15억 이하 구간 6억). 비규제면 null */
+  /** 수도권·규제 가격별 대출상한의 최대값(15억 이하 구간 6억). 그 외 비규제면 null */
   priceCapMaxMan: number | null;
   /** min(DSR 상한, 가격별 상한 최대) — 실제 대출은 여기에 LTV도 겹친다 */
   loanCapMan: number;
@@ -1209,7 +1292,10 @@ export interface RateTypeLimit {
  */
 export function rateTypeLimits(conditions: Conditions): RateTypeLimit[] {
   const c = resolveConditions(conditions);
-  const priceCapMaxMan = c.regulated ? priceLoanCapMan(150_000, true) : null;
+  const priceCapMaxMan =
+    c.regulated || c.region !== "other"
+      ? priceLoanCapMan(150_000, c.regulated, c.region)
+      : null;
   return RATE_TYPES.map((r) => {
     const gross = dsrCapMan(c.incomeMan, r.stressAddonPp);
     const debt = existingDebtDeduction(c, r.stressAddonPp);

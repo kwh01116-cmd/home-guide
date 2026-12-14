@@ -159,7 +159,11 @@ test('LTV·가격별 상한 전제', () => {
   assert.equal(priceLoanCapMan(150000), 60000);
   assert.equal(priceLoanCapMan(200000), 40000);
   assert.equal(priceLoanCapMan(300000), 20000);
-  assert.equal(priceLoanCapMan(300000, false), Infinity);
+  // 가격별 상한은 수도권·규제 전체 적용: 경기 비규제도 상한이 있고,
+  // 그 외 지역 비규제만 상한이 없다.
+  assert.equal(priceLoanCapMan(300000, false, "capital"), 20000);
+  assert.equal(priceLoanCapMan(300000, false, "seoul"), 20000);
+  assert.equal(priceLoanCapMan(300000, false, "other"), Infinity);
   // 고가 주택은 가격별 상한이 LTV보다 먼저 묶인다.
   assert.equal(loanFor(300000, 999999, EXAMPLE), 20000);
 });

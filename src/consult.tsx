@@ -2,11 +2,13 @@ import { useMemo, useState } from "react";
 import {
   assumptionText,
   ceilingForConditions,
+  conditionsForRegionSelection,
   evaluateCandidate,
   formatMan,
   type Conditions,
 } from "./calc";
-import { SEOUL_DISTRICTS } from "./find";
+import { GYEONGGI_DISTRICTS, SEOUL_DISTRICTS } from "./find";
+import type { Sido } from "./regions";
 import { Fold } from "./ui";
 
 // 상담: 자연어 조건을 규칙(키워드·정규식)으로 파싱해 슬롯으로 보여주고,
@@ -17,6 +19,7 @@ export interface ConsultSlots {
   cashMan: number | null;
   incomeMan: number | null;
   districts: string[];
+  sido: Sido;
   regionAny: boolean;
   rooms: number | null;
   walkMin: number | null;
@@ -88,17 +91,30 @@ export function parseConsult(text: string): ConsultSlots {
     }
   }
 
-  const districts = SEOUL_DISTRICTS.filter((d) => {
+  const seoulDistricts = SEOUL_DISTRICTS.filter((d) => {
     if (t.includes(d)) return true;
     const stem = d.replace(/구$/, "");
-    return stem.length >= 2 && new RegExp(`${stem}(?=[\\s,·이나와과]|$)`).test(t);
+    return stem.length >= 2 && new RegExp(`${stem}(?=[\s,·이나와과]|$)`).test(t);
   });
-  districts.sort(
-    (a, b) =>
-      Math.min(...[t.indexOf(a), t.indexOf(a.replace(/구$/, ""))].filter((i) => i >= 0)) -
-      Math.min(...[t.indexOf(b), t.indexOf(b.replace(/구$/, ""))].filter((i) => i >= 0)),
-  );
-  const regionAny = /서울\s*(전역|전체|어디든|무관)|지역\s*(무관|서울\s*전역)/.test(t);
+  // 경기: 표시이름("성남 분당구")·행정명("성남시 분당구")·단독 시("과천")를 본다.
+  // "광주"는 광주광역시와 겹쳐 경기 맥락이 있을 때만 광주시로 읽는다.
+  const gyeonggiDistricts = GYEONGGI_DISTRICTS.filter((d) => {
+    if (t.includes(d)) return true;
+    const [cityStem, gu] = d.split(" ");
+    if (gu) return t.includes(gu) && (t.includes(`${cityStem}시`) || t.includes(cityStem));
+    const stem = d.replace(/(시|군)$/, "");
+    if (stem === "광주") return /경기/.test(t) && /광주/.test(t) && !/광주광역시/.test(t);
+    return stem.length >= 2 && new RegExp(`${stem}(시|군)?(?=[\s,·이나와과]|$)`).test(t);
+  });
+  const sido: Sido =
+    /경기\s*(전역|전체|어디든|무관)/.test(t) ||
+    (gyeonggiDistricts.length > 0 && seoulDistricts.length === 0)
+      ? "gyeonggi"
+      : "seoul";
+  const districts = sido === "gyeonggi" ? gyeonggiDistricts : seoulDistricts;
+  districts.sort((a, b) => t.indexOf(a.split(" ")[0]) - t.indexOf(b.split(" ")[0]));
+  const regionAny =
+    /서울\s*(전역|전체|어디든|무관)|경기\s*(전역|전체|어디든|무관)|지역\s*(무관|서울\s*전역|경기\s*전역)/.test(t);
 
   const roomWord: Record<string, number> = { 원룸: 1, 투룸: 2, 쓰리룸: 3, 포룸: 4 };
   const rooms =
@@ -136,6 +152,7 @@ export function parseConsult(text: string): ConsultSlots {
     cashMan,
     incomeMan,
     districts,
+    sido,
     regionAny,
     rooms,
     walkMin,
@@ -163,7 +180,7 @@ function missingQuestions(s: ConsultSlots): MissingQuestion[] {
     out.push({
       key: "region",
       question: "지역은?",
-      answers: ["마포구", "은평구", "성북구", "서울 전체 무관"],
+      answers: ["마포구", "성남 분당구", "수원 영통구", "서울 전체 무관", "경기 전체 무관"],
     });
   if (s.rooms === null)
     out.push({
@@ -207,6 +224,7 @@ export interface ConsultApplyPatch {
   cashMan?: number;
   incomeMan?: number;
   budgetMan?: number;
+  sido?: Sido;
   districts?: string[];
   rooms?: number;
   walkMin?: number;
@@ -238,7 +256,7 @@ export function Consult({
   if (slots.cashMan !== null) slotChips.push(`현금 ${formatMan(slots.cashMan)}`);
   if (slots.incomeMan !== null) slotChips.push(`연소득 ${formatMan(slots.incomeMan)}`);
   if (slots.districts.length) slotChips.push(`지역 ${slots.districts.join("·")}`);
-  if (slots.regionAny) slotChips.push("지역 서울 전역");
+  if (slots.regionAny) slotChips.push(`지역 ${slots.sido === "gyeonggi" ? "경기" : "서울"} 전역`);
   if (slots.rooms !== null) slotChips.push(`방 ${slots.rooms}개`);
   if (slots.walkMin !== null) slotChips.push(`역도보 ${slots.walkMin}분 이내`);
   else if (slots.nearStation) slotChips.push("역도보 역세권 희망");
@@ -256,11 +274,11 @@ export function Consult({
   // evaluateCandidate: 기존대출 차감·세금·중개 포함)를 쓴다. 상담에서
   // 받지 않은 기존대출·생애최초·규제 여부는 기본 전제(기존대출 0·서울
   // 규제·생애최초)로 두고 근거에 명시한다.
-  const consultConditions: Conditions = {
-    cashMan: slots.cashMan ?? 0,
-    incomeMan: slots.incomeMan ?? 0,
-    existingDebtMan: 0,
-  };
+  const consultConditions: Conditions = conditionsForRegionSelection(
+    { cashMan: slots.cashMan ?? 0, incomeMan: slots.incomeMan ?? 0, existingDebtMan: 0 },
+    slots.sido,
+    slots.regionAny ? [] : slots.districts,
+  );
   const minCash =
     slots.budgetMan !== null
       ? evaluateCandidate(slots.budgetMan, {
@@ -344,7 +362,7 @@ export function Consult({
           value={text}
           onChange={(e) => { setApplied(false); setText(e.target.value); }}
           rows={3}
-          placeholder="예: 은평구, 예산 8억 이하, 방 3개, 역 도보 10분"
+          placeholder="예: 성남 분당구, 예산 8억 이하, 방 3개, 역 도보 10분"
           style={{
             width: "100%",
             resize: "vertical",
@@ -420,9 +438,9 @@ export function Consult({
                   ...(slots.incomeMan !== null ? { incomeMan: slots.incomeMan } : {}),
                   ...(slots.budgetMan !== null ? { budgetMan: slots.budgetMan } : {}),
                   ...(slots.regionAny
-                    ? { districts: [] }
+                    ? { sido: slots.sido, districts: [] }
                     : slots.districts.length
-                      ? { districts: slots.districts }
+                      ? { sido: slots.sido, districts: slots.districts }
                       : {}),
                   ...(slots.rooms !== null ? { rooms: slots.rooms } : {}),
                   ...(slots.walkMin !== null ? { walkMin: slots.walkMin } : {}),

@@ -380,6 +380,26 @@ const RAW: Raw[] = [
     "결론: 실거주 계획이면 제약 아님 — 단 당첨=3년 매도 불가+10년 재당첨 불가로 보고 넣을 것"],
 ];
 
+/**
+ * 서울 전제 카드: 서울시 제도·서울 전역 규제/청약 조건을 서술한다.
+ * 경기 선택 시 "서울 전용" 표시를 달고, 숫자 하드코딩은 예시로 읽게 한다.
+ * (토지거래허가구역은 경기 아파트 15곳도 대상이지만 12곳이 2026-12-31
+ * 만료·연장 미확정이라 본문 서울 서술을 경기에 그대로 적용하면 안 된다.)
+ */
+export const SEOUL_ONLY_CARD_IDS = new Set([
+  "land-permit",
+  "jeonse-alt",
+  "apt-jeonse",
+  "newlywed-special",
+  "cheongyak-first-rank",
+  "cheongyak-couple-duplicate",
+  "cheongyak-no-rank",
+  "cheongyak-ineligible",
+  "cheongyak-reserve",
+  "cheongyak-points",
+  "cheongyak-lock",
+]);
+
 // 본문에 기한이 명시된 카드만 유효기간을 단다.
 const VALID_UNTIL: Record<string, string> = {
   "land-permit": "2026-12-31",
@@ -490,7 +510,12 @@ export function GuideCards({
           aria-expanded={isOpen}
           onClick={() => setOpenId(isOpen ? null : c.id)}
         >
-          <span className="guide-card-title" style={{ flex: 1, minWidth: 0 }}>{c.title}</span>
+          <span className="guide-card-title" style={{ flex: 1, minWidth: 0 }}>
+            {c.title}
+            {SEOUL_ONLY_CARD_IDS.has(c.id) && (
+              <span className="signal-chip" style={{ marginLeft: 6 }}>서울 전용</span>
+            )}
+          </span>
           <span className="guide-card-key">{c.key}</span>
           <span className="fold-chevron" aria-hidden="true">{isOpen ? "접기" : "열기"}</span>
         </button>
@@ -552,6 +577,13 @@ export function GuideCards({
         {cond.regulated ? "규제지역" : "비규제지역"} · {cond.firstHome ? "생애최초" : "생애최초 아님"}
         {" "}(정책대출 판정만 입력 반영, 나머지 카드 숫자는 예시 조건 기준)
       </p>
+      {cond.region !== "seoul" && (
+        <p className="section-note" role="status">
+          경기 전제로 보고 있어요. "서울 전용" 표시 카드는 서울시 제도·서울
+          전역 조건 서술이라 경기에 그대로 적용되지 않아요. 방공제·규제지역은
+          선택한 시군구 기준으로 계산 화면에 반영돼요.
+        </p>
+      )}
       {filtered.length === 0 ? (
         <p className="section-note">없어요. 검색어를 줄여보세요.</p>
       ) : searching ? (

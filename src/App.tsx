@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import {
   assumptionText,
+  conditionsForRegionSelection,
   DEFAULT_CONDITIONS,
   diagnose,
   evaluateCandidate,
@@ -37,6 +38,7 @@ import {
   type SearchPrefs,
 } from "./find";
 import { SearchPrefsEditor } from "./searchPrefs";
+import { premiseForSelection, SIDO_LABEL } from "./regions";
 import type { GuidePath } from "./guide";
 const GuideCards = lazy(() =>
   import("./guide").then((m) => ({ default: m.GuideCards })),
@@ -383,6 +385,19 @@ export default function App() {
   // 검색 조건은 칩 문자열로 저장·동기화하고, 화면에서는 구조화된 값으로 편집한다.
   const prefs = useMemo(() => prefsFromChips(chips), [chips]);
   const setPrefs = (next: SearchPrefs) => setChips(chipsFromPrefs(next));
+  // 첫 진입(저장 없음)만 지역 선택이 먼저 온다. 기존 저장 조건이 있으면
+  // 강제 재선택 없이 그대로 쓴다.
+  const [regionGateOpen, setRegionGateOpen] = useState(() => saved === null);
+  const [gatePrefs, setGatePrefs] = useState<SearchPrefs>(() =>
+    prefsFromChips(saved?.chips ?? [...CONDITION_CHIPS]),
+  );
+  /** 검색 지역 변경을 계산 전제(규제·방공제)에 자동 연동한다. */
+  const setPrefsWithPremise = (next: SearchPrefs) => {
+    setPrefs(next);
+    setConditions((prev) =>
+      conditionsForRegionSelection(prev, next.sido ?? "seoul", next.districts),
+    );
+  };
   const [listFilter, setListFilter] = useState<ListFilter>("all");
   const [showOutsideFilter, setShowOutsideFilter] = useState(false);
   const [journeyVersion, setJourneyVersion] = useState(0);
@@ -438,11 +453,12 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (regionGateOpen) return; // 지역 선택 전에는 예시 기본값을 저장하지 않는다
     safeSetItem(
       STORAGE_KEY,
       JSON.stringify({ conditions, conditionsSource, chips, customCandidates }),
     );
-  }, [conditions, conditionsSource, chips, customCandidates]);
+  }, [conditions, conditionsSource, chips, customCandidates, regionGateOpen]);
 
   // 로그인·동기화. 게스트면 localStorage만으로 동작한다.
   const auth = useAuthSync({
@@ -456,6 +472,7 @@ export default function App() {
       extra: collectExtra(),
     }),
     applyPayload: (payload) => {
+      setRegionGateOpen(false);
       setConditions(payload.conditions);
       // 구버전 payload에는 source가 없어 값으로 추론한다(예시값과 같으면 예시).
       setConditionsSource(payload.conditionsSource ?? inferSource(payload.conditions));
@@ -590,14 +607,21 @@ export default function App() {
 
   const applyConsult = (patch: ConsultApplyPatch) => {
     const c = resolveConditions(conditions);
+    const nextSido = patch.sido ?? prefs.sido ?? "seoul";
+    const nextDistricts = patch.districts ?? prefs.districts;
     applySettings(
-      {
-        ...c,
-        ...(patch.cashMan !== undefined ? { cashMan: patch.cashMan } : {}),
-        ...(patch.incomeMan !== undefined ? { incomeMan: patch.incomeMan } : {}),
-      },
+      conditionsForRegionSelection(
+        {
+          ...c,
+          ...(patch.cashMan !== undefined ? { cashMan: patch.cashMan } : {}),
+          ...(patch.incomeMan !== undefined ? { incomeMan: patch.incomeMan } : {}),
+        },
+        nextSido,
+        nextDistricts,
+      ),
       {
         ...prefs,
+        sido: nextSido,
         ...(patch.budgetMan !== undefined ? { budgetMan: patch.budgetMan } : {}),
         ...(patch.districts ? { districts: patch.districts } : {}),
         ...(patch.rooms !== undefined ? { rooms: patch.rooms } : {}),
@@ -619,7 +643,7 @@ export default function App() {
   const currentSettingKey = settingKey(conditions, prefs);
   const settingSummary = (p: SearchPrefs) =>
     [
-      districtLabel(p.districts),
+      districtLabel(p.districts, p.sido ?? "seoul"),
       p.budgetMan > 0 ? `${formatMan(p.budgetMan)} 이하` : "예산 무관",
       p.rooms > 0 ? `방 ${p.rooms}개` : "방 무관",
       p.walkMin > 0 ? `역 ${p.walkMin}분` : "도보 무관",
@@ -666,7 +690,7 @@ export default function App() {
   }
 
   const runDiscover = async () => {
-    // 지역 미선택([])은 서울 전역 조회다. 서버가 25개 구를 제한·캐시해 조회한다.
+    // 지역 미선택([])은 선택 시도 전역 조회다. 서버가 기간·동시성을 제한·캐시해 조회한다.
     setDiscover({ status: "loading", forKey: currentSettingKey });
     try {
       const result = await fetchDiscover(prefs);
@@ -884,8 +908,41 @@ export default function App() {
         </div>
       )}
 
-      <main className={tab === "map" ? "main map-main" : "main"}>
-        {tab === "today" && (
+      <main className={tab === "map" && !regionGateOpen ? "main map-main" : "main"}>
+        {regionGateOpen && (
+          <section aria-label="지역 선택" className="card" style={{ marginTop: 16 }}>
+            <h2 style={{ marginTop: 0 }}>어디에서 집을 찾으세요?</h2>
+            <p className="section-note">
+              지역을 먼저 고르면 규제지역·방공제·실거래 조회 전제가 그 지역에
+              맞춰져요. 숫자는 예시 조건으로 시작하고, 내 조건 탭에서 바꿀 수
+              있어요.
+            </p>
+            <SearchPrefsEditor prefs={gatePrefs} onChange={setGatePrefs} />
+            <p className="section-note" role="status">
+              {premiseForSelection(gatePrefs.sido ?? "seoul", gatePrefs.districts).label}{" "}
+              전제: {premiseForSelection(gatePrefs.sido ?? "seoul", gatePrefs.districts).note}
+            </p>
+            <button
+              type="button"
+              className="btn primary"
+              style={{ width: "100%" }}
+              onClick={() => {
+                setPrefs(gatePrefs);
+                setConditions((prev) =>
+                  conditionsForRegionSelection(
+                    prev,
+                    gatePrefs.sido ?? "seoul",
+                    gatePrefs.districts,
+                  ),
+                );
+                setRegionGateOpen(false);
+              }}
+            >
+              {districtLabel(gatePrefs.districts, gatePrefs.sido ?? "seoul")}으로 시작하기
+            </button>
+          </section>
+        )}
+        {!regionGateOpen && tab === "today" && (
           <TodayTab
             affordableCount={affordableCount}
             borderlineCount={borderlineCount}
@@ -909,7 +966,7 @@ export default function App() {
             activePath={guidePath}
           />
         )}
-        {tab === "today" && guidePath === "jeonse" && (
+        {!regionGateOpen && tab === "today" && guidePath === "jeonse" && (
           <Suspense fallback={<LazyFallback />}>
             <JeonseSupplyPanel
               key={currentSettingKey}
@@ -918,7 +975,7 @@ export default function App() {
             />
           </Suspense>
         )}
-        {tab === "today" && guidePath === "cheongyak" && (
+        {!regionGateOpen && tab === "today" && guidePath === "cheongyak" && (
           <Suspense fallback={<LazyFallback />}>
             <ApplyhomePanel
               key={currentSettingKey}
@@ -927,7 +984,7 @@ export default function App() {
             />
           </Suspense>
         )}
-        {tab === "today" && guidePath && (
+        {!regionGateOpen && tab === "today" && guidePath && (
           <Suspense fallback={<LazyFallback />}>
           <GuideCards
             key={guidePath + currentSettingKey}
@@ -937,10 +994,10 @@ export default function App() {
           />
           </Suspense>
         )}
-        {tab === "map" && (
+        {!regionGateOpen && tab === "map" && (
           <>
             <p className="section-note" style={{ margin: "8px 16px" }} role="status">
-              {districtLabel(prefs.districts)} · 목록과 같은 필터 적용 중 ·{" "}
+              {districtLabel(prefs.districts, prefs.sido ?? "seoul")} · 목록과 같은 필터 적용 중 ·{" "}
               {listCandidates.length}곳 표시
               {outsideFilterCount > 0 && !showOutsideFilter
                 ? ` · 검색 조건 밖 ${outsideFilterCount}곳 숨김`
@@ -950,6 +1007,7 @@ export default function App() {
               <MapTab
                 candidates={listCandidates}
                 conditions={conditions}
+                sido={prefs.sido ?? "seoul"}
                 onOpen={openCandidate}
                 onLocate={updateCandidateCoords}
               />
@@ -957,7 +1015,7 @@ export default function App() {
           </>
         )}
 
-        {tab === "candidates" && (
+        {!regionGateOpen && tab === "candidates" && (
           <section aria-label="후보 목록">
             <div className="card setting-summary">
               <p className="field-label" style={{ marginTop: 0 }}>
@@ -994,7 +1052,9 @@ export default function App() {
                 제안은 최근 실거래가 예산권인 단지예요. 지금 매물이 있다는 뜻은
                 아니고, 방·역도보·언덕은 실거래로 알 수 없어요.
                 {prefs.districts.length === 0
-                  ? " 서울 전역은 호출량을 줄이려 최근 2개월만 조회해요."
+                  ? ` ${SIDO_LABEL[prefs.sido ?? "seoul"]} 전역은 호출량을 줄이려 최근 ${
+                      (prefs.sido ?? "seoul") === "gyeonggi" ? 1 : 2
+                    }개월만 조회해요.`
                   : ""}
               </p>
             </div>
@@ -1036,7 +1096,7 @@ export default function App() {
               <Suspense fallback={<LazyFallback />}>
               <FindPanel
                 prefs={prefs}
-                onPrefsChange={setPrefs}
+                onPrefsChange={setPrefsWithPremise}
                 ceilingMan={ceiling}
                 conditions={conditions}
                 existing={candidates}
@@ -1193,7 +1253,7 @@ export default function App() {
           </section>
         )}
 
-        {tab === "conditions" && (
+        {!regionGateOpen && tab === "conditions" && (
           <>
           <ConditionsTab
             key={currentSettingKey + conditionsSource}
@@ -1377,7 +1437,7 @@ function TodayTab(p: TodayProps) {
           {formatMan(c.monthlySavingMan)}
         </p>
         <p className="card-meta">
-          전제: {c.region === "seoul" ? "서울" : c.region === "capital" ? "수도권" : "그 외 지역"} ·{" "}
+          전제: {c.districtName ?? (c.region === "seoul" ? "서울" : c.region === "capital" ? "수도권(경기)" : "그 외 지역")} ·{" "}
           {c.regulated ? "규제지역" : "비규제지역"} · {c.firstHome ? "생애최초" : "생애최초 아님"}
         </p>
         <p className="card-meta">{p.bottleneckExplanation}</p>
@@ -1724,7 +1784,7 @@ function ConditionsTab(p: ConditionsProps) {
         ))}
         <p className="field-label" style={{ marginTop: 12 }}>
           전제
-          <span className="field-hint">LTV·가격별 상한·취득세 감면에 반영</span>
+          <span className="field-hint">검색 지역에서 자동 연동 · 직접 바꾸면 수동 override로 유지돼요</span>
         </p>
         <div className="chip-row">
           {premiseChips.map((chip) => (
@@ -1799,7 +1859,14 @@ function ConditionsTab(p: ConditionsProps) {
       <div className="card">
         <SearchPrefsEditor
           prefs={draftPrefs}
-          onChange={setDraftPrefs}
+          onChange={(next) => {
+            setDraftPrefs(next);
+            // 지역을 바꾸면 규제·방공제 전제가 자동으로 따라온다.
+            // 위 전제 칩으로 다시 바꾸면 그 수동값이 override로 남는다.
+            setDraft((prev) =>
+              conditionsForRegionSelection(prev, next.sido ?? "seoul", next.districts),
+            );
+          }}
           ceilingMan={draftDiagnosis.ceilingMan}
         />
       </div>
