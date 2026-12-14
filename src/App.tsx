@@ -556,12 +556,12 @@ function MapTab({ candidates, conditions, onOpen }: MapProps) {
     if (!mapElRef.current || mapRef.current) return;
     const map = L.map(mapElRef.current, { scrollWheelZoom: true, zoomControl: false });
     L.control.zoom({ position: "bottomright" }).addTo(map);
-    // 이전 앱과 같은 다크 베이스맵: 청회색 배경, 청록 녹지, 영어 동명 라벨
-    L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+    // 키 불필요 OSM 타일 + CSS 다크 필터(styles.css .leaflet-tile-pane)
+    // CARTO dark_all은 API 키 요구 워터마크가 떠서 사용 금지
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
-      subdomains: "abcd",
       attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions" target="_blank" rel="noreferrer">CARTO</a>',
+        '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors',
     }).addTo(map);
     mapRef.current = map;
     return () => {
