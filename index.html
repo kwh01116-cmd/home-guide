@@ -8,10 +8,62 @@
       name="description"
       content="집 매수 가이드 — 매수 상한, 후보별 필요현금·부족액, 실거래 괴리"
     />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+    <link rel="apple-touch-icon" href="/icons/icon.svg" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <title>집 가이드</title>
+    <script>
+      // 첫 페인트 전에 테마를 정해 깜빡임을 막는다 (App의 applyTheme와 같은 규칙).
+      (function () {
+        try {
+          var pref = localStorage.getItem("home-guide:theme");
+          var dark =
+            pref === "dark" ||
+            (pref !== "light" &&
+              window.matchMedia("(prefers-color-scheme: dark)").matches);
+          document.documentElement.dataset.theme = dark ? "dark" : "light";
+          document
+            .querySelector('meta[name="theme-color"]')
+            .setAttribute("content", dark ? "#0c1016" : "#f4f6f9");
+        } catch (e) {
+          document.documentElement.dataset.theme = "dark";
+        }
+      })();
+    </script>
+    <style>
+      .boot { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif; background: #0c1016; color: #f2f5f9; }
+      html[data-theme="light"] .boot { background: #f4f6f9; color: #14202e; }
+      .boot p { margin: 0; font-size: 15px; line-height: 1.6; }
+      .boot .boot-title { font-size: 20px; font-weight: 800; }
+      .boot button { min-height: 48px; padding: 0 22px; border-radius: 999px; border: 1px solid currentColor; background: transparent; color: inherit; font-size: 15px; font-weight: 700; }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- JS 로딩 전/실패 시 폴백. React가 마운트되면 교체된다. -->
+      <div class="boot" role="status">
+        <p class="boot-title">집 가이드</p>
+        <p id="boot-message">불러오는 중…</p>
+      </div>
+    </div>
+    <noscript>
+      <div class="boot"><p>이 앱은 자바스크립트가 필요해요. 브라우저 설정에서 켜 주세요.</p></div>
+    </noscript>
+    <script>
+      // 번들이 10초 안에 마운트되지 않으면 오류 안내로 바꾼다.
+      setTimeout(function () {
+        var msg = document.getElementById("boot-message");
+        if (!msg) return;
+        msg.textContent = "불러오지 못했어요. 연결을 확인하고 다시 시도해 주세요.";
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = "새로고침";
+        btn.onclick = function () { window.location.reload(); };
+        msg.parentNode.appendChild(btn);
+      }, 10000);
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

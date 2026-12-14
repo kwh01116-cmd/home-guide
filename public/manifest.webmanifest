@@ -1,0 +1,14 @@
+{
+  "name": "집 가이드",
+  "short_name": "집 가이드",
+  "description": "집 매수 가이드 — 매수 상한, 후보별 필요현금·부족액, 실거래 괴리",
+  "lang": "ko",
+  "start_url": "/#/today",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0c1016",
+  "theme_color": "#0c1016",
+  "icons": [
+    { "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

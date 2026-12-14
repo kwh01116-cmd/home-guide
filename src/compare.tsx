@@ -3,12 +3,18 @@
 // 개인 정보를 넣지 않는다.
 
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import type { Candidate } from "./data";
+import {
+  candidateSourceLine,
+  isCandidateExpired,
+  type Candidate,
+} from "./data";
+import { safeSetItem } from "./storage";
 import { Fold } from "./ui";
 import {
   DEFAULT_CONDITIONS,
   evaluateCandidate,
   formatMan,
+  ltvFor,
   type Conditions,
 } from "./calc";
 
@@ -46,11 +52,8 @@ function readJson<T>(key: string, fallback: T): T {
 }
 
 function writeJson(key: string, value: unknown) {
-  try {
-    window.localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // 저장 실패(사생활 모드 등)는 조용히 무시 — 화면 상태는 유지된다.
-  }
+  // 저장 실패는 전역 배너로 알린다 (조용히 무시하지 않는다).
+  safeSetItem(key, JSON.stringify(value));
 }
 
 /* ---------------- 비교표 ---------------- */
@@ -102,10 +105,13 @@ export function CompareTable({ candidates, conditions }: CompareTableProps) {
     return <p className="section-note">비교할 후보가 없음.</p>;
   }
   const evOf = (c: Candidate) => evaluateCandidate(c.priceMan, cond);
+  // 만료 매물은 표에는 남기되 최선·결론 계산(분모)에서 제외한다.
+  const active = candidates.filter((c) => !isCandidateExpired(c));
+  const expiredCount = candidates.length - active.length;
   const minBy = (fn: (c: Candidate) => number) =>
-    candidates.reduce((a, b) => (fn(b) < fn(a) ? b : a));
+    active.length ? active.reduce((a, b) => (fn(b) < fn(a) ? b : a)) : undefined;
   const minByKnown = (fn: (c: Candidate) => number, known: (c: Candidate) => boolean) => {
-    const list = candidates.filter(known);
+    const list = active.filter(known);
     return list.length ? list.reduce((a, b) => (fn(b) < fn(a) ? b : a)) : undefined;
   };
 
@@ -113,17 +119,22 @@ export function CompareTable({ candidates, conditions }: CompareTableProps) {
   const bestGap = minByKnown((c) => c.gapPct, (c) => c.lastTradeMan > 0);
   const bestShortfall = minBy((c) => evOf(c).shortfallMan);
   const conclusion =
-    bestGap && bestGap.id === bestShortfall.id
-      ? `괴리·부족 모두 최소: ${bestGap.name}`
-      : [bestGap && `괴리 최소 ${bestGap.name}`, `부족 최소 ${bestShortfall.name}`]
-          .filter(Boolean)
-          .join(" · ");
+    active.length === 0
+      ? `전부 만료돼 비교 계산에서 제외했어요 (만료 ${expiredCount}곳)`
+      : bestGap && bestShortfall && bestGap.id === bestShortfall.id
+        ? `괴리·부족 모두 최소: ${bestGap.name}`
+        : [
+            bestGap && `괴리 최소 ${bestGap.name}`,
+            bestShortfall && `부족 최소 ${bestShortfall.name}`,
+          ]
+            .filter(Boolean)
+            .join(" · ");
 
   // 보이는 표는 숫자 5행만. 줄글·메타는 접힘 안으로 (상세 시트와 같은 위계).
   const coreRows: Row[] = [
     {
       label: "호가",
-      bestId: minBy((c) => c.priceMan).id,
+      bestId: minBy((c) => c.priceMan)?.id,
       cell: (c) => <strong style={{ fontSize: 17 }}>{formatMan(c.priceMan)}</strong>,
     },
     {
@@ -142,12 +153,12 @@ export function CompareTable({ candidates, conditions }: CompareTableProps) {
     },
     {
       label: "필요현금",
-      bestId: minBy((c) => evOf(c).requiredCashMan).id,
+      bestId: minBy((c) => evOf(c).requiredCashMan)?.id,
       cell: (c) => formatMan(evOf(c).requiredCashMan),
     },
     {
       label: "부족액",
-      bestId: bestShortfall.id,
+      bestId: bestShortfall?.id,
       cell: (c) => (
         <span style={{ color: "var(--warn)", fontWeight: 700 }}>
           {formatMan(evOf(c).shortfallMan)}
@@ -187,10 +198,10 @@ export function CompareTable({ candidates, conditions }: CompareTableProps) {
     { label: "다음 행동", cell: (c) => c.detail.nextAction },
     { label: "주소", cell: (c) => c.address },
     {
-      label: "출처",
+      label: "출처·확인일",
       cell: (c) => (
         <span style={{ color: "var(--muted)", fontSize: 13 }}>
-          {c.source} {c.sourceId}
+          {candidateSourceLine(c)}
           {c.coordApprox ? " · 좌표 근사" : ""}
         </span>
       ),
@@ -217,6 +228,14 @@ export function CompareTable({ candidates, conditions }: CompareTableProps) {
                 style={{ ...CELL, fontSize: 15, fontWeight: 800, letterSpacing: "-0.01em" }}
               >
                 {c.name}
+                {isCandidateExpired(c) && (
+                  <span
+                    className="verdict expired-badge"
+                    style={{ display: "inline-block", marginLeft: 6 }}
+                  >
+                    만료
+                  </span>
+                )}
               </th>
             ))}
           </tr>
@@ -247,8 +266,10 @@ export function CompareTable({ candidates, conditions }: CompareTableProps) {
       </p>
       {renderTable(coreRows, `후보 ${candidates.length}곳`)}
       <p className="section-note" style={{ margin: "10px 4px 12px" }}>
-        초록 = 행별 최선 · {isExample ? "예시 프로필" : "내 조건"} 기준 LTV 70%·DSR
-        상한, 세금·수수료 제외 · 실거래 2026-12-13~14 확인
+        초록 = 행별 최선 · {isExample ? "예시 프로필" : "내 조건"} 기준 LTV{" "}
+        {Math.round(ltvFor(cond) * 100)}%·DSR 상한 · 필요현금에 세금·중개 추정
+        포함(등기·채권 제외)
+        {expiredCount > 0 ? ` · 만료 ${expiredCount}곳은 최선 계산에서 제외` : ""}
       </p>
       <Fold title="집·계약 상세" summary="면적·강점·리스크·출처">
         {renderTable(detailRows, "상세")}
@@ -365,23 +386,51 @@ export const JOURNEY_STAGES = [
   },
 ] as const;
 
-export type JourneyStageId = (typeof JOURNEY_STAGES)[number]["id"];
+/** 종착 상태: 진행 단계와 별개로 계약완료·포기로 닫는다. */
+export const JOURNEY_TERMINAL_STAGES = [
+  { id: "contract-done", label: "계약완료" },
+  { id: "given-up", label: "포기" },
+] as const;
+
+export type JourneyStageId =
+  | (typeof JOURNEY_STAGES)[number]["id"]
+  | (typeof JOURNEY_TERMINAL_STAGES)[number]["id"];
+
+export const JOURNEY_STAGE_LABELS: Record<JourneyStageId, string> = {
+  reviewing: "검토중",
+  "visit-planned": "임장예정",
+  "visit-done": "임장완료",
+  "contract-review": "계약검토",
+  "contract-done": "계약완료",
+  "given-up": "포기",
+};
+
+export function isTerminalStage(stage: JourneyStageId): boolean {
+  return stage === "contract-done" || stage === "given-up";
+}
 
 export interface JourneyState {
   stage: JourneyStageId;
   checked: Record<string, boolean>;
+  /** 단계·종착 메모 (포기 사유, 계약 일정 등) */
+  memo: string;
 }
 
 const journeyKey = (candidateId: string) => `home-guide:journey:${candidateId}`;
 
 export function loadJourney(candidateId: string): JourneyState {
-  const fallback: JourneyState = { stage: "reviewing", checked: {} };
+  const fallback: JourneyState = { stage: "reviewing", checked: {}, memo: "" };
   if (typeof window === "undefined") return fallback;
   const saved = readJson<Partial<JourneyState>>(journeyKey(candidateId), fallback);
-  const stage = JOURNEY_STAGES.some((s) => s.id === saved.stage)
-    ? (saved.stage as JourneyStageId)
-    : "reviewing";
-  return { stage, checked: saved.checked ?? {} };
+  const stage =
+    saved.stage && saved.stage in JOURNEY_STAGE_LABELS
+      ? (saved.stage as JourneyStageId)
+      : "reviewing";
+  return {
+    stage,
+    checked: saved.checked ?? {},
+    memo: typeof saved.memo === "string" ? saved.memo : "",
+  };
 }
 
 export interface JourneyChecklistProps {
@@ -391,7 +440,7 @@ export interface JourneyChecklistProps {
 }
 
 export function JourneyChecklist({ candidateId, candidateName, onChange }: JourneyChecklistProps) {
-  const [state, setState] = useState<JourneyState>({ stage: "reviewing", checked: {} });
+  const [state, setState] = useState<JourneyState>({ stage: "reviewing", checked: {}, memo: "" });
 
   useEffect(() => {
     setState(loadJourney(candidateId));
@@ -403,9 +452,12 @@ export function JourneyChecklist({ candidateId, candidateName, onChange }: Journ
     onChange?.(next);
   };
 
+  const terminal = isTerminalStage(state.stage);
   const stageIndex = JOURNEY_STAGES.findIndex((s) => s.id === state.stage);
   const current = JOURNEY_STAGES[stageIndex] ?? JOURNEY_STAGES[0];
-  const doneCount = current.items.filter((item) => state.checked[`${current.id}:${item}`]).length;
+  const doneCount = terminal
+    ? 0
+    : current.items.filter((item) => state.checked[`${current.id}:${item}`]).length;
 
   return (
     <section
@@ -419,22 +471,23 @@ export function JourneyChecklist({ candidateId, candidateName, onChange }: Journ
     >
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
         <span style={{ minHeight: 36, display: "inline-flex", alignItems: "center", borderRadius: 999, border: "1px solid var(--blue)", background: "var(--blue-soft)", color: "var(--blue)", fontSize: 14, fontWeight: 700, padding: "0 14px", whiteSpace: "nowrap" }}>
-          {current.label}
+          {JOURNEY_STAGE_LABELS[state.stage]}
         </span>
         <span className="stat-label" style={{ flex: 1 }}>
-          {doneCount}/{current.items.length} 완료
+          {terminal ? "종착 상태" : `${doneCount}/${current.items.length} 완료`}
         </span>
-        {stageIndex > 0 && (
+        {!terminal && stageIndex > 0 && (
           <button type="button" className="chip" style={{ minHeight: 36, fontSize: 13 }} onClick={() => update({ ...state, stage: JOURNEY_STAGES[stageIndex - 1].id })}>
             이전 단계
           </button>
         )}
-        {stageIndex < JOURNEY_STAGES.length - 1 && (
+        {!terminal && stageIndex < JOURNEY_STAGES.length - 1 && (
           <button type="button" className="chip" style={{ minHeight: 36, fontSize: 13 }} onClick={() => update({ ...state, stage: JOURNEY_STAGES[stageIndex + 1].id })}>
             다음 단계
           </button>
         )}
       </div>
+      {!terminal && (
       <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
         {current.items.map((item) => {
           const key = `${current.id}:${item}`;
@@ -476,7 +529,47 @@ export function JourneyChecklist({ candidateId, candidateName, onChange }: Journ
           );
         })}
       </div>
-
+      )}
+      <label className="find-field" style={{ marginTop: 12 }}>
+        <span>{terminal ? "종착 메모" : "메모"}</span>
+        <span className="field-input">
+          <input
+            type="text"
+            value={state.memo}
+            aria-label="진행 메모"
+            placeholder={
+              state.stage === "given-up"
+                ? "포기 사유"
+                : state.stage === "contract-done"
+                  ? "잔금·입주 일정"
+                  : "확인한 내용"
+            }
+            onChange={(e) => update({ ...state, memo: e.target.value })}
+          />
+        </span>
+      </label>
+      <div className="chip-row" style={{ marginTop: 10 }}>
+        {terminal ? (
+          <button
+            type="button"
+            className="chip"
+            onClick={() => update({ ...state, stage: "reviewing" })}
+          >
+            검토중으로 되돌리기
+          </button>
+        ) : (
+          JOURNEY_TERMINAL_STAGES.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              className="chip"
+              onClick={() => update({ ...state, stage: t.id })}
+            >
+              {t.label}로 닫기
+            </button>
+          ))
+        )}
+      </div>
     </section>
   );
 }
@@ -493,8 +586,8 @@ export function buildJudgmentReport(
   const lines: string[] = [
     "[후보 판단 리포트] 실거래 2026-12-13~14 확인(국토교통부 신고자료 재게시 교차) · 괴리 작은 순",
     isExample
-      ? `예시 프로필(현금 ${formatMan(conditions.cashMan)}·소득 ${formatMan(conditions.incomeMan)}) · LTV 70%·DSR 상한 · 세금·수수료 제외`
-      : "입력 조건 기준 · LTV 70%·DSR 상한 · 세금·수수료 제외",
+      ? `예시 프로필(현금 ${formatMan(conditions.cashMan)}·소득 ${formatMan(conditions.incomeMan)}) · LTV ${Math.round(ltvFor(conditions) * 100)}%·DSR 상한 · 필요현금에 세금·중개 추정 포함(등기·채권 제외)`
+      : `입력 조건 기준 · LTV ${Math.round(ltvFor(conditions) * 100)}%·DSR 상한 · 필요현금에 세금·중개 추정 포함(등기·채권 제외)`,
     "",
   ];
   sorted.forEach((c, i) => {
@@ -506,7 +599,7 @@ export function buildJudgmentReport(
       `   집: ${c.stationWalkMin > 0 ? `${c.stationName ?? "역"} 도보 ${c.stationWalkMin}분` : "역 도보 미입력"}${c.builtYear > 0 ? ` · ${c.builtYear}년` : ""}${c.households ? ` · ${c.households}세대` : ""} · 강점 ${c.strength} / 약점 ${c.weakness}`,
       `   리스크: ${c.detail.risk}`,
       `   다음: ${c.detail.nextAction}`,
-      `   출처: ${c.source} ${c.sourceId}`,
+      `   ${candidateSourceLine(c)}${isCandidateExpired(c) ? " — 만료, 재확인 전 판단 보류" : ""}`,
       "",
     );
   });

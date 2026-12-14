@@ -29,12 +29,26 @@ export interface TradeDiagnostic {
   pageNo?: number;
 }
 
+/** 서버가 알려주는 단지명·법정동 매칭 상태. */
+export interface TradeMatchInfo {
+  /** exact: 정규화 후 같은 단지명 / partial: 부분일치로 찾음 / none: 결과 없음 */
+  kind: "exact" | "partial" | "none";
+  queryName: string;
+  matchedNames: string[];
+  /** 주소에서 읽은 법정동. 없으면 "" */
+  requestedDong: string;
+  tradeDongs: string[];
+  /** match: 법정동 일치 / mismatch: 다른 동 거래만 있음 / unknown: 비교 불가 */
+  dongStatus: "match" | "mismatch" | "unknown";
+}
+
 export interface TradesResult {
   trades: Trade[];
   source: string;
   fetchedAt: string; // ISO 8601
   lawdCd: string; // 조회한 시군구 코드
   months: number; // 조회한 개월 수
+  match?: TradeMatchInfo;
   warnings?: {
     failedMonths: number;
     diagnostic?: TradeDiagnostic;
@@ -60,21 +74,25 @@ export class TradesError extends Error {
   }
 }
 
-/** 진단 정보를 화면 아래 작은 글씨로 보여줄 한 줄로 만든다. */
+/**
+ * 진단 정보를 사용자 문구로 바꾼다. 단계·HTTP·응답 코드는 화면에 내보내지 않는다.
+ * (원본 진단은 서버 로그와 오류 객체에만 남는다.)
+ */
 export function formatTradeDiagnostic(
   diagnostic: TradeDiagnostic | null | undefined,
 ): string {
   if (!diagnostic) return "";
-  const parts: string[] = [];
-  if (diagnostic.stage) parts.push(`단계 ${diagnostic.stage}`);
-  if (diagnostic.httpStatus) parts.push(`HTTP ${diagnostic.httpStatus}`);
   const code = diagnostic.returnReasonCode ?? diagnostic.resultCode;
-  if (code) parts.push(`응답 코드 ${code}`);
-  const msg = diagnostic.errMsg ?? diagnostic.resultMsg;
-  if (msg) parts.push(msg);
-  if (diagnostic.dealYmd) parts.push(`조회월 ${diagnostic.dealYmd}`);
-  if (diagnostic.lawdCd) parts.push(`지역코드 ${diagnostic.lawdCd}`);
-  return parts.join(" · ");
+  if (code === "30" || diagnostic.stage === "auth") {
+    return "공공데이터 조회 권한이 아직 확인되지 않았어요. 잠시 후 다시 시도하거나 실거래를 직접 입력해 주세요.";
+  }
+  if (diagnostic.stage === "timeout" || diagnostic.stage === "network") {
+    return "공공데이터 응답이 늦거나 연결이 끊겼어요. 잠시 후 다시 시도해 주세요.";
+  }
+  if (diagnostic.stage === "http") {
+    return "공공데이터 서버가 잠시 응답하지 않아요. 잠시 후 다시 시도해 주세요.";
+  }
+  return "실거래 자료를 불러오지 못했어요. 잠시 후 다시 시도하거나 실거래를 직접 입력해 주세요.";
 }
 
 export interface FetchTradesInput {
@@ -139,12 +157,17 @@ export async function fetchTrades(
     typeof record.warnings === "object" && record.warnings !== null
       ? (record.warnings as TradesResult["warnings"])
       : undefined;
+  const match =
+    typeof record.match === "object" && record.match !== null
+      ? (record.match as TradeMatchInfo)
+      : undefined;
   return {
     trades: Array.isArray(record.trades) ? (record.trades as Trade[]) : [],
     source: typeof record.source === "string" ? record.source : "",
     fetchedAt: typeof record.fetchedAt === "string" ? record.fetchedAt : "",
     lawdCd: typeof record.lawdCd === "string" ? record.lawdCd : "",
     months: typeof record.months === "number" ? record.months : 12,
+    ...(match ? { match } : {}),
     ...(warnings ? { warnings } : {}),
   };
 }
@@ -194,4 +217,66 @@ export function tradeGapPct(
 export function formatGapPct(gapPct: number): string {
   const rounded = Math.round(gapPct * 10) / 10 + 0;
   return `${rounded > 0 ? "+" : ""}${rounded.toFixed(1)}%`;
+}
+
+/** 연립·빌라 등 아파트 실거래 API가 다루지 않는 주택 형태인가. */
+export function isNonApartmentName(name: string): boolean {
+  return /연립|빌라|다세대|다가구|오피스텔|타운하우스/.test(name ?? "");
+}
+
+export interface ReferenceTradeInfo {
+  reference: Trade | null;
+  /** 면적 ±3㎡ 거래가 없어 다른 면적 거래를 기준으로 쓴 경우 true */
+  areaFallback: boolean;
+}
+
+/** 기준 거래와 면적 폴백 여부를 함께 돌려준다. */
+export function referenceTradeInfo(
+  trades: Trade[],
+  areaSqm?: number | null,
+): ReferenceTradeInfo {
+  const reference = pickReferenceTrade(trades, areaSqm);
+  const areaFallback = Boolean(
+    reference &&
+      areaSqm &&
+      areaSqm > 0 &&
+      (reference.areaSqm <= 0 || Math.abs(reference.areaSqm - areaSqm) > 3),
+  );
+  return { reference, areaFallback };
+}
+
+/**
+ * 조회 결과의 매칭 경고를 사용자 문구로 만든다.
+ * 부분일치·법정동 불일치·면적 폴백·연립 미지원을 숨기지 않는다.
+ */
+export function tradeMatchWarnings(input: {
+  result: Pick<TradesResult, "trades" | "match">;
+  name: string;
+  areaSqm?: number | null;
+}): string[] {
+  const warnings: string[] = [];
+  const { result, name, areaSqm } = input;
+  if (isNonApartmentName(name)) {
+    warnings.push(
+      "아파트 실거래만 조회돼요. 연립·빌라·다세대는 이 조회에 나오지 않을 수 있어 실거래를 직접 입력해 주세요.",
+    );
+  }
+  const match = result.match;
+  if (result.trades.length > 0 && match?.kind === "partial") {
+    warnings.push(
+      `단지명이 정확히 같은 거래를 못 찾아 이름이 비슷한 단지(${match.matchedNames.join(", ")}) 거래를 보여줘요. 같은 단지인지 확인하세요.`,
+    );
+  }
+  if (result.trades.length > 0 && match?.dongStatus === "mismatch") {
+    warnings.push(
+      `주소 법정동(${match.requestedDong}) 거래가 없어 다른 동(${match.tradeDongs.join(", ")}) 거래를 보여줘요. 같은 단지인지 확인하세요.`,
+    );
+  }
+  const { reference, areaFallback } = referenceTradeInfo(result.trades, areaSqm);
+  if (reference && areaFallback) {
+    warnings.push(
+      `전용면적 ±3㎡ 거래가 없어 ${reference.areaSqm > 0 ? `${reference.areaSqm}㎡` : "면적 미상"} 거래를 기준으로 썼어요. 괴리율은 참고만 하세요.`,
+    );
+  }
+  return warnings;
 }

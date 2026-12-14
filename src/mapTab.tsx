@@ -1,0 +1,327 @@
+// 지도 탭: Leaflet + OSM 타일. App에서 React.lazy로 분리해 초기 번들에서 뺀다.
+import { useEffect, useMemo, useRef, useState } from "react";
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
+import { evaluateCandidate, formatMan, type Conditions } from "./calc";
+import { isCandidateExpired, type Candidate } from "./data";
+
+function prefersReducedMotion(): boolean {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/* ---------- 지도 ---------- */
+
+interface MapProps {
+  candidates: Candidate[];
+  conditions: Conditions;
+  onOpen: (id: string) => void;
+}
+
+type Located = Candidate & { lat: number; lng: number };
+
+function formatEok(priceMan: number): string {
+  const eok = priceMan / 10_000;
+  return `${Number.isInteger(eok) ? eok.toFixed(0) : eok.toFixed(2).replace(/0$/, "")}억`;
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (ch) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch] ?? ch,
+  );
+}
+
+export function MapTab({ candidates, conditions, onOpen }: MapProps) {
+  const located = useMemo(
+    () =>
+      candidates.filter(
+        (c): c is Located => typeof c.lat === "number" && typeof c.lng === "number",
+      ),
+    [candidates],
+  );
+  const unlocated = candidates.filter((c) => c.lat === undefined || c.lng === undefined);
+  const [selectedId, setSelectedId] = useState<string | null>(located[0]?.id ?? null);
+  const [showRest, setShowRest] = useState(false);
+  const [tileFailed, setTileFailed] = useState(false);
+  const [tileRetry, setTileRetry] = useState(0);
+  // 줌·이동 후 핀 겹침(클러스터)을 다시 계산하기 위한 틱
+  const [viewTick, setViewTick] = useState(0);
+  const mapElRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const markersRef = useRef<Map<string, L.Marker>>(new Map());
+  const rowRefs = useRef<Map<string, HTMLLIElement>>(new Map());
+  const selectedRef = useRef<string | null>(selectedId);
+  selectedRef.current = selectedId;
+
+  const fitAll = () => {
+    const map = mapRef.current;
+    if (!map || located.length === 0) return;
+    const bounds = L.latLngBounds(located.map((c) => [c.lat, c.lng] as [number, number]));
+    // 이전 앱처럼 동네 전체가 보이는 축소 줌으로 시작 (선택 시에만 확대)
+    map.fitBounds(bounds, { paddingTopLeft: [90, 110], paddingBottomRight: [90, 90], maxZoom: 13 });
+  };
+
+  // 지도 초기화 (탭 진입 시 1회)
+  useEffect(() => {
+    if (!mapElRef.current || mapRef.current) return;
+    const map = L.map(mapElRef.current, { scrollWheelZoom: true, zoomControl: false });
+    L.control.zoom({ position: "bottomright" }).addTo(map);
+    mapRef.current = map;
+    // 핀 클러스터 계산(latLngToContainerPoint) 전에 중심·줌이 있어야 한다.
+    if (located.length > 0) {
+      map.fitBounds(
+        L.latLngBounds(located.map((c) => [c.lat, c.lng] as [number, number])),
+        { paddingTopLeft: [90, 110], paddingBottomRight: [90, 90], maxZoom: 13 },
+      );
+    } else {
+      map.setView([37.48, 126.95], 12);
+    }
+    const bump = () => setViewTick((v) => v + 1);
+    map.on("zoomend moveend", bump);
+    return () => {
+      map.remove();
+      mapRef.current = null;
+      markersRef.current.clear();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 키 불필요 OSM 타일 + CSS 다크 필터(styles.css .leaflet-tile-pane, 라이트 모드는 필터 없음)
+  // CARTO dark_all은 API 키 요구 워터마크가 떠서 사용 금지.
+  // 타일이 연달아 실패하면 목록 폴백 안내를 띄운다(목록은 지도 아래 항상 있음).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    let errors = 0;
+    const layer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution:
+        '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors',
+    });
+    layer.on("tileerror", () => {
+      errors += 1;
+      if (errors >= 3) setTileFailed(true);
+    });
+    layer.on("tileload", () => {
+      errors = 0;
+      setTileFailed(false);
+    });
+    layer.addTo(map);
+    return () => {
+      layer.remove();
+    };
+  }, [tileRetry]);
+
+  // 핀 동기화 (겹치는 핀은 클러스터로 묶는다)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    void viewTick; // 줌·이동 시 재계산
+    // 화면 픽셀 거리로 묶기: 핀 폭(132px)보다 가까우면 한 클러스터.
+    // 선택된 후보는 항상 단독 핀으로 보여준다.
+    const clusters: Located[][] = [];
+    for (const c of located) {
+      if (c.id === selectedId) {
+        clusters.push([c]);
+        continue;
+      }
+      const pt = map.latLngToContainerPoint([c.lat, c.lng]);
+      const hit = clusters.find((group) => {
+        if (group.length === 1 && group[0].id === selectedId) return false;
+        const g = group[0];
+        const gp = map.latLngToContainerPoint([g.lat, g.lng]);
+        return Math.abs(gp.x - pt.x) < 120 && Math.abs(gp.y - pt.y) < 56;
+      });
+      if (hit) hit.push(c);
+      else clusters.push([c]);
+    }
+    const seen = new Set<string>();
+    for (const group of clusters) {
+      const key = group.map((c) => c.id).sort().join("+");
+      seen.add(key);
+      const center: [number, number] = [
+        group.reduce((a, c) => a + c.lat, 0) / group.length,
+        group.reduce((a, c) => a + c.lng, 0) / group.length,
+      ];
+      const isCluster = group.length > 1;
+      const c = group[0];
+      const selected = !isCluster && c.id === selectedId;
+      const minPrice = Math.min(...group.map((g) => g.priceMan));
+      const icon = L.divIcon({
+        className: "price-pin-wrap",
+        html: isCluster
+          ? `<div class="price-pin cluster" aria-label="후보 ${group.length}곳 묶음, 최저 ${formatEok(minPrice)}"><span class="price-pin-price">${group.length}곳</span><span class="price-pin-meta">최저 ${formatEok(minPrice)} · 눌러서 펼치기</span></div>`
+          : `<div class="price-pin${selected ? " selected" : ""}" aria-label="${escapeHtml(c.name)} ${formatEok(c.priceMan)}"><span class="price-pin-price">${formatEok(c.priceMan)}</span><span class="price-pin-meta">${c.lastTradeMan > 0 ? `괴리 ${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "괴리 미입력"} · 역 ${c.stationWalkMin > 0 ? `${c.stationWalkMin}분` : "도보 미입력"}${c.coordApprox ? " (대략)" : ""}</span></div>`,
+        iconSize: selected ? [144, 54] : [132, 48],
+        iconAnchor: selected ? [72, 27] : [66, 24],
+      });
+      const existing = markersRef.current.get(key);
+      if (existing) {
+        existing.setLatLng(center);
+        existing.setIcon(icon);
+        existing.setZIndexOffset(selected ? 1000 : isCluster ? 500 : 0);
+        existing.off("click");
+      } else {
+        markersRef.current.set(
+          key,
+          L.marker(center, {
+            icon,
+            title: isCluster ? `후보 ${group.length}곳` : c.name,
+            zIndexOffset: selected ? 1000 : isCluster ? 500 : 0,
+          }).addTo(map),
+        );
+      }
+      markersRef.current.get(key)?.on("click", () => {
+        if (isCluster) {
+          const bounds = L.latLngBounds(group.map((g) => [g.lat, g.lng] as [number, number]));
+          map.fitBounds(bounds, { padding: [70, 70], maxZoom: 17, animate: !prefersReducedMotion() });
+        } else {
+          setSelectedId(c.id);
+          map.setView([c.lat, c.lng], Math.max(map.getZoom(), 15), { animate: !prefersReducedMotion() });
+        }
+      });
+    }
+    markersRef.current.forEach((marker, key) => {
+      if (!seen.has(key)) {
+        marker.remove();
+        markersRef.current.delete(key);
+      }
+    });
+  }, [located, selectedId, viewTick]);
+
+  // 최초 진입 시 전체 보기
+  const fittedRef = useRef(false);
+  useEffect(() => {
+    if (fittedRef.current || located.length === 0) return;
+    fittedRef.current = true;
+    fitAll();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [located]);
+
+  // 선택 시 하단 목록으로 스크롤
+  useEffect(() => {
+    if (!selectedId) return;
+    rowRefs.current.get(selectedId)?.scrollIntoView({ block: "nearest", behavior: prefersReducedMotion() ? "auto" : "smooth" });
+  }, [selectedId]);
+
+  const selectAndPan = (c: Located) => {
+    setSelectedId(c.id);
+    const map = mapRef.current;
+    if (map) map.setView([c.lat, c.lng], Math.max(map.getZoom(), 15), { animate: !prefersReducedMotion() });
+  };
+
+  return (
+    <section aria-label="후보 지도" className="map-section">
+      <div className="map-box">
+        <div ref={mapElRef} className="leaflet-map" role="application" aria-label="후보 위치 지도" />
+        <button type="button" className="map-fit-btn" onClick={fitAll}>
+          전체 보기
+        </button>
+        {tileFailed && (
+          <div className="map-tile-error" role="status">
+            <p>지도를 불러오지 못했어요. 아래 목록에서 후보를 볼 수 있어요.</p>
+            <button
+              type="button"
+              className="chip-btn"
+              onClick={() => {
+                setTileFailed(false);
+                setTileRetry((v) => v + 1);
+              }}
+            >
+              다시 시도
+            </button>
+          </div>
+        )}
+      </div>
+      {(() => {
+        const selected = located.find((c) => c.id === selectedId) ?? located[0];
+        const rest = located.filter((c) => c.id !== selected?.id);
+        const renderRow = (c: Located, i: number) => {
+          const ev = evaluateCandidate(c.priceMan, conditions);
+          const isSel = c.id === selectedId;
+          return (
+            <li
+              key={c.id}
+              ref={(el) => {
+                if (el) rowRefs.current.set(c.id, el);
+                else rowRefs.current.delete(c.id);
+              }}
+            >
+              <div className={`pin-row${isSel ? " selected" : ""}`}>
+                <button
+                  type="button"
+                  className="pin-main"
+                  aria-pressed={isSel}
+                  onClick={() => selectAndPan(c)}
+                >
+                  <span className="pin-badge">{i + 1}</span>
+                  <span className="pin-name">
+                    {c.name}
+                    <span className="pin-approx"> 역 {c.stationWalkMin > 0 ? `${c.stationWalkMin}분` : "도보 미입력"}{c.coordApprox ? " · 좌표 근사" : ""}</span>
+                  </span>
+                  <span className="pin-price">{formatMan(c.priceMan)}</span>
+                </button>
+                <button type="button" className="pin-detail" onClick={() => onOpen(c.id)}>
+                  상세
+                </button>
+              </div>
+              {isSel && (
+                <p className="pin-selected-note">
+                  {isCandidateExpired(c) ? "매물 만료 · " : ""}
+                  {c.lastTradeMan > 0 ? `괴리 ${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "괴리 미입력"} · 부족 {formatMan(ev.shortfallMan)}
+                </p>
+              )}
+            </li>
+          );
+        };
+        return (
+          <>
+            {selected && (
+              <ol className="pin-list map-selected">
+                {renderRow(selected, located.indexOf(selected))}
+              </ol>
+            )}
+            <button
+              type="button"
+              className="expand-btn map-rest-btn"
+              aria-expanded={showRest}
+              onClick={() => setShowRest((v) => !v)}
+            >
+              {showRest ? "접기" : `나머지 ${rest.length + unlocated.length}곳 보기`}
+            </button>
+            {showRest && (
+              <>
+                <ol className="pin-list">
+                  {rest.map((c) => renderRow(c, located.indexOf(c)))}
+                </ol>
+                {unlocated.length > 0 && (
+                  <>
+                    <p className="unlocated-note">
+                      <span className="unverified-badge">위치 미검증</span> 좌표 없음
+                    </p>
+                    <ul className="pin-list">
+                      {unlocated.map((c) => (
+                        <li key={c.id}>
+                          <div className="pin-row">
+                            <button type="button" className="pin-main" onClick={() => onOpen(c.id)}>
+                              <span className="pin-badge muted">?</span>
+                              <span className="pin-name">{c.name}</span>
+                              <span className="pin-price">{formatMan(c.priceMan)}</span>
+                            </button>
+                            <button type="button" className="pin-detail" onClick={() => onOpen(c.id)}>
+                              상세
+                            </button>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </>
+            )}
+          </>
+        );
+      })()}
+    </section>
+  );
+}
+

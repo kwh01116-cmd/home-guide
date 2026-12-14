@@ -16,6 +16,14 @@
  *   없는 계정도 더미 해시 검증을 수행해 타이밍 차이를 줄인다.
  * - 상태 변경 요청(POST/PUT)은 Origin/Sec-Fetch-Site 교차 출처 검사를 한다.
  * - D1 바인딩이 없으면 저장된 척하지 않고 503을 반환한다.
+ * - 상태 동기화는 버전(user_state.version, 마이그레이션 0005) 조건부
+ *   업데이트로 동시편집 덮어쓰기를 막는다. 클라이언트가 baseVersion을
+ *   보내면 서버 버전과 다를 때 409 STATE_CONFLICT를 반환한다.
+ *   0005 미적용 DB에서는 updated_at 조건부 업데이트로 폴백해 기존
+ *   기능이 깨지지 않는다. baseVersion 없는 구버전 클라이언트도 동작한다.
+ * - 비밀번호 재설정 토큰은 해시만 저장한다. 이메일 발송 인프라는 아직
+ *   없어 토큰을 응답으로 돌려주지 않는다(알려주면 계정 탈취 경로가 된다).
+ *   발송이 연동되면 ?reset_token= 링크로 confirm API를 쓰면 된다.
  * - 실거래 조회(POST /api/trades)는 게스트 허용. 공공데이터포털 인증키는
  *   secret(MOLIT_SERVICE_KEY)으로만 받고, 응답·오류 어디에도 노출하지 않는다.
  *   키가 없으면 503 TRADE_KEY_NOT_SET으로 수동 입력을 안내한다.
@@ -321,6 +329,17 @@ function validatePassword(value: unknown): string | null {
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+/** D1 run() 결과의 meta.changes. 알 수 없으면 null. */
+function runChanges(result: unknown): number | null {
+  if (!isPlainObject(result)) return null;
+  const meta = result.meta;
+  if (!isPlainObject(meta)) return null;
+  return typeof meta.changes === "number" ? meta.changes : null;
+}
+
+const isMissingTableOrColumn = (err: unknown): boolean =>
+  err instanceof Error && /no such (table|column)/i.test(err.message);
+
 // ── 핸들러 ──────────────────────────────────────────────────────────────────
 
 async function handleHealth(env: Env): Promise<Response> {
@@ -454,49 +473,370 @@ async function handleMe(request: Request, env: Env): Promise<Response> {
   return jsonResponse(200, { ok: true, user });
 }
 
+interface StateRow {
+  state_json: string;
+  updated_at: string;
+  /** 마이그레이션 0005 적용 시에만 있다. 없으면 null. */
+  version: number | null;
+}
+
+/** user_state 행 조회. version 컬럼이 없으면(0005 미적용) 레거시 쿼리로 폴백. */
+async function readStateRow(db: D1DatabaseLike, userId: string): Promise<StateRow | null> {
+  try {
+    const row = await db
+      .prepare("SELECT state_json, updated_at, version FROM user_state WHERE user_id = ?")
+      .bind(userId)
+      .first<{ state_json: string; updated_at: string; version: number }>();
+    return row ? { ...row, version: typeof row.version === "number" ? row.version : null } : null;
+  } catch (err) {
+    if (!isMissingTableOrColumn(err)) throw err;
+    const row = await db
+      .prepare("SELECT state_json, updated_at FROM user_state WHERE user_id = ?")
+      .bind(userId)
+      .first<{ state_json: string; updated_at: string }>();
+    return row ? { ...row, version: null } : null;
+  }
+}
+
 async function handleGetState(request: Request, env: Env): Promise<Response> {
   if (!env.DB) return dbNotBound();
   const user = await getSessionUser(env.DB, request);
   if (!user) return errorResponse(401, "UNAUTHORIZED", "로그인이 필요합니다.");
-  const row = await env.DB
-    .prepare("SELECT state_json, updated_at FROM user_state WHERE user_id = ?")
-    .bind(user.id)
-    .first<{ state_json: string; updated_at: string }>();
-  if (!row) return jsonResponse(200, { ok: true, state: null, updatedAt: null });
+  const row = await readStateRow(env.DB, user.id);
+  if (!row) {
+    return jsonResponse(200, { ok: true, state: null, updatedAt: null, version: 0 });
+  }
   let state: unknown;
   try {
     state = JSON.parse(row.state_json);
   } catch {
     return errorResponse(500, "INTERNAL_ERROR", "저장된 상태를 읽지 못했습니다.");
   }
-  return jsonResponse(200, { ok: true, state, updatedAt: row.updated_at });
+  const headers: Record<string, string> = row.version !== null
+    ? { ETag: `"state-v${row.version}"` }
+    : {};
+  return jsonResponse(
+    200,
+    { ok: true, state, updatedAt: row.updated_at, version: row.version },
+    headers,
+  );
+}
+
+function stateConflict(row: StateRow | null): Response {
+  return errorResponse(
+    409,
+    "STATE_CONFLICT",
+    "다른 기기에서 먼저 저장됐어요. 서버 데이터를 확인한 뒤 다시 선택해 주세요.",
+    {},
+    { serverVersion: row?.version ?? null, serverUpdatedAt: row?.updated_at ?? null },
+  );
 }
 
 async function handlePutState(request: Request, env: Env): Promise<Response> {
   if (!env.DB) return dbNotBound();
-  const user = await getSessionUser(env.DB, request);
+  const db = env.DB;
+  const user = await getSessionUser(db, request);
   if (!user) return errorResponse(401, "UNAUTHORIZED", "로그인이 필요합니다.");
   const body = await readJsonObjectBody(request, STATE_BODY_MAX_BYTES);
   if (!body.ok) return body.response;
 
-  // 권장 형태는 { state: { ... } }. 본문 자체가 상태 객체인 형태도 받는다.
-  const keys = Object.keys(body.value);
-  const state =
-    keys.length === 1 && keys[0] === "state" ? body.value.state : body.value;
+  // 권장 형태는 { state: { ... }, baseVersion?, baseUpdatedAt? }.
+  // 본문 자체가 상태 객체인 구형태도 받는다(버전 검사 없이 저장).
+  const wrapped =
+    "state" in body.value &&
+    Object.keys(body.value).every((k) =>
+      ["state", "baseVersion", "baseUpdatedAt"].includes(k),
+    );
+  const state = wrapped ? body.value.state : body.value;
   if (!isPlainObject(state)) {
     return errorResponse(400, "VALIDATION_ERROR", "state는 JSON 객체여야 합니다.");
   }
+  const baseVersion =
+    wrapped && typeof body.value.baseVersion === "number" &&
+    Number.isInteger(body.value.baseVersion) && body.value.baseVersion >= 0
+      ? body.value.baseVersion
+      : null;
+  const baseUpdatedAt =
+    wrapped && typeof body.value.baseUpdatedAt === "string"
+      ? body.value.baseUpdatedAt
+      : null;
+  // If-Match: "state-v3" 형태도 baseVersion으로 받는다.
+  const ifMatch = request.headers.get("If-Match");
+  const ifMatchVersion = ifMatch?.match(/state-v(\d+)/)?.[1];
+  const expectedVersion =
+    baseVersion ?? (ifMatchVersion ? Number.parseInt(ifMatchVersion, 10) : null);
 
   const updatedAt = new Date().toISOString();
-  await env.DB
+  const stateJson = JSON.stringify(state);
+  const current = await readStateRow(db, user.id);
+
+  if (expectedVersion === null && baseUpdatedAt === null) {
+    // 구버전 클라이언트: 기존처럼 무조건 저장하되 버전은 올린다.
+    try {
+      await db
+        .prepare(
+          "INSERT INTO user_state (user_id, state_json, updated_at, version) VALUES (?, ?, ?, 1) " +
+            "ON CONFLICT(user_id) DO UPDATE SET state_json = excluded.state_json, " +
+            "updated_at = excluded.updated_at, version = user_state.version + 1",
+        )
+        .bind(user.id, stateJson, updatedAt)
+        .run();
+    } catch (err) {
+      if (!isMissingTableOrColumn(err)) throw err;
+      await db
+        .prepare(
+          "INSERT INTO user_state (user_id, state_json, updated_at) VALUES (?, ?, ?) " +
+            "ON CONFLICT(user_id) DO UPDATE SET state_json = excluded.state_json, " +
+            "updated_at = excluded.updated_at",
+        )
+        .bind(user.id, stateJson, updatedAt)
+        .run();
+    }
+    const after = await readStateRow(db, user.id);
+    return jsonResponse(200, { ok: true, updatedAt, version: after?.version ?? null });
+  }
+
+  // 버전 검사 경로: 다른 기기가 먼저 저장했으면 덮지 않고 409.
+  if (!current) {
+    if ((expectedVersion !== null && expectedVersion !== 0) || baseUpdatedAt !== null) {
+      return stateConflict(null);
+    }
+    // 최초 저장. 동시 최초 저장이 끼어들면 DO NOTHING으로 막고 409.
+    let changes: number | null;
+    try {
+      changes = runChanges(
+        await db
+          .prepare(
+            "INSERT INTO user_state (user_id, state_json, updated_at, version) VALUES (?, ?, ?, 1) " +
+              "ON CONFLICT(user_id) DO NOTHING",
+          )
+          .bind(user.id, stateJson, updatedAt)
+          .run(),
+      );
+    } catch (err) {
+      if (!isMissingTableOrColumn(err)) throw err;
+      changes = runChanges(
+        await db
+          .prepare(
+            "INSERT INTO user_state (user_id, state_json, updated_at) VALUES (?, ?, ?) " +
+              "ON CONFLICT(user_id) DO NOTHING",
+          )
+          .bind(user.id, stateJson, updatedAt)
+          .run(),
+      );
+    }
+    if (changes === 0) return stateConflict(await readStateRow(db, user.id));
+    const after = await readStateRow(db, user.id);
+    return jsonResponse(200, { ok: true, updatedAt, version: after?.version ?? null });
+  }
+
+  if (current.version !== null && expectedVersion !== null) {
+    const changes = runChanges(
+      await db
+        .prepare(
+          "UPDATE user_state SET state_json = ?, updated_at = ?, version = version + 1 " +
+            "WHERE user_id = ? AND version = ?",
+        )
+        .bind(stateJson, updatedAt, user.id, expectedVersion)
+        .run(),
+    );
+    if (changes === 0) return stateConflict(await readStateRow(db, user.id));
+    return jsonResponse(200, { ok: true, updatedAt, version: expectedVersion + 1 });
+  }
+
+  // version 컬럼이 없거나 클라이언트가 updated_at만 아는 경우.
+  if (baseUpdatedAt === null || baseUpdatedAt !== current.updated_at) {
+    return stateConflict(current);
+  }
+  try {
+    const changes = runChanges(
+      await db
+        .prepare(
+          "UPDATE user_state SET state_json = ?, updated_at = ?, version = version + 1 " +
+            "WHERE user_id = ? AND updated_at = ?",
+        )
+        .bind(stateJson, updatedAt, user.id, baseUpdatedAt)
+        .run(),
+    );
+    if (changes === 0) return stateConflict(await readStateRow(db, user.id));
+  } catch (err) {
+    if (!isMissingTableOrColumn(err)) throw err;
+    const changes = runChanges(
+      await db
+        .prepare(
+          "UPDATE user_state SET state_json = ?, updated_at = ? " +
+            "WHERE user_id = ? AND updated_at = ?",
+        )
+        .bind(stateJson, updatedAt, user.id, baseUpdatedAt)
+        .run(),
+    );
+    if (changes === 0) return stateConflict(await readStateRow(db, user.id));
+  }
+  const after = await readStateRow(db, user.id);
+  return jsonResponse(200, { ok: true, updatedAt, version: after?.version ?? null });
+}
+
+// ── 비밀번호 재설정 / 계정 삭제 ─────────────────────────────────────────────
+// 이메일 발송 인프라는 아직 없다. 재설정 요청은 토큰을 만들어 해시만
+// 저장하고, 토큰 원본은 응답에 절대 넣지 않는다. 발송이 연동되면
+// ?reset_token=<원본> 링크를 보내 confirm API로 완료하면 된다.
+
+const RESET_TOKEN_TTL_MS = 60 * 60 * 1000; // 1시간
+
+const resetNotReady = (): Response =>
+  errorResponse(
+    503,
+    "RESET_NOT_READY",
+    "비밀번호 재설정을 아직 쓸 수 없어요. 로그인 상태라면 계정 삭제 후 다시 가입할 수 있어요.",
+  );
+
+/** 재설정 테이블이 있는지 확인. 없으면(0005 미적용) false. */
+async function resetTableReady(db: D1DatabaseLike): Promise<boolean> {
+  try {
+    await db.prepare("SELECT token_hash FROM password_reset_tokens LIMIT 1").first();
+    return true;
+  } catch (err) {
+    if (isMissingTableOrColumn(err)) return false;
+    throw err;
+  }
+}
+
+async function handlePasswordResetRequest(request: Request, env: Env): Promise<Response> {
+  if (!env.DB) return dbNotBound();
+  const body = await readJsonObjectBody(request, AUTH_BODY_MAX_BYTES);
+  if (!body.ok) return body.response;
+  const email = normalizeEmail(body.value.email);
+  if (!email) {
+    return errorResponse(400, "VALIDATION_ERROR", "이메일 형식이 올바르지 않습니다.");
+  }
+  if (!(await resetTableReady(env.DB))) return resetNotReady();
+
+  const row = await env.DB
+    .prepare("SELECT id, email, password_hash, salt, created_at FROM users WHERE email = ?")
+    .bind(email)
+    .first<{ id: string }>();
+  if (row) {
+    const token = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(TOKEN_BYTES)));
+    const tokenHash = await sha256Base64Url(token);
+    const now = new Date();
+    // 이전 미사용 토큰은 무효화한다.
+    await env.DB
+      .prepare(
+        "UPDATE password_reset_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL",
+      )
+      .bind(now.toISOString(), row.id)
+      .run();
+    await env.DB
+      .prepare(
+        "INSERT INTO password_reset_tokens (token_hash, user_id, expires_at, used_at, created_at) " +
+          "VALUES (?, ?, ?, NULL, ?)",
+      )
+      .bind(
+        tokenHash,
+        row.id,
+        new Date(now.getTime() + RESET_TOKEN_TTL_MS).toISOString(),
+        now.toISOString(),
+      )
+      .run();
+    // TODO(발송 연동): 여기서 token을 담은 링크를 이메일로 보내야 한다.
+    // 연동 전까지 토큰 원본은 어디에도 남기지 않는다.
+  }
+  // 계정 존재 여부와 무관하게 같은 응답. 발송 미연동은 솔직히 알린다.
+  return jsonResponse(200, {
+    ok: true,
+    emailDelivery: "not_configured",
+    message:
+      "이메일 발송이 아직 연동되지 않아 재설정 링크를 보낼 수 없어요. " +
+      "가입한 이메일이면 재설정 준비는 됐지만, 발송 연동 전까지는 링크가 도착하지 않아요.",
+  });
+}
+
+async function handlePasswordResetConfirm(request: Request, env: Env): Promise<Response> {
+  if (!env.DB) return dbNotBound();
+  const body = await readJsonObjectBody(request, AUTH_BODY_MAX_BYTES);
+  if (!body.ok) return body.response;
+  const token = typeof body.value.token === "string" ? body.value.token.trim() : "";
+  const password = validatePassword(body.value.password);
+  if (!token || token.length > 200) {
+    return errorResponse(400, "VALIDATION_ERROR", "재설정 링크가 올바르지 않아요.");
+  }
+  if (!password) {
+    return errorResponse(
+      400,
+      "VALIDATION_ERROR",
+      `비밀번호는 ${PASSWORD_MIN_LENGTH}자 이상 ${PASSWORD_MAX_LENGTH}자 이하여야 합니다.`,
+    );
+  }
+  if (!(await resetTableReady(env.DB))) return resetNotReady();
+
+  const tokenHash = await sha256Base64Url(token);
+  const row = await env.DB
     .prepare(
-      "INSERT INTO user_state (user_id, state_json, updated_at) VALUES (?, ?, ?) " +
-        "ON CONFLICT(user_id) DO UPDATE SET state_json = excluded.state_json, " +
-        "updated_at = excluded.updated_at",
+      "SELECT token_hash, user_id, expires_at, used_at FROM password_reset_tokens WHERE token_hash = ?",
     )
-    .bind(user.id, JSON.stringify(state), updatedAt)
+    .bind(tokenHash)
+    .first<{ token_hash: string; user_id: string; expires_at: string; used_at: string | null }>();
+  const invalid = () =>
+    errorResponse(
+      400,
+      "RESET_TOKEN_INVALID",
+      "재설정 링크가 만료됐거나 이미 사용됐어요. 다시 요청해 주세요.",
+    );
+  if (!row || row.used_at !== null || Date.parse(row.expires_at) <= Date.now()) {
+    return invalid();
+  }
+  // 토큰을 먼저 소모해 동시 사용을 막는다.
+  const consumed = runChanges(
+    await env.DB
+      .prepare(
+        "UPDATE password_reset_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL",
+      )
+      .bind(new Date().toISOString(), tokenHash)
+      .run(),
+  );
+  if (consumed === 0) return invalid();
+
+  const { passwordHash, salt } = await hashPassword(password);
+  await env.DB
+    .prepare("UPDATE users SET password_hash = ?, salt = ? WHERE id = ?")
+    .bind(passwordHash, salt, row.user_id)
     .run();
-  return jsonResponse(200, { ok: true, updatedAt });
+  // 기존 세션은 전부 끊는다.
+  await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(row.user_id).run();
+  return jsonResponse(200, { ok: true, message: "비밀번호를 바꿨어요. 새 비밀번호로 로그인해 주세요." });
+}
+
+async function handleDeleteAccount(request: Request, env: Env): Promise<Response> {
+  const clear = { "Set-Cookie": clearCookieHeader() };
+  if (!env.DB) return dbNotBound(clear);
+  const user = await getSessionUser(env.DB, request);
+  if (!user) return errorResponse(401, "UNAUTHORIZED", "로그인이 필요합니다.", clear);
+  const body = await readJsonObjectBody(request, AUTH_BODY_MAX_BYTES);
+  if (!body.ok) return body.response;
+  const password = typeof body.value.password === "string" ? body.value.password : null;
+  if (password === null || password.length > PASSWORD_MAX_LENGTH) {
+    return errorResponse(400, "VALIDATION_ERROR", "비밀번호를 입력해 주세요.");
+  }
+  const row = await env.DB
+    .prepare("SELECT id, email, password_hash, salt, created_at FROM users WHERE email = ?")
+    .bind(user.email)
+    .first<{ id: string; password_hash: string; salt: string }>();
+  if (!row || !(await verifyPassword(password, row.password_hash, row.salt))) {
+    return errorResponse(401, "INVALID_CREDENTIALS", "비밀번호가 올바르지 않습니다.");
+  }
+  // FK CASCADE에 기대지 않고 명시적으로 지운다. 재설정 테이블이 없으면 건너뛴다.
+  try {
+    await env.DB
+      .prepare("DELETE FROM password_reset_tokens WHERE user_id = ?")
+      .bind(user.id)
+      .run();
+  } catch (err) {
+    if (!isMissingTableOrColumn(err)) throw err;
+  }
+  await env.DB.prepare("DELETE FROM user_state WHERE user_id = ?").bind(user.id).run();
+  await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id).run();
+  await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(user.id).run();
+  return jsonResponse(200, { ok: true }, clear);
 }
 
 // ── 실거래 자동 조회 (국토교통부 아파트 매매 실거래가 상세 자료) ─────────────
@@ -685,25 +1025,65 @@ export function parseMolitTradesXml(xml: string): MolitXmlResult {
   return { trades, totalCount, resultCode, resultMsg, errorCode, errorMsg };
 }
 
+export interface TradeMatchInfo {
+  kind: "exact" | "partial" | "none";
+  queryName: string;
+  matchedNames: string[];
+  requestedDong: string;
+  tradeDongs: string[];
+  dongStatus: "match" | "mismatch" | "unknown";
+}
+
+/** 주소에서 법정동(…동)을 읽는다. 건물 동(101동)·동향은 제외. */
+export function dongFromAddress(address: unknown): string {
+  if (typeof address !== "string") return "";
+  const found = [...address.matchAll(/([가-힣]{1,6}동)(?=[\s,·]|$)/g)]
+    .map((m) => m[1] as string)
+    .find((d) => !/^(동향|공동|이동|자동)$/.test(d));
+  return found ?? "";
+}
+
 /**
- * 단지명으로 거래를 고른다. 정규화 후 정확히 같은 단지가 있으면 그 거래만,
- * 없으면 부분일치(양방향 포함) 거래를 쓴다. 중복 제거 후 날짜 내림차순 최대 limit건.
+ * 단지명으로 거래를 고르고 매칭 상태를 함께 돌려준다.
+ * 정확매칭이 있으면 그 거래만, 없으면 부분일치(kind=partial로 명시).
+ * 법정동이 주어지면 같은 동 거래를 우선하고, 같은 동이 없으면
+ * 다른 동 거래를 주되 dongStatus=mismatch로 표시한다(숨기지 않는다).
  */
-export function matchTradesByName(
+export function matchTradesDetailed(
   trades: MolitTrade[],
   queryName: string,
   limit: number = TRADE_MAX_RESULTS,
-): MolitTrade[] {
+  requestedDong = "",
+): { trades: MolitTrade[]; match: TradeMatchInfo } {
   const query = normalizeAptName(queryName);
-  if (!query) return [];
+  const empty: TradeMatchInfo = {
+    kind: "none",
+    queryName,
+    matchedNames: [],
+    requestedDong,
+    tradeDongs: [],
+    dongStatus: "unknown",
+  };
+  if (!query) return { trades: [], match: empty };
   const exact = trades.filter((t) => normalizeAptName(t.aptNm) === query);
-  const matched =
+  const kind: TradeMatchInfo["kind"] = exact.length > 0 ? "exact" : "partial";
+  let matched =
     exact.length > 0
       ? exact
       : trades.filter((t) => {
           const apt = normalizeAptName(t.aptNm);
           return apt.length >= 2 && (apt.includes(query) || query.includes(apt));
         });
+  let dongStatus: TradeMatchInfo["dongStatus"] = "unknown";
+  if (requestedDong && matched.length > 0) {
+    const sameDong = matched.filter((t) => t.dong === requestedDong);
+    if (sameDong.length > 0) {
+      matched = sameDong;
+      dongStatus = "match";
+    } else {
+      dongStatus = "mismatch";
+    }
+  }
   const seen = new Set<string>();
   const deduped = matched.filter((t) => {
     const key = [t.date, t.floor ?? "", t.priceMan, t.areaSqm, t.aptNm, t.dong].join("|");
@@ -711,9 +1091,29 @@ export function matchTradesByName(
     seen.add(key);
     return true;
   });
-  return deduped
+  const result = deduped
     .sort((a, b) => b.date.localeCompare(a.date) || b.priceMan - a.priceMan)
     .slice(0, limit);
+  return {
+    trades: result,
+    match: {
+      kind: result.length > 0 ? kind : "none",
+      queryName,
+      matchedNames: [...new Set(result.map((t) => t.aptNm))],
+      requestedDong,
+      tradeDongs: [...new Set(result.map((t) => t.dong).filter(Boolean))],
+      dongStatus: result.length > 0 ? dongStatus : "unknown",
+    },
+  };
+}
+
+/** 기존 호출 호환용 래퍼. */
+export function matchTradesByName(
+  trades: MolitTrade[],
+  queryName: string,
+  limit: number = TRADE_MAX_RESULTS,
+): MolitTrade[] {
+  return matchTradesDetailed(trades, queryName, limit).trades;
 }
 
 /** 최근 months개월의 DEAL_YMD(YYYYMM) 목록, 이번 달부터 거꾸로. 한국 시간 기준. */
@@ -943,6 +1343,7 @@ async function fetchMolitMonth(
 interface TradesPayload {
   ok: true;
   trades: MolitTrade[];
+  match?: TradeMatchInfo;
   source: string;
   fetchedAt: string;
   lawdCd: string;
@@ -1009,34 +1410,21 @@ async function writeTradeCache(
 }
 
 function tradeUpstreamMessage(diagnostic: TradeUpstreamDiagnostic): string {
-  const code = diagnostic.returnReasonCode ?? diagnostic.resultCode;
-  const upstreamMsg = diagnostic.errMsg ?? diagnostic.resultMsg;
-  const suffix = code
-    ? ` 공공데이터 응답 코드 ${code}${upstreamMsg ? ` (${upstreamMsg})` : ""}.`
-    : "";
-  if (diagnostic.returnReasonCode === "30") {
+  // 응답 코드·원문 메시지는 사용자에게 내보내지 않는다(진단은 로그에만).
+  if (diagnostic.returnReasonCode === "30" || diagnostic.stage === "auth") {
     return (
-      "공공데이터포털이 인증키를 거부했어요." +
-      suffix +
-      " 아파트 매매 실거래가 상세 자료 활용신청이 승인·반영됐는지 확인해 주세요. " +
-      "방금 신청했다면 반영까지 시간이 걸릴 수 있어요."
+      "공공데이터 조회 권한이 아직 확인되지 않았어요. " +
+      "방금 신청했다면 반영까지 시간이 걸릴 수 있어요. " +
+      "잠시 후 다시 시도하거나 실거래를 직접 입력해 주세요."
     );
   }
-  if (diagnostic.stage === "timeout") {
-    return "공공데이터 응답이 늦어 실거래를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.";
+  if (diagnostic.stage === "timeout" || diagnostic.stage === "network") {
+    return "공공데이터 응답이 늦거나 연결이 끊겼어요. 잠시 후 다시 시도해 주세요.";
   }
   if (diagnostic.stage === "http") {
-    return (
-      `공공데이터 서버가 HTTP ${diagnostic.httpStatus ?? "오류"}로 응답했어요.` +
-      suffix +
-      " 잠시 후 다시 시도해 주세요."
-    );
+    return "공공데이터 서버가 잠시 응답하지 않아요. 잠시 후 다시 시도해 주세요.";
   }
-  return (
-    "실거래 자료를 불러오지 못했어요." +
-    suffix +
-    " 잠시 후 다시 시도하거나, 실거래를 직접 입력해 주세요."
-  );
+  return "실거래 자료를 불러오지 못했어요. 잠시 후 다시 시도하거나 실거래를 직접 입력해 주세요.";
 }
 
 async function handleTrades(request: Request, env: Env): Promise<Response> {
@@ -1075,7 +1463,11 @@ async function handleTrades(request: Request, env: Env): Promise<Response> {
     );
   }
 
-  const cacheKey = `${resolved.lawdCd}:${normalizeAptName(name)}:${months}`;
+  const requestedDong =
+    typeof body.value.dong === "string" && body.value.dong.trim()
+      ? body.value.dong.trim()
+      : dongFromAddress(body.value.address);
+  const cacheKey = `${resolved.lawdCd}:${normalizeAptName(name)}:${months}:${requestedDong}`;
   const cached = await readTradeCache(env, cacheKey);
   if (cached) return jsonResponse(200, cached);
 
@@ -1131,9 +1523,11 @@ async function handleTrades(request: Request, env: Env): Promise<Response> {
     );
   }
 
+  const detailed = matchTradesDetailed(successes.flat(), name, TRADE_MAX_RESULTS, requestedDong);
   const payload: TradesPayload = {
     ok: true,
-    trades: matchTradesByName(successes.flat(), name),
+    trades: detailed.trades,
+    match: detailed.match,
     source: MOLIT_SOURCE,
     fetchedAt: new Date().toISOString(),
     lawdCd: resolved.lawdCd,
@@ -1169,6 +1563,9 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   "/api/auth/login": { POST: handleLogin },
   "/api/auth/logout": { POST: handleLogout },
   "/api/auth/me": { GET: handleMe },
+  "/api/auth/password-reset/request": { POST: handlePasswordResetRequest },
+  "/api/auth/password-reset/confirm": { POST: handlePasswordResetConfirm },
+  "/api/auth/account": { DELETE: handleDeleteAccount },
   "/api/state": { GET: handleGetState, PUT: handlePutState },
   // 게스트 허용 (인증 없음). 교차 출처 차단은 라우터 공통 검사가 맡는다.
   "/api/trades": { POST: handleTrades },
@@ -1189,7 +1586,9 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       });
     }
     if (
-      (request.method === "POST" || request.method === "PUT") &&
+      (request.method === "POST" ||
+        request.method === "PUT" ||
+        request.method === "DELETE") &&
       isCrossOrigin(request)
     ) {
       return errorResponse(403, "FORBIDDEN", "교차 출처 요청은 허용되지 않습니다.");

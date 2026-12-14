@@ -8,10 +8,13 @@ import {
   fetchTrades,
   formatGapPct,
   formatTradeDiagnostic,
+  isNonApartmentName,
   pickReferenceTrade,
   tradeGapPct,
+  tradeMatchWarnings,
   TradesError,
   type Trade,
+  type TradeMatchInfo,
   type TradesResult,
 } from "./trades";
 
@@ -86,7 +89,12 @@ export function TradesTable({
                   {t.aptNm}
                   {t.dong ? ` · ${t.dong}` : ""}
                   {t.buildYear ? ` · ${t.buildYear}년` : ""}
-                  {isReference ? " · 기준" : ""}
+                  {isReference
+                    ? areaSqm > 0 &&
+                      (t.areaSqm <= 0 || Math.abs(t.areaSqm - areaSqm) > 3)
+                      ? " · 기준(면적 다름)"
+                      : " · 기준"
+                    : ""}
                 </td>
               </tr>
             );
@@ -106,6 +114,7 @@ export interface TradeLookupProps {
   /** 이미 저장된 조회 결과가 있으면 처음부터 표로 보여준다. */
   initialTrades?: Trade[];
   initialFetchedAt?: string;
+  initialMatch?: TradeMatchInfo;
   /** 조회 성공 시 호출. 후보 추가는 저장용, 상세는 후보 갱신용. */
   onResult?: (result: TradesResult, reference: Trade | null) => void;
   /** 결과를 저장하지 않는 화면(시드 후보 상세 등)에서 임시 표시 안내를 단다. */
@@ -126,6 +135,7 @@ export function TradeLookup({
   areaSqm,
   initialTrades,
   initialFetchedAt,
+  initialMatch,
   onResult,
   temporaryNote,
 }: TradeLookupProps) {
@@ -139,11 +149,13 @@ export function TradeLookup({
             fetchedAt: initialFetchedAt ?? "",
             lawdCd: "",
             months: 12,
+            ...(initialMatch ? { match: initialMatch } : {}),
           },
         }
       : { kind: "idle" },
   );
 
+  const [months, setMonths] = useState(12);
   const lookup = async () => {
     setState({ kind: "loading" });
     try {
@@ -151,6 +163,7 @@ export function TradeLookup({
         name: name.trim(),
         district: district || undefined,
         address: address || undefined,
+        months,
       });
       setState({ kind: "done", result });
       onResult?.(result, pickReferenceTrade(result.trades, areaSqm));
@@ -170,8 +183,29 @@ export function TradeLookup({
 
   const canLookup = name.trim().length >= 2 && state.kind !== "loading";
 
+  const warnings =
+    state.kind === "done"
+      ? tradeMatchWarnings({ result: state.result, name, areaSqm })
+      : isNonApartmentName(name)
+        ? [
+            "아파트 실거래만 조회돼요. 연립·빌라·다세대는 이 조회에 나오지 않을 수 있어 실거래를 직접 입력해 주세요.",
+          ]
+        : [];
   return (
     <div>
+      <div className="chip-row" role="group" aria-label="조회 기간">
+        {[6, 12, 24].map((m) => (
+          <button
+            key={m}
+            type="button"
+            className={months === m ? "chip on" : "chip"}
+            aria-pressed={months === m}
+            onClick={() => setMonths(m)}
+          >
+            최근 {m}개월
+          </button>
+        ))}
+      </div>
       <div className="find-links">
         <button
           type="button"
@@ -187,7 +221,7 @@ export function TradeLookup({
             ? "단지명을 먼저 입력하세요"
             : state.kind === "done"
               ? `최근 ${state.result.months}개월 ${state.result.trades.length}건`
-              : "최근 12개월 국토교통부 신고자료"}
+              : `최근 ${months}개월 국토교통부 신고자료`}
         </span>
       </div>
 
@@ -199,9 +233,9 @@ export function TradeLookup({
               ? " 자동 조회가 켜지기 전까지는 수동 입력이 그대로 동작해요."
               : ""}
           </p>
-          {state.diagnostic && (
+          {state.diagnostic && state.diagnostic !== state.message && (
             <p className="section-note" style={{ margin: "6px 0 0" }}>
-              진단: {state.diagnostic}
+              {state.diagnostic}
             </p>
           )}
         </div>
@@ -209,19 +243,25 @@ export function TradeLookup({
 
       {state.kind === "done" && state.result.warnings && (
         <p className="section-note" role="status">
-          일부 월({state.result.warnings.failedMonths}개월) 조회가 실패해 부분
-          결과만 보여요.
-          {formatTradeDiagnostic(state.result.warnings.diagnostic)
-            ? ` 진단: ${formatTradeDiagnostic(state.result.warnings.diagnostic)}`
-            : ""}
+          일부 기간 조회가 안 돼 부분 결과만 보여요. 기간을 넓히거나 잠시 후
+          다시 조회해 보세요.
         </p>
+      )}
+
+      {warnings.length > 0 && (
+        <div className="dup-box" role="alert">
+          {warnings.map((w) => (
+            <p key={w} className="section-note" style={{ margin: 0 }}>
+              {w}
+            </p>
+          ))}
+        </div>
       )}
 
       {state.kind === "done" && state.result.trades.length === 0 && (
         <p className="section-note" role="status">
-          최근 {state.result.months}개월 신고된 거래를 찾지 못했어요. 단지명과 구가
-          맞는지 확인해 주세요. 아파트만 조회돼서 연립·다세대는 나오지 않을 수
-          있어요.
+          최근 {state.result.months}개월 신고된 거래를 찾지 못했어요. 단지명과
+          주소(구·동)가 맞는지 확인하거나 조회 기간을 넓혀 보세요.
         </p>
       )}
 

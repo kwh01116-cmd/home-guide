@@ -1,7 +1,7 @@
 // 후보 시드 데이터. /api/state 응답이 있으면 그쪽으로 교체되고,
 // 실패하면 이 시드로 폴백한다. 금액 단위는 만원.
 
-import type { Trade } from "./trades";
+import type { Trade, TradeMatchInfo } from "./trades";
 
 export type { Trade } from "./trades";
 
@@ -33,6 +33,12 @@ export interface Candidate {
   };
   source: string;
   sourceId: string;
+  /** 매물 정보를 마지막으로 확인한 날짜 (YYYY-MM-DD). 근거 없으면 비운다. */
+  checkedAt?: string;
+  /** 매물 만료일 (YYYY-MM-DD). 이 날짜가 지나면 만료로 본다. */
+  expiresAt?: string;
+  /** 매물 원본 링크. 확인된 URL만 넣는다(추측 URL 금지). */
+  sourceUrl?: string;
   lat?: number;
   lng?: number;
   coordApprox?: boolean;
@@ -49,6 +55,8 @@ export interface Candidate {
   trades?: Trade[];
   /** 실거래 자동 조회 시각 ISO 8601. */
   tradesFetchedAt?: string;
+  /** 실거래 매칭 상태(부분일치·법정동 등). 조회 결과를 저장할 때 함께 남긴다. */
+  tradesMatch?: TradeMatchInfo;
 }
 
 export const SEED_CANDIDATES: Candidate[] = [
@@ -77,6 +85,7 @@ export const SEED_CANDIDATES: Candidate[] = [
     },
     source: "집품",
     sourceId: "12875426",
+    checkedAt: "2026-12-13",
     lat: 37.484665,
     lng: 126.9484961,
     coordApprox: true,
@@ -107,6 +116,7 @@ export const SEED_CANDIDATES: Candidate[] = [
     },
     source: "피터팬",
     sourceId: "20245268",
+    checkedAt: "2026-12-13",
     lat: 37.48118676,
     lng: 126.93864759,
   },
@@ -135,6 +145,8 @@ export const SEED_CANDIDATES: Candidate[] = [
     },
     source: "피터팬",
     sourceId: "20184761",
+    checkedAt: "2026-12-13",
+    expiresAt: "2026-12-18",
     lat: 37.4850304,
     lng: 126.9497805,
   },
@@ -162,6 +174,7 @@ export const SEED_CANDIDATES: Candidate[] = [
     },
     source: "집품",
     sourceId: "12887334",
+    checkedAt: "2026-12-13",
     lat: 37.4642826,
     lng: 126.9401899,
     coordApprox: true,
@@ -192,6 +205,7 @@ export const SEED_CANDIDATES: Candidate[] = [
     },
     source: "당근부동산",
     sourceId: "4800764",
+    checkedAt: "2026-12-14",
   },
 ];
 
@@ -202,3 +216,62 @@ export const CONDITION_CHIPS = [
   "역 도보 10분",
   "언덕 기피",
 ] as const;
+
+/* ---------------- 매물 신선도 ---------------- */
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function isValidDateString(value: unknown): value is string {
+  if (typeof value !== "string" || !DATE_RE.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+/** 오늘 날짜 (로컬 기준 YYYY-MM-DD). */
+export function todayString(now: Date = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+/** 만료일이 지났는가. 만료일 당일은 아직 유효로 본다. */
+export function isCandidateExpired(
+  candidate: Pick<Candidate, "expiresAt">,
+  today: string = todayString(),
+): boolean {
+  return isValidDateString(candidate.expiresAt) && candidate.expiresAt < today;
+}
+
+/** 확인일이 30일 넘게 지났는가 (만료일 정보가 없을 때의 오래됨 신호). */
+export function isCandidateStale(
+  candidate: Pick<Candidate, "checkedAt" | "expiresAt">,
+  today: string = todayString(),
+): boolean {
+  if (!isValidDateString(candidate.checkedAt)) return false;
+  const diffDays =
+    (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${candidate.checkedAt}T00:00:00Z`)) /
+    86_400_000;
+  return diffDays > 30;
+}
+
+/** 카드·상세에 쓰는 출처·확인일 한 줄. */
+export function candidateSourceLine(candidate: Candidate): string {
+  const parts = [`출처 ${candidate.source}`];
+  if (candidate.sourceId && !candidate.sourceId.startsWith("http")) {
+    parts.push(candidate.sourceId);
+  }
+  parts.push(
+    isValidDateString(candidate.checkedAt)
+      ? `${candidate.checkedAt} 확인`
+      : "확인일 미입력",
+  );
+  if (isValidDateString(candidate.expiresAt)) {
+    parts.push(
+      isCandidateExpired(candidate)
+        ? `${candidate.expiresAt} 만료됨`
+        : `${candidate.expiresAt} 만료 예정`,
+    );
+  }
+  return parts.join(" · ");
+}

@@ -197,14 +197,34 @@ function normalize(text: string): string {
   return text.replace(/([\d.]+)\s*천\s*만\s*원/g, (_, n: string) => `${Number(n) * 1000}만원`);
 }
 
-export function Consult({ initialText = "" }: { initialText?: string } = {}) {
+export interface ConsultApplyPatch {
+  cashMan?: number;
+  incomeMan?: number;
+  budgetMan?: number;
+  districts?: string[];
+  rooms?: number;
+  walkMin?: number;
+  avoids?: string[];
+}
+
+export function Consult({
+  initialText = "",
+  onApply,
+}: {
+  initialText?: string;
+  /** 상담 결과를 내 조건(현금·소득 + 검색 조건)에 적용한다. */
+  onApply?: (patch: ConsultApplyPatch) => void;
+} = {}) {
   const [text, setText] = useState(initialText);
+  const [applied, setApplied] = useState(false);
   const slots = useMemo(() => parseConsult(text), [text]);
   const missing = useMemo(() => missingQuestions(slots), [slots]);
   const hasInput = text.trim().length > 0;
 
-  const append = (phrase: string) =>
+  const append = (phrase: string) => {
+    setApplied(false);
     setText((prev) => (prev.trim() ? `${prev.replace(/[.。\s]+$/, "")}, ${phrase}` : phrase));
+  };
 
   // 칩은 "라벨 값" 한 덩어리 — 구분자 어절을 만들지 않는다.
   const slotChips: string[] = [];
@@ -303,7 +323,7 @@ export function Consult({ initialText = "" }: { initialText?: string } = {}) {
         <textarea
           id="consult-input"
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => { setApplied(false); setText(e.target.value); }}
           rows={3}
           placeholder="예: 은평구, 예산 8억 이하, 방 3개, 역 도보 10분"
           style={{
@@ -368,6 +388,33 @@ export function Consult({ initialText = "" }: { initialText?: string } = {}) {
                 </span>
               ))}
             </div>
+          )}
+
+          {onApply && slotChips.length > 0 && (
+            <button
+              type="button"
+              className="btn primary"
+              style={{ width: "100%", marginBottom: 12 }}
+              onClick={() => {
+                onApply({
+                  ...(slots.cashMan !== null ? { cashMan: slots.cashMan } : {}),
+                  ...(slots.incomeMan !== null ? { incomeMan: slots.incomeMan } : {}),
+                  ...(slots.budgetMan !== null ? { budgetMan: slots.budgetMan } : {}),
+                  ...(slots.districts.length ? { districts: slots.districts } : {}),
+                  ...(slots.rooms !== null ? { rooms: slots.rooms } : {}),
+                  ...(slots.walkMin !== null ? { walkMin: slots.walkMin } : {}),
+                  ...(slots.avoids.length ? { avoids: slots.avoids } : {}),
+                });
+                setApplied(true);
+              }}
+            >
+              {applied ? "내 조건에 적용됨" : "이 조건을 내 조건에 적용"}
+            </button>
+          )}
+          {applied && (
+            <p className="section-note" role="status">
+              현금·소득과 검색 조건(지역·예산·방·역도보·피할 조건)에 반영했어요.
+            </p>
           )}
 
           {/* 주 행동 1개: 빠진 질문은 첫 번째만, 나머지는 접힘 */}

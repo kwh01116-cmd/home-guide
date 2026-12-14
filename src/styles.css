@@ -1,22 +1,64 @@
-/* 디자인 토큰 — 다크 테마, 파랑 신호색 1개 */
+/* 디자인 토큰 — 파랑 신호색 1개. 기본 다크, [data-theme="light"] 라이트.
+   대비(WCAG AA, 일반 텍스트 4.5:1): 다크 faint #8a99ad는 surface 위 5.84:1,
+   surface-2 위 5.19:1 (이전 #6b7a8d는 3.87:1로 미달). 선택 핀 배지는
+   흰 글자 기준 --blue-strong #1670c4 위 5.06:1 (이전 --blue 위 2.63:1 미달).
+   라이트: muted #47586b/흰 배경 7.30:1, faint #526273 6.26:1,
+   blue #0b5cad 6.67:1, red #b3261e 6.54:1, warn #8a5200 6.39:1, ok #0f6e42 6.31:1. */
 :root {
   --bg: #0c1016;
   --surface: #161d27;
   --surface-2: #1e2734;
   --surface-3: #273242;
   --ink: #f2f5f9;
+  --ink-soft: #d7dee8;
   --muted: #9aa7b8;
-  --faint: #6b7a8d;
+  --faint: #8a99ad;
   --line: rgb(255 255 255 / 0.09);
   --blue: #4da3ff;
+  --blue-strong: #1670c4;
   --blue-soft: rgb(77 163 255 / 0.16);
   --red: #ff7a6b;
+  --red-soft: rgb(255 122 107 / 0.14);
   --warn: #f5b04c;
   --warn-soft: rgb(245 176 76 / 0.16);
   --ok: #3ecf8e;
   --ok-soft: rgb(62 207 142 / 0.15);
+  --bar-bg: rgb(12 16 22 / 0.92);
+  --tabbar-bg: rgb(13 18 25 / 0.96);
+  --primary-bg: #fff;
+  --primary-ink: #0c1016;
+  --map-bg: #16202b;
+  --pin-outline: #fff;
   --radius: 18px;
   --tabbar-h: 68px;
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --bg: #f4f6f9;
+  --surface: #fff;
+  --surface-2: #eef1f5;
+  --surface-3: #e0e7ef;
+  --ink: #14202e;
+  --ink-soft: #2c3e52;
+  --muted: #47586b;
+  --faint: #526273;
+  --line: rgb(20 32 46 / 0.13);
+  --blue: #0b5cad;
+  --blue-strong: #0b5cad;
+  --blue-soft: rgb(11 92 173 / 0.12);
+  --red: #b3261e;
+  --red-soft: rgb(179 38 30 / 0.1);
+  --warn: #8a5200;
+  --warn-soft: rgb(138 82 0 / 0.12);
+  --ok: #0f6e42;
+  --ok-soft: rgb(15 110 66 / 0.12);
+  --bar-bg: rgb(244 246 249 / 0.92);
+  --tabbar-bg: rgb(255 255 255 / 0.96);
+  --primary-bg: #14202e;
+  --primary-ink: #fff;
+  --map-bg: #e8edf2;
+  --pin-outline: #14202e;
+  color-scheme: light;
 }
 
 * { box-sizing: border-box; }
@@ -35,7 +77,7 @@ button { font: inherit; cursor: pointer; color: inherit; }
 .app { max-width: 760px; margin: 0 auto; min-height: 100dvh; }
 
 /* ---------- 상단 (지도 탭 제외) ---------- */
-.topbar { position: sticky; top: 0; z-index: 20; background: rgb(12 16 22 / 0.92); backdrop-filter: blur(12px); }
+.topbar { position: sticky; top: 0; z-index: 20; background: var(--bar-bg); backdrop-filter: blur(12px); }
 .topbar-inner { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px 8px; }
 .topbar h1 { font-size: 20px; margin: 0; letter-spacing: -0.02em; }
 .source-badge { font-size: 12px; color: var(--muted); background: var(--surface-2); border-radius: 999px; padding: 5px 11px; font-weight: 600; }
@@ -52,7 +94,7 @@ button { font: inherit; cursor: pointer; color: inherit; }
   width: min(760px, 100%); height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
   padding-bottom: env(safe-area-inset-bottom);
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
-  background: rgb(13 18 25 / 0.96); backdrop-filter: blur(14px);
+  background: var(--tabbar-bg); backdrop-filter: blur(14px);
   border-top: 1px solid var(--line);
 }
 .tab {
@@ -84,7 +126,7 @@ button { font: inherit; cursor: pointer; color: inherit; }
 .next-text { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.5; word-break: keep-all; }
 .next-buttons { display: flex; gap: 10px; margin-top: 16px; }
 .btn { flex: 1; min-height: 48px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); font-size: 15px; font-weight: 700; }
-.btn.primary { background: #fff; border-color: #fff; color: #0c1016; }
+.btn.primary { background: var(--primary-bg); border-color: var(--primary-bg); color: var(--primary-ink); }
 
 .path-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 .path-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
@@ -117,38 +159,39 @@ button { font: inherit; cursor: pointer; color: inherit; }
 .detail > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .detail > div:last-child { border-bottom: none; padding-bottom: 0; }
 .detail dt { font-size: 13px; font-weight: 700; color: var(--blue); padding-top: 2px; }
-.detail dd { margin: 0; font-size: 15px; line-height: 1.55; word-break: keep-all; color: #d7dee8; }
+.detail dd { margin: 0; font-size: 15px; line-height: 1.55; word-break: keep-all; color: var(--ink-soft); }
 
 /* ---------- 지도 풀블리드 ---------- */
 .map-section { }
 .map-box { position: relative; width: 100%; }
-.leaflet-map { height: min(62dvh, 620px); min-height: 420px; width: 100%; z-index: 0; background: #16202b; }
-/* OSM 타일을 다크 톤으로: 반전+색상 회전으로 녹지 청록·지명 밝은 회색 유지 */
-.leaflet-tile-pane { filter: invert(0.92) hue-rotate(180deg) brightness(1.05) saturate(0.55) contrast(0.92); }
+.leaflet-map { height: min(62dvh, 620px); min-height: 420px; width: 100%; z-index: 0; background: var(--map-bg); }
+/* OSM 타일: 다크 모드에서만 반전+색상 회전으로 어둡게, 라이트는 원본 그대로 */
+:root[data-theme="dark"] .leaflet-tile-pane { filter: invert(0.92) hue-rotate(180deg) brightness(1.05) saturate(0.55) contrast(0.92); }
 .leaflet-container { font-family: inherit; }
 .leaflet-bar { border: none !important; box-shadow: 0 4px 16px rgb(0 0 0 / 0.45) !important; border-radius: 14px; overflow: hidden; }
-.leaflet-bar a { background: #141b25 !important; color: #fff !important; border-bottom: 1px solid var(--line) !important; width: 44px !important; height: 44px !important; line-height: 44px !important; font-size: 20px !important; }
-.leaflet-control-attribution { background: rgb(12 16 22 / 0.72) !important; color: var(--muted) !important; font-size: 10px !important; padding: 2px 6px; }
+.leaflet-bar a { background: var(--surface) !important; color: var(--ink) !important; border-bottom: 1px solid var(--line) !important; width: 44px !important; height: 44px !important; line-height: 44px !important; font-size: 20px !important; }
+.leaflet-control-attribution { background: var(--bar-bg) !important; color: var(--muted) !important; font-size: 10px !important; padding: 2px 6px; }
 .leaflet-control-attribution a { color: var(--muted) !important; }
 
 .map-layers { position: absolute; top: 14px; left: 14px; right: 118px; z-index: 600; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
 .map-layers::-webkit-scrollbar { display: none; }
-.map-layer { flex: none; min-height: 44px; padding: 0 18px; border: none; border-radius: 999px; background: rgb(20 27 37 / 0.94); color: var(--ink); font-size: 15px; font-weight: 700; box-shadow: 0 4px 16px rgb(0 0 0 / 0.35); }
-.map-layer.on { background: #fff; color: #0c1016; }
-.map-fit-btn { position: absolute; top: 14px; right: 14px; z-index: 600; min-height: 48px; padding: 0 20px; border: none; border-radius: 999px; background: #fff; color: #0c1016; font-size: 16px; font-weight: 800; box-shadow: 0 4px 16px rgb(0 0 0 / 0.4); }
+.map-layer { flex: none; min-height: 44px; padding: 0 18px; border: none; border-radius: 999px; background: var(--tabbar-bg); color: var(--ink); font-size: 15px; font-weight: 700; box-shadow: 0 4px 16px rgb(0 0 0 / 0.35); }
+.map-layer.on { background: var(--primary-bg); color: var(--primary-ink); }
+.map-fit-btn { position: absolute; top: 14px; right: 14px; z-index: 600; min-height: 48px; padding: 0 20px; border: none; border-radius: 999px; background: var(--primary-bg); color: var(--primary-ink); font-size: 16px; font-weight: 800; box-shadow: 0 4px 16px rgb(0 0 0 / 0.4); }
 
 .price-pin-wrap { background: transparent; border: none; }
 /* 검정 카드 핀: 1행 가격(빨강) 2행 괴리·역 도보(흰 글자) */
 .price-pin {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
-  width: 152px; min-height: 52px; padding: 7px 10px;
+  width: 132px; min-height: 48px; padding: 6px 8px;
   border-radius: 16px; background: rgb(10 14 20 / 0.96); color: #fff;
   line-height: 1.2; white-space: nowrap; box-shadow: 0 6px 20px rgb(0 0 0 / 0.55);
 }
-.price-pin-price { font-size: 19px; font-weight: 800; color: var(--red); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
-.price-pin-meta { font-size: 12.5px; font-weight: 600; color: #e8edf4; }
-.price-pin.selected { width: 168px; min-height: 58px; outline: 2px solid #fff; }
-.price-pin.selected .price-pin-price { font-size: 22px; }
+.price-pin-price { font-size: 17px; font-weight: 800; color: #ff7a6b; font-variant-numeric: tabular-nums; /* 핀은 양 테마 모두 검정 카드: 7.60:1 */ letter-spacing: -0.01em; }
+.price-pin-meta { font-size: 11.5px; font-weight: 600; color: #e8edf4; }
+.price-pin.selected { width: 144px; min-height: 54px; outline: 2px solid var(--pin-outline); }
+.price-pin.cluster .price-pin-price { color: #fff; }
+.price-pin.selected .price-pin-price { font-size: 20px; }
 
 .map-summary { margin: 14px 16px 0; font-size: 14px; color: var(--muted); line-height: 1.5; word-break: keep-all; }
 .map-list-title { margin: 18px 16px 10px; }
@@ -161,7 +204,7 @@ button { font: inherit; cursor: pointer; color: inherit; }
 .pin-main { flex: 1; min-width: 0; min-height: 46px; display: flex; align-items: center; gap: 12px; border: none; background: transparent; padding: 4px 8px; text-align: left; }
 .pin-detail { flex: none; min-width: 58px; min-height: 46px; border: none; border-radius: 12px; background: var(--surface-3); color: var(--ink); font-weight: 700; }
 .pin-badge { flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--surface-3); color: var(--ink); font-weight: 800; font-size: 14px; display: flex; align-items: center; justify-content: center; }
-.pin-row.selected .pin-badge { background: var(--blue); color: #fff; }
+.pin-row.selected .pin-badge { background: var(--blue-strong); color: #fff; }
 .pin-badge.muted { background: var(--surface-2); color: var(--muted); }
 .pin-name { flex: 1; min-width: 0; font-size: 15px; font-weight: 700; word-break: keep-all; }
 .pin-approx { font-size: 12px; color: var(--muted); font-weight: 500; }
@@ -181,7 +224,7 @@ button { font: inherit; cursor: pointer; color: inherit; }
 .field-eok { min-width: 76px; text-align: right; font-size: 17px; font-weight: 800; }
 .chip-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 .chip { min-height: 44px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); padding: 8px 16px; font-size: 15px; font-weight: 600; color: var(--muted); }
-.chip.on { background: #fff; border-color: #fff; color: #0c1016; }
+.chip.on { background: var(--primary-bg); border-color: var(--primary-bg); color: var(--primary-ink); }
 
 @media (max-width: 520px) {
   .pin-shortfall { display: none; }
@@ -334,7 +377,7 @@ img, svg { max-width: 100%; }
 .account-card .mode-row { margin-top: 14px; }
 .account-card .field-input input { font-size: 16px; font-weight: 600; }
 .verdict.neutral { color: var(--muted); background: var(--surface-2); }
-.verdict.danger { color: var(--red); background: rgb(255 122 107 / 0.14); }
+.verdict.danger { color: var(--red); background: var(--red-soft); }
 
 /* ---------- 후보 상세 시트 ---------- */
 .nowrap { white-space: nowrap; }
@@ -356,7 +399,7 @@ img, svg { max-width: 100%; }
 .sheet-head {
   position: sticky; top: -8px; z-index: 5;
   display: flex; align-items: flex-start; gap: 12px;
-  background: rgb(12 16 22 / 0.96); backdrop-filter: blur(12px);
+  background: var(--tabbar-bg); backdrop-filter: blur(12px);
   padding: 16px 0 12px; margin-bottom: 4px;
   border-bottom: 1px solid var(--line);
 }
@@ -369,3 +412,50 @@ img, svg { max-width: 100%; }
 .sheet-verdict { margin: 14px 0 0; font-size: 17px; font-weight: 700; line-height: 1.5; word-break: keep-all; }
 .sheet-stats { margin: 16px 0 12px; }
 .sheet-actions { display: flex; margin: 14px 0 18px; }
+
+/* ---------- 저장 실패 배너 / 백업 / 만료 ---------- */
+.storage-banner {
+  position: sticky; top: 0; z-index: 30;
+  display: flex; align-items: center; gap: 10px;
+  margin: 10px 16px 0; padding: 12px 14px;
+  border: 1px solid var(--red); border-radius: 14px;
+  background: var(--red-soft);
+  font-size: 14px; font-weight: 600; line-height: 1.5; word-break: keep-all;
+}
+.storage-banner p { flex: 1; margin: 0; }
+.account-backup { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.account-diff { margin: 10px 0 0; padding-left: 18px; font-size: 14px; line-height: 1.6; word-break: keep-all; }
+.expired-badge { color: var(--red); background: var(--red-soft); }
+
+
+/* ---------- 테마 토글 / 지도 타일 실패 / 포커스 / 모션 ---------- */
+.topbar-inner { gap: 8px; flex-wrap: wrap; }
+.theme-toggle {
+  min-height: 36px; padding: 0 12px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--surface-2);
+  color: var(--ink); font-size: 12px; font-weight: 700;
+}
+.theme-card { margin-bottom: 16px; }
+.map-tile-error {
+  position: absolute; left: 14px; right: 14px; bottom: 14px; z-index: 600;
+  display: flex; align-items: center; gap: 10px;
+  padding: 12px 14px; border: 1px solid var(--warn); border-radius: 14px;
+  background: var(--surface); color: var(--ink);
+  font-size: 14px; font-weight: 600; line-height: 1.5; word-break: keep-all;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.3);
+}
+.map-tile-error p { flex: 1; margin: 0; }
+.sheet:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+@media (max-width: 360px) {
+  /* 320px에서 필요현금 한 줄 고정이 화면을 넘긴다(실측 325px) */
+  .cash-line .nowrap { white-space: normal; }
+}

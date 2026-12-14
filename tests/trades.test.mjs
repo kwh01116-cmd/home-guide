@@ -7,8 +7,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  dongFromAddress,
   handleApiRequest,
   matchTradesByName,
+  matchTradesDetailed,
   normalizeAptName,
   parseMolitTradesXml,
   recentDealYmds,
@@ -19,8 +21,11 @@ import {
   fetchTrades,
   formatGapPct,
   formatTradeDiagnostic,
+  isNonApartmentName,
   pickReferenceTrade,
+  referenceTradeInfo,
   tradeGapPct,
+  tradeMatchWarnings,
   TradesError,
 } from "../src/trades.ts";
 
@@ -349,7 +354,8 @@ test("업스트림 키 오류는 진단 코드와 함께 502, 키는 새지 않�
       const text = await res.text();
       const body = JSON.parse(text);
       assert.equal(body.error.code, "TRADE_UPSTREAM_ERROR");
-      assert.match(body.error.message, /응답 코드 30/);
+      assert.match(body.error.message, /조회 권한/);
+      assert.doesNotMatch(body.error.message, /30|SERVICE_KEY/);
       assert.equal(body.error.details.diagnostic.stage, "auth");
       assert.equal(body.error.details.diagnostic.returnReasonCode, "30");
       assert.equal(
@@ -573,6 +579,111 @@ test("fetchTrades: 성공 매핑과 503 오류 코드 전달", async () => {
     (err) =>
       err instanceof TradesError &&
       err.diagnostic?.returnReasonCode === "30" &&
-      formatTradeDiagnostic(err.diagnostic).includes("응답 코드 30"),
+      /조회 권한/.test(formatTradeDiagnostic(err.diagnostic)) &&
+      !formatTradeDiagnostic(err.diagnostic).includes("30"),
   );
+});
+
+// ── 매칭 경고·법정동·면적 폴백·연립 미지원 ────────────────────────────────
+
+test("부분일치 매칭은 kind=partial로 명시된다", () => {
+  const trades = parseMolitTradesXml(
+    responseXml([itemXml({ aptNm: "센텀", umdNm: "남현동" })]),
+  ).trades;
+  const { trades: matched, match } = matchTradesDetailed(
+    trades,
+    "남현동 센텀아파트",
+    30,
+    "남현동",
+  );
+  assert.equal(matched.length, 1);
+  assert.equal(match.kind, "partial");
+  assert.deepEqual(match.matchedNames, ["센텀"]);
+  assert.equal(match.dongStatus, "match");
+  const warnings = tradeMatchWarnings({
+    result: { trades: matched, match },
+    name: "남현동 센텀아파트",
+    areaSqm: 75.23,
+  });
+  assert.ok(warnings.some((w) => w.includes("비슷한 단지")));
+});
+
+test("법정동 검사: 같은 동 우선, 없으면 mismatch 표시", () => {
+  assert.equal(dongFromAddress("관악구 봉천동 1616-11"), "봉천동");
+  assert.equal(dongFromAddress("관악구 남현동 남현3길 63"), "남현동");
+  assert.equal(dongFromAddress("관악구"), "");
+  const trades = parseMolitTradesXml(
+    responseXml([
+      itemXml({ aptNm: "무학", umdNm: "신림동", dealDay: 10 }),
+      itemXml({ aptNm: "무학", umdNm: "봉천동", dealDay: 3 }),
+    ]),
+  ).trades;
+  const same = matchTradesDetailed(trades, "무학아파트", 30, "봉천동");
+  assert.equal(same.trades.length, 1);
+  assert.equal(same.trades[0].dong, "봉천동");
+  assert.equal(same.match.dongStatus, "match");
+
+  const other = matchTradesDetailed(trades, "무학아파트", 30, "남현동");
+  assert.equal(other.trades.length, 2);
+  assert.equal(other.match.dongStatus, "mismatch");
+  const warnings = tradeMatchWarnings({
+    result: other,
+    name: "무학아파트",
+    areaSqm: 75.23,
+  });
+  assert.ok(warnings.some((w) => w.includes("다른 동")));
+});
+
+test("면적 폴백과 연립·빌라 미지원 경고", () => {
+  const info = referenceTradeInfo(sampleTrades, 120);
+  assert.equal(info.areaFallback, true);
+  assert.equal(referenceTradeInfo(sampleTrades, 75.23).areaFallback, false);
+  assert.equal(isNonApartmentName("남현동 센텀아파트(연립)"), true);
+  assert.equal(isNonApartmentName("○○빌라"), true);
+  assert.equal(isNonApartmentName("무학아파트"), false);
+  const warnings = tradeMatchWarnings({
+    result: { trades: sampleTrades, match: undefined },
+    name: "센텀연립",
+    areaSqm: 120,
+  });
+  assert.ok(warnings.some((w) => w.includes("연립·빌라")));
+  assert.ok(warnings.some((w) => w.includes("±3㎡")));
+});
+
+test("진단 문구는 코드 없이 사용자 말로 바뀐다", () => {
+  for (const d of [
+    { stage: "auth", returnReasonCode: "30", errMsg: "SERVICE_KEY_IS_NOT_REGISTERED_ERROR" },
+    { stage: "http", httpStatus: 503 },
+    { stage: "timeout" },
+    { stage: "parse", resultCode: "99" },
+  ]) {
+    const text = formatTradeDiagnostic(d);
+    assert.ok(text.length > 0);
+    assert.doesNotMatch(text, /HTTP|응답 코드|SERVICE_KEY|stage|503|99/);
+  }
+  assert.equal(formatTradeDiagnostic(null), "");
+});
+
+test("조회 기간 6/24개월이 서버 호출 수와 응답에 반영된다", async () => {
+  for (const months of [6, 24]) {
+    let calls = 0;
+    await withFetchStub(
+      async () => {
+        calls += 1;
+        return new Response(responseXml([itemXml({})]), { status: 200 });
+      },
+      async () => {
+        const res = await handleApiRequest(
+          tradesReq({ name: "무학아파트", address: "관악구 봉천동", months }),
+          { MOLIT_SERVICE_KEY: TEST_KEY },
+        );
+        assert.equal(res.status, 200);
+        const body = await res.json();
+        assert.equal(body.months, months);
+        assert.equal(body.match.kind, "exact");
+        assert.equal(body.match.dongStatus, "match");
+        assert.equal(calls, months);
+      },
+    );
+  }
 });

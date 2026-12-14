@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 
 /**
  * 접힘 진입 행 — 정보 삭제 없이 위계로 숨긴다.
@@ -33,4 +33,136 @@ export function Fold({
       {open && <div className="fold-body">{children}</div>}
     </section>
   );
+}
+
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * 모달 시트: 열릴 때 안으로 포커스 이동, Tab 순환(트랩), Esc·배경 클릭 닫기,
+ * 닫힐 때 열었던 요소로 포커스 복귀, 배경 스크롤 잠금.
+ */
+export function Sheet({
+  label,
+  onClose,
+  children,
+}: {
+  label: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+
+  useEffect(() => {
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const sheet = sheetRef.current;
+    const first = sheet?.querySelector<HTMLElement>(FOCUSABLE);
+    (first ?? sheet)?.focus();
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeRef.current();
+        return;
+      }
+      if (e.key !== "Tab" || !sheet) return;
+      const items = [...sheet.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+        (el) => el.offsetParent !== null || el === document.activeElement,
+      );
+      if (items.length === 0) {
+        e.preventDefault();
+        sheet.focus();
+        return;
+      }
+      const firstEl = items[0];
+      const lastEl = items[items.length - 1];
+      if (e.shiftKey && (document.activeElement === firstEl || !sheet.contains(document.activeElement))) {
+        e.preventDefault();
+        lastEl.focus();
+      } else if (!e.shiftKey && (document.activeElement === lastEl || !sheet.contains(document.activeElement))) {
+        e.preventDefault();
+        firstEl.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      document.body.style.overflow = prevOverflow;
+      if (previouslyFocused && document.contains(previouslyFocused)) {
+        previouslyFocused.focus();
+      }
+    };
+  }, []);
+
+  return (
+    <div className="sheet-backdrop" onClick={onClose}>
+      <div
+        ref={sheetRef}
+        className="sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-label={label}
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** 렌더 중 JS 오류 시 빈 화면 대신 복구 안내를 보여준다. */
+export class ErrorBoundary extends Component<
+  { children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(error: unknown) {
+    console.error("home-guide render error", error);
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className="app">
+        <main className="main">
+          <div className="card" role="alert">
+            <h1 className="section-title" style={{ marginTop: 0 }}>
+              화면을 불러오지 못했어요
+            </h1>
+            <p className="card-meta">
+              일시적인 오류일 수 있어요. 저장된 조건·후보는 이 기기에 그대로
+              남아 있어요.
+            </p>
+            <div className="card-actions">
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => window.location.reload()}
+              >
+                새로고침
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  window.location.hash = "#/today";
+                  this.setState({ failed: false });
+                }}
+              >
+                가이드로 가기
+              </button>
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
 }

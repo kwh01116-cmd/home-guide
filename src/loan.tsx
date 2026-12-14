@@ -1,55 +1,60 @@
 // 대출 대시보드 — 원본: seoul-home-loans/dashboard-research.md + dashboard-data.json
-// (기준일 2026-12-13). 개인값 금지: 전부 예시값으로 표기하고, 이 기기에 저장된
-// 내 조건(home-guide:v1)이 있으면 그 값을 병기만 한다.
+// (기준일 2026-12-13). 한도·정책 판정은 calc.ts 단일 계산 원천을 쓰고,
+// 이 기기에 저장된 조건(home-guide:v1)의 예시/내 조건 구분을 그대로 표시한다.
 // 화면 기준(후보 상세 시트와 동일): 결론 1줄 먼저, 8섹션은 접힘 진입 행
 // (제목+개수/숫자 요약), 안에서는 숫자·칩 먼저 줄글 최소. 벤치마크: 토스
 // Product Principle "One thing per One page"(https://toss.tech/article/mydoc).
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Fold } from "./ui";
+import { safeSetItem } from "./storage";
+import {
+  ASSUMPTION_TEXT,
+  DEFAULT_CONDITIONS,
+  RATE_TYPES,
+  dsrCapMan,
+  evaluatePolicyLoans,
+  formatMan,
+  ltvFor,
+  resolveConditions,
+  type Conditions,
+  type ConditionsSource,
+} from "./calc";
 
 const AS_OF = "2026-12-13";
 const DOCS_KEY = "home-guide:loan-docs:v1";
 const CONDITIONS_KEY = "home-guide:v1";
 
-interface Conditions {
-  cashMan: number;
-  incomeMan: number;
-  existingDebtMan: number;
+interface LoadedConditions {
+  conditions: Conditions;
+  source: ConditionsSource;
 }
 
-function loadConditions(): Conditions | null {
+function loadConditions(): LoadedConditions {
   try {
     const raw = localStorage.getItem(CONDITIONS_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as { conditions?: Partial<Conditions> };
-    const c = parsed.conditions;
-    if (!c || typeof c.incomeMan !== "number" || c.incomeMan <= 0) return null;
-    return {
-      cashMan: typeof c.cashMan === "number" ? c.cashMan : 0,
-      incomeMan: c.incomeMan,
-      existingDebtMan: typeof c.existingDebtMan === "number" ? c.existingDebtMan : 0,
+    if (!raw) return { conditions: DEFAULT_CONDITIONS, source: "example" };
+    const parsed = JSON.parse(raw) as {
+      conditions?: Partial<Conditions>;
+      conditionsSource?: ConditionsSource;
     };
+    if (!parsed.conditions) return { conditions: DEFAULT_CONDITIONS, source: "example" };
+    const conditions = resolveConditions({ ...DEFAULT_CONDITIONS, ...parsed.conditions });
+    const source: ConditionsSource =
+      parsed.conditionsSource === "user" || parsed.conditionsSource === "example"
+        ? parsed.conditionsSource
+        : conditions.cashMan === DEFAULT_CONDITIONS.cashMan &&
+            conditions.incomeMan === DEFAULT_CONDITIONS.incomeMan &&
+            conditions.existingDebtMan === DEFAULT_CONDITIONS.existingDebtMan
+          ? "example"
+          : "user";
+    return { conditions, source };
   } catch {
-    return null;
+    return { conditions: DEFAULT_CONDITIONS, source: "example" };
   }
 }
 
-function fmtMan(man: number): string {
-  if (man >= 10000) {
-    const eok = man / 10000;
-    return `${Number.isInteger(eok) ? eok : eok.toFixed(2)}억`;
-  }
-  return `${man.toLocaleString("ko-KR")}만`;
-}
-
-// 금리 유형별 한도 — 인정소득 6,000만 예시, DSR 40%, 30년, 약정금리 4.5% 가정,
-// 기존부채 없음 [소득 비례 계산]
-const RATE_TYPES = [
-  { name: "변동", addon: "+3.00%p", limitMan: 25380 },
-  { name: "혼합 5년", addon: "+2.40%p", limitMan: 26940 },
-  { name: "주기 5년", addon: "+1.20%p", limitMan: 30540 },
-  { name: "고정", addon: "0%p", limitMan: 34980 },
-];
+// 금리 유형별 한도는 calc.ts dsrCapMan으로 계산한다(단일 계산 원천).
+// 전제: DSR 40%, 30년, 약정금리 4.5% + 유형별 스트레스 가산, 보수 환산.
 
 // 은행별 공시 금리 (2026-12-11 공시, 토스뱅크만 2026-10-27 출시 기준)
 const BANKS = [
@@ -63,12 +68,15 @@ const BANKS = [
   { name: "토스뱅크", type: "6개월 변동", rate: "4.44~8.95%", note: "2026-10-27 출시 기준. 상단 넓음, 최저는 마케팅 하단. 생애최초+청년 각 0.1%p" },
 ];
 
-const PRODUCTS = [
+const PRODUCTS: {
+  name: string; rate: string; limit: string; income: string; price: string;
+  verdict?: string; policyId?: string;
+}[] = [
   { name: "은행 주택담보대출", rate: "공시 4.3~6.9%대", limit: "min(DSR, LTV, 가격상한)", income: "요건 없음", price: "상한표 적용", verdict: "주력" },
-  { name: "보금자리론", rate: "아낌e 5.00~5.30% 고정 (2026-12 동결)", limit: "일반 3.6억 · 생애최초 4.2억", income: "일반 7,000만 이하", price: "6억 이하", verdict: "연소득 6,000만 예시면 소득 기준 안, 가격 확인" },
-  { name: "디딤돌대출", rate: "2.85~4.15%", limit: "일반 2억 · 생애최초 2.4억", income: "생애최초 7,000만 이하", price: "5억 이하", verdict: "연소득 6,000만 예시면 소득 기준 안, 가격 확인" },
-  { name: "신생아 특례 디딤돌", rate: "1.8~4.5% (가이드 카드 기준)", limit: "4억", income: "합산 1.3억 이하", price: "9억 이하 (가이드 카드 기준)", verdict: "소득 구간만 열림, 출산 해당 여부 확인 필요" },
-  { name: "청년 주택드림대출", rate: "신혼 2.40~4.15% (가이드 카드 기준)", limit: "신혼 4억 (가이드 카드 기준)", income: "미혼 7,000만 이하", price: "6억 이하", verdict: "청약 당첨 전제, 소득·연령 확인" },
+  { name: "보금자리론", rate: "아낌e 5.00~5.30% 고정 (2026-12 동결)", limit: "일반 3.6억 · 생애최초 4.2억", income: "일반 7,000만 이하", price: "6억 이하", policyId: "bogeumjari" },
+  { name: "디딤돌대출", rate: "2.85~4.15%", limit: "일반 2억 · 생애최초 2.4억", income: "생애최초 7,000만 이하", price: "5억 이하", policyId: "didimdol" },
+  { name: "신생아 특례 디딤돌", rate: "1.8~4.5% (가이드 카드 기준)", limit: "4억", income: "합산 1.3억 이하", price: "9억 이하 (가이드 카드 기준)", policyId: "newborn" },
+  { name: "청년 주택드림대출", rate: "신혼 2.40~4.15% (가이드 카드 기준)", limit: "신혼 4억 (가이드 카드 기준)", income: "미혼 7,000만 이하", price: "6억 이하", policyId: "youth-dream" },
   { name: "신용대출", rate: "은행·신용도별 상이", limit: "은행별 상이", income: "소득 심사", price: "무관", verdict: "역효과: DSR 차감 + 신용대출 1억 초과 시 규제지역 구입 1년 제한" },
 ];
 
@@ -169,7 +177,7 @@ function Section({ title, summary, children, source }: { title: string; summary:
 }
 
 export function LoanDashboard() {
-  const [conditions] = useState<Conditions | null>(loadConditions);
+  const [{ conditions, source }] = useState<LoadedConditions>(loadConditions);
   const [checked, setChecked] = useState<ReadonlySet<string>>(() => {
     try {
       const raw = localStorage.getItem(DOCS_KEY);
@@ -181,11 +189,7 @@ export function LoanDashboard() {
   });
 
   useEffect(() => {
-    try {
-      localStorage.setItem(DOCS_KEY, JSON.stringify([...checked]));
-    } catch {
-      /* 저장 실패는 무시 */
-    }
+    safeSetItem(DOCS_KEY, JSON.stringify([...checked]));
   }, [checked]);
 
   const toggleDoc = (name: string) =>
@@ -196,34 +200,49 @@ export function LoanDashboard() {
       return next;
     });
 
-  // 저장된 소득이 예시(6,000만)와 다르면 소득 비례 환산값을 병기한다.
-  const scale = conditions ? conditions.incomeMan / 6000 : null;
+  const cond = resolveConditions(conditions);
+  const isExample = source === "example";
+  const policyById = new Map(evaluatePolicyLoans(cond).map((x) => [x.id, x]));
 
   return (
     <section aria-label="대출 대시보드">
-      <p className="section-note">예시값 · {AS_OF}</p>
-      <p style={s.verdict}>주기형이 한도 방어 1위예요</p>
+      <p className="section-note">
+        {isExample ? "예시 조건" : "내 조건"} · 현금 {formatMan(cond.cashMan)} · 연소득{" "}
+        {formatMan(cond.incomeMan)} · 기존대출 {formatMan(cond.existingDebtMan)} · {AS_OF}
+      </p>
+      <p style={s.verdict}>한도는 고정 &gt; 주기 &gt; 혼합 &gt; 변동 순이에요</p>
+      <p style={{ ...s.rowSub, margin: "0 4px 16px" }}>{ASSUMPTION_TEXT}</p>
 
       <Section summary={`${RATE_TYPES.length}종`}
         title="금리 유형별 한도"
         source={`스트레스 DSR 가산 공식(금융위 3단계, 수도권·규제지역) · 한도 계산 dashboard-research §3 · ${AS_OF}`}
       >
-        {RATE_TYPES.map((r) => (
-          <div key={r.name} style={s.row}>
-            <div style={s.rowMain}>
-              <p style={s.rowTitle}>{r.name}</p>
-              <p style={s.rowSub}>스트레스 가산 {r.addon}</p>
+        {RATE_TYPES.map((r) => {
+          const grossCap = dsrCapMan(cond.incomeMan, r.stressAddonPp);
+          const limit = Math.max(0, grossCap - cond.existingDebtMan);
+          return (
+            <div key={r.id} style={s.row}>
+              <div style={s.rowMain}>
+                <p style={s.rowTitle}>{r.name}</p>
+                <p style={s.rowSub}>
+                  스트레스 가산 +{r.stressAddonPp.toFixed(2)}%p
+                  {cond.existingDebtMan > 0
+                    ? ` · 기존대출 ${formatMan(cond.existingDebtMan)} 전액 차감 가정`
+                    : ""}
+                </p>
+              </div>
+              <div style={{ textAlign: "right" }}>
+                <p style={s.rowNum}>{formatMan(limit)}</p>
+                {cond.existingDebtMan > 0 && (
+                  <p style={s.rowSub}>차감 전 {formatMan(grossCap)}</p>
+                )}
+              </div>
             </div>
-            <div style={{ textAlign: "right" }}>
-              <p style={s.rowNum}>{fmtMan(r.limitMan)}</p>
-              {scale !== null && Math.abs(scale - 1) > 0.001 && (
-                <p style={s.rowSub}>내 소득 환산 약 {fmtMan(Math.round(r.limitMan * scale))}</p>
-              )}
-            </div>
-          </div>
-        ))}
+          );
+        })}
         <p style={{ ...s.rowSub, marginTop: 12 }}>
-          집값이 크면 LTV 70%·가격상한이 먼저 묶여요.
+          집값이 크면 LTV {Math.round(ltvFor(cond) * 100)}%·가격별 상한이 먼저 묶여요.
+          기존대출 실제 차감은 금리·만기에 따라 전액 가정보다 작을 수 있어요.
         </p>
       </Section>
 
@@ -250,16 +269,28 @@ export function LoanDashboard() {
         title="상품 자격"
         source={`dashboard-research §2·§8 · 신생아 특례/청년 주택드림 세부값은 가이드 카드(2026-12-14 확인) · ${AS_OF}`}
       >
-        {PRODUCTS.map((p) => (
-          <div key={p.name} style={s.row}>
-            <div style={s.rowMain}>
-              <p style={s.rowTitle}>{p.name}</p>
-              <p style={s.rowSub}>금리 {p.rate} · 한도 {p.limit}</p>
-              <p style={s.rowSub}>소득 {p.income} · 집값 {p.price}</p>
-              <p style={{ ...s.rowSub, marginTop: 8, color: p.verdict === "주력" ? "var(--ok)" : "var(--warn)", fontWeight: 700 }}>{p.verdict}</p>
+        {PRODUCTS.map((p) => {
+          const policy = p.policyId ? policyById.get(p.policyId) : undefined;
+          const verdict = policy ? policy.verdict : (p.verdict ?? "");
+          const ok = verdict === "주력" || policy?.incomeOk === true;
+          return (
+            <div key={p.name} style={s.row}>
+              <div style={s.rowMain}>
+                <p style={s.rowTitle}>{p.name}</p>
+                <p style={s.rowSub}>금리 {p.rate} · 한도 {p.limit}</p>
+                <p style={s.rowSub}>소득 {p.income} · 집값 {p.price}</p>
+                <p style={{ ...s.rowSub, marginTop: 8, color: ok ? "var(--ok)" : "var(--warn)", fontWeight: 700 }}>
+                  {verdict}
+                </p>
+                {policy && (
+                  <p style={s.rowSub}>
+                    {policy.note} · 출처 {policy.source} ({policy.asOf})
+                  </p>
+                )}
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
         <p style={{ ...s.rowSub, marginTop: 12 }}>
           청년 버팀목 소득 5,000만 이하 · 청년미래보금자리론 2027-01 예정 7,000만 이하 4억 이하 비아파트 · 주택드림통장 7,000만 이하 (2026-11-30 완화)
         </p>
@@ -271,7 +302,11 @@ export function LoanDashboard() {
       >
         <ul style={{ margin: 0, paddingLeft: 18 }}>
           {LIMIT_CHECKLIST.map((item) => (
-            <li key={item} style={{ ...s.rowSub, margin: "0 0 6px" }}>{item}</li>
+            <li key={item} style={{ ...s.rowSub, margin: "0 0 6px" }}>
+              {item === "LTV 생애최초 70%"
+                ? `LTV ${cond.firstHome ? "생애최초" : "비생애최초"} ${Math.round(ltvFor(cond) * 100)}% (${cond.regulated ? "규제지역" : "비규제지역"} 전제)`
+                : item}
+            </li>
           ))}
         </ul>
         <p style={{ ...s.rowSub, marginTop: 12 }}>

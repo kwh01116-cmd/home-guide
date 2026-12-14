@@ -1,0 +1,110 @@
+// 검색 조건 편집: 지역/예산/방/역도보/언덕 값을 직접 고친다.
+// 내 조건 탭과 후보 추가의 "조건으로 찾기"가 같은 상태를 공유한다.
+
+import { formatMan } from "./calc";
+import { AVOID_CHIPS, SEOUL_DISTRICTS, type SearchPrefs } from "./find";
+
+export interface SearchPrefsEditorProps {
+  prefs: SearchPrefs;
+  onChange: (next: SearchPrefs) => void;
+  /** 매수 상한(만원). 찾기 예산과 연동 표시·경고에 쓴다. */
+  ceilingMan?: number;
+}
+
+export function SearchPrefsEditor({ prefs, onChange, ceilingMan }: SearchPrefsEditorProps) {
+  const toggleIn = (list: string[], v: string) =>
+    list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
+  const budgetOverCeiling =
+    ceilingMan !== undefined && prefs.budgetMan > 0 && prefs.budgetMan > ceilingMan;
+
+  return (
+    <div>
+      <p className="section-note" style={{ marginTop: 0 }}>
+        지역 (여러 개 가능 · 비우면 무관)
+      </p>
+      <div className="chip-row chip-scroll" aria-label="지역">
+        {SEOUL_DISTRICTS.map((d) => (
+          <button
+            key={d}
+            type="button"
+            className={prefs.districts.includes(d) ? "chip on" : "chip"}
+            aria-pressed={prefs.districts.includes(d)}
+            onClick={() => onChange({ ...prefs, districts: toggleIn(prefs.districts, d) })}
+          >
+            {d}
+          </button>
+        ))}
+      </div>
+      <div className="find-grid">
+        <label className="find-field">
+          <span>찾기 예산 상한</span>
+          <span className="field-input">
+            <input
+              type="number"
+              inputMode="numeric"
+              min={0}
+              value={prefs.budgetMan || ""}
+              placeholder="무관"
+              aria-label="찾기 예산 상한 만원"
+              onChange={(e) =>
+                onChange({ ...prefs, budgetMan: Number(e.target.value) || 0 })
+              }
+            />
+            <span className="field-unit">만원</span>
+          </span>
+        </label>
+      </div>
+      {ceilingMan !== undefined && (
+        <p className="section-note" role={budgetOverCeiling ? "alert" : undefined}>
+          {prefs.budgetMan > 0
+            ? `찾기 예산 ${formatMan(prefs.budgetMan)} · 매수 상한 ${formatMan(ceilingMan)}`
+            : `찾기 예산 무관 · 매수 상한 ${formatMan(ceilingMan)}`}
+          {budgetOverCeiling
+            ? ` — 예산이 상한보다 ${formatMan(prefs.budgetMan - ceilingMan)} 높아요. 조건을 충족해도 지금 현금으로는 못 살 수 있어요.`
+            : prefs.budgetMan > 0
+              ? " — 예산이 상한 안이에요."
+              : ""}
+        </p>
+      )}
+      <div className="chip-row" aria-label="방 개수">
+        {[0, 1, 2, 3, 4].map((r) => (
+          <button
+            key={r}
+            type="button"
+            className={prefs.rooms === r ? "chip on" : "chip"}
+            aria-pressed={prefs.rooms === r}
+            onClick={() => onChange({ ...prefs, rooms: r })}
+          >
+            {r === 0 ? "방 무관" : `방 ${r}${r === 4 ? "+" : ""}`}
+          </button>
+        ))}
+      </div>
+      <div className="chip-row" aria-label="역 도보">
+        {[5, 10, 15, 0].map((w) => (
+          <button
+            key={w}
+            type="button"
+            className={prefs.walkMin === w ? "chip on" : "chip"}
+            aria-pressed={prefs.walkMin === w}
+            onClick={() => onChange({ ...prefs, walkMin: w })}
+          >
+            {w === 0 ? "도보 무관" : `역 ${w}분`}
+          </button>
+        ))}
+      </div>
+      <div className="chip-row" aria-label="피할 조건">
+        {AVOID_CHIPS.map((a) => (
+          <button
+            key={a}
+            type="button"
+            className={prefs.avoids.includes(a) ? "chip on" : "chip"}
+            aria-pressed={prefs.avoids.includes(a)}
+            onClick={() => onChange({ ...prefs, avoids: toggleIn(prefs.avoids, a) })}
+          >
+            {a} 제외
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}

@@ -20,19 +20,56 @@ export const SEOUL_DISTRICTS = [
 export const AVOID_CHIPS = ["언덕", "저층", "복도식", "소규모 단지", "주차 부족", "북향"];
 
 export function prefsFromChips(chips: string[]): SearchPrefs {
+  const text = chips.join(" ");
+  // 명시적 "무관" 칩이 있으면 기본값으로 되돌리지 않는다(값 편집 결과 보존).
   const districts = SEOUL_DISTRICTS.filter((d) =>
     chips.some((c) => c.includes(d.replace(/구$/, ""))),
   );
-  const budget = chips.join(" ").match(/([\d.]+)\s*억/);
-  const rooms = chips.join(" ").match(/방\s*(\d)/);
-  const walk = chips.join(" ").match(/도보\s*(\d+)\s*분/);
+  const budget = text.match(/([\d.]+)\s*억/);
+  const budgetManWon = text.match(/([\d,]+)\s*만원\s*이하/);
+  const rooms = text.match(/방\s*(\d)/);
+  const walk = text.match(/도보\s*(\d+)\s*분/);
   return {
-    districts: districts.length ? districts : ["관악구"],
-    budgetMan: budget ? Math.round(Number(budget[1]) * 10_000) : 70_000,
-    rooms: rooms ? Number(rooms[1]) : 3,
-    walkMin: walk ? Number(walk[1]) : 10,
-    avoids: chips.some((c) => c.includes("언덕")) ? ["언덕"] : [],
+    districts: /지역\s*무관/.test(text) ? [] : districts.length ? districts : ["관악구"],
+    budgetMan: /예산\s*무관/.test(text)
+      ? 0
+      : budgetManWon
+        ? Number(budgetManWon[1].replace(/,/g, ""))
+        : budget
+          ? Math.round(Number(budget[1]) * 10_000)
+          : 70_000,
+    rooms: /방\s*무관/.test(text) ? 0 : rooms ? Number(rooms[1]) : 3,
+    walkMin: /도보\s*무관/.test(text) ? 0 : walk ? Number(walk[1]) : 10,
+    avoids: [
+      ...new Set([
+        ...AVOID_CHIPS.filter((a) => text.includes(a)),
+        // 상담에서 온 "소음 기피" 같은 확장 피할 조건도 잃지 않는다.
+        ...chips
+          .map((c) => c.match(/^(.+?)\s*기피$/)?.[1]?.trim())
+          .filter((a): a is string => Boolean(a)),
+      ]),
+    ],
   };
+}
+
+/**
+ * 검색 조건을 저장·동기화용 칩 문자열로 인코딩한다.
+ * prefsFromChips(chipsFromPrefs(p))가 p로 돌아오는 것이 계약이다.
+ */
+export function chipsFromPrefs(p: SearchPrefs): string[] {
+  const chips: string[] = [];
+  chips.push(p.districts.length ? `지역 ${p.districts.join("·")}` : "지역 무관");
+  chips.push(
+    p.budgetMan > 0
+      ? p.budgetMan % 100 === 0
+        ? `${trimEok(p.budgetMan)} 이하`
+        : `${p.budgetMan}만원 이하`
+      : "예산 무관",
+  );
+  chips.push(p.rooms > 0 ? `방 ${p.rooms}개` : "방 무관");
+  chips.push(p.walkMin > 0 ? `역 도보 ${p.walkMin}분` : "역 도보 무관");
+  for (const a of p.avoids) chips.push(`${a} 기피`);
+  return chips;
 }
 
 export function searchPhrase(p: SearchPrefs): string {
@@ -763,4 +800,135 @@ export function brokerQuestions(name: string): string {
     "6. 주차 대수와 세대당 주차는 어떻게 되나요?",
     "7. 누수·결로·곰팡이 이력이 있나요?",
   ].join("\n");
+}
+
+/* ------------------------------------------------------------------ */
+/* 검색 조건 필터 (목록·지도 공통)                                      */
+/* ------------------------------------------------------------------ */
+
+export interface FilterCandidateLike {
+  name?: string;
+  priceMan?: number;
+  rooms?: number;
+  stationWalkMin?: number;
+  address?: string;
+  hill?: boolean | null;
+  strength?: string;
+  weakness?: string;
+  detail?: { verdict?: string; neighborhood?: string; risk?: string };
+}
+
+/** 언덕 여부: 명시값 우선, 없으면 강점·약점·동네 설명의 표기로 추정, 그래도 없으면 null. */
+export function hillOfCandidate(c: FilterCandidateLike): boolean | null {
+  if (typeof c.hill === "boolean") return c.hill;
+  const text = [c.strength, c.weakness, c.detail?.neighborhood, c.detail?.verdict]
+    .filter(Boolean)
+    .join(" ");
+  if (/평지|평탄/.test(text) && !/언덕|급경사|경사/.test(text.replace(/평지|평탄/g, ""))) {
+    return false;
+  }
+  if (/언덕|급경사|오르막|고지대/.test(text)) return true;
+  if (/평지|평탄/.test(text)) return false;
+  return null;
+}
+
+export interface PrefsMatch {
+  /** 확정 위반이 없으면 true (미확인은 통과시키되 unknowns에 남긴다) */
+  matches: boolean;
+  /** 확정 위반 사유 */
+  failures: string[];
+  /** 정보가 없어 판정 못 한 조건 */
+  unknowns: string[];
+}
+
+/**
+ * 후보가 검색 조건에 맞는지 판정한다.
+ * 방·도보·언덕·지역이 미입력이면 숨기지 않고 미확인으로 표시한다
+ * (정보 없음으로 후보를 지우면 사용자가 왜 사라졌는지 알 수 없다).
+ */
+export function candidateMatchesPrefs(
+  c: FilterCandidateLike,
+  p: SearchPrefs,
+): PrefsMatch {
+  const failures: string[] = [];
+  const unknowns: string[] = [];
+
+  if (p.districts.length > 0) {
+    const address = c.address ?? "";
+    if (p.districts.some((d) => address.includes(d))) {
+      // 통과
+    } else if (SEOUL_DISTRICTS.some((d) => address.includes(d))) {
+      failures.push(`지역 ${p.districts.join("·")} 밖`);
+    } else {
+      unknowns.push("지역 미확인");
+    }
+  }
+  if (p.budgetMan > 0 && (c.priceMan ?? 0) > p.budgetMan) {
+    failures.push("예산 초과");
+  }
+  if (p.rooms > 0) {
+    if (!c.rooms) unknowns.push("방 수 미확인");
+    else if (c.rooms < p.rooms) failures.push(`방 ${c.rooms}개`);
+  }
+  if (p.walkMin > 0) {
+    if (!c.stationWalkMin) unknowns.push("역 도보 미확인");
+    else if (c.stationWalkMin > p.walkMin) failures.push(`역 도보 ${c.stationWalkMin}분`);
+  }
+  if (p.avoids.includes("언덕")) {
+    const hill = hillOfCandidate(c);
+    if (hill === true) failures.push("언덕");
+    else if (hill === null) unknowns.push("언덕 여부 미확인");
+  }
+  return { matches: failures.length === 0, failures, unknowns };
+}
+
+/* ------------------------------------------------------------------ */
+/* 후보 추가 초안 자동 저장                                             */
+/* ------------------------------------------------------------------ */
+
+export const ADD_DRAFT_KEY = "home-guide:add-draft:v1";
+
+export interface AddDraftSnapshot {
+  v: 1;
+  mode: "link" | "text" | "manual";
+  paste: string;
+  link: string;
+  priceText: string;
+  tradeText: string;
+  /** Draft 본체. 형태 검증은 호출 쪽에서 필드별로 한다. */
+  draft: Record<string, unknown>;
+  savedAt: string;
+}
+
+/** 저장된 초안 JSON을 안전하게 읽는다. 깨졌거나 빈 초안이면 null. */
+export function parseAddDraftSnapshot(raw: string | null): AddDraftSnapshot | null {
+  if (!raw) return null;
+  try {
+    const value: unknown = JSON.parse(raw);
+    if (typeof value !== "object" || value === null) return null;
+    const v = value as Record<string, unknown>;
+    if (typeof v.draft !== "object" || v.draft === null) return null;
+    const str = (x: unknown) => (typeof x === "string" ? x : "");
+    const snapshot: AddDraftSnapshot = {
+      v: 1,
+      mode: v.mode === "link" || v.mode === "manual" ? v.mode : "text",
+      paste: str(v.paste),
+      link: str(v.link),
+      priceText: str(v.priceText),
+      tradeText: str(v.tradeText),
+      draft: v.draft as Record<string, unknown>,
+      savedAt: str(v.savedAt),
+    };
+    const d = snapshot.draft;
+    const hasContent =
+      snapshot.paste.trim() ||
+      snapshot.link.trim() ||
+      snapshot.priceText.trim() ||
+      (typeof d.name === "string" && d.name.trim()) ||
+      (typeof d.address === "string" && d.address.trim()) ||
+      (typeof d.memo === "string" && d.memo.trim());
+    return hasContent ? snapshot : null;
+  } catch {
+    return null;
+  }
 }

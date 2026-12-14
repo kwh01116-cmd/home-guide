@@ -77,7 +77,7 @@ export interface RankInfo {
 export interface CandidateAnalysis {
   /** 대출 가능액(만원). 가격 미입력이면 null */
   loanMan: number | null;
-  /** 필요현금 = 가격 - 대출 (세금·수수료 제외). 가격 미입력이면 null */
+  /** 필요현금 = 가격 - 대출 + 세금·중개 추정 (등기·채권 제외). 가격 미입력이면 null */
   requiredCashMan: number | null;
   /** 부족액 = max(0, 필요현금 - 보유현금). 가격 미입력이면 null */
   shortfallMan: number | null;

@@ -6,6 +6,14 @@
 // One page"(https://toss.tech/article/mydoc), 호갱노노식 목록(이름+가격 먼저,
 // 상세는 진입 후). 단계·카드는 한 번에 하나만 열어 목록 벽을 만들지 않는다.
 import { useMemo, useState, type CSSProperties } from "react";
+import {
+  DEFAULT_CONDITIONS,
+  evaluatePolicyLoans,
+  formatMan,
+  resolveConditions,
+  type Conditions,
+  type ConditionsSource,
+} from "./calc";
 
 export type GuidePath = "now" | "save" | "jeonse" | "cheongyak";
 type GuideStage = "money" | "home" | "contract" | "living";
@@ -31,6 +39,10 @@ interface GuideCard {
   paths: GuidePath[];
   stage: GuideStage;
   source: string; // 출처/날짜
+  /** 검증된 공식 링크만 채운다. 미검증 URL은 넣지 않는다. */
+  sourceUrl?: string;
+  /** 카드 내용이 유효한 기한(YYYY-MM-DD). 본문에 명시된 경우만. */
+  validUntil?: string;
   detail: string[];
 }
 
@@ -40,8 +52,8 @@ type Raw = [string, string, string, string, GuidePath[], GuideStage, string, ...
 const RAW: Raw[] = [
   ["total-cash", "총 필요현금", "세금·수수료까지 더 필요해요", "5.5억 약 3.03억 · 방공제 시 3.58억",
     ["now", "save"], "money", "지방세법·지방세특례제한법 제36조의3·공인중개사법 시행규칙 별표1 · 2026-12-14 계산",
-    "생애최초 취득세 200만 감면·중개 0.4%+부가세 포함 총 필요현금: 4.5억→2.03억 / 5.5억→3.03억 / 6.5억→4.06억 / 7억→4.60억",
-    "방공제(서울 5,500만) 차감 시: 대출 2.538→1.988억, 총현금 4.5억 2.58억 / 5.5억 3.58억 / 6.5억 4.61억 / 7억 5.15억",
+    "생애최초 취득세 200만 감면·지방교육세·중개 0.4%+부가세 포함 총 필요현금(calc.ts 계산): 4.5억→2.01억 / 5.5억→3.03억 / 6.5억→4.07억 / 7억→4.60억. 등기·채권 등 부대비용 제외",
+    "방공제(서울 5,500만) 차감 시: 대출 2.538→1.988억, 총현금 4.5억 2.56억 / 5.5억 3.58억 / 6.5억 4.62억 / 7억 5.15억",
     "위 기본값은 방공제 면제(MCI·MCG)·대출 상한 2.538억(연소득 6,000만 예시) 전제"],
   ["closing-costs", "등기·대출 부대비용", "총 필요현금에 없던 돈이 있어요", "약 270~380만 · 도달 +1개월",
     ["now", "save"], "contract", "주택도시기금법 시행령 별표·대한법무사협회 보수기준·지방세법 제28조 · 2026-12-14 확인",
@@ -52,14 +64,14 @@ const RAW: Raw[] = [
     "합계 4.5억 약 253~262만 / 5.5억 약 285만~ — 월 400만 저축 기준 도달 약 +1개월"],
   ["price-cash", "가격대별 필요 현금", "가격대마다 필요한 현금이 달라요", "4.5억~7억 표",
     ["now", "save"], "money", "계산 · 2026-12-13~14 기준 (연소득 6,000만·현금 5,000만 예시)",
-    "필요현금(세금·수수료 포함, 방공제 면제 전제): 4.5억 2.03억 / 5.5억 3.03억 / 6.5억 4.06억 / 7억 4.60억",
-    "현금 5,000만·연소득 6,000만 예시 매수 상한 약 1.67억 — 병목은 자기자본과 DSR 상한",
+    "필요현금(취득세·중개 포함, 방공제 면제 전제, calc.ts 계산): 4.5억 2.01억 / 5.5억 3.03억 / 6.5억 4.07억 / 7억 4.60억",
+    "현금 5,000만·연소득 6,000만 예시 매수 상한 약 1.63억(세금·중개 포함, 제외 시 1.67억) — 병목은 자기자본",
     "방공제 차감 시 필요현금은 5.5억 기준 3.58억까지 늘어남 (총 필요현금 카드 참고)"],
   ["saving", "월 저축 시나리오", "방공제 면제 여부가 도달 시점을 바꿔요", "5.5억 월 400만 · 64→78개월",
     ["save"], "money", "총 필요현금 기준 직접 계산·검산 · 2026-12-14",
-    "시작 현금 5,000만 예시, 도달 개월(월 300/400/500만): 4.5억 52/39/31 · 5.5억 85/64/51 · 6.5억 119/90/72 · 7억 137/103/83",
+    "시작 현금 5,000만 예시, 도달 개월(월 300/400/500만): 4.5억 51/38/31 · 5.5억 85/64/51 · 6.5억 119/90/72 · 7억 137/103/83",
     "18개월 시점 현금 1.04억/1.22억/1.4억 → 매수 가능 약 3.47/3.76/3.94억",
-    "방공제 차감 시 도달(월 300·400·500만): 4.5억 70·53·42개월 / 5.5억 103·78·62 / 6.5억 138·103·83 / 7억 156·117·94",
+    "방공제 차감 시 도달(월 300·400·500만): 4.5억 69·52·42개월 / 5.5억 103·77·62 / 6.5억 138·103·83 / 7억 156·117·94",
     "기존대출이 있으면 선상환액만큼 도달이 늦어짐",
     "결론: 월 400만이면 5.5억은 64개월(방공제 면제 시), 그 전엔 전세+청약 병행"],
   ["mci", "방공제 면제 MCI·MCG", "MCI 되는 은행부터 확인하세요", "방공제 5,500만 복원 · 비용 사실상 0원",
@@ -77,7 +89,7 @@ const RAW: Raw[] = [
     "결론: 지금 계약하면 하나은행 MCI 먼저, 잔금 2027-01이면 신한·우리까지 비교 — 실행일 금리 상승 감수"],
   ["policy-loans", "정책대출 판정", "소득 6,000만 예시면 정책대출 문이 열려요", "디딤돌 합산 8,500만 · 신생아 1.3억",
     ["now", "save", "cheongyak"], "money", "주택도시기금 등 2차 정리 · 2026-12-13 기준",
-    "디딤돌: 생애최초 소득 7,000만 이하·주택 5억 이하·한도 일반 2억/생애최초 2.4억·금리 2.85~4.15%",
+    "디딤돌: 생애최초 합산 소득 7,000만 이하(신혼 8,500만)·주택 5억 이하·한도 일반 2억/생애최초 2.4억·금리 2.85~4.15%",
     "보금자리론: 일반 소득 7,000만 이하·주택 6억 이하·한도 일반 3.6억/생애최초 4.2억·아낌e 5.00~5.30% 고정(2026-12 동결)",
     "청년 주택드림: 미혼 7,000만 이하·청약 당첨 전제",
     "신생아 특례 디딤돌: 소득 합산 1.3억(맞벌이 2억)·한도 4억 — 소득 구간이 열리는 유일한 정책대출",
@@ -94,7 +106,7 @@ const RAW: Raw[] = [
     ["now", "save"], "money", "한국주택금융공사 주택금융 리서치 통권 제43호(2026-09)·금융위원회 2027년 상반기 스트레스 DSR 운영방안(2026-12-10) · 2026-12-14 확인",
     "적격대출 2024-01 잠정 중단, 순수고정 시장 공동화 — 인터넷 '한도 5억' 글은 중단 전 조건",
     "스트레스 DSR 수도권 3.0%·30년 만기 가산: 변동 +3.00%p / 5년 혼합 +2.40%p / 5년 주기 +1.20%p / 순수고정 0",
-    "연소득 6,000만·DSR 40%·약정 5.0% 가정 한도(기존대출 없음): 변동 약 2.72억 / 혼합 2.89억 / 주기 3.26억 / 고정 3.73억",
+    "연소득 6,000만·DSR 40%·약정 4.5%+스트레스 가정 한도(calc.ts 보수 환산, 기존대출 없음): 변동 2.538억 / 혼합 2.695억 / 주기 3.058억 / 고정 3.502억. 순수 원리금 환산보다 낮게 잡은 값",
     "5.5억 주택 LTV 한도 3.85억보다 DSR 한도가 작아 금리 유형이 한도를 가름",
     "2027년 상반기 수도권 3.0%·3단계 유지, 값은 12월 말 은행연합회 고시 예정",
     "결론: 적격대출 없음 — 일반 주담대는 5년 주기형+MCI 되는 은행 조합이 기준선"],
@@ -103,7 +115,7 @@ const RAW: Raw[] = [
     "직업 우대는 상품별로 다르고, 신용대출로 자기자본을 메우는 방식은 DSR을 줄임",
     "신용대출로 자기자본을 메우면 DSR 한도가 그만큼 줄고, 신용대출 1억 초과 시 규제지역 구입 1년 제한(약정액 기준)",
     "금리 유형은 전망이 아니라 한도+내구성으로 선택: 스트레스 가산 변동 +3.00 / 혼합 5년 +2.40 / 주기 5년 +1.20 / 고정 0%p, 한도 방어 순서는 주기 > 혼합 > 변동",
-    "조달 가능액 예시(연소득 6,000만·DSR 40%·30년·금리 4.98%+스트레스 3%p): 한도 약 2.73억, 기존 대출 없음"],
+    "조달 가능액 예시(연소득 6,000만·DSR 40%·30년·약정 4.5%+스트레스 3%p, calc.ts 보수 환산): 한도 2.538억, 기존 대출 없음"],
   ["existing-debt", "기존대출과 DSR", "기존대출이 있으면 한도가 줄어요", "종류·만기부터 확인",
     ["now", "save"], "money", "금융위원회 대출 갈아타기 안내·규제지역 대출규제 FAQ·은행업감독업무시행세칙 별표18 · 2026-12-14 확인·계산",
     "신용대출 일시상환 가정 DSR 산정: 원금÷5년+이자. 마이너스통장은 한도 전액 기준",
@@ -170,7 +182,7 @@ const RAW: Raw[] = [
   ["fund-plan", "자금조달계획서·증빙", "계약 전에 숫자가 맞아야 해요", "계약 후 30일 이내 제출",
     ["now", "save", "cheongyak"], "contract", "부동산 거래신고 등에 관한 법률 제3조·제28조·시행규칙 별지 제1호의3서식 · 2026-12-14 확인",
     "서울 투기과열·조정·토허 아파트는 금액 무관 계획서+증빙, 계약일부터 30일 이내, 계약서 사본+계약금 이체증빙 첨부(2026-02-10 이후 계약)",
-    "합계는 매매대금만(취득세·중개 제외) — 5.5억 예시 자기자금 2.962억+대출 2.538억, 총 필요현금 약 3.03억과의 차이 약 700만은 계획서 밖",
+    "합계는 매매대금만(취득세·중개 제외) — 5.5억 예시 자기자금 2.962억+대출 2.538억, 총 필요현금 약 3.03억과의 차이 약 650만(취득세·중개 추정)은 계획서 밖",
     "증빙 3종: 예금잔액증명서·대출신청서/금융거래확인서(미실행 시 사유서)·계약금 이체확인증. 증여는 신고서, 가족 차입은 차용 확인 서류",
     "공동명의는 각자 작성·합산=거래금액, 한쪽 전액 부담+배우자 50%면 배우자 몫 출처가 드러나고 국세청 등 통보",
     "과태료: 미제출 500만 이하·거짓 상한 취득가액 10%(5.5억 5,500만)·가격 외 거짓 부과기준 2%(1,100만)"],
@@ -368,9 +380,17 @@ const RAW: Raw[] = [
     "결론: 실거주 계획이면 제약 아님 — 단 당첨=3년 매도 불가+10년 재당첨 불가로 보고 넣을 것"],
 ];
 
+// 본문에 기한이 명시된 카드만 유효기간을 단다.
+const VALID_UNTIL: Record<string, string> = {
+  "land-permit": "2026-12-31",
+  "first-tax": "2028-12-31",
+  "cheongyak-youth-dream": "2028-12-31",
+};
+
 export const GUIDE_CARDS: GuideCard[] = RAW.map(
   ([id, title, verdict, key, paths, stage, source, ...detail]) => ({
     id, title, verdict, key, paths, stage, source, detail,
+    validUntil: VALID_UNTIL[id],
   }),
 );
 
@@ -384,14 +404,49 @@ const s = {
   source: { margin: "12px 0 0", fontSize: 12, color: "var(--faint)", lineHeight: 1.5, wordBreak: "keep-all" } as CSSProperties,
   detailList: { margin: "12px 0 0", padding: 0, listStyle: "none" } as CSSProperties,
   detailItem: {
-    margin: "0 0 10px", fontSize: 15, lineHeight: 1.55, color: "#d7dee8",
+    margin: "0 0 10px", fontSize: 15, lineHeight: 1.55, color: "var(--ink-soft)",
     wordBreak: "keep-all", paddingLeft: 14, position: "relative",
   } as CSSProperties,
   // 상세 마지막 "결론:" 줄은 결론 재표기가 아니라 다음 행동이라 강하게만 표시
   actionItem: { color: "var(--ink)", fontWeight: 700 } as CSSProperties,
 };
 
-export function GuideCards({ initialPath = "all" }: { initialPath?: GuidePath | "all" }) {
+export function GuideCards({
+  initialPath = "all",
+  conditions = DEFAULT_CONDITIONS,
+  conditionsSource = "example",
+}: {
+  initialPath?: GuidePath | "all";
+  conditions?: Conditions;
+  conditionsSource?: ConditionsSource;
+}) {
+  const cond = resolveConditions(conditions);
+  const isExample = conditionsSource === "example";
+  const policy = evaluatePolicyLoans(cond);
+  const bogeum = policy.find((x) => x.id === "bogeumjari");
+  const didimdol = policy.find((x) => x.id === "didimdol");
+  // 정책대출 카드는 고정 예시 문구 대신 입력 소득으로 판정한다.
+  const dynamic: Record<string, { verdict: string; key: string; firstDetail: string }> = {
+    "policy-loans": {
+      verdict:
+        didimdol?.incomeOk === false && bogeum?.incomeOk === false
+          ? `입력 소득 ${formatMan(cond.incomeMan)}이면 디딤돌·보금자리론 소득 기준 초과`
+          : `입력 소득 ${formatMan(cond.incomeMan)} 기준 정책대출 소득 구간 확인`,
+      key: `소득 구간 안 ${policy.filter((x) => x.incomeOk === true).length}/${policy.length}종 · 입력 ${formatMan(cond.incomeMan)}`,
+      firstDetail:
+        policy.map((x) => `${x.name}: ${x.verdict} (${x.note})`).join(" / ") +
+        ` — ${isExample ? "예시" : "내"} 소득 기준, 합산·가격·자산 요건은 별도 확인`,
+    },
+    ...(bogeum
+      ? {
+          bogeum: {
+            verdict: bogeum.verdict,
+            key: `기본 상한 ${formatMan(bogeum.incomeLimitMan ?? 0)} · 한도 ${formatMan(bogeum.loanLimitMan ?? 0)}`,
+            firstDetail: `${bogeum.name}: ${bogeum.verdict}. ${bogeum.note}. 출처 ${bogeum.source} (${bogeum.asOf})`,
+          },
+        }
+      : {}),
+  };
   const [path, setPath] = useState<GuidePath | "all">(initialPath);
   const [query, setQuery] = useState("");
   // 한 번에 하나만 연다 — 단계/카드가 쌓여 벽이 되지 않게
@@ -419,7 +474,11 @@ export function GuideCards({ initialPath = "all" }: { initialPath?: GuidePath | 
   const searching = query.trim().length > 0;
 
   // 닫힘: 제목 + 핵심숫자만 (목록 스캔). 열림: 결론 1줄 → 근거 → 출처.
-  const renderCard = (c: GuideCard) => {
+  const renderCard = (raw: GuideCard) => {
+    const dyn = dynamic[raw.id];
+    const c: GuideCard = dyn
+      ? { ...raw, verdict: dyn.verdict, key: dyn.key, detail: [dyn.firstDetail, ...raw.detail] }
+      : raw;
     const isOpen = openId === c.id;
     return (
       <article key={c.id} className="card guide-card">
@@ -447,7 +506,15 @@ export function GuideCards({ initialPath = "all" }: { initialPath?: GuidePath | 
                 );
               })}
             </ul>
-            <p style={s.source}>출처: {c.source}</p>
+            <p style={s.source}>
+              출처:{" "}
+              {c.sourceUrl ? (
+                <a href={c.sourceUrl} target="_blank" rel="noreferrer">{c.source}</a>
+              ) : (
+                c.source
+              )}
+              {c.validUntil ? ` · 유효기간 ${c.validUntil}까지` : ""}
+            </p>
           </>
         )}
       </article>
@@ -477,7 +544,12 @@ export function GuideCards({ initialPath = "all" }: { initialPath?: GuidePath | 
           </button>
         ))}
       </div>
-      <p className="section-note">예시 조건 기준</p>
+      <p className="section-note">
+        {isExample ? "예시 조건" : "내 조건"} 기준 · 현금 {formatMan(cond.cashMan)} · 연소득{" "}
+        {formatMan(cond.incomeMan)} · 기존대출 {formatMan(cond.existingDebtMan)} ·{" "}
+        {cond.regulated ? "규제지역" : "비규제지역"} · {cond.firstHome ? "생애최초" : "생애최초 아님"}
+        {" "}(정책대출 판정만 입력 반영, 나머지 카드 숫자는 예시 조건 기준)
+      </p>
       {filtered.length === 0 ? (
         <p className="section-note">없어요. 검색어를 줄여보세요.</p>
       ) : searching ? (

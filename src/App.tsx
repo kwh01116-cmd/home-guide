@@ -1,35 +1,84 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import L from "leaflet";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import {
-  ceilingMan,
+  ASSUMPTION_TEXT,
   DEFAULT_CONDITIONS,
-  dsrCapMan,
+  diagnose,
   evaluateCandidate,
+  evaluatePaths,
   formatMan,
+  resolveConditions,
   type Conditions,
+  type ConditionsSource,
 } from "./calc";
-import { CONDITION_CHIPS, SEED_CANDIDATES, type Candidate } from "./data";
-import { FindPanel } from "./addCandidate";
-import { GuideCards, type GuidePath } from "./guide";
-import { Fold } from "./ui";
-import { LoanDashboard } from "./loan";
-import { CandidateDetail } from "./detail";
+import {
+  candidateSourceLine,
+  CONDITION_CHIPS,
+  isCandidateExpired,
+  isCandidateStale,
+  SEED_CANDIDATES,
+  type Candidate,
+} from "./data";
+import {
+  safeRemoveItem,
+  safeSetItem,
+  STORAGE_ERROR_EVENT,
+  STORAGE_ERROR_MESSAGE,
+  STORAGE_OK_EVENT,
+} from "./storage";
+const FindPanel = lazy(() =>
+  import("./addCandidate").then((m) => ({ default: m.FindPanel })),
+);
+import {
+  candidateMatchesPrefs,
+  chipsFromPrefs,
+  prefsFromChips,
+  type SearchPrefs,
+} from "./find";
+import { SearchPrefsEditor } from "./searchPrefs";
+import type { GuidePath } from "./guide";
+const GuideCards = lazy(() =>
+  import("./guide").then((m) => ({ default: m.GuideCards })),
+);
+import { Fold, Sheet } from "./ui";
+const LoanDashboard = lazy(() =>
+  import("./loan").then((m) => ({ default: m.LoanDashboard })),
+);
+const CandidateDetail = lazy(() =>
+  import("./detail").then((m) => ({ default: m.CandidateDetail })),
+);
+const MapTab = lazy(() =>
+  import("./mapTab").then((m) => ({ default: m.MapTab })),
+);
 import {
   pickReferenceTrade,
   tradeGapPct,
+  type Trade,
+  type TradeMatchInfo,
   type TradesResult,
 } from "./trades";
 import {
   CompareTable,
+  isTerminalStage,
   JourneyChecklist,
+  JOURNEY_STAGE_LABELS,
   JudgmentReport,
+  loadJourney,
   loadMarks,
   SaveExcludeButtons,
   type CandidateMark,
+  type JourneyStageId,
 } from "./compare";
-import { Consult } from "./consult";
-import { FactorLibrary } from "./factors";
-import { Simulator } from "./simulate";
+import type { ConsultApplyPatch } from "./consult";
+import type { SimulatorApplyPatch } from "./simulate";
+const Consult = lazy(() =>
+  import("./consult").then((m) => ({ default: m.Consult })),
+);
+const FactorLibrary = lazy(() =>
+  import("./factors").then((m) => ({ default: m.FactorLibrary })),
+);
+const Simulator = lazy(() =>
+  import("./simulate").then((m) => ({ default: m.Simulator })),
+);
 import {
   AccountCard,
   applyExtra,
@@ -49,10 +98,70 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
 
 const STORAGE_KEY = "home-guide:v1";
 
+/* ---------- URL 라우팅 (hash) ----------
+   #/today · #/map · #/candidates · #/conditions, 상세는 #/<탭>/<후보 id>.
+   새로고침해도 같은 화면이 열리고, 상세 링크를 공유할 수 있다. */
+function parseRoute(): { tab: Tab; candidateId: string | null } {
+  const parts = window.location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
+  const tab = (TABS.some((t) => t.id === parts[0]) ? parts[0] : "today") as Tab;
+  const candidateId = parts[1] ? decodeURIComponent(parts[1]) : null;
+  return { tab, candidateId };
+}
+function routeHash(tab: Tab, candidateId?: string | null): string {
+  return candidateId ? `#/${tab}/${encodeURIComponent(candidateId)}` : `#/${tab}`;
+}
+
+/* ---------- 테마 (시스템/라이트/다크) ---------- */
+type ThemePref = "system" | "light" | "dark";
+const THEME_KEY = "home-guide:theme";
+function loadThemePref(): ThemePref {
+  try {
+    const v = localStorage.getItem(THEME_KEY);
+    return v === "light" || v === "dark" ? v : "system";
+  } catch {
+    return "system";
+  }
+}
+function applyTheme(pref: ThemePref) {
+  const dark =
+    pref === "dark" ||
+    (pref === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute("content", dark ? "#0c1016" : "#f4f6f9");
+}
+const THEME_LABELS: Record<ThemePref, string> = {
+  system: "시스템",
+  light: "라이트",
+  dark: "다크",
+};
+
+function LazyFallback() {
+  return (
+    <p className="section-note" role="status" style={{ padding: "16px 4px" }}>
+      불러오는 중…
+    </p>
+  );
+}
+
 interface SavedState {
   conditions: Conditions;
+  /** 예시값인지 본인 입력인지. 첫 로드에서 예시값이 저장돼도 사라지지 않는다. */
+  conditionsSource: ConditionsSource;
   chips: string[];
   customCandidates?: Candidate[];
+}
+
+/** source가 없는 구버전 저장값: 예시값과 같으면 예시로 본다(값 자체는 동일). */
+function inferSource(conditions: Conditions): ConditionsSource {
+  const c = resolveConditions(conditions);
+  const d = DEFAULT_CONDITIONS;
+  return c.cashMan === d.cashMan &&
+    c.incomeMan === d.incomeMan &&
+    c.existingDebtMan === d.existingDebtMan
+    ? "example"
+    : "user";
 }
 
 function loadSaved(): SavedState | null {
@@ -61,8 +170,13 @@ function loadSaved(): SavedState | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SavedState>;
     if (!parsed.conditions) return null;
+    const conditions = { ...DEFAULT_CONDITIONS, ...parsed.conditions };
     return {
-      conditions: { ...DEFAULT_CONDITIONS, ...parsed.conditions },
+      conditions,
+      conditionsSource:
+        parsed.conditionsSource === "user" || parsed.conditionsSource === "example"
+          ? parsed.conditionsSource
+          : inferSource(conditions),
       chips: Array.isArray(parsed.chips) ? parsed.chips : [...CONDITION_CHIPS],
       customCandidates: Array.isArray(parsed.customCandidates) ? parsed.customCandidates : [],
     };
@@ -71,21 +185,129 @@ function loadSaved(): SavedState | null {
   }
 }
 
+const SEED_TRADES_KEY = "home-guide:seed-trades:v1";
+
+interface SeedTradeOverride {
+  trades: Trade[];
+  fetchedAt: string;
+  match?: TradeMatchInfo;
+}
+
+function loadSeedTrades(): Record<string, SeedTradeOverride> {
+  try {
+    const raw = localStorage.getItem(SEED_TRADES_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null) return {};
+    const out: Record<string, SeedTradeOverride> = {};
+    for (const [id, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof value !== "object" || value === null) continue;
+      const v = value as Record<string, unknown>;
+      if (!Array.isArray(v.trades) || v.trades.length === 0) continue;
+      out[id] = {
+        trades: v.trades as Trade[],
+        fetchedAt: typeof v.fetchedAt === "string" ? v.fetchedAt : "",
+        ...(typeof v.match === "object" && v.match !== null
+          ? { match: v.match as TradeMatchInfo }
+          : {}),
+      };
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** 시드 후보에 저장된 실거래 조회 결과를 반영한다. */
+function applySeedTrades(
+  candidate: Candidate,
+  override: SeedTradeOverride | undefined,
+): Candidate {
+  if (!override) return candidate;
+  const reference = pickReferenceTrade(override.trades, candidate.areaSqm);
+  const gap = reference ? tradeGapPct(candidate.priceMan, reference.priceMan) : null;
+  return {
+    ...candidate,
+    trades: override.trades,
+    tradesFetchedAt: override.fetchedAt,
+    tradesMatch: override.match,
+    lastTradeMan: reference?.priceMan ?? candidate.lastTradeMan,
+    lastTradeDate: reference?.date ?? candidate.lastTradeDate,
+    gapPct: gap ?? candidate.gapPct,
+    gapNote: gap !== null ? undefined : candidate.gapNote,
+    builtYear: candidate.builtYear || reference?.buildYear || 0,
+    detail: {
+      ...candidate.detail,
+      priceBasis:
+        reference && gap !== null
+          ? `호가 ${formatMan(candidate.priceMan)} vs 자동 조회 실거래 ${formatMan(reference.priceMan)} (${reference.date}), ${gap >= 0 ? "+" : ""}${gap}%`
+          : candidate.detail.priceBasis,
+    },
+  };
+}
+
+type ListFilter = "all" | "saved" | JourneyStageId;
+
 export default function App() {
-  const [tab, setTab] = useState<Tab>("today");
-  const [baseCandidates] = useState<Candidate[]>(SEED_CANDIDATES);
+  const [initialRoute] = useState(parseRoute);
+  const [tab, setTab] = useState<Tab>(initialRoute.tab);
+  const [storageError, setStorageError] = useState(false);
+  useEffect(() => {
+    const onError = () => setStorageError(true);
+    const onOk = () => setStorageError(false);
+    window.addEventListener(STORAGE_ERROR_EVENT, onError);
+    window.addEventListener(STORAGE_OK_EVENT, onOk);
+    return () => {
+      window.removeEventListener(STORAGE_ERROR_EVENT, onError);
+      window.removeEventListener(STORAGE_OK_EVENT, onOk);
+    };
+  }, []);
+  const [seedTrades, setSeedTrades] = useState<Record<string, SeedTradeOverride>>(
+    loadSeedTrades,
+  );
   const [customCandidates, setCustomCandidates] = useState<Candidate[]>([]);
   const candidates = useMemo(
-    () => [...baseCandidates, ...customCandidates],
-    [baseCandidates, customCandidates],
+    () => [
+      ...SEED_CANDIDATES.map((c) => applySeedTrades(c, seedTrades[c.id])),
+      ...customCandidates,
+    ],
+    [seedTrades, customCandidates],
   );
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  useEffect(() => {
+    safeSetItem(SEED_TRADES_KEY, JSON.stringify(seedTrades));
+  }, [seedTrades]);
+  const [expandedId, setExpandedId] = useState<string | null>(initialRoute.candidateId);
+  const [customLoaded, setCustomLoaded] = useState(false);
+  const [themePref, setThemePref] = useState<ThemePref>(loadThemePref);
+  useEffect(() => {
+    applyTheme(themePref);
+    safeSetItem(THEME_KEY, themePref);
+    if (themePref !== "system") return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = () => applyTheme("system");
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [themePref]);
 
   const saved = useMemo(loadSaved, []);
   const [conditions, setConditions] = useState<Conditions>(
     saved?.conditions ?? DEFAULT_CONDITIONS,
   );
+  const [conditionsSource, setConditionsSource] = useState<ConditionsSource>(
+    saved?.conditionsSource ?? "example",
+  );
+  /** 조건 입력은 본인 값으로 바뀐 것으로 표시한다. */
+  const updateConditions = (next: Conditions) => {
+    setConditions(next);
+    setConditionsSource("user");
+  };
   const [chips, setChips] = useState<string[]>(saved?.chips ?? [...CONDITION_CHIPS]);
+  // 검색 조건은 칩 문자열로 저장·동기화하고, 화면에서는 구조화된 값으로 편집한다.
+  const prefs = useMemo(() => prefsFromChips(chips), [chips]);
+  const setPrefs = (next: SearchPrefs) => setChips(chipsFromPrefs(next));
+  const [listFilter, setListFilter] = useState<ListFilter>("all");
+  const [showOutsideFilter, setShowOutsideFilter] = useState(false);
+  const [journeyVersion, setJourneyVersion] = useState(0);
   const [showFind, setShowFind] = useState(false);
   const [guidePath, setGuidePath] = useState<GuidePath | null>(null);
   const [marks, setMarks] = useState<Record<string, CandidateMark>>(() => loadMarks());
@@ -94,27 +316,44 @@ export default function App() {
     [candidates, marks],
   );
   const excludedCandidates = candidates.filter((c) => marks[c.id] === "excluded");
+  // 단계는 localStorage가 원본이라 journeyVersion으로 재계산을 강제한다.
+  const journeyOf = (id: string) => {
+    void journeyVersion;
+    return loadJourney(id);
+  };
+  // 만료·종착(계약완료·포기) 후보는 홈·조건 분모에서 제외하고 목록에는 남긴다.
+  const expiredCandidates = visibleCandidates.filter((c) => isCandidateExpired(c));
+  const activeCandidates = visibleCandidates.filter(
+    (c) => !isCandidateExpired(c) && !isTerminalStage(journeyOf(c.id).stage),
+  );
+  // 검색 조건 + 저장/단계 필터를 목록·지도에 실제 적용한다.
+  const matchOf = (c: Candidate) => candidateMatchesPrefs(c, prefs);
+  const listCandidates = visibleCandidates.filter((c) => {
+    if (!showOutsideFilter && !matchOf(c).matches) return false;
+    if (listFilter === "saved") return marks[c.id] === "saved";
+    if (listFilter !== "all") return journeyOf(c.id).stage === listFilter;
+    return true;
+  });
+  const outsideFilterCount = visibleCandidates.filter((c) => !matchOf(c).matches).length;
   useEffect(() => {
     if (saved?.customCandidates?.length) setCustomCandidates(saved.customCandidates);
+    setCustomLoaded(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({ conditions, chips, customCandidates }),
-      );
-    } catch {
-      /* 저장 실패는 무시 */
-    }
-  }, [conditions, chips, customCandidates]);
+    safeSetItem(
+      STORAGE_KEY,
+      JSON.stringify({ conditions, conditionsSource, chips, customCandidates }),
+    );
+  }, [conditions, conditionsSource, chips, customCandidates]);
 
   // 로그인·동기화. 게스트면 localStorage만으로 동작한다.
   const auth = useAuthSync({
     buildPayload: (): UserStatePayload => ({
       v: 1,
       conditions,
+      conditionsSource,
       chips,
       customCandidates,
       marks,
@@ -122,45 +361,95 @@ export default function App() {
     }),
     applyPayload: (payload) => {
       setConditions(payload.conditions);
+      // 구버전 payload에는 source가 없어 값으로 추론한다(예시값과 같으면 예시).
+      setConditionsSource(payload.conditionsSource ?? inferSource(payload.conditions));
       setChips(payload.chips);
       setCustomCandidates(payload.customCandidates);
       setMarks(payload.marks);
-      try {
-        localStorage.setItem("home-guide:marks", JSON.stringify(payload.marks));
-      } catch { /* 무시 */ }
+      safeSetItem("home-guide:marks", JSON.stringify(payload.marks));
       applyExtra(payload.extra);
+      setSeedTrades(loadSeedTrades());
+      setJourneyVersion((v) => v + 1);
     },
-    watchKey: JSON.stringify({ conditions, chips, customCandidates, marks }),
+    watchKey: JSON.stringify({
+      conditions,
+      conditionsSource,
+      chips,
+      customCandidates,
+      marks,
+      seedTrades,
+      journeyVersion,
+    }),
   });
 
-  const cap = dsrCapMan(conditions.incomeMan);
-  const ceiling = ceilingMan(conditions.cashMan, cap);
+  const diagnosis = diagnose(conditions);
+  const ceiling = diagnosis.ceilingMan;
+  const cap = diagnosis.effectiveCapMan;
 
   const evaluated = useMemo(
     () =>
-      visibleCandidates.map((candidate) => ({
+      activeCandidates.map((candidate) => ({
         candidate,
         eval: evaluateCandidate(candidate.priceMan, conditions),
       })),
-    [visibleCandidates, conditions],
+    [activeCandidates, conditions],
   );
   const affordableCount = evaluated.filter((e) => e.eval.affordable).length;
   const cheapest = [...evaluated].sort(
     (a, b) => a.eval.shortfallMan - b.eval.shortfallMan,
   )[0];
-  const byShortfall = [...evaluated].sort(
-    (a, b) => a.eval.shortfallMan - b.eval.shortfallMan,
-  );
+  const listIds = new Set(listCandidates.map((c) => c.id));
+  const byShortfall = [...evaluated]
+    .filter((e) => listIds.has(e.candidate.id))
+    .sort((a, b) => a.eval.shortfallMan - b.eval.shortfallMan);
+  const listExpired = expiredCandidates.filter((c) => listIds.has(c.id));
 
-  const openCandidate = (id: string) => {
-    setExpandedId(id);
+  const restoreExcluded = () => {
+    const next = { ...marks };
+    excludedCandidates.forEach((c) => delete next[c.id]);
+    safeSetItem("home-guide:marks", JSON.stringify(next));
+    setMarks(next);
   };
+
+  // 라우팅: 탭·상세를 hash에 반영한다. 뒤로가기/새로고침/딥링크가 동작한다.
+  const navigate = (nextTab: Tab, candidateId: string | null = null) => {
+    setTab(nextTab);
+    setExpandedId(candidateId);
+    const hash = routeHash(nextTab, candidateId);
+    if (window.location.hash !== hash) window.location.hash = hash;
+  };
+  const openCandidate = (id: string) => navigate(tab, id);
+  const closeCandidate = () => {
+    setExpandedId(null);
+    // 닫기는 히스토리를 쌓지 않는다(뒤로가기가 상세를 다시 열지 않게).
+    window.history.replaceState(null, "", routeHash(tab));
+  };
+  useEffect(() => {
+    const onHash = () => {
+      const route = parseRoute();
+      setTab(route.tab);
+      setExpandedId(route.candidateId);
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
   const detailCandidate = candidates.find((c) => c.id === expandedId) ?? null;
 
-  // 직접 추가한 후보의 실거래 자동 조회 결과를 저장한다.
-  // 시드 후보는 저장 대상이 아니라 상세 화면의 임시 상태로만 보인다.
+  // 실거래 자동 조회 결과를 저장한다. 직접 추가 후보는 후보 자체에,
+  // 시드 후보는 별도 저장소에 남겨 새로고침·동기화 후에도 반영한다.
   const updateCustomTrades = (candidate: Candidate, result: TradesResult) => {
     if (result.trades.length === 0) return;
+    if (!candidate.id.startsWith("custom-")) {
+      setSeedTrades((prev) => ({
+        ...prev,
+        [candidate.id]: {
+          trades: result.trades,
+          fetchedAt: result.fetchedAt,
+          ...(result.match ? { match: result.match } : {}),
+        },
+      }));
+      return;
+    }
     const reference = pickReferenceTrade(result.trades, candidate.areaSqm);
     const gap = reference
       ? tradeGapPct(candidate.priceMan, reference.priceMan)
@@ -173,6 +462,7 @@ export default function App() {
               ...c,
               trades: result.trades,
               tradesFetchedAt: result.fetchedAt,
+              tradesMatch: result.match,
               lastTradeMan: reference?.priceMan ?? c.lastTradeMan,
               lastTradeDate: reference?.date ?? c.lastTradeDate,
               gapPct: gap ?? c.gapPct,
@@ -190,20 +480,30 @@ export default function App() {
     );
   };
 
-  // 상세 시트: 배경 스크롤 잠금 + Esc 닫기
-  useEffect(() => {
-    if (!expandedId) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setExpandedId(null);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = prev;
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [expandedId]);
+
+  const applyConsult = (patch: ConsultApplyPatch) => {
+    if (patch.cashMan !== undefined || patch.incomeMan !== undefined) {
+      const c = resolveConditions(conditions);
+      updateConditions({
+        ...c,
+        ...(patch.cashMan !== undefined ? { cashMan: patch.cashMan } : {}),
+        ...(patch.incomeMan !== undefined ? { incomeMan: patch.incomeMan } : {}),
+      });
+    }
+    setPrefs({
+      ...prefs,
+      ...(patch.budgetMan !== undefined ? { budgetMan: patch.budgetMan } : {}),
+      ...(patch.districts ? { districts: patch.districts } : {}),
+      ...(patch.rooms !== undefined ? { rooms: patch.rooms } : {}),
+      ...(patch.walkMin !== undefined ? { walkMin: patch.walkMin } : {}),
+      ...(patch.avoids
+        ? { avoids: [...new Set([...prefs.avoids, ...patch.avoids])] }
+        : {}),
+    });
+  };
+  const applySimulator = (patch: SimulatorApplyPatch) => {
+    updateConditions({ ...resolveConditions(conditions), ...patch });
+  };
 
   return (
     <div className="app">
@@ -212,10 +512,44 @@ export default function App() {
           <div className="topbar-inner">
             <h1>집 가이드</h1>
             <span className="source-badge">
-              예시 데이터
+              {conditionsSource === "example" ? "예시 조건" : "내 조건"}
             </span>
+            <span className="source-badge">예시 후보 포함</span>
+            <button
+              type="button"
+              className="theme-toggle"
+              aria-label={`테마: ${THEME_LABELS[themePref]}. 눌러서 바꾸기`}
+              onClick={() =>
+                setThemePref((prev) =>
+                  prev === "system" ? "light" : prev === "light" ? "dark" : "system",
+                )
+              }
+            >
+              {THEME_LABELS[themePref]}
+            </button>
           </div>
         </header>
+      )}
+
+      {storageError && (
+        <div className="storage-banner" role="alert">
+          <p>{STORAGE_ERROR_MESSAGE}</p>
+          <button type="button" className="chip-btn" onClick={() => setStorageError(false)}>
+            닫기
+          </button>
+        </div>
+      )}
+
+      {expandedId && !detailCandidate && customLoaded && (
+        <div className="storage-banner" role="status">
+          <p>
+            링크의 후보를 이 기기에서 찾을 수 없어요. 직접 추가한 후보는 추가한
+            기기·계정에만 있어요.
+          </p>
+          <button type="button" className="chip-btn" onClick={closeCandidate}>
+            닫기
+          </button>
+        </div>
       )}
 
       <main className={tab === "map" ? "main map-main" : "main"}>
@@ -223,22 +557,46 @@ export default function App() {
           <TodayTab
             affordableCount={affordableCount}
             ceiling={ceiling}
-            cashMan={conditions.cashMan}
-            cap={cap}
-            cheapestName={cheapest?.candidate.name ?? "-"}
-            cheapestRequired={cheapest?.eval.requiredCashMan ?? 0}
-            cheapestShortfall={cheapest?.eval.shortfallMan ?? 0}
-            candidateCount={candidates.length}
-            onSeeCandidates={() => setTab("candidates")}
+            conditions={conditions}
+            conditionsSource={conditionsSource}
+            bottleneckLabel={diagnosis.bottleneckLabel}
+            bottleneckExplanation={diagnosis.explanation}
+            cheapestName={cheapest?.candidate.name ?? null}
+            cheapestShortfall={cheapest?.eval.shortfallMan ?? null}
+            candidateCount={activeCandidates.length}
+            candidatePricesMan={activeCandidates.map((c) => c.priceMan)}
+            excludedCount={excludedCandidates.length}
+            expiredCount={expiredCandidates.length}
+            onSeeCandidates={() => navigate("candidates")}
+            onEditConditions={() => navigate("conditions")}
             onPath={(path) => setGuidePath((prev) => (prev === path ? null : path))}
             activePath={guidePath}
           />
         )}
         {tab === "today" && guidePath && (
-          <GuideCards key={guidePath} initialPath={guidePath} />
+          <Suspense fallback={<LazyFallback />}>
+          <GuideCards
+            key={guidePath}
+            initialPath={guidePath}
+            conditions={conditions}
+            conditionsSource={conditionsSource}
+          />
+          </Suspense>
         )}
         {tab === "map" && (
-          <MapTab candidates={visibleCandidates} conditions={conditions} onOpen={openCandidate} />
+          <>
+            {(outsideFilterCount > 0 || listFilter !== "all") && (
+              <p className="section-note" style={{ margin: "8px 16px" }}>
+                목록과 같은 필터 적용 중 · {listCandidates.length}곳 표시
+                {outsideFilterCount > 0 && !showOutsideFilter
+                  ? ` · 검색 조건 밖 ${outsideFilterCount}곳 숨김`
+                  : ""}
+              </p>
+            )}
+            <Suspense fallback={<LazyFallback />}>
+              <MapTab candidates={listCandidates} conditions={conditions} onOpen={openCandidate} />
+            </Suspense>
+          </>
         )}
 
         {tab === "candidates" && (
@@ -252,40 +610,124 @@ export default function App() {
               {showFind ? "새 후보 찾기 접기" : "+ 새 후보 찾기"}
             </button>
             {showFind && (
-              <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-label="새 후보 찾기" onClick={() => setShowFind(false)}>
-              <div className="sheet" onClick={(e) => e.stopPropagation()}>
+              <Sheet label="새 후보 찾기" onClose={() => setShowFind(false)}>
               <div className="sheet-head"><h2 className="sheet-title">새 후보 찾기</h2><button type="button" className="sheet-close" aria-label="닫기" onClick={() => setShowFind(false)}>✕</button></div>
+              <Suspense fallback={<LazyFallback />}>
               <FindPanel
-                chips={chips}
+                prefs={prefs}
+                onPrefsChange={setPrefs}
+                ceilingMan={ceiling}
                 conditions={conditions}
                 existing={candidates}
                 onAdd={(c) => {
                   setCustomCandidates((prev) => [...prev, c]);
-                  setExpandedId(c.id);
                   setShowFind(false);
+                  openCandidate(c.id);
                 }}
               />
-              </div>
-              </div>
+              </Suspense>
+              </Sheet>
             )}
-            <p className="section-note">부족액 적은 순</p>
-            {excludedCandidates.length > 0 && (
-              <p className="section-note">
-                제외한 후보 {excludedCandidates.length}곳 ({excludedCandidates.map((c) => c.name).join(", ")}){" "}
+            <div className="chip-row" role="group" aria-label="후보 필터">
+              {(
+                [
+                  ["all", "전체"],
+                  ["saved", "저장됨"],
+                  ["reviewing", "검토중"],
+                  ["visit-planned", "임장예정"],
+                  ["visit-done", "임장완료"],
+                  ["contract-review", "계약검토"],
+                  ["contract-done", "계약완료"],
+                  ["given-up", "포기"],
+                ] as [ListFilter, string][]
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={listFilter === id ? "chip on" : "chip"}
+                  aria-pressed={listFilter === id}
+                  onClick={() => setListFilter(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="section-note">
+              부족액 적은 순 · 검색 조건 충족 {visibleCandidates.length - outsideFilterCount}곳
+              {outsideFilterCount > 0
+                ? ` · 조건 밖 ${outsideFilterCount}곳 ${showOutsideFilter ? "포함 중" : "숨김"}`
+                : ""}
+              {prefs.budgetMan > ceiling
+                ? ` · 찾기 예산 ${formatMan(prefs.budgetMan)}이 매수 상한 ${formatMan(ceiling)}보다 높아 조건 충족이어도 못 살 수 있어요`
+                : ""}
+              {expiredCandidates.length > 0
+                ? ` · 만료 ${expiredCandidates.length}곳은 홈·비교 계산에서 제외`
+                : ""}{" "}
+              {outsideFilterCount > 0 && (
                 <button
                   type="button"
                   className="expand-btn"
-                  onClick={() => {
-                    const next = { ...marks };
-                    excludedCandidates.forEach((c) => delete next[c.id]);
-                    try { localStorage.setItem("home-guide:marks", JSON.stringify(next)); } catch { /* 무시 */ }
-                    setMarks(next);
-                  }}
+                  onClick={() => setShowOutsideFilter((v) => !v)}
                 >
+                  {showOutsideFilter ? "조건 밖 숨기기" : "조건 밖도 보기"}
+                </button>
+              )}
+            </p>
+            {excludedCandidates.length > 0 && (
+              <p className="section-note">
+                제외한 후보 {excludedCandidates.length}곳 ({excludedCandidates.map((c) => c.name).join(", ")}){" "}
+                <button type="button" className="expand-btn" onClick={restoreExcluded}>
                   되돌리기
                 </button>
               </p>
             )}
+            {listCandidates.length === 0 ? (
+              <div className="card" role="status">
+                <h3>
+                  {candidates.length === 0
+                    ? "아직 후보가 없어요"
+                    : visibleCandidates.length === 0
+                      ? "후보를 전부 제외했어요"
+                      : "필터에 맞는 후보가 없어요"}
+                </h3>
+                <p className="card-meta">
+                  {visibleCandidates.length > 0
+                    ? "검색 조건이나 저장·단계 필터를 넓혀 보세요."
+                    : "비교할 후보가 없어 부족액을 계산하지 않아요."}{" "}
+                  {excludedCandidates.length > 0
+                    ? "제외를 해제하거나 새 후보를 추가하세요."
+                    : visibleCandidates.length === 0
+                      ? "새 후보를 추가하면 필요현금과 부족액을 계산해요."
+                      : ""}
+                </p>
+                <div className="card-actions">
+                  {visibleCandidates.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn primary"
+                      onClick={() => {
+                        setListFilter("all");
+                        setShowOutsideFilter(true);
+                      }}
+                    >
+                      필터 넓혀 보기
+                    </button>
+                  )}
+                  {excludedCandidates.length > 0 && (
+                    <button type="button" className="btn primary" onClick={restoreExcluded}>
+                      제외 해제 ({excludedCandidates.length}곳)
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={excludedCandidates.length > 0 ? "btn" : "btn primary"}
+                    onClick={() => setShowFind(true)}
+                  >
+                    + 후보 추가
+                  </button>
+                </div>
+              </div>
+            ) : (
             <div className="card-list">
               {byShortfall.map(({ candidate, eval: ev }) => (
                 <CandidateCard
@@ -293,9 +735,15 @@ export default function App() {
                   candidate={candidate}
                   loanMan={ev.loanMan}
                   requiredCashMan={ev.requiredCashMan}
+                  closingCostsMan={ev.closingCostsMan}
                   shortfallMan={ev.shortfallMan}
                   affordable={ev.affordable}
-                  onOpen={() => setExpandedId(candidate.id)}
+                  saved={marks[candidate.id] === "saved"}
+                  stageLabel={JOURNEY_STAGE_LABELS[journeyOf(candidate.id).stage]}
+                  stageMemo={journeyOf(candidate.id).memo}
+                  matchFailures={matchOf(candidate).failures}
+                  matchUnknowns={matchOf(candidate).unknowns}
+                  onOpen={() => openCandidate(candidate.id)}
                   onMarkChange={() => setMarks(loadMarks())}
                   onDelete={
                     candidate.id.startsWith("custom-")
@@ -304,92 +752,122 @@ export default function App() {
                           setCustomCandidates((prev) =>
                             prev.filter((c) => c.id !== candidate.id),
                           );
-                          try {
-                            localStorage.removeItem(`home-guide:journey:${candidate.id}`);
-                            const next = { ...marks };
-                            delete next[candidate.id];
-                            localStorage.setItem("home-guide:marks", JSON.stringify(next));
-                            setMarks(next);
-                          } catch { /* 무시 */ }
-                          if (expandedId === candidate.id) setExpandedId(null);
+                          safeRemoveItem(`home-guide:journey:${candidate.id}`);
+                          const next = { ...marks };
+                          delete next[candidate.id];
+                          safeSetItem("home-guide:marks", JSON.stringify(next));
+                          setMarks(next);
+                          if (expandedId === candidate.id) closeCandidate();
                         }
                       : undefined
                   }
                 />
               ))}
+              {listExpired.map((candidate) => {
+                const ev = evaluateCandidate(candidate.priceMan, conditions);
+                return (
+                  <CandidateCard
+                    key={candidate.id}
+                    candidate={candidate}
+                    loanMan={ev.loanMan}
+                    requiredCashMan={ev.requiredCashMan}
+                    closingCostsMan={ev.closingCostsMan}
+                    shortfallMan={ev.shortfallMan}
+                    affordable={false}
+                    saved={marks[candidate.id] === "saved"}
+                    stageLabel={JOURNEY_STAGE_LABELS[journeyOf(candidate.id).stage]}
+                    stageMemo={journeyOf(candidate.id).memo}
+                    matchFailures={matchOf(candidate).failures}
+                    matchUnknowns={matchOf(candidate).unknowns}
+                    onOpen={() => openCandidate(candidate.id)}
+                    onMarkChange={() => setMarks(loadMarks())}
+                  />
+                );
+              })}
             </div>
-            <Fold title="비교표" summary={`${visibleCandidates.length}곳 한눈에`}>
-              <CompareTable candidates={visibleCandidates} conditions={conditions} />
-            </Fold>
-            <Fold title="판단 리포트" summary="복사해서 공유">
-              <JudgmentReport candidates={visibleCandidates} conditions={conditions} />
-            </Fold>
+            )}
+            {listCandidates.length > 0 && (
+              <>
+                <Fold title="비교표" summary={`${listCandidates.length}곳 한눈에`}>
+                  <CompareTable candidates={listCandidates} conditions={conditions} />
+                </Fold>
+                <Fold title="판단 리포트" summary="복사해서 공유">
+                  <JudgmentReport candidates={listCandidates} conditions={conditions} />
+                </Fold>
+              </>
+            )}
           </section>
         )}
 
         {tab === "conditions" && (
           <>
-          <AccountCard auth={auth} />
           <ConditionsTab
             conditions={conditions}
-            onChange={setConditions}
-            chips={chips}
-            onToggleChip={(chip) =>
-              setChips((prev) =>
-                prev.includes(chip) ? prev.filter((c) => c !== chip) : [...prev, chip],
-              )
-            }
+            conditionsSource={conditionsSource}
+            onChange={updateConditions}
+            prefs={prefs}
+            onPrefsChange={setPrefs}
             ceiling={ceiling}
             cap={cap}
+            bottleneckLabel={diagnosis.bottleneckLabel}
             affordableCount={affordableCount}
-            cheapestName={cheapest?.candidate.name ?? "-"}
-            cheapestRequired={cheapest?.eval.requiredCashMan ?? 0}
-            cheapestShortfall={cheapest?.eval.shortfallMan ?? 0}
+            candidateCount={activeCandidates.length}
           />
+          <div className="card theme-card">
+            <p className="field-label">
+              화면 테마
+              <span className="field-hint">시스템은 기기 설정을 따라가요</span>
+            </p>
+            <div className="chip-row" role="group" aria-label="화면 테마" style={{ marginBottom: 0 }}>
+              {(Object.keys(THEME_LABELS) as ThemePref[]).map((pref) => (
+                <button
+                  key={pref}
+                  type="button"
+                  className={themePref === pref ? "chip on" : "chip"}
+                  aria-pressed={themePref === pref}
+                  onClick={() => setThemePref(pref)}
+                >
+                  {THEME_LABELS[pref]}
+                </button>
+              ))}
+            </div>
+          </div>
+          <AccountCard auth={auth} />
           <Fold title="대출 대시보드" summary="한도·금리·서류·타임라인">
-            <LoanDashboard />
+            <Suspense fallback={<LazyFallback />}><LoanDashboard /></Suspense>
           </Fold>
           <Fold title="조건 시뮬레이터" summary="현금·소득 바꿔보기">
-            <Simulator />
+            <Suspense fallback={<LazyFallback />}><Simulator conditions={conditions} onApply={applySimulator} /></Suspense>
           </Fold>
           <Fold title="조건 상담" summary="문장으로 조건 입력">
-            <Consult />
+            <Suspense fallback={<LazyFallback />}><Consult onApply={applyConsult} /></Suspense>
           </Fold>
           <Fold title="팩터 219개" summary="집값·살기 요인 검색">
-            <FactorLibrary />
+            <Suspense fallback={<LazyFallback />}><FactorLibrary /></Suspense>
           </Fold>
           </>
         )}
       </main>
 
       {detailCandidate && (
-        <div
-          className="sheet-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`${detailCandidate.name} 상세`}
-          onClick={() => setExpandedId(null)}
-        >
-          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+        <Sheet label={`${detailCandidate.name} 상세`} onClose={closeCandidate}>
+            <Suspense fallback={<LazyFallback />}>
             <CandidateDetail
               candidate={detailCandidate}
               conditions={conditions}
-              onClose={() => setExpandedId(null)}
+              onClose={closeCandidate}
               onMarkChange={() => setMarks(loadMarks())}
-              onTradesUpdate={
-                detailCandidate.id.startsWith("custom-")
-                  ? (result) => updateCustomTrades(detailCandidate, result)
-                  : undefined
-              }
+              onTradesUpdate={(result) => updateCustomTrades(detailCandidate, result)}
             />
+            </Suspense>
             <Fold title="진행 단계">
               <JourneyChecklist
                 candidateId={detailCandidate.id}
                 candidateName={detailCandidate.name}
+                onChange={() => setJourneyVersion((v) => v + 1)}
               />
             </Fold>
-          </div>
-        </div>
+        </Sheet>
       )}
 
       <nav className="tabbar" aria-label="주요 탭">
@@ -399,7 +877,7 @@ export default function App() {
             type="button"
             className={tab === t.id ? "tab active" : "tab"}
             aria-current={tab === t.id ? "page" : undefined}
-            onClick={() => setTab(t.id)}
+            onClick={() => navigate(t.id)}
           >
             <svg viewBox="0 0 24 24" aria-hidden="true" className="tab-icon">
               <path d={t.icon} />
@@ -420,65 +898,84 @@ export default function App() {
 interface TodayProps {
   affordableCount: number;
   ceiling: number;
-  cashMan: number;
-  cap: number;
-  cheapestName: string;
-  cheapestRequired: number;
-  cheapestShortfall: number;
+  conditions: Conditions;
+  conditionsSource: ConditionsSource;
+  bottleneckLabel: string;
+  bottleneckExplanation: string;
+  cheapestName: string | null;
+  cheapestShortfall: number | null;
   candidateCount: number;
+  candidatePricesMan: number[];
+  excludedCount: number;
+  expiredCount: number;
   onSeeCandidates: () => void;
+  onEditConditions: () => void;
   onPath: (path: GuidePath) => void;
   activePath: GuidePath | null;
 }
 
 function TodayTab(p: TodayProps) {
-  const paths: { id: GuidePath; name: string; verdict: string; ok: boolean; number: string }[] = [
-    {
-      id: "now",
-      name: "지금 사기",
-      verdict: p.affordableCount > 0 ? "가능" : "불가",
-      ok: p.affordableCount > 0,
-      number: `${p.affordableCount}곳`,
-    },
-    {
-      id: "save",
-      name: "저축 후 사기",
-      verdict: "현실적",
-      ok: true,
-      number: `부족 ${formatMan(p.cheapestShortfall)}`,
-    },
-    {
-      id: "jeonse",
-      name: "전세 먼저",
-      verdict: "검토",
-      ok: false,
-      number: `현금 ${formatMan(p.cashMan)}`,
-    },
-    {
-      id: "cheongyak",
-      name: "청약",
-      verdict: "장기",
-      ok: false,
-      number: "자격 확인",
-    },
-  ];
+  const c = resolveConditions(p.conditions);
+  const isExample = p.conditionsSource === "example";
+  // 경로 판정은 calc.evaluatePaths가 실제 입력·후보 가격으로 계산한다.
+  const paths = evaluatePaths(p.conditions, p.candidatePricesMan);
 
   return (
     <section aria-label="오늘의 결론">
       <p className="conclusion">
-        후보 {p.candidateCount}곳 중 지금 살 수 있는 곳 {p.affordableCount}곳
+        {p.candidateCount === 0
+          ? p.expiredCount > 0
+            ? `후보가 전부 만료됐어요 (만료 ${p.expiredCount}곳 제외)`
+            : p.excludedCount > 0
+              ? "후보를 전부 제외해 비교할 곳이 없어요"
+              : "아직 비교할 후보가 없어요"
+          : `후보 ${p.candidateCount}곳 중 지금 살 수 있는 곳 ${p.affordableCount}곳${
+              p.expiredCount > 0 ? ` (만료 ${p.expiredCount}곳 제외)` : ""
+            }`}
       </p>
       <div className="hero">
-        <p className="hero-label">매수 상한</p>
+        <p className="hero-label">
+          매수 상한 · {isExample ? "예시 조건" : "내 조건"}
+        </p>
         <p className="hero-big">{formatMan(p.ceiling)}</p>
         <p className="hero-bottleneck">
-          병목 <strong>현금</strong> · 가장 가까운 곳 부족 {formatMan(p.cheapestShortfall)}
+          병목 <strong>{p.bottleneckLabel}</strong>
+          {p.cheapestShortfall !== null && p.cheapestName
+            ? ` · 가장 가까운 ${p.cheapestName} 부족 ${formatMan(p.cheapestShortfall)}`
+            : " · 비교할 후보 없음"}
         </p>
+        <p className="card-meta" style={{ marginTop: 8 }}>
+          {isExample ? "예시 숫자" : "내 숫자"}: 현금 {formatMan(c.cashMan)} · 연소득{" "}
+          {formatMan(c.incomeMan)} · 기존대출 {formatMan(c.existingDebtMan)} · 월저축{" "}
+          {formatMan(c.monthlySavingMan)}
+        </p>
+        <p className="card-meta">
+          전제: {c.region === "seoul" ? "서울" : c.region === "capital" ? "수도권" : "그 외 지역"} ·{" "}
+          {c.regulated ? "규제지역" : "비규제지역"} · {c.firstHome ? "생애최초" : "생애최초 아님"}
+        </p>
+        <p className="card-meta">{p.bottleneckExplanation}</p>
+        <p className="card-meta">{ASSUMPTION_TEXT}</p>
       </div>
 
-      <button type="button" className="btn primary next-cta" onClick={p.onSeeCandidates}>
-        후보 보기
-      </button>
+      {isExample ? (
+        <>
+          <button type="button" className="btn primary next-cta" onClick={p.onEditConditions}>
+            내 숫자로 바꾸기
+          </button>
+          <button
+            type="button"
+            className="btn next-cta"
+            style={{ marginTop: 8 }}
+            onClick={p.onSeeCandidates}
+          >
+            예시 후보 보기
+          </button>
+        </>
+      ) : (
+        <button type="button" className="btn primary next-cta" onClick={p.onSeeCandidates}>
+          후보 보기
+        </button>
+      )}
 
       <div className="path-grid" role="group" aria-label="경로 4개">
         {paths.map((path) => (
@@ -493,7 +990,7 @@ function TodayTab(p: TodayProps) {
               <span className="path-name">{path.name}</span>
               <span className={path.ok ? "verdict ok" : "verdict"}>{path.verdict}</span>
             </span>
-            <span className="path-number">{path.number}</span>
+            <span className="path-number">{path.numberLabel}</span>
           </button>
         ))}
       </div>
@@ -507,8 +1004,14 @@ interface CardProps {
   candidate: Candidate;
   loanMan: number;
   requiredCashMan: number;
+  closingCostsMan: number;
   shortfallMan: number;
   affordable: boolean;
+  saved?: boolean;
+  stageLabel?: string;
+  stageMemo?: string;
+  matchFailures?: string[];
+  matchUnknowns?: string[];
   onOpen: () => void;
   onDelete?: () => void;
   onMarkChange?: () => void;
@@ -516,6 +1019,8 @@ interface CardProps {
 
 function CandidateCard(p: CardProps) {
   const c = p.candidate;
+  const expired = isCandidateExpired(c);
+  const stale = !expired && isCandidateStale(c);
   return (
     <article className="card" id={`candidate-${c.id}`}>
       <div className="card-head">
@@ -528,9 +1033,29 @@ function CandidateCard(p: CardProps) {
             {c.orientation || c.floor ? ` · ${c.orientation} ${c.floor}` : ""}
           </p>
         </div>
-        <span className={p.affordable ? "verdict ok" : "verdict"}>
-          {p.affordable ? "구매 가능" : "현금 부족"}
+        <span
+          className={
+            expired ? "verdict expired-badge" : p.affordable ? "verdict ok" : "verdict"
+          }
+        >
+          {expired ? "매물 만료" : p.affordable ? "구매 가능" : "현금 부족"}
         </span>
+      </div>
+
+      <div className="chip-row" aria-label="저장·단계·조건">
+        {p.saved && <span className="signal-chip">저장됨</span>}
+        {p.stageLabel && <span className="signal-chip">{p.stageLabel}</span>}
+        {p.matchFailures && p.matchFailures.length > 0 ? (
+          <span className="signal-chip">조건 밖: {p.matchFailures.join("·")}</span>
+        ) : !expired && !p.affordable ? (
+          <span className="signal-chip">조건 충족 · 현금 부족</span>
+        ) : (
+          <span className="signal-chip">조건 충족</span>
+        )}
+        {p.matchUnknowns && p.matchUnknowns.length > 0 && (
+          <span className="signal-chip">{p.matchUnknowns.join("·")}</span>
+        )}
+        {p.stageMemo && <span className="signal-chip">메모: {p.stageMemo}</span>}
       </div>
 
       <div className="stat-3col">
@@ -549,11 +1074,17 @@ function CandidateCard(p: CardProps) {
       </div>
 
       <p className="cash-line">
-        <span className="nowrap">필요현금 {formatMan(p.requiredCashMan)}</span>
+        <span className="nowrap">
+          필요현금 {formatMan(p.requiredCashMan)} (세금·중개 추정 {formatMan(p.closingCostsMan)} 포함)
+        </span>
         {" · "}
         <strong className="nowrap">부족 {formatMan(p.shortfallMan)}</strong>
       </p>
 
+      <p className="card-meta">
+        {candidateSourceLine(c)}
+        {stale ? " · 확인한 지 오래됨, 다시 확인 필요" : ""}
+      </p>
       <p className="strength">
         <span aria-hidden="true">＋</span> {c.strength}
       </p>
@@ -581,308 +1112,134 @@ function CandidateCard(p: CardProps) {
   );
 }
 
-/* ---------- 지도 ---------- */
-
-interface MapProps {
-  candidates: Candidate[];
-  conditions: Conditions;
-  onOpen: (id: string) => void;
-}
-
-type Located = Candidate & { lat: number; lng: number };
-
-function formatEok(priceMan: number): string {
-  const eok = priceMan / 10_000;
-  return `${Number.isInteger(eok) ? eok.toFixed(0) : eok.toFixed(2).replace(/0$/, "")}억`;
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (ch) =>
-    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch] ?? ch,
-  );
-}
-
-function MapTab({ candidates, conditions, onOpen }: MapProps) {
-  const located = useMemo(
-    () =>
-      candidates.filter(
-        (c): c is Located => typeof c.lat === "number" && typeof c.lng === "number",
-      ),
-    [candidates],
-  );
-  const unlocated = candidates.filter((c) => c.lat === undefined || c.lng === undefined);
-  const [selectedId, setSelectedId] = useState<string | null>(located[0]?.id ?? null);
-  const [showRest, setShowRest] = useState(false);
-  const mapElRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<L.Map | null>(null);
-  const markersRef = useRef<Map<string, L.Marker>>(new Map());
-  const rowRefs = useRef<Map<string, HTMLLIElement>>(new Map());
-  const selectedRef = useRef<string | null>(selectedId);
-  selectedRef.current = selectedId;
-
-  const fitAll = () => {
-    const map = mapRef.current;
-    if (!map || located.length === 0) return;
-    const bounds = L.latLngBounds(located.map((c) => [c.lat, c.lng] as [number, number]));
-    // 이전 앱처럼 동네 전체가 보이는 축소 줌으로 시작 (선택 시에만 확대)
-    map.fitBounds(bounds, { paddingTopLeft: [90, 110], paddingBottomRight: [90, 90], maxZoom: 13 });
-  };
-
-  // 지도 초기화 (탭 진입 시 1회)
-  useEffect(() => {
-    if (!mapElRef.current || mapRef.current) return;
-    const map = L.map(mapElRef.current, { scrollWheelZoom: true, zoomControl: false });
-    L.control.zoom({ position: "bottomright" }).addTo(map);
-    // 키 불필요 OSM 타일 + CSS 다크 필터(styles.css .leaflet-tile-pane)
-    // CARTO dark_all은 API 키 요구 워터마크가 떠서 사용 금지
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19,
-      attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors',
-    }).addTo(map);
-    mapRef.current = map;
-    return () => {
-      map.remove();
-      mapRef.current = null;
-      markersRef.current.clear();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // 핀 동기화
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-    const seen = new Set<string>();
-    located.forEach((c) => {
-      seen.add(c.id);
-      const selected = c.id === selectedId;
-      const icon = L.divIcon({
-        className: "price-pin-wrap",
-        html: `<div class="price-pin${selected ? " selected" : ""}" aria-label="${escapeHtml(c.name)} ${formatEok(c.priceMan)}"><span class="price-pin-price">${formatEok(c.priceMan)}</span><span class="price-pin-meta">${c.lastTradeMan > 0 ? `괴리 ${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "괴리 미입력"} · 역 ${c.stationWalkMin > 0 ? `${c.stationWalkMin}분` : "도보 미입력"}${c.coordApprox ? " (대략)" : ""}</span></div>`,
-        iconSize: selected ? [168, 58] : [152, 52],
-        iconAnchor: selected ? [84, 29] : [76, 26],
-      });
-      const existing = markersRef.current.get(c.id);
-      if (existing) {
-        existing.setLatLng([c.lat, c.lng]);
-        existing.setIcon(icon);
-        existing.setZIndexOffset(selected ? 1000 : 0);
-      } else {
-        const marker = L.marker([c.lat, c.lng], { icon, title: c.name })
-          .addTo(map)
-          .on("click", () => {
-            setSelectedId(c.id);
-            map.setView([c.lat, c.lng], Math.max(map.getZoom(), 15), { animate: true });
-          });
-        markersRef.current.set(c.id, marker);
-      }
-    });
-    markersRef.current.forEach((marker, id) => {
-      if (!seen.has(id)) {
-        marker.remove();
-        markersRef.current.delete(id);
-      }
-    });
-  }, [located, selectedId]);
-
-  // 최초 진입 시 전체 보기
-  const fittedRef = useRef(false);
-  useEffect(() => {
-    if (fittedRef.current || located.length === 0) return;
-    fittedRef.current = true;
-    fitAll();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [located]);
-
-  // 선택 시 하단 목록으로 스크롤
-  useEffect(() => {
-    if (!selectedId) return;
-    rowRefs.current.get(selectedId)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [selectedId]);
-
-  const selectAndPan = (c: Located) => {
-    setSelectedId(c.id);
-    const map = mapRef.current;
-    if (map) map.setView([c.lat, c.lng], Math.max(map.getZoom(), 15), { animate: true });
-  };
-
-  return (
-    <section aria-label="후보 지도" className="map-section">
-      <div className="map-box">
-        <div ref={mapElRef} className="leaflet-map" role="application" aria-label="후보 위치 지도" />
-        <button type="button" className="map-fit-btn" onClick={fitAll}>
-          전체 보기
-        </button>
-      </div>
-      {(() => {
-        const selected = located.find((c) => c.id === selectedId) ?? located[0];
-        const rest = located.filter((c) => c.id !== selected?.id);
-        const renderRow = (c: Located, i: number) => {
-          const ev = evaluateCandidate(c.priceMan, conditions);
-          const isSel = c.id === selectedId;
-          return (
-            <li
-              key={c.id}
-              ref={(el) => {
-                if (el) rowRefs.current.set(c.id, el);
-                else rowRefs.current.delete(c.id);
-              }}
-            >
-              <div className={`pin-row${isSel ? " selected" : ""}`}>
-                <button
-                  type="button"
-                  className="pin-main"
-                  aria-pressed={isSel}
-                  onClick={() => selectAndPan(c)}
-                >
-                  <span className="pin-badge">{i + 1}</span>
-                  <span className="pin-name">
-                    {c.name}
-                    <span className="pin-approx"> 역 {c.stationWalkMin > 0 ? `${c.stationWalkMin}분` : "도보 미입력"}{c.coordApprox ? " · 좌표 근사" : ""}</span>
-                  </span>
-                  <span className="pin-price">{formatMan(c.priceMan)}</span>
-                </button>
-                <button type="button" className="pin-detail" onClick={() => onOpen(c.id)}>
-                  상세
-                </button>
-              </div>
-              {isSel && (
-                <p className="pin-selected-note">
-                  {c.lastTradeMan > 0 ? `괴리 ${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "괴리 미입력"} · 부족 {formatMan(ev.shortfallMan)}
-                </p>
-              )}
-            </li>
-          );
-        };
-        return (
-          <>
-            {selected && (
-              <ol className="pin-list map-selected">
-                {renderRow(selected, located.indexOf(selected))}
-              </ol>
-            )}
-            <button
-              type="button"
-              className="expand-btn map-rest-btn"
-              aria-expanded={showRest}
-              onClick={() => setShowRest((v) => !v)}
-            >
-              {showRest ? "접기" : `나머지 ${rest.length + unlocated.length}곳 보기`}
-            </button>
-            {showRest && (
-              <>
-                <ol className="pin-list">
-                  {rest.map((c) => renderRow(c, located.indexOf(c)))}
-                </ol>
-                {unlocated.length > 0 && (
-                  <>
-                    <p className="unlocated-note">
-                      <span className="unverified-badge">위치 미검증</span> 좌표 없음
-                    </p>
-                    <ul className="pin-list">
-                      {unlocated.map((c) => (
-                        <li key={c.id}>
-                          <div className="pin-row">
-                            <button type="button" className="pin-main" onClick={() => onOpen(c.id)}>
-                              <span className="pin-badge muted">?</span>
-                              <span className="pin-name">{c.name}</span>
-                              <span className="pin-price">{formatMan(c.priceMan)}</span>
-                            </button>
-                            <button type="button" className="pin-detail" onClick={() => onOpen(c.id)}>
-                              상세
-                            </button>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  </>
-                )}
-              </>
-            )}
-          </>
-        );
-      })()}
-    </section>
-  );
-}
-
 /* ---------- 내 조건 ---------- */
 
 interface ConditionsProps {
   conditions: Conditions;
+  conditionsSource: ConditionsSource;
   onChange: (next: Conditions) => void;
-  chips: string[];
-  onToggleChip: (chip: string) => void;
+  prefs: SearchPrefs;
+  onPrefsChange: (next: SearchPrefs) => void;
   ceiling: number;
   cap: number;
+  bottleneckLabel: string;
   affordableCount: number;
-  cheapestName: string;
-  cheapestRequired: number;
-  cheapestShortfall: number;
+  candidateCount: number;
 }
 
 function ConditionsTab(p: ConditionsProps) {
-  const set = (key: keyof Conditions) => (e: React.ChangeEvent<HTMLInputElement>) => {
-    const value = Number(e.target.value.replace(/[^0-9]/g, ""));
-    p.onChange({ ...p.conditions, [key]: Number.isFinite(value) ? value : 0 });
-  };
+  const c = resolveConditions(p.conditions);
+  const isExample = p.conditionsSource === "example";
+  const set = (key: "cashMan" | "incomeMan" | "existingDebtMan" | "monthlySavingMan") =>
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const value = Number(e.target.value.replace(/[^0-9]/g, ""));
+      p.onChange({ ...c, [key]: Number.isFinite(value) ? value : 0 });
+    };
 
-  const fields: { key: keyof Conditions; label: string; hint: string }[] = [
+  const fields: {
+    key: "cashMan" | "incomeMan" | "existingDebtMan" | "monthlySavingMan";
+    label: string;
+    hint: string;
+  }[] = [
     { key: "cashMan", label: "보유 현금", hint: "병목 변수. 상한을 직접 결정" },
     { key: "incomeMan", label: "연 소득", hint: "DSR 대출상한 산정 기준" },
-    { key: "existingDebtMan", label: "기존 대출", hint: "기록용. 아래 값은 예시값" },
+    {
+      key: "existingDebtMan",
+      label: "기존 대출",
+      hint: "DSR 상한에서 전액 차감 가정 (보수적, 실제는 금리·만기 따라 다름)",
+    },
+    { key: "monthlySavingMan", label: "월 저축 가능액", hint: "저축 후 사기 도달 기간 계산" },
+  ];
+
+  const premiseChips: { label: string; active: boolean; onClick: () => void }[] = [
+    { label: "서울", active: c.region === "seoul", onClick: () => p.onChange({ ...c, region: "seoul" }) },
+    { label: "수도권", active: c.region === "capital", onClick: () => p.onChange({ ...c, region: "capital" }) },
+    { label: "그 외 지역", active: c.region === "other", onClick: () => p.onChange({ ...c, region: "other" }) },
+    {
+      label: c.regulated ? "규제지역" : "비규제지역",
+      active: c.regulated,
+      onClick: () => p.onChange({ ...c, regulated: !c.regulated }),
+    },
+    {
+      label: c.firstHome ? "생애최초" : "생애최초 아님",
+      active: c.firstHome,
+      onClick: () => p.onChange({ ...c, firstHome: !c.firstHome }),
+    },
   ];
 
   return (
     <section aria-label="내 조건">
       <div className="hero compact">
-        <p className="hero-label">매수 상한</p>
+        <p className="hero-label">매수 상한 · {isExample ? "예시 조건" : "내 조건"}</p>
         <p className="hero-big small">{formatMan(p.ceiling)}</p>
         <p className="hero-bottleneck">
-          대출 상한 {formatMan(p.cap)} · 살 수 있는 후보 {p.affordableCount}곳
+          병목 {p.bottleneckLabel} · 대출 상한 {formatMan(p.cap)}
+          {c.existingDebtMan > 0 ? ` (기존대출 ${formatMan(c.existingDebtMan)} 차감 후)` : ""} ·{" "}
+          {p.candidateCount === 0
+            ? "비교할 후보 없음"
+            : `살 수 있는 후보 ${p.affordableCount}곳`}
         </p>
+        <p className="card-meta" style={{ marginTop: 8 }}>{ASSUMPTION_TEXT}</p>
       </div>
 
       <div className="card">
+        <p className="section-note" style={{ marginTop: 0 }}>
+          {isExample
+            ? "지금은 예시 숫자예요. 본인 값으로 바꾸면 내 조건으로 저장돼요."
+            : "내 숫자로 계산 중이에요. 이 기기에 저장돼요."}
+        </p>
         {fields.map((f) => (
           <label key={f.key} className="field">
-            <span className="field-label">{f.label}</span>
+            <span className="field-label">
+              {f.label}
+              <span className="field-hint">{f.hint}</span>
+            </span>
             <span className="field-input">
               <input
                 type="number"
                 inputMode="numeric"
                 min={0}
-                value={p.conditions[f.key] || ""}
+                value={c[f.key] || ""}
                 placeholder="0"
                 onChange={set(f.key)}
                 aria-label={`${f.label} (만원)`}
               />
               <span className="field-unit">만원</span>
-              <span className="field-eok">{formatMan(p.conditions[f.key])}</span>
+              <span className="field-eok">{formatMan(c[f.key])}</span>
             </span>
           </label>
         ))}
+        <p className="field-label" style={{ marginTop: 12 }}>
+          전제
+          <span className="field-hint">LTV·가격별 상한·취득세 감면에 반영</span>
+        </p>
+        <div className="chip-row">
+          {premiseChips.map((chip) => (
+            <button
+              key={chip.label}
+              type="button"
+              className={chip.active ? "chip on" : "chip"}
+              aria-pressed={chip.active}
+              onClick={chip.onClick}
+            >
+              {chip.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       <h2 className="section-title">검색 조건</h2>
-      <div className="chip-row">
-        {CONDITION_CHIPS.map((chip) => {
-          const on = p.chips.includes(chip);
-          return (
-            <button
-              key={chip}
-              type="button"
-              className={on ? "chip on" : "chip"}
-              aria-pressed={on}
-              onClick={() => p.onToggleChip(chip)}
-            >
-              {chip}
-            </button>
-          );
-        })}
+      <p className="section-note">
+        여기서 고친 지역·예산·방·역도보·언덕 조건이 후보 목록과 지도 필터에
+        바로 적용돼요.
+      </p>
+      <div className="card">
+        <SearchPrefsEditor
+          prefs={p.prefs}
+          onChange={p.onPrefsChange}
+          ceilingMan={p.ceiling}
+        />
       </div>
-      <p className="section-note">예시값입니다. 본인 값으로 바꿔 쓰세요.</p>
     </section>
   );
 }

@@ -5,7 +5,12 @@
 // 금액은 예시 프로필 기준이며 개인 재무값이 아니다.
 
 import { useState, type CSSProperties } from "react";
-import type { Candidate } from "./data";
+import {
+  candidateSourceLine,
+  isCandidateExpired,
+  isCandidateStale,
+  type Candidate,
+} from "./data";
 import { Fold } from "./ui";
 import {
   DEFAULT_CONDITIONS,
@@ -254,7 +259,7 @@ const bodyStyle: CSSProperties = {
   fontSize: 15,
   lineHeight: 1.6,
   wordBreak: "keep-all",
-  color: "#d7dee8",
+  color: "var(--ink-soft)",
 };
 const mutedStyle: CSSProperties = { ...bodyStyle, fontSize: 13, color: "var(--muted)" };
 const listStyle: CSSProperties = { margin: 0, paddingLeft: 18 };
@@ -281,10 +286,7 @@ export interface CandidateDetailProps {
   onClose: () => void;
   /** 생략하면 예시 프로필(DEFAULT_CONDITIONS)로 계산한다. */
   conditions?: Conditions;
-  /**
-   * 자동 조회 결과 저장 콜백. 직접 추가한 후보만 받는다.
-   * 없으면(시드 후보) 조회 결과는 이 화면에서만 보이는 임시 상태다.
-   */
+  /** 자동 조회 결과 저장 콜백. 시드·직접 추가 후보 모두 저장된다. */
   onTradesUpdate?: (result: TradesResult) => void;
   onMarkChange?: () => void;
 }
@@ -335,11 +337,21 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
             {c.maintenanceFeeMan ? ` · 관리비 ${c.maintenanceFeeMan}만원` : ""}
           </p>
           <p className="card-meta">
-            출처 {c.source}{c.sourceId && !c.sourceId.startsWith("http") ? ` ${c.sourceId}` : ""}
+            {candidateSourceLine(c)}
+            {isCandidateStale(c) && !isCandidateExpired(c)
+              ? " · 확인한 지 오래됨"
+              : ""}
             {c.addedAt ? ` · ${c.addedAt} 추가` : ""}
             {c.coordApprox ? " · 좌표 근사" : c.lat ? "" : " · 좌표 미확인"}
             {c.memo ? ` · 메모: ${c.memo}` : ""}
           </p>
+          {(c.sourceUrl || c.url) && (
+            <p className="card-meta">
+              <a href={c.sourceUrl ?? c.url} target="_blank" rel="noreferrer">
+                매물 원본 보기
+              </a>
+            </p>
+          )}
         </div>
         <button type="button" className="sheet-close" onClick={onClose} aria-label="상세 닫기">
           ✕
@@ -347,7 +359,14 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
       </div>
 
       {/* 결론 1줄 + 숫자 3열 1번만 */}
-      <p className="sheet-verdict">{c.detail.verdict}</p>
+      <p className="sheet-verdict">
+        {isCandidateExpired(c) && (
+          <span className="verdict expired-badge" style={{ marginRight: 8 }}>
+            매물 만료 · 재확인 필요
+          </span>
+        )}
+        {c.detail.verdict}
+      </p>
       <div className="stat-3col sheet-stats" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
         <div>
           <p className="stat-label">가격</p>
@@ -364,6 +383,11 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
         <strong className="nowrap">부족 {formatMan(ev.shortfallMan)}</strong>
         {" · "}
         <span className="nowrap">대출 {formatMan(ev.loanMan)}</span>
+        {" · "}
+        <span className="nowrap">
+          필요현금 {formatMan(ev.requiredCashMan)} (세금·중개 추정{" "}
+          {formatMan(ev.closingCostsMan)} 포함)
+        </span>
       </p>
       {isExample && <p style={mutedStyle}>예시 프로필 기준</p>}
       <div className="sheet-actions">
@@ -440,7 +464,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
           areaSqm={c.areaSqm}
           initialTrades={c.trades}
           initialFetchedAt={c.tradesFetchedAt}
-          temporaryNote={!onTradesUpdate}
+          initialMatch={c.tradesMatch}
           onResult={onTradesUpdate ? (result) => onTradesUpdate(result) : undefined}
         />
       </Fold>

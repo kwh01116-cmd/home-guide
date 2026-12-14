@@ -1,0 +1,108 @@
+/**
+ * 검색 조건·후보 필터·초안 저장 테스트 (src/find.ts 순수 함수).
+ * 실행: npm test
+ */
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  candidateMatchesPrefs,
+  chipsFromPrefs,
+  hillOfCandidate,
+  parseAddDraftSnapshot,
+  prefsFromChips,
+} from "../src/find.ts";
+
+test("검색 조건 칩 인코딩 왕복 (무관 포함)", () => {
+  const prefs = {
+    districts: ["동작구", "관악구"],
+    budgetMan: 65_000,
+    rooms: 3,
+    walkMin: 10,
+    avoids: ["언덕"],
+  };
+  assert.deepEqual(prefsFromChips(chipsFromPrefs(prefs)), prefs);
+
+  const any = { districts: [], budgetMan: 0, rooms: 0, walkMin: 0, avoids: [] };
+  assert.deepEqual(prefsFromChips(chipsFromPrefs(any)), any);
+
+  // 상담 확장 피할 조건도 보존된다.
+  const consultAvoid = { ...prefs, avoids: ["언덕", "소음"] };
+  assert.deepEqual(prefsFromChips(chipsFromPrefs(consultAvoid)).avoids, ["언덕", "소음"]);
+
+  // 만원 단위 예산도 손실 없이 돌아온다.
+  const odd = { ...prefs, budgetMan: 65_432 };
+  assert.equal(prefsFromChips(chipsFromPrefs(odd)).budgetMan, 65_432);
+});
+
+test("구버전 칩도 그대로 읽힌다", () => {
+  const prefs = prefsFromChips(["동작·관악", "7억 이하", "방 3개", "역 도보 10분", "언덕 기피"]);
+  assert.deepEqual(prefs.districts, ["동작구", "관악구"]);
+  assert.equal(prefs.budgetMan, 70_000);
+  assert.equal(prefs.rooms, 3);
+  assert.equal(prefs.walkMin, 10);
+  assert.deepEqual(prefs.avoids, ["언덕"]);
+});
+
+const PREFS = {
+  districts: ["관악구"],
+  budgetMan: 70_000,
+  rooms: 3,
+  walkMin: 10,
+  avoids: ["언덕"],
+};
+
+test("필터: 확정 위반만 숨기고 미확인은 표시하며 통과", () => {
+  const ok = candidateMatchesPrefs(
+    { priceMan: 65_000, rooms: 3, stationWalkMin: 5, address: "관악구 봉천동", hill: false },
+    PREFS,
+  );
+  assert.equal(ok.matches, true);
+  assert.deepEqual(ok.failures, []);
+
+  const over = candidateMatchesPrefs(
+    { priceMan: 80_000, rooms: 2, stationWalkMin: 15, address: "강남구 역삼동", hill: true },
+    PREFS,
+  );
+  assert.equal(over.matches, false);
+  assert.equal(over.failures.length, 5);
+
+  const unknown = candidateMatchesPrefs(
+    { priceMan: 65_000, address: "관악구 봉천동" },
+    PREFS,
+  );
+  assert.equal(unknown.matches, true);
+  assert.ok(unknown.unknowns.includes("방 수 미확인"));
+  assert.ok(unknown.unknowns.includes("역 도보 미확인"));
+  assert.ok(unknown.unknowns.includes("언덕 여부 미확인"));
+});
+
+test("언덕 추정: 명시값 우선, 설명 표기 보조", () => {
+  assert.equal(hillOfCandidate({ hill: false, weakness: "언덕" }), false);
+  assert.equal(hillOfCandidate({ weakness: "언덕 최상단 · 역 11분" }), true);
+  assert.equal(hillOfCandidate({ strength: "평지 · 초등학교 인접" }), false);
+  assert.equal(hillOfCandidate({ strength: "역 도보 5분" }), null);
+});
+
+test("초안 스냅샷: 복원·빈 초안·깨진 JSON", () => {
+  const raw = JSON.stringify({
+    v: 1,
+    mode: "link",
+    paste: "",
+    link: "https://example.com/a",
+    priceText: "6억5천",
+    tradeText: "",
+    draft: { name: "○○아파트", priceMan: 65_000 },
+    savedAt: "2026-12-14T00:00:00.000Z",
+  });
+  const snap = parseAddDraftSnapshot(raw);
+  assert.equal(snap.mode, "link");
+  assert.equal(snap.draft.name, "○○아파트");
+
+  assert.equal(parseAddDraftSnapshot(null), null);
+  assert.equal(parseAddDraftSnapshot("{깨진"), null);
+  assert.equal(
+    parseAddDraftSnapshot(JSON.stringify({ mode: "text", paste: "", link: "", priceText: "", draft: {} })),
+    null,
+  );
+});

@@ -1,7 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
-import "leaflet/dist/leaflet.css";
+import { ErrorBoundary } from "./ui";
 import "./styles.css";
 
 const rootEl = document.getElementById("root");
@@ -9,6 +9,51 @@ if (!rootEl) throw new Error("root element not found");
 
 createRoot(rootEl).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </StrictMode>,
 );
+
+// PWA 서비스워커: 프로덕션에서만 등록. 새 버전이 준비되면 새로고침 배너를 띄우고,
+// 사용자가 누를 때만 교체한다(사용 중 화면이 갑자기 바뀌지 않게).
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker
+      .register("/sw.js")
+      .then((reg) => {
+        reg.addEventListener("updatefound", () => {
+          const worker = reg.installing;
+          if (!worker) return;
+          worker.addEventListener("statechange", () => {
+            if (worker.state !== "installed" || !navigator.serviceWorker.controller) return;
+            const bar = document.createElement("div");
+            bar.setAttribute("role", "status");
+            bar.style.cssText =
+              "position:fixed;left:16px;right:16px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:2000;display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:14px;background:var(--surface,#161d27);color:var(--ink,#f2f5f9);border:1px solid var(--line,rgb(255 255 255/.09));font-size:14px;font-weight:600;box-shadow:0 8px 28px rgb(0 0 0/.35)";
+            const text = document.createElement("span");
+            text.textContent = "새 버전이 있어요.";
+            text.style.flex = "1";
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.textContent = "새로고침";
+            btn.style.cssText =
+              "min-height:44px;padding:0 16px;border-radius:999px;border:none;background:var(--primary-bg,#fff);color:var(--primary-ink,#0c1016);font-weight:700";
+            btn.onclick = () => {
+              navigator.serviceWorker.addEventListener(
+                "controllerchange",
+                () => window.location.reload(),
+                { once: true },
+              );
+              worker.postMessage("SKIP_WAITING");
+            };
+            bar.append(text, btn);
+            document.body.appendChild(bar);
+          });
+        });
+      })
+      .catch(() => {
+        // 서비스워커 실패는 앱 사용을 막지 않는다.
+      });
+  });
+}

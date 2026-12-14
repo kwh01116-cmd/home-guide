@@ -1,27 +1,28 @@
 // 후보 추가: 링크 / 텍스트 붙여넣기 / 직접 입력 3경로 + 자동 분석.
 // 플랫폼 페이지를 읽어오는 스크래핑은 하지 않는다. 붙여넣은 텍스트만 분석한다.
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { formatMan, type Conditions } from "./calc";
 import type { Candidate } from "./data";
 import {
-  AVOID_CHIPS,
+  ADD_DRAFT_KEY,
   brokerQuestions,
   findDuplicates,
   geocodeAddress,
+  parseAddDraftSnapshot,
   parseListing,
   parsePriceMan,
-  prefsFromChips,
   searchPhrase,
-  SEOUL_DISTRICTS,
   validateDraft,
   type ParsedListing,
   type SearchPrefs,
 } from "./find";
+import { SearchPrefsEditor } from "./searchPrefs";
+import { safeRemoveItem, safeSetItem } from "./storage";
 import { analyzeDraft, GAP_WARN_PCT } from "./candidateAnalysis";
 import { Fold } from "./ui";
 import { TradeLookup } from "./tradeLookup";
-import type { Trade, TradesResult } from "./trades";
+import type { Trade, TradeMatchInfo, TradesResult } from "./trades";
 
 type Mode = "link" | "text" | "manual";
 
@@ -56,20 +57,66 @@ const EMPTY: Draft = {
 };
 
 export interface FindPanelProps {
-  chips: string[];
+  prefs: SearchPrefs;
+  onPrefsChange: (next: SearchPrefs) => void;
+  /** 매수 상한(만원) — 찾기 예산 연동 경고용 */
+  ceilingMan?: number;
   conditions: Conditions;
   existing: Candidate[];
   onAdd: (c: Candidate) => void;
 }
 
-export function FindPanel({ chips, conditions, existing, onAdd }: FindPanelProps) {
-  const [prefs, setPrefs] = useState<SearchPrefs>(() => prefsFromChips(chips));
-  const [mode, setMode] = useState<Mode>("text");
-  const [paste, setPaste] = useState("");
-  const [link, setLink] = useState("");
-  const [draft, setDraft] = useState<Draft>(EMPTY);
-  const [priceText, setPriceText] = useState("");
-  const [tradeText, setTradeText] = useState("");
+function loadDraftSnapshot() {
+  try {
+    return parseAddDraftSnapshot(localStorage.getItem(ADD_DRAFT_KEY));
+  } catch {
+    return null;
+  }
+}
+
+export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existing, onAdd }: FindPanelProps) {
+  // 시트를 닫아도 초안이 남도록 localStorage에서 복원한다.
+  const [restored] = useState(loadDraftSnapshot);
+  const [mode, setMode] = useState<Mode>(restored?.mode ?? "text");
+  const [paste, setPaste] = useState(restored?.paste ?? "");
+  const [link, setLink] = useState(restored?.link ?? "");
+  const [draft, setDraft] = useState<Draft>(() =>
+    restored ? { ...EMPTY, ...(restored.draft as Partial<Draft>) } : EMPTY,
+  );
+  const [priceText, setPriceText] = useState(restored?.priceText ?? "");
+  const [tradeText, setTradeText] = useState(restored?.tradeText ?? "");
+  const submittedRef = useRef(false);
+  const priceInputRef = useRef<HTMLInputElement | null>(null);
+
+  // 초안 자동 저장. 추가 완료 후에는 저장하지 않는다(삭제 유지).
+  useEffect(() => {
+    if (submittedRef.current) return;
+    safeSetItem(
+      ADD_DRAFT_KEY,
+      JSON.stringify({
+        v: 1,
+        mode,
+        paste,
+        link,
+        priceText,
+        tradeText,
+        draft,
+        savedAt: new Date().toISOString(),
+      }),
+    );
+  }, [mode, paste, link, priceText, tradeText, draft]);
+
+  const clearDraft = () => {
+    safeRemoveItem(ADD_DRAFT_KEY);
+    setPaste("");
+    setLink("");
+    setDraft(EMPTY);
+    setPriceText("");
+    setTradeText("");
+    setParsedInfo(null);
+    setLookup(null);
+    setErrors([]);
+  };
   const [errors, setErrors] = useState<string[]>([]);
   const [copied, setCopied] = useState("");
   const [geoState, setGeoState] = useState<"idle" | "loading" | "done" | "fail">("idle");
@@ -81,6 +128,7 @@ export function FindPanel({ chips, conditions, existing, onAdd }: FindPanelProps
     trades: Trade[];
     fetchedAt: string;
     reference: Trade | null;
+    match?: TradeMatchInfo;
   } | null>(null);
 
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) =>
@@ -112,7 +160,7 @@ export function FindPanel({ chips, conditions, existing, onAdd }: FindPanelProps
   };
 
   const onTradeResult = (result: TradesResult, reference: Trade | null) => {
-    setLookup({ trades: result.trades, fetchedAt: result.fetchedAt, reference });
+    setLookup({ trades: result.trades, fetchedAt: result.fetchedAt, reference, match: result.match });
     if (reference) {
       // 기준 거래(면적 ±3㎡ 내 최신)로 수동 입력 칸을 자동 채운다. 이후 수정 가능.
       setDraft((d) => ({
@@ -161,9 +209,6 @@ export function FindPanel({ chips, conditions, existing, onAdd }: FindPanelProps
       setCopied(`${label} 복사 실패 — 길게 눌러 복사하세요`);
     }
   };
-  const toggleIn = (list: string[], v: string) =>
-    list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
-
   const geocode = async () => {
     const query = [draft.address, draft.name].filter(Boolean).join(" ");
     if (!query.trim()) {
@@ -193,6 +238,8 @@ export function FindPanel({ chips, conditions, existing, onAdd }: FindPanelProps
     if (highDup && !dupAck) errs.push("같은 매물로 보이는 후보가 있어요. 아래에서 확인 후 체크하세요");
     setErrors(errs);
     if (errs.length > 0) return;
+    submittedRef.current = true;
+    safeRemoveItem(ADD_DRAFT_KEY);
 
     const passDetails = analysis.checks.filter((c) => c.status === "pass").map((c) => c.detail);
     const failDetails = analysis.checks.filter((c) => c.status === "fail").map((c) => c.detail);
@@ -233,6 +280,8 @@ export function FindPanel({ chips, conditions, existing, onAdd }: FindPanelProps
       baths: draft.baths || undefined,
       memo: draft.memo || undefined,
       url: draft.url || undefined,
+      sourceUrl: draft.url || undefined,
+      checkedAt: new Date().toISOString().slice(0, 10),
       maintenanceFeeMan: draft.maintenanceFeeMan || undefined,
       hill: draft.hill,
       signals: analysis.signals,
@@ -240,6 +289,8 @@ export function FindPanel({ chips, conditions, existing, onAdd }: FindPanelProps
       trades: lookup && lookup.trades.length > 0 ? lookup.trades : undefined,
       tradesFetchedAt:
         lookup && lookup.trades.length > 0 ? lookup.fetchedAt : undefined,
+      tradesMatch:
+        lookup && lookup.trades.length > 0 ? lookup.match : undefined,
     });
   };
 
@@ -313,48 +364,7 @@ export function FindPanel({ chips, conditions, existing, onAdd }: FindPanelProps
     <div className="find-panel">
       {/* 1. 찾기: 보조 경로라 접어 둔다. 검색 문구는 요약에서 한 번만 */}
       <Fold title="조건으로 찾기" summary={phrase}>
-        <div className="chip-row chip-scroll" aria-label="지역">
-          {SEOUL_DISTRICTS.map((d) => (
-            <button key={d} type="button"
-              className={prefs.districts.includes(d) ? "chip on" : "chip"}
-              aria-pressed={prefs.districts.includes(d)}
-              onClick={() => setPrefs({ ...prefs, districts: toggleIn(prefs.districts, d) })}>
-              {d}
-            </button>
-          ))}
-        </div>
-        <div className="find-grid">
-          <label className="find-field">
-            <span>예산 상한</span>
-            <span className="field-input">
-              <input type="number" inputMode="numeric" min={0} value={prefs.budgetMan || ""}
-                aria-label="예산 상한 만원"
-                onChange={(e) => setPrefs({ ...prefs, budgetMan: Number(e.target.value) || 0 })} />
-              <span className="field-unit">만원</span>
-            </span>
-          </label>
-        </div>
-        <div className="chip-row">
-          {[1, 2, 3, 4].map((r) => (
-            <button key={r} type="button" className={prefs.rooms === r ? "chip on" : "chip"}
-              aria-pressed={prefs.rooms === r} onClick={() => setPrefs({ ...prefs, rooms: r })}>
-              방 {r}{r === 4 ? "+" : ""}
-            </button>
-          ))}
-          {[5, 10, 15, 0].map((w) => (
-            <button key={w} type="button" className={prefs.walkMin === w ? "chip on" : "chip"}
-              aria-pressed={prefs.walkMin === w} onClick={() => setPrefs({ ...prefs, walkMin: w })}>
-              {w === 0 ? "도보 무관" : `역 ${w}분`}
-            </button>
-          ))}
-          {AVOID_CHIPS.map((a) => (
-            <button key={a} type="button" className={prefs.avoids.includes(a) ? "chip on" : "chip"}
-              aria-pressed={prefs.avoids.includes(a)}
-              onClick={() => setPrefs({ ...prefs, avoids: toggleIn(prefs.avoids, a) })}>
-              {a} 제외
-            </button>
-          ))}
-        </div>
+        <SearchPrefsEditor prefs={prefs} onChange={onPrefsChange} ceilingMan={ceilingMan} />
         <div className="chip-row">
           <button type="button" className="chip-btn" onClick={() => copy("검색 문구", phrase)}>
             문구 복사
@@ -374,11 +384,27 @@ export function FindPanel({ chips, conditions, existing, onAdd }: FindPanelProps
         )}
         <p className="section-note">
           네이버는 지역만 전달돼요. 직방·호갱노노는 복사한 문구를 붙여넣으세요.
+          여기서 고친 조건은 목록·지도 필터에도 바로 적용돼요.
         </p>
       </Fold>
 
       {/* 2. 후보 추가: 필수(단지명·가격)만 열고 나머지는 그룹 접힘 */}
       <h3 className="find-title">후보 추가</h3>
+      <ol className="section-note" style={{ margin: "0 0 10px", paddingLeft: 20, lineHeight: 1.7 }}>
+        <li>네이버부동산·직방 등에서 매물을 여세요.</li>
+        <li>
+          단지명·매매가·전용면적·방/욕실·층·향·주소·역 도보가 보이는
+          제목과 정보 표를 복사하세요.
+        </li>
+        <li>아래 텍스트 탭에 붙여넣으세요. 링크만 있으면 링크 탭에 넣고 가격은 직접 입력하세요.</li>
+      </ol>
+      <p className="section-note" role="status">
+        {restored ? "이전 초안을 복원했어요. " : ""}입력 중 자동 저장돼 시트를
+        닫아도 이어서 쓸 수 있어요. 추가하면 초안은 지워져요.{" "}
+        <button type="button" className="expand-btn" onClick={clearDraft}>
+          초안 지우기
+        </button>
+      </p>
       <div className="mode-row" role="tablist" aria-label="입력 방식">
         {([["link", "링크"], ["text", "텍스트"], ["manual", "직접 입력"]] as [Mode, string][]).map(
           ([m, label]) => (
@@ -405,10 +431,32 @@ export function FindPanel({ chips, conditions, existing, onAdd }: FindPanelProps
             </span>
           </label>
           <p className="section-note">
-            링크만으론 가격을 못 읽어요. 설명을 복사해 텍스트 탭에 붙여넣으세요.
+            링크만으론 가격·단지명을 못 읽어요(페이지를 열어 읽지 않아요).
+            매물 화면에서 단지명과 매매가를 보고 아래 칸에 직접 입력하거나,
+            설명을 복사해 텍스트 탭에 붙여넣으세요.
             {parsedInfo?.sourceLabel ? ` 출처 ${parsedInfo.sourceLabel}` : ""}
             {parsedInfo?.sourceArticleId ? ` · 매물번호 ${parsedInfo.sourceArticleId}` : ""}
           </p>
+          <div className="chip-row">
+            <button
+              type="button"
+              className="chip-btn"
+              onClick={() => {
+                priceInputRef.current?.scrollIntoView({
+        block: "center",
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? "auto"
+          : "smooth",
+      });
+                priceInputRef.current?.focus();
+              }}
+            >
+              가격 직접 입력하기
+            </button>
+            <button type="button" className="chip-btn" onClick={() => setMode("text")}>
+              설명 붙여넣기로 바꾸기
+            </button>
+          </div>
         </>
       )}
       {mode === "text" && (
@@ -433,7 +481,7 @@ export function FindPanel({ chips, conditions, existing, onAdd }: FindPanelProps
         <label className="find-field">
           <span>가격 *</span>
           <span className="field-input">
-            <input type="text" inputMode="decimal" value={priceText} aria-label="가격"
+            <input ref={priceInputRef} type="text" inputMode="decimal" value={priceText} aria-label="가격"
               placeholder="6억5천"
               onChange={(e) => {
                 setPriceText(e.target.value);
@@ -442,6 +490,21 @@ export function FindPanel({ chips, conditions, existing, onAdd }: FindPanelProps
           </span>
         </label>
       </div>
+
+      {/* 실거래 조회는 접힘 밖에 둔다 — 버튼을 찾으려고 펼칠 필요가 없게 */}
+      <h4 className="find-title">실거래 조회</h4>
+      <TradeLookup
+        key={`${draft.name}|${draft.address}`}
+        name={draft.name}
+        address={draft.address || undefined}
+        district={draft.address ? undefined : prefs.districts[0]}
+        priceMan={draft.priceMan}
+        areaSqm={draft.areaSqm}
+        onResult={onTradeResult}
+      />
+      {lookup && lookup.trades.length > 0 && (
+        <p className="section-note" role="status">추가하면 조회 결과도 함께 저장돼요.</p>
+      )}
 
       <Fold title="집 정보" summary={homeSummary}>
         <div className="find-grid">
@@ -494,7 +557,7 @@ export function FindPanel({ chips, conditions, existing, onAdd }: FindPanelProps
         </div>
       </Fold>
 
-      <Fold title="실거래" summary={tradeSummary}>
+      <Fold title="실거래 직접 입력" summary={tradeSummary}>
         <div className="find-grid">
           <label className="find-field">
             <span>최근 실거래</span>
@@ -509,18 +572,7 @@ export function FindPanel({ chips, conditions, existing, onAdd }: FindPanelProps
           </label>
           {textField("날짜", draft.lastTradeDate, (s) => set("lastTradeDate", s), "2026-05-22")}
         </div>
-        <TradeLookup
-          key={`${draft.name}|${draft.address}`}
-          name={draft.name}
-          address={draft.address || undefined}
-          district={draft.address ? undefined : prefs.districts[0]}
-          priceMan={draft.priceMan}
-          areaSqm={draft.areaSqm}
-          onResult={onTradeResult}
-        />
-        {lookup && lookup.trades.length > 0 && (
-          <p className="section-note" role="status">추가하면 조회 결과도 함께 저장돼요.</p>
-        )}
+
       </Fold>
 
       {/* 3. 분석: 결론 1줄 + 숫자 3열 1번만, 근거는 접힘 */}
@@ -567,7 +619,7 @@ export function FindPanel({ chips, conditions, existing, onAdd }: FindPanelProps
               순위 {analysis.ranks.shortfall.label} · {analysis.ranks.price.label} ·{" "}
               {analysis.ranks.pricePerPyeong.label}
             </p>
-            <p className="section-note">세금·수수료 제외 · 기존 대출은 한도에 미반영</p>
+            <p className="section-note">필요현금에 세금·중개 추정 포함(등기·채권 제외) · 기존 대출은 DSR 상한에서 차감 반영</p>
             {analysis.signals.length > 0 && (
               <div className="chip-row">
                 {analysis.signals.map((s) => (
