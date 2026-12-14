@@ -44,6 +44,7 @@ export interface UserStatePayload {
 
 const EXTRA_PREFIXES = ["home-guide:journey:"];
 const EXTRA_KEYS = [
+  "home-guide:region-chosen:v1",
   "home-guide:loan-docs:v1",
   "home-guide:seed-trades:v1",
   "home-guide:candidate-coords:v1",

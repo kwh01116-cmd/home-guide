@@ -119,6 +119,19 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
 ];
 
 const STORAGE_KEY = "home-guide:v1";
+/**
+ * 지역을 명시적으로 고른 기록. 이게 없으면 저장값·예시 조건·로그인 여부와
+ * 무관하게 첫 진입 지역 선택 게이트를 한 번 띄운다. 기본값(서울 전역 등)이
+ * 저장돼 있다는 사실만으로는 사용자가 지역을 골랐다고 보지 않는다.
+ */
+export const REGION_CHOSEN_KEY = "home-guide:region-chosen:v1";
+function loadRegionChosen(): boolean {
+  try {
+    return localStorage.getItem(REGION_CHOSEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 
 /* ---------- URL 라우팅 (hash) ----------
    #/today · #/map · #/candidates · #/conditions, 상세는 #/<탭>/<후보 id>.
@@ -385,9 +398,14 @@ export default function App() {
   // 검색 조건은 칩 문자열로 저장·동기화하고, 화면에서는 구조화된 값으로 편집한다.
   const prefs = useMemo(() => prefsFromChips(chips), [chips]);
   const setPrefs = (next: SearchPrefs) => setChips(chipsFromPrefs(next));
-  // 첫 진입(저장 없음)만 지역 선택이 먼저 온다. 기존 저장 조건이 있으면
-  // 강제 재선택 없이 그대로 쓴다.
-  const [regionGateOpen, setRegionGateOpen] = useState(() => saved === null);
+  // 지역을 명시적으로 고른 기록이 없으면 게이트가 먼저 온다. 저장값이
+  // 있거나 예시 조건이거나 로그인 상태여도 마찬가지다(기본값이 저장된
+  // 것만으로는 고른 게 아니다). 한 번 고르면 기록이 남아 다시 안 뜬다.
+  const [regionGateOpen, setRegionGateOpen] = useState(() => !loadRegionChosen());
+  const markRegionChosen = () => {
+    safeSetItem(REGION_CHOSEN_KEY, "1");
+    setRegionGateOpen(false);
+  };
   const [gatePrefs, setGatePrefs] = useState<SearchPrefs>(() =>
     prefsFromChips(saved?.chips ?? [...CONDITION_CHIPS]),
   );
@@ -472,7 +490,8 @@ export default function App() {
       extra: collectExtra(),
     }),
     applyPayload: (payload) => {
-      setRegionGateOpen(false);
+      // 동기화 payload가 왔다는 이유만으로 게이트를 닫지 않는다. 다른
+      // 기기에서 지역을 골라 그 기록이 extra로 함께 왔을 때만 닫는다.
       setConditions(payload.conditions);
       // 구버전 payload에는 source가 없어 값으로 추론한다(예시값과 같으면 예시).
       setConditionsSource(payload.conditionsSource ?? inferSource(payload.conditions));
@@ -481,6 +500,12 @@ export default function App() {
       setMarks(payload.marks);
       safeSetItem("home-guide:marks", JSON.stringify(payload.marks));
       applyExtra(payload.extra);
+      if (loadRegionChosen()) {
+        setRegionGateOpen(false);
+      } else {
+        // 게이트가 열려 있으면 동기화된 지역을 미리 채워 둔다.
+        setGatePrefs(prefsFromChips(payload.chips));
+      }
       setSeedTrades(loadSeedTrades());
       setCandidateCoords(loadCandidateCoords());
       setJourneyVersion((v) => v + 1);
@@ -677,6 +702,8 @@ export default function App() {
     const after = statsFor(nextConditions, nextPrefs);
     updateConditions(nextConditions);
     setPrefs(nextPrefs);
+    // 조건을 명시적으로 적용했으면 지역도 고른 것으로 본다.
+    markRegionChosen();
     const lines = [
       `세팅: ${settingSummary(nextPrefs)}`,
       `매수 상한 ${formatMan(before.ceiling)} → ${formatMan(after.ceiling)}`,
@@ -914,8 +941,10 @@ export default function App() {
             <h2 style={{ marginTop: 0 }}>어디에서 집을 찾으세요?</h2>
             <p className="section-note">
               지역을 먼저 고르면 규제지역·방공제·실거래 조회 전제가 그 지역에
-              맞춰져요. 숫자는 예시 조건으로 시작하고, 내 조건 탭에서 바꿀 수
-              있어요.
+              맞춰져요.
+              {conditionsSource === "example"
+                ? " 숫자는 예시 조건으로 시작하고, 내 조건 탭에서 바꿀 수 있어요."
+                : " 지금 저장된 조건은 그대로 두고 지역만 확인할게요."}
             </p>
             <SearchPrefsEditor prefs={gatePrefs} onChange={setGatePrefs} />
             <p className="section-note" role="status">
@@ -935,10 +964,18 @@ export default function App() {
                     gatePrefs.districts,
                   ),
                 );
-                setRegionGateOpen(false);
+                markRegionChosen();
               }}
             >
               {districtLabel(gatePrefs.districts, gatePrefs.sido ?? "seoul")}으로 시작하기
+            </button>
+            <button
+              type="button"
+              className="btn"
+              style={{ width: "100%", marginTop: 8 }}
+              onClick={markRegionChosen}
+            >
+              지금 지역({districtLabel(prefs.districts, prefs.sido ?? "seoul")}) 그대로 쓰기
             </button>
           </section>
         )}
@@ -1755,6 +1792,26 @@ function ConditionsTab(p: ConditionsProps) {
         <p className="card-meta" style={{ marginTop: 8 }}>{assumptionText(c)}</p>
       </div>
 
+      <h2 className="section-title">지역 · 검색 조건</h2>
+      <p className="section-note">
+        지역·예산·방·역도보·피할 조건을 고르고 적용하면 후보 목록과 지도가
+        그 조건으로 다시 구성돼요. 실거래 단지 제안도 이 지역·예산으로 받아요.
+      </p>
+      <div className="card">
+        <SearchPrefsEditor
+          prefs={draftPrefs}
+          onChange={(next) => {
+            setDraftPrefs(next);
+            // 지역을 바꾸면 규제·방공제 전제가 자동으로 따라온다.
+            // 아래 전제 칩으로 다시 바꾸면 그 수동값이 override로 남는다.
+            setDraft((prev) =>
+              conditionsForRegionSelection(prev, next.sido ?? "seoul", next.districts),
+            );
+          }}
+          ceilingMan={draftDiagnosis.ceilingMan}
+        />
+      </div>
+
       <div className="card">
         <p className="section-note" style={{ marginTop: 0 }}>
           {isExample && !dirty
@@ -1849,26 +1906,6 @@ function ConditionsTab(p: ConditionsProps) {
             </button>
           ))}
         </div>
-      </div>
-
-      <h2 className="section-title">검색 조건</h2>
-      <p className="section-note">
-        지역·예산·방·역도보·피할 조건을 고르고 적용하면 후보 목록과 지도가
-        그 조건으로 다시 구성돼요. 실거래 단지 제안도 이 지역·예산으로 받아요.
-      </p>
-      <div className="card">
-        <SearchPrefsEditor
-          prefs={draftPrefs}
-          onChange={(next) => {
-            setDraftPrefs(next);
-            // 지역을 바꾸면 규제·방공제 전제가 자동으로 따라온다.
-            // 위 전제 칩으로 다시 바꾸면 그 수동값이 override로 남는다.
-            setDraft((prev) =>
-              conditionsForRegionSelection(prev, next.sido ?? "seoul", next.districts),
-            );
-          }}
-          ceilingMan={draftDiagnosis.ceilingMan}
-        />
       </div>
 
       {dirty && (
