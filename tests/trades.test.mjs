@@ -57,7 +57,7 @@ function itemXml({
 function responseXml(items, totalCount = items.length) {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <response>
-  <header><resultCode>00</resultCode><resultMsg>NORMAL SERVICE.</resultMsg></header>
+  <header><resultCode>000</resultCode><resultMsg>OK</resultMsg></header>
   <body>
     <items>${items.join("")}</items>
     <numOfRows>1000</numOfRows>
@@ -144,7 +144,7 @@ test("XML 파싱: CDATA, 콤마 금액, 날짜 패딩, 해제 거래 제외", ()
     itemXml({ aptNm: "다른단지", dealMonth: 10, dealDay: 5 }),
   ]);
   const parsed = parseMolitTradesXml(xml);
-  assert.equal(parsed.resultCode, "00");
+  assert.equal(parsed.resultCode, "000");
   assert.equal(parsed.totalCount, 3);
   assert.equal(parsed.trades.length, 2); // 해제 1건 제외
   assert.deepEqual(parsed.trades[0], {
@@ -381,6 +381,26 @@ test("Encoding 키를 넣어도 쿼리에는 한 번만 인코딩된다", async 
   assert.equal(urls.length, 1);
   assert.ok(urls[0].includes("serviceKey=abc%2Bdef%2Fghi%3D"));
   assert.ok(!urls[0].includes("%252B"), "이중 인코딩되면 안 된다");
+});
+
+test("자료 없음 코드 003은 빈 결과로 처리한다", async () => {
+  await withFetchStub(
+    async () =>
+      new Response(
+        `<?xml version="1.0" encoding="UTF-8"?>
+<response><header><resultCode>003</resultCode><resultMsg>NO DATA</resultMsg></header>
+<body><items></items><totalCount>0</totalCount></body></response>`,
+        { status: 200, headers: { "Content-Type": "application/xml" } },
+      ),
+    async () => {
+      const res = await handleApiRequest(
+        tradesReq({ name: "무학아파트", district: "관악구", months: 1 }),
+        { MOLIT_SERVICE_KEY: TEST_KEY },
+      );
+      assert.equal(res.status, 200);
+      assert.equal((await res.json()).trades.length, 0);
+    },
+  );
 });
 
 test("업스트림 HTTP 오류는 상태·본문 코드 진단과 함께 한 번 재시도한다", async () => {

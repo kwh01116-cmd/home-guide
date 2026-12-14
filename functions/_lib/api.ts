@@ -611,7 +611,7 @@ export interface MolitTrade {
 export interface MolitXmlResult {
   trades: MolitTrade[];
   totalCount: number | null;
-  /** header/resultCode. "00" 정상, "03" 자료 없음. 없으면 null. */
+  /** header/resultCode. "000" 정상, "003" 자료 없음(구형 "00"/"03"도 있음). 없으면 null. */
   resultCode: string | null;
   /** header/resultMsg. 없으면 null. */
   resultMsg: string | null;
@@ -874,20 +874,22 @@ async function fetchMolitPageOnce(
     );
 
   if (!res.ok) throw new TradeUpstreamError(diagnostic("http"));
-  if (parsed.errorCode && parsed.errorCode !== "00") {
+  if (parsed.errorCode && !/^0+$/.test(parsed.errorCode)) {
     throw new TradeUpstreamError(diagnostic("auth"));
   }
-  if (parsed.resultCode === "03") {
+  // 현행 상세 자료 API는 성공을 "000"(OK), 자료 없음을 "003"으로 준다.
+  // 구형 "00"/"03"도 함께 받는다.
+  if (parsed.resultCode === "03" || parsed.resultCode === "003") {
     return {
       trades: [],
       totalCount: 0,
-      resultCode: "03",
+      resultCode: parsed.resultCode,
       resultMsg: parsed.resultMsg,
       errorCode: null,
       errorMsg: null,
     }; // 자료 없음
   }
-  if (parsed.resultCode !== "00") {
+  if (!parsed.resultCode || !/^0+$/.test(parsed.resultCode)) {
     throw new TradeUpstreamError(
       diagnostic(parsed.resultCode ? "result" : "parse"),
     );
