@@ -231,7 +231,7 @@ export function Consult({
   const slotChips: string[] = [];
   if (slots.budgetMan !== null) slotChips.push(`예산 ${formatMan(slots.budgetMan)} 이하`);
   if (slots.cashMan !== null) slotChips.push(`현금 ${formatMan(slots.cashMan)}`);
-  if (slots.incomeMan !== null) slotChips.push(`연소득 ${formatMan(slots.incomeMan)}`);
+  if (slots.incomeMan !== null) slotChips.push(`본인 연소득 ${formatMan(slots.incomeMan)}`);
   if (slots.districts.length) slotChips.push(`지역 ${slots.districts.join("·")}`);
   if (slots.regionAny) slotChips.push(`지역 ${SIDO_LABEL[slots.sido]} 전역`);
   if (slots.rooms !== null) slotChips.push(`방 ${slots.rooms}개`);

@@ -1,20 +1,29 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import {
+  applyUserTypeDefaults,
+  cashBreakdown,
+  combinedIncomeOf,
+  combinedIncomeSource,
   conditionsForRegionSelection,
   DEFAULT_CONDITIONS,
   diagnose,
   evaluateCandidate,
   evaluatePaths,
+  orderPathsByUserType,
   recommendPath,
   formatMan,
   resolveConditions,
+  USER_TYPES,
+  userTypeLabel,
   type AffordabilityVerdict,
   type Conditions,
   type ConditionsSource,
+  type UserType,
 } from "./calc";
 import {
   candidateSourceLine,
   CONDITION_CHIPS,
+  exampleCandidatesMatchRegion,
   isCandidateExpired,
   isCandidateStale,
   SEED_CANDIDATES,
@@ -439,6 +448,10 @@ export default function App() {
   const [gatePrefs, setGatePrefs] = useState<SearchPrefs>(() =>
     prefsFromChips(saved?.chips ?? [...CONDITION_CHIPS]),
   );
+  // 첫 진입 유형 선택(선택 사항). 기존 사용자는 게이트 없이 내 조건에서 바꾼다.
+  const [gateUserType, setGateUserType] = useState<UserType | null>(null);
+  const applyGateUserType = (prev: Conditions): Conditions =>
+    gateUserType ? applyUserTypeDefaults(prev, gateUserType) : prev;
   /** 검색 지역 변경을 계산 전제(규제·방공제)에 자동 연동한다. */
   const setPrefsWithPremise = (next: SearchPrefs) => {
     setPrefs(next);
@@ -569,10 +582,21 @@ export default function App() {
       })),
     [activeCandidates, conditions],
   );
-  // 내 후보가 있으면 홈 결론은 내 후보 기준, 없으면 예시 후보 기준이라고 표시한다.
+  // 내 후보가 있으면 홈 결론은 내 후보 기준. 없으면 예시 후보 기준이되,
+  // 예시 후보(서울 관악구)가 선택 지역과 맞지 않으면 결론 분모에서 뺀다.
   const myActive = activeCandidates.filter((c) => c.id.startsWith("custom-"));
-  const focusCandidates = myActive.length > 0 ? myActive : activeCandidates;
-  const focusKind = myActive.length > 0 ? "내 후보" : "예시 후보";
+  const exampleMatchesRegion = exampleCandidatesMatchRegion(prefs.sido, prefs.districts);
+  const exampleActive = activeCandidates.filter((c) => !c.id.startsWith("custom-"));
+  const focusCandidates =
+    myActive.length > 0 ? myActive : exampleMatchesRegion ? exampleActive : [];
+  const focusKind =
+    myActive.length > 0
+      ? "내 후보"
+      : exampleMatchesRegion
+        ? "예시 후보"
+        : "후보 없음(예시 지역 불일치)";
+  const exampleExcludedByRegion =
+    myActive.length === 0 && !exampleMatchesRegion && exampleActive.length > 0;
   const focusEvaluated = evaluated.filter((e) =>
     focusCandidates.some((c) => c.id === e.candidate.id),
   );
@@ -716,7 +740,12 @@ export default function App() {
       ...(p.avoids.length ? [`${p.avoids.join("·")} 제외`] : []),
     ].join(" · ");
   const statsFor = (c: Conditions, p: SearchPrefs) => {
-    const focus = myActive.length > 0 ? myActive : activeCandidates;
+    const focus =
+      myActive.length > 0
+        ? myActive
+        : exampleCandidatesMatchRegion(p.sido, p.districts)
+          ? exampleActive
+          : [];
     const evals = focus.map((cand) => evaluateCandidate(cand.priceMan, c));
     return {
       ceiling: diagnose(c).ceilingMan,
@@ -746,7 +775,9 @@ export default function App() {
     const lines = [
       `세팅: ${settingSummary(nextPrefs)}`,
       `매수 상한 ${formatMan(before.ceiling)} → ${formatMan(after.ceiling)}`,
-      `${focusKind} ${after.focusCount}곳 중 살 수 있는 곳 ${before.affordable}곳 → ${after.affordable}곳` +
+      (after.focusCount === 0 && myActive.length === 0
+        ? "예시 후보는 지역이 맞지 않아 결론에서 뺐어요"
+        : `결론 후보 ${after.focusCount}곳 중 살 수 있는 곳 ${before.affordable}곳 → ${after.affordable}곳`) +
         (after.cheapestShortfall !== null
           ? ` · 가장 가까운 부족 ${formatMan(after.cheapestShortfall)}`
           : ""),
@@ -809,6 +840,10 @@ export default function App() {
       saved={marks[candidate.id] === "saved"}
       stageLabel={JOURNEY_STAGE_LABELS[journeyOf(candidate.id).stage]}
       stageMemo={journeyOf(candidate.id).memo}
+      conditionsSource={conditionsSource}
+      exampleRegionMismatch={
+        !candidate.id.startsWith("custom-") && !exampleMatchesRegion
+      }
       matchFailures={matchOf(candidate).failures}
       matchUnknowns={matchOf(candidate).unknowns}
       onOpen={() => openCandidate(candidate.id)}
@@ -893,7 +928,13 @@ export default function App() {
             <span className="source-badge">
               {conditionsSource === "example" ? "예시 조건" : "내 조건"}
             </span>
-            <span className="source-badge">예시 후보 포함</span>
+            <span className="source-badge">
+              {myActive.length > 0
+                ? "내 후보 기준"
+                : exampleMatchesRegion
+                  ? "예시 후보 포함"
+                  : "예시 후보 지역 불일치·결론 제외"}
+            </span>
             <span className="source-badge">
               {auth.authStatus === "authed" ? "로그인됨" : "게스트"}
             </span>
@@ -979,6 +1020,29 @@ export default function App() {
               고른 지역 기준으로 계산해요.
               {conditionsSource === "example" ? " 숫자는 예시 조건이에요." : ""}
             </p>
+            <p className="field-label">
+              지금 상황은요? <span className="field-hint">선택하면 경로 순서·기본값이 맞춰져요 · 나중에 내 조건에서 바꿀 수 있어요</span>
+            </p>
+            <div className="chip-row" role="group" aria-label="사용자 유형">
+              {USER_TYPES.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  className={gateUserType === t.id ? "chip on" : "chip"}
+                  aria-pressed={gateUserType === t.id}
+                  onClick={() =>
+                    setGateUserType((prev) => (prev === t.id ? null : t.id))
+                  }
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            {gateUserType && (
+              <p className="section-note" style={{ marginTop: -8 }}>
+                {USER_TYPES.find((t) => t.id === gateUserType)?.hint}
+              </p>
+            )}
             <SearchPrefsEditor prefs={gatePrefs} onChange={setGatePrefs} regionOnly />
             <button
               type="button"
@@ -988,7 +1052,7 @@ export default function App() {
                 setPrefs(gatePrefs);
                 setConditions((prev) =>
                   conditionsForRegionSelection(
-                    prev,
+                    applyGateUserType(prev),
                     gatePrefs.sido ?? "seoul",
                     gatePrefs.districts,
                   ),
@@ -1002,7 +1066,10 @@ export default function App() {
               type="button"
               className="btn"
               style={{ width: "100%", marginTop: 8 }}
-              onClick={markRegionChosen}
+              onClick={() => {
+                if (gateUserType) setConditions((prev) => applyGateUserType(prev));
+                markRegionChosen();
+              }}
             >
               지금 지역({districtLabel(prefs.districts, prefs.sido ?? "seoul")}) 그대로 쓰기
             </button>
@@ -1021,6 +1088,8 @@ export default function App() {
             bottleneckExplanation={diagnosis.explanation}
             candidateCount={focusCandidates.length}
             candidateKind={focusKind}
+            exampleExcludedByRegion={exampleExcludedByRegion}
+            regionLabel={districtLabel(prefs.districts, prefs.sido ?? "seoul")}
             candidatePricesMan={focusCandidates.map((c) => c.priceMan)}
             excludedCount={excludedCandidates.length}
             expiredCount={expiredCandidates.length}
@@ -1312,12 +1381,19 @@ export default function App() {
                   {showExamples ? "예시 숨기기" : "예시 보기"}
                 </button>
               </h2>
+              {!exampleMatchesRegion && (
+                <p className="section-note" role="status">
+                  예시 후보는 서울 관악구 기준이라 지금 지역(
+                  {districtLabel(prefs.districts, prefs.sido ?? "seoul")}) 홈
+                  결론에서는 뺐어요. 목록에서 참고만 하세요.
+                </p>
+              )}
               {showExamples ? (
                 renderCandidateGroups(exampleEntries)
               ) : (
                 <p className="section-note">
-                  예시 후보를 숨겼어요. 홈 결론은{" "}
-                  {myActive.length > 0 ? "내 후보" : "예시 후보"} 기준으로 계산돼요.
+                  예시 후보를 숨겼어요. 홈 결론은 {focusKind} 기준으로
+                  계산돼요.
                 </p>
               )}
             </>
@@ -1477,6 +1553,8 @@ interface TodayProps {
   bottleneckExplanation: string;
   candidateCount: number;
   candidateKind: string;
+  exampleExcludedByRegion: boolean;
+  regionLabel: string;
   candidatePricesMan: number[];
   excludedCount: number;
   expiredCount: number;
@@ -1491,15 +1569,19 @@ function TodayTab(p: TodayProps) {
   const isExample = p.conditionsSource === "example";
   // 경로 판정·추천은 calc가 실제 입력·후보 가격으로 계산한다.
   const paths = evaluatePaths(p.conditions, p.candidatePricesMan);
-  const recommendation = recommendPath(paths);
+  const recommendation = recommendPath(paths, c.userType);
   const recommended =
     paths.find((path) => path.id === recommendation.pathId) ?? null;
-  const otherPaths = recommended
-    ? paths.filter((path) => path.id !== recommended.id)
-    : paths;
+  const otherPaths = orderPathsByUserType(
+    recommended ? paths.filter((path) => path.id !== recommended.id) : paths,
+    c.userType,
+  );
+  const cash = cashBreakdown(p.conditions);
   const conclusion =
     p.candidateCount === 0
-      ? p.expiredCount > 0
+      ? p.exampleExcludedByRegion
+        ? `예시 후보는 서울 관악구 기준이라 ${p.regionLabel} 결론에서 뺐어요. 내 후보를 추가하면 그 기준으로 계산해요`
+        : p.expiredCount > 0
         ? `후보가 전부 만료됐어요 (만료 ${p.expiredCount}곳 제외)`
         : p.excludedCount > 0
           ? "후보를 전부 제외해 비교할 곳이 없어요"
@@ -1548,7 +1630,25 @@ function TodayTab(p: TodayProps) {
           {p.ceilingRangeLow < p.ceiling
             ? ` · 확인 전 하한 ${formatMan(p.ceilingRangeLow)}`
             : ""}
+          {c.userType ? ` · ${userTypeLabel(c.userType)}` : ""}
         </p>
+        {(cash.jeonseReturnIncludedMan > 0 || cash.homeSaleNetIncludedMan > 0) && (
+          <p className="hero-bottleneck">
+            현금 합산 {formatMan(cash.totalMan)} = 보유 {formatMan(cash.heldMan)}
+            {cash.jeonseReturnIncludedMan > 0
+              ? ` + 보증금 반환 ${formatMan(cash.jeonseReturnIncludedMan)}`
+              : ""}
+            {cash.homeSaleNetIncludedMan > 0
+              ? ` + 매도 순현금 ${formatMan(cash.homeSaleNetIncludedMan)}`
+              : ""}{" "}
+            · 상한에 포함 중
+          </p>
+        )}
+        {cash.excludedMan > 0 && (
+          <p className="hero-bottleneck">
+            반환·매도 {formatMan(cash.excludedMan)}은 상한 계산에서 제외 중이에요
+          </p>
+        )}
         {recommended ? (
           <>
             <div style={{ marginTop: 16 }}>{pathCard(recommended, "large")}</div>
@@ -1564,11 +1664,30 @@ function TodayTab(p: TodayProps) {
         )}
       </div>
 
-      <Fold title="왜 이 상한인가요" summary={`현금 ${formatMan(c.cashMan)}`}>
+      <Fold
+        title="왜 이 상한인가요"
+        summary={`${isExample ? "예시 " : ""}현금 합산 ${formatMan(cash.totalMan)}`}
+      >
         <p className="card-meta">
-          {isExample ? "예시 숫자" : "내 숫자"}: 연소득 {formatMan(c.incomeMan)} ·
-          기존대출 {formatMan(c.existingDebtMan)} · 월저축{" "}
+          {isExample ? "예시 숫자" : "내 숫자"}: 본인 연소득{" "}
+          {formatMan(c.incomeMan)}
+          {combinedIncomeOf(c) !== undefined
+            ? ` · 합산 ${formatMan(combinedIncomeOf(c) as number)}`
+            : ""}{" "}
+          · 기존대출 {formatMan(c.existingDebtMan)} · 월저축{" "}
           {formatMan(c.monthlySavingMan)}
+        </p>
+        <p className="card-meta">
+          상한 현금 = 보유 {formatMan(cash.heldMan)}
+          {cash.jeonseReturnIncludedMan > 0
+            ? ` + 보증금 반환 ${formatMan(cash.jeonseReturnIncludedMan)}(포함)`
+            : ""}
+          {cash.homeSaleNetIncludedMan > 0
+            ? ` + 매도 순현금 ${formatMan(cash.homeSaleNetIncludedMan)}(포함)`
+            : ""}
+          {cash.excludedMan > 0
+            ? ` · 반환·매도 ${formatMan(cash.excludedMan)} 제외 중`
+            : ""}
         </p>
         <p className="card-meta">병목: {p.bottleneckExplanation}</p>
         {p.ceilingRangeLow < p.ceiling && (
@@ -1617,6 +1736,8 @@ interface CardProps {
   shortfallMan: number;
   verdict: AffordabilityVerdict;
   verdictLabel: string;
+  conditionsSource?: ConditionsSource;
+  exampleRegionMismatch?: boolean;
   saved?: boolean;
   stageLabel?: string;
   stageMemo?: string;
@@ -1661,6 +1782,12 @@ function CandidateCard(p: CardProps) {
         <span className="signal-chip">
           {c.id.startsWith("custom-") ? "내 후보" : "예시 후보"}
         </span>
+        {p.conditionsSource === "example" && (
+          <span className="signal-chip">예시 조건 기준</span>
+        )}
+        {p.exampleRegionMismatch && (
+          <span className="signal-chip">지역 불일치 · 결론 제외</span>
+        )}
         <span className="signal-chip">
           {housingTypeChipText(classifyHousingType(c.name, c.areaSqm))}
         </span>
@@ -1701,6 +1828,9 @@ function CandidateCard(p: CardProps) {
       </div>
 
       <p className="cash-line">
+        {p.conditionsSource === "example" && (
+          <span className="signal-chip">예시 조건</span>
+        )}{" "}
         <span className="nowrap">
           필요현금 {formatMan(p.requiredCashMan)} (세금·중개 추정 {formatMan(p.closingCostsMan)} 포함)
         </span>
@@ -1829,20 +1959,89 @@ function ConditionsTab(p: ConditionsProps) {
       setDraft({ ...c, [key]: Number.isFinite(value) ? value : 0 });
     };
 
-  const fields: {
-    key: "cashMan" | "incomeMan" | "existingDebtMan" | "monthlySavingMan";
-    label: string;
-    hint: string;
-  }[] = [
-    { key: "cashMan", label: "보유 현금", hint: "병목 변수. 상한을 직접 결정" },
-    { key: "incomeMan", label: "연 소득", hint: "DSR 대출상한 산정 기준" },
-    {
-      key: "existingDebtMan",
-      label: "기존 대출",
-      hint: "종류에 따라 차감이 달라요",
-    },
-    { key: "monthlySavingMan", label: "월 저축 가능액", hint: "저축 후 사기 도달 기간 계산" },
-  ];
+  type OptNumKey =
+    | "spouseIncomeMan"
+    | "combinedIncomeMan"
+    | "jeonseReturnMan"
+    | "homeSaleNetMan"
+    | "marriageYears"
+    | "ageYears"
+    | "netAssetsMan"
+    | "homeCount";
+  const setOpt = (key: OptNumKey) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    const raw = e.target.value.replace(/[^0-9.]/g, "");
+    const value = raw === "" ? undefined : Number(raw);
+    setDraft({
+      ...c,
+      [key]: value !== undefined && Number.isFinite(value) ? value : undefined,
+    });
+  };
+  const optField = (
+    key: OptNumKey,
+    label: string,
+    hint: string,
+    unit = "만원",
+    money = true,
+  ) => (
+    <label key={key} className="field">
+      <span className="field-label">
+        {label}
+        <span className="field-hint">{hint}</span>
+      </span>
+      <span className="field-input">
+        <input
+          type="number"
+          inputMode="decimal"
+          min={0}
+          value={c[key] ?? ""}
+          placeholder="미입력"
+          onChange={setOpt(key)}
+          aria-label={`${label} (${unit})`}
+        />
+        <span className="field-unit">{unit}</span>
+        {money && (
+          <span className="field-eok">
+            {c[key] !== undefined ? formatMan(c[key]) : "-"}
+          </span>
+        )}
+      </span>
+    </label>
+  );
+  const reqField = (
+    key: "cashMan" | "incomeMan" | "existingDebtMan" | "monthlySavingMan",
+    label: string,
+    hint: string,
+  ) => (
+    <label key={key} className="field">
+      <span className="field-label">
+        {label}
+        <span className="field-hint">{hint}</span>
+      </span>
+      <span className="field-input">
+        <input
+          type="number"
+          inputMode="numeric"
+          min={0}
+          value={c[key] || ""}
+          placeholder="0"
+          onChange={set(key)}
+          aria-label={`${label} (만원)`}
+        />
+        <span className="field-unit">만원</span>
+        <span className="field-eok">{formatMan(c[key])}</span>
+      </span>
+    </label>
+  );
+
+  const cash = cashBreakdown(c);
+  const combined = combinedIncomeOf(c);
+  const combinedSource = combinedIncomeSource(c);
+  // 유형 연동 노출: 전세 거주면 반환액, 기존 보유면 매도 순현금을 먼저.
+  // 다른 유형도 입력값이 있으면 계속 보여준다(숨기면 값이 사라진 것처럼 보임).
+  const showJeonseReturn =
+    c.userType === "jeonse" || (c.jeonseReturnMan ?? 0) > 0 || c.userType === undefined;
+  const showHomeSale =
+    c.userType === "owner" || (c.homeSaleNetMan ?? 0) > 0 || c.userType === undefined;
 
   const premiseChips: { label: string; active: boolean; onClick: () => void }[] = [
     { label: "서울", active: c.region === "seoul", onClick: () => setDraft({ ...c, region: "seoul" }) },
@@ -1880,6 +2079,18 @@ function ConditionsTab(p: ConditionsProps) {
             ? ` · 지금 적용된 상한은 ${formatMan(p.ceiling)}`
             : ` · ${p.candidateKind} ${p.candidateCount}곳 중 살 수 있는 곳 ${p.affordableCount}곳${p.borderlineCount > 0 ? ` · 경계 ${p.borderlineCount}곳` : ""}`}
         </p>
+        {(cash.jeonseReturnIncludedMan > 0 || cash.homeSaleNetIncludedMan > 0) && (
+          <p className="hero-bottleneck">
+            현금 합산 {formatMan(cash.totalMan)} = 보유 {formatMan(cash.heldMan)}
+            {cash.jeonseReturnIncludedMan > 0
+              ? ` + 반환 ${formatMan(cash.jeonseReturnIncludedMan)}`
+              : ""}
+            {cash.homeSaleNetIncludedMan > 0
+              ? ` + 매도 ${formatMan(cash.homeSaleNetIncludedMan)}`
+              : ""}{" "}
+            · 상한에 포함 중
+          </p>
+        )}
       </div>
 
       {draftDiagnosis.ceilingRange.lowMan < draftDiagnosis.ceilingMan && (
@@ -1890,6 +2101,113 @@ function ConditionsTab(p: ConditionsProps) {
           <p className="card-meta">{draftDiagnosis.ceilingRange.note}</p>
         </Fold>
       )}
+
+      <h2 className="section-title">사용자 유형</h2>
+      <div className="card">
+        <div className="chip-row" role="group" aria-label="사용자 유형" style={{ marginBottom: 0 }}>
+          {USER_TYPES.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              className={c.userType === t.id ? "chip on" : "chip"}
+              aria-pressed={c.userType === t.id}
+              onClick={() => setDraft(applyUserTypeDefaults(c, t.id))}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <p className="section-note" style={{ marginBottom: 0 }}>
+          {c.userType
+            ? `${userTypeLabel(c.userType)} · ${USER_TYPES.find((t) => t.id === c.userType)?.hint}. 적용 버튼을 눌러야 반영돼요.`
+            : "고르면 경로 순서·추천·기본값이 맞춰져요. 안 골라도 쓸 수 있어요."}
+        </p>
+      </div>
+
+      <h2 className="section-title">자격 정보</h2>
+      <p className="section-note">
+        전세대출·정책대출·청년월세 판정이 이 값을 함께 써요.
+      </p>
+      <div className="card">
+        <p className="field-label" style={{ marginTop: 0 }}>
+          혼인 상태
+          <span className="field-hint">신혼 버팀목·서울시 이자지원·청년월세 판정용</span>
+        </p>
+        <div className="chip-row" role="group" aria-label="혼인 상태">
+          {(
+            [
+              { label: "미입력", value: undefined },
+              { label: "결혼 예정", value: "planned" },
+              { label: "기혼", value: "married" },
+              { label: "미혼", value: "unmarried" },
+            ] as const
+          ).map((chip) => (
+            <button
+              key={chip.label}
+              type="button"
+              className={c.marriageStatus === chip.value ? "chip on" : "chip"}
+              aria-pressed={c.marriageStatus === chip.value}
+              onClick={() => setDraft({ ...c, marriageStatus: chip.value })}
+            >
+              {chip.label}
+            </button>
+          ))}
+        </div>
+        {c.marriageStatus === "married" &&
+          optField("marriageYears", "혼인기간", "신혼 버팀목은 혼인 7년 이내", "년", false)}
+        {optField("ageYears", "나이", "청년전용·청년월세는 만 19~34세", "세", false)}
+        {optField(
+          "combinedIncomeMan",
+          "부부합산 소득 직접 입력",
+          combinedSource === "auto"
+            ? `비우면 본인+배우자 ${formatMan(combined as number)} 자동 계산을 써요`
+            : "정책·전세대출 판정 기준. 비우면 본인+배우자로 자동 계산해요",
+        )}
+        {optField("netAssetsMan", "순자산", "버팀목 상한 3.45억 · 청년월세 자산 요건", "만원")}
+        {optField("homeCount", "주택 수", "1채 이상이면 정책 전세대출 불가 쪽", "채", false)}
+        <p className="field-label" style={{ marginTop: 12 }}>
+          정책대출 소득 상향 요건
+          <span className="field-hint">신혼·자녀 / 맞벌이(신생아 특례) 해당 여부</span>
+        </p>
+        <div className="chip-row" role="group" aria-label="신혼·자녀 상향 요건">
+          {(
+            [
+              { label: "신혼·자녀 미입력", value: undefined },
+              { label: "신혼·자녀 해당", value: true },
+              { label: "신혼·자녀 아님", value: false },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.label}
+              type="button"
+              className={c.newlywedOrMultiChild === opt.value ? "chip on" : "chip"}
+              aria-pressed={c.newlywedOrMultiChild === opt.value}
+              onClick={() => setDraft({ ...c, newlywedOrMultiChild: opt.value })}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+        <div className="chip-row" role="group" aria-label="맞벌이 여부" style={{ marginBottom: 0 }}>
+          {(
+            [
+              { label: "맞벌이 미입력", value: undefined },
+              { label: "맞벌이", value: true },
+              { label: "맞벌이 아님", value: false },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.label}
+              type="button"
+              className={c.dualIncome === opt.value ? "chip on" : "chip"}
+              aria-pressed={c.dualIncome === opt.value}
+              onClick={() => setDraft({ ...c, dualIncome: opt.value })}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
 
       <h2 className="section-title">지역 · 검색 조건</h2>
       <p className="section-note">적용하면 후보·지도·제안이 이 조건으로 다시 구성돼요.</p>
@@ -1919,27 +2237,147 @@ function ConditionsTab(p: ConditionsProps) {
             ? "지금은 예시 숫자예요."
             : "바꾼 값은 아래 적용 버튼을 눌러야 반영돼요."}
         </p>
-        {fields.map((f) => (
-          <label key={f.key} className="field">
-            <span className="field-label">
-              {f.label}
-              <span className="field-hint">{f.hint}</span>
-            </span>
-            <span className="field-input">
-              <input
-                type="number"
-                inputMode="numeric"
-                min={0}
-                value={c[f.key] || ""}
-                placeholder="0"
-                onChange={set(f.key)}
-                aria-label={`${f.label} (만원)`}
-              />
-              <span className="field-unit">만원</span>
-              <span className="field-eok">{formatMan(c[f.key])}</span>
-            </span>
-          </label>
-        ))}
+        <p className="field-label" style={{ marginTop: 4 }}>
+          현금
+          <span className="field-hint">
+            상한 현금 합산 {formatMan(cash.totalMan)}
+            {cash.excludedMan > 0
+              ? ` · 반환·매도 ${formatMan(cash.excludedMan)} 제외 중`
+              : ""}
+          </span>
+        </p>
+        {reqField("cashMan", "보유 현금", "지금 쓸 수 있는 돈. 병목 변수")}
+        {showJeonseReturn && (
+          <>
+            {optField(
+              "jeonseReturnMan",
+              "전세 보증금 반환액",
+              "만기·이사 때 돌려받는 돈. 잔금일 전에 받을 수 있을 때만 포함하세요",
+            )}
+            {(c.jeonseReturnMan ?? 0) > 0 && (
+              <div className="chip-row" role="group" aria-label="보증금 반환액 상한 포함 여부">
+                {(
+                  [
+                    { label: "상한에 포함", value: true },
+                    { label: "상한에서 제외", value: false },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    className={
+                      (c.includeJeonseReturn !== false) === opt.value ? "chip on" : "chip"
+                    }
+                    aria-pressed={(c.includeJeonseReturn !== false) === opt.value}
+                    onClick={() => setDraft({ ...c, includeJeonseReturn: opt.value })}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+        {showHomeSale && (
+          <>
+            {optField(
+              "homeSaleNetMan",
+              "기존 주택 매도 순현금",
+              "매도가에서 대출 상환·세금·비용을 뺀 돈. 매도 잔금일 이후 쓸 수 있어요",
+            )}
+            {(c.homeSaleNetMan ?? 0) > 0 && (
+              <div className="chip-row" role="group" aria-label="매도 순현금 상한 포함 여부">
+                {(
+                  [
+                    { label: "상한에 포함", value: true },
+                    { label: "상한에서 제외", value: false },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    className={
+                      (c.includeHomeSaleNet !== false) === opt.value ? "chip on" : "chip"
+                    }
+                    aria-pressed={(c.includeHomeSaleNet !== false) === opt.value}
+                    onClick={() => setDraft({ ...c, includeHomeSaleNet: opt.value })}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+        <p className="section-note">
+          상한 현금 = 보유 {formatMan(cash.heldMan)}
+          {cash.jeonseReturnIncludedMan > 0
+            ? ` + 반환 ${formatMan(cash.jeonseReturnIncludedMan)}`
+            : ""}
+          {cash.homeSaleNetIncludedMan > 0
+            ? ` + 매도 ${formatMan(cash.homeSaleNetIncludedMan)}`
+            : ""}
+          {" = "}
+          {formatMan(cash.totalMan)}
+          {cash.excludedMan > 0
+            ? ` (반환·매도 ${formatMan(cash.excludedMan)}은 제외 중)`
+            : ""}
+        </p>
+
+        <p className="field-label" style={{ marginTop: 12 }}>
+          소득
+          <span className="field-hint">매수 상한은 본인 기준 · 정책·전세대출은 합산 기준</span>
+        </p>
+        {reqField(
+          "incomeMan",
+          "본인 연소득",
+          c.incomeType === "business"
+            ? "사업소득은 매출이 아니라 소득금액(순소득) 기준이에요"
+            : "DSR 대출상한 산정 기준",
+        )}
+        <div className="chip-row" role="group" aria-label="본인 소득 종류">
+          {(
+            [
+              { label: "근로소득", value: "earned" },
+              { label: "사업소득", value: "business" },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.label}
+              type="button"
+              className={c.incomeType === opt.value ? "chip on" : "chip"}
+              aria-pressed={c.incomeType === opt.value}
+              onClick={() =>
+                setDraft({
+                  ...c,
+                  incomeType: c.incomeType === opt.value ? undefined : opt.value,
+                })
+              }
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+        {c.incomeType === "business" && (
+          <p className="section-note" style={{ marginTop: -8 }}>
+            사업소득은 종합소득세 신고 소득금액으로 넣으세요. 매출로 넣으면
+            대출상한이 과대평가돼요. 배우자 소득도 같은 기준이에요.
+          </p>
+        )}
+        {optField(
+          "spouseIncomeMan",
+          "배우자 연소득",
+          "합산 자동 계산용. 없으면 0을 입력하세요",
+        )}
+        <p className="section-note">
+          부부합산{" "}
+          {combined !== undefined
+            ? `${formatMan(combined)} (${combinedSource === "manual" ? "직접 입력" : "본인+배우자 자동"})`
+            : "미입력 — 정책·전세대출 합산 판정은 확인 필요로 남아요"}
+          {" · "}직접 입력은 위 자격 정보에서 바꿀 수 있어요.
+        </p>
+        {reqField("existingDebtMan", "기존 대출", "종류에 따라 차감이 달라요")}
+        {reqField("monthlySavingMan", "월 저축 가능액", "저축 후 사기 도달 기간 계산")}
         <p className="field-label" style={{ marginTop: 12 }}>
           전제
           <span className="field-hint">지역에서 자동 연동 · 직접 바꾸면 유지</span>
@@ -2078,11 +2516,11 @@ function ConditionsTab(p: ConditionsProps) {
       </div>
 
       <Fold
-        title="전세대출 자격 · 보증금"
+        title="전세대출 보증금 · 상품 판정"
         summary={
           c.jeonseDepositMan
-            ? `보증금 ${formatMan(c.jeonseDepositMan)} · 상품 5개 판정`
-            : "상품 5개 판정 · 입력하면 개인별"
+            ? `보증금 ${formatMan(c.jeonseDepositMan)} · 상품 5개 판정 · 자격은 상단 공유`
+            : "상품 5개 판정 · 자격 정보는 상단에서 입력"
         }
       >
         <JeonseLoanSection conditions={c} onChange={(next) => setDraft(next)} />

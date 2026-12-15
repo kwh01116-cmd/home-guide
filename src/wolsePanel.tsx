@@ -3,7 +3,7 @@
 // 시군구별 월세 통계는 백엔드 집계 API(POST /api/wolse, src/wolse.ts)가
 // 응답할 때만 덧붙이고, 없거나 실패해도 입력 기반 계산으로 완결된다.
 import { useState, type CSSProperties } from "react";
-import { formatMan, resolveConditions, type Conditions } from "./calc";
+import { combinedIncomeOf, formatMan, resolveConditions, type Conditions } from "./calc";
 import {
   compareWolseJeonse,
   evaluateWolseSupport,
@@ -80,7 +80,7 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
     region: c.region,
     ageYears: c.ageYears,
     incomeMan: c.incomeMan > 0 ? c.incomeMan : undefined,
-    combinedIncomeMan: c.combinedIncomeMan,
+    combinedIncomeMan: combinedIncomeOf(c),
     marriageStatus: c.marriageStatus,
     netAssetsMan: c.netAssetsMan,
     homeCount: c.homeCount,

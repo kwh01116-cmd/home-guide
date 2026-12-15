@@ -223,6 +223,29 @@ export function sanitizePayload(value: unknown): UserStatePayload | null {
         rawConditions.existingDebtTermYears > 0
           ? rawConditions.existingDebtTermYears
           : undefined,
+      userType:
+        rawConditions.userType === "wolse" ||
+        rawConditions.userType === "jeonse" ||
+        rawConditions.userType === "newlywed-buy" ||
+        rawConditions.userType === "owner" ||
+        rawConditions.userType === "other"
+          ? rawConditions.userType
+          : undefined,
+      spouseIncomeMan: optNum(rawConditions.spouseIncomeMan),
+      incomeType:
+        rawConditions.incomeType === "earned" || rawConditions.incomeType === "business"
+          ? rawConditions.incomeType
+          : undefined,
+      jeonseReturnMan: optNum(rawConditions.jeonseReturnMan),
+      homeSaleNetMan: optNum(rawConditions.homeSaleNetMan),
+      includeJeonseReturn:
+        typeof rawConditions.includeJeonseReturn === "boolean"
+          ? rawConditions.includeJeonseReturn
+          : undefined,
+      includeHomeSaleNet:
+        typeof rawConditions.includeHomeSaleNet === "boolean"
+          ? rawConditions.includeHomeSaleNet
+          : undefined,
     },
     conditionsSource:
       value.conditionsSource === "user" || value.conditionsSource === "example"
@@ -270,7 +293,7 @@ export function summarizePayload(payload: UserStatePayload): PayloadSummary {
         : "조건 출처 미기록";
   return {
     conditionsLine:
-      `${source} · 현금 ${formatMan(c.cashMan)} · 연소득 ${formatMan(c.incomeMan)} · ` +
+      `${source} · 현금 ${formatMan(c.cashMan)} · 본인 연소득 ${formatMan(c.incomeMan)} · ` +
       `기존대출 ${formatMan(c.existingDebtMan)}${c.existingDebtType === "credit" ? "(신용)" : c.existingDebtType === "mortgage" ? "(주담대)" : "(종류 미입력)"} · 방공제 면제 ${c.bangGongjeExempt === true ? "확인됨" : c.bangGongjeExempt === false ? "안 됨" : "미확인"} · 월저축 ${formatMan(c.monthlySavingMan)}`,
     candidateCount: payload.customCandidates.length,
     markCount: Object.keys(payload.marks).length,

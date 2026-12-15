@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Fold } from "./ui";
 import {
   assumptionText,
+  cashBreakdown,
   DEFAULT_CONDITIONS,
   diagnose,
   evaluateCandidate,
@@ -166,7 +167,12 @@ export function Simulator({
 
       <div className="card" style={{ marginTop: 14 }}>
         <SliderField
-          label="현금"
+          label="보유 현금"
+          hint={
+            cashBreakdown(conditions).totalMan > cashMan
+              ? `반환·매도 포함분까지 합산 ${cashBreakdown(conditions).totalMan.toLocaleString()}만원 기준`
+              : undefined
+          }
           value={cashMan}
           min={0}
           max={30_000}
@@ -174,7 +180,7 @@ export function Simulator({
           onChange={markDirty(setCashMan)}
         />
         <SliderField
-          label="연소득"
+          label="본인 연소득"
           value={incomeMan}
           min={0}
           max={15_000}
@@ -226,7 +232,7 @@ export function Simulator({
             </button>
             {applied && (
               <p className="section-note" role="status">
-                현금·연소득·기존대출·월저축을 내 조건에 반영했어요. 목표가격은
+                현금·본인 연소득·기존대출·월저축을 내 조건에 반영했어요. 목표가격은
                 시뮬레이션용이라 적용하지 않아요.
               </p>
             )}

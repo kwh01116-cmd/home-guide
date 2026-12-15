@@ -187,7 +187,7 @@ test("청약 카운트는 요약 한 곳에만 (필터 칩·탭 배지 중복 �
 });
 
 test("접힌 헤더 핵심 숫자 + 후보 카드 지표 순서 통일", () => {
-  assert.match(app, /<Fold title="왜 이 상한인가요" summary=\{`현금 /);
+  assert.match(app, /title="왜 이 상한인가요"[\s\S]{0,120}현금 합산/);
   assert.match(app, /<Fold title="비교표" summary=\{`\$\{listCandidates\.length\}곳 한눈에`\}>/);
   assert.match(app, /summary=\{`\$\{listCandidates\.length\}곳 복사해서 공유`\}/);
   assert.match(app, /<Fold title="대출 대시보드" summary="금리 유형 4개 한도 비교">/);

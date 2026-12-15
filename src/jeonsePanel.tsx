@@ -2,6 +2,7 @@
 // 판정·숫자는 src/jeonse.ts 순수 함수가 단일 원천이다.
 import type { CSSProperties } from "react";
 import {
+  combinedIncomeOf,
   formatMan,
   jeonseInputFromConditions,
   resolveConditions,
@@ -12,7 +13,6 @@ import {
   evaluateReturnGuarantee,
   jeonseDepositExample,
   JEONSE_AS_OF,
-  type MarriageStatus,
 } from "./jeonse";
 import { Fold } from "./ui";
 
@@ -104,15 +104,7 @@ export function ReturnGuaranteeBadge({
   );
 }
 
-type NumKey =
-  | "marriageYears"
-  | "ageYears"
-  | "combinedIncomeMan"
-  | "netAssetsMan"
-  | "homeCount"
-  | "jeonseDepositMan"
-  | "jeonseHomePriceMan"
-  | "jeonseSeniorDebtMan";
+type NumKey = "jeonseDepositMan" | "jeonseHomePriceMan" | "jeonseSeniorDebtMan";
 
 export function JeonseLoanSection({
   conditions,
@@ -170,18 +162,34 @@ export function JeonseLoanSection({
     </label>
   );
 
-  const marriageChips: { label: string; value: MarriageStatus | undefined }[] = [
-    { label: "미입력", value: undefined },
-    { label: "결혼 예정", value: "planned" },
-    { label: "기혼", value: "married" },
-    { label: "미혼", value: "unmarried" },
+  const combined = combinedIncomeOf(c);
+  const sharedChips = [
+    c.marriageStatus === "married"
+      ? `기혼${c.marriageYears !== undefined ? ` ${c.marriageYears}년` : ""}`
+      : c.marriageStatus === "planned"
+        ? "결혼 예정"
+        : c.marriageStatus === "unmarried"
+          ? "미혼"
+          : "혼인 미입력",
+    c.ageYears !== undefined ? `만 ${c.ageYears}세` : "나이 미입력",
+    combined !== undefined ? `합산 ${formatMan(combined)}` : "합산소득 미입력",
+    c.netAssetsMan !== undefined ? `순자산 ${formatMan(c.netAssetsMan)}` : "순자산 미입력",
+    c.homeCount !== undefined ? `주택 ${c.homeCount}채` : "주택 수 미입력",
   ];
 
   return (
     <div>
       <p className="section-note" style={{ marginTop: 0 }}>
-        상품별로 따로 판정해요 · {regionLabel} 기준
+        상품별로 따로 판정해요 · {regionLabel} 기준 · 자격 정보는 내 조건
+        상단에서 입력해요 (전세대출·정책대출·청년월세 공유)
       </p>
+      <div className="chip-row" aria-label="공유 자격 정보">
+        {sharedChips.map((chip) => (
+          <span key={chip} className="signal-chip">
+            {chip}
+          </span>
+        ))}
+      </div>
 
       <div className="card" style={{ marginBottom: 12 }}>
         <p className="field-label" style={{ marginTop: 0 }}>
@@ -207,35 +215,6 @@ export function JeonseLoanSection({
         </ul>
       </div>
 
-      <p className="field-label">
-        혼인 상태
-        <span className="field-hint">신혼 버팀목·서울시 이자지원 판정용</span>
-      </p>
-      <div className="chip-row" role="group" aria-label="혼인 상태">
-        {marriageChips.map((chip) => (
-          <button
-            key={chip.label}
-            type="button"
-            className={c.marriageStatus === chip.value ? "chip on" : "chip"}
-            aria-pressed={c.marriageStatus === chip.value}
-            onClick={() => onChange({ ...c, marriageStatus: chip.value })}
-          >
-            {chip.label}
-          </button>
-        ))}
-      </div>
-      {c.marriageStatus === "married" &&
-        numField("marriageYears", "혼인기간", "신혼 버팀목은 혼인 7년 이내", "년")}
-      {numField("ageYears", "나이", "청년전용은 만 19~34세", "세")}
-      {numField(
-        "combinedIncomeMan",
-        "부부합산 소득",
-        "일반·청년 5,000만 / 신혼 7,500만(신청인 5,000만 이하 예외) / 서울시 1.3억 상한",
-        "만원",
-        true,
-      )}
-      {numField("netAssetsMan", "순자산", "버팀목 상한 3.45억", "만원", true)}
-      {numField("homeCount", "주택 수", "1채 이상이면 정책 전세대출 불가 쪽", "채")}
       {numField("jeonseDepositMan", "전세 보증금", "상품별 보증금 상한·대출액 계산", "만원", true)}
       {numField(
         "jeonseHomePriceMan",

@@ -288,3 +288,21 @@ export function candidateSourceLine(candidate: Candidate): string {
   }
   return parts.join(" · ");
 }
+
+/* ---------------- 예시 후보 지역 일치 ---------------- */
+
+/** 예시 후보(시드)는 전부 서울 관악구 매물이다. */
+export const EXAMPLE_CANDIDATE_REGION = { sido: "seoul", district: "관악구" } as const;
+
+/**
+ * 예시 후보가 선택 지역과 맞는가. 맞을 때만 홈 결론 분모에 넣는다.
+ * 서울 전역(시군구 미선택)이거나 관악구를 골랐을 때만 일치로 본다.
+ * 다른 지역·다른 구를 골랐으면 예시 후보는 결론에서 제외해야 한다.
+ */
+export function exampleCandidatesMatchRegion(
+  sido: string | undefined,
+  districts: string[],
+): boolean {
+  if ((sido ?? "seoul") !== EXAMPLE_CANDIDATE_REGION.sido) return false;
+  return districts.length === 0 || districts.includes(EXAMPLE_CANDIDATE_REGION.district);
+}

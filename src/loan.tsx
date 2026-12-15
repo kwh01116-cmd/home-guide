@@ -207,7 +207,7 @@ export function LoanDashboard() {
   return (
     <section aria-label="대출 대시보드">
       <p className="section-note">
-        {isExample ? "예시 조건" : "내 조건"} · 현금 {formatMan(cond.cashMan)} · 연소득{" "}
+        {isExample ? "예시 조건" : "내 조건"} · 보유 현금 {formatMan(cond.cashMan)} · 본인 연소득{" "}
         {formatMan(cond.incomeMan)} · 기존대출 {formatMan(cond.existingDebtMan)} · {AS_OF}
       </p>
       <p style={s.verdict}>

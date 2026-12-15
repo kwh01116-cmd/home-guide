@@ -124,6 +124,9 @@ export function assumptionText(conditions?: Conditions): string {
         jeonseHomePriceMan: undefined, jeonseSeniorDebtMan: undefined,
         seominRealDemand: undefined, existingDebtLimitMan: undefined,
         hasJeonseLoan: undefined, bangGongjeRooms: undefined,
+        userType: undefined, spouseIncomeMan: undefined, incomeType: undefined,
+        jeonseReturnMan: undefined, homeSaleNetMan: undefined,
+        includeJeonseReturn: undefined, includeHomeSaleNet: undefined,
       };
   const region =
     c.districtName ||
@@ -169,6 +172,24 @@ export type Region = "seoul" | "capital" | "other";
 export type ConditionsSource = "example" | "user";
 
 export type ExistingDebtType = "credit" | "mortgage" | "unknown";
+
+/** 첫 진입 사용자 유형. 경로 순서·추천 가중·기본값·현금 출처 노출에 쓴다. */
+export type UserType = "wolse" | "jeonse" | "newlywed-buy" | "owner" | "other";
+
+export const USER_TYPES: { id: UserType; label: string; hint: string }[] = [
+  { id: "wolse", label: "무주택 월세", hint: "월세·청약 경로를 앞에 둬요" },
+  { id: "jeonse", label: "전세 거주", hint: "전세·월세 경로와 보증금 반환을 먼저 봐요" },
+  { id: "newlywed-buy", label: "신혼 매수", hint: "매수 경로와 정책대출 상향을 먼저 봐요" },
+  { id: "owner", label: "기존 주택 보유", hint: "생애최초를 끄고 매도 순현금을 봐요" },
+  { id: "other", label: "기타·1인", hint: "기본 순서로 봐요" },
+];
+
+export function userTypeLabel(type: UserType | undefined): string {
+  return USER_TYPES.find((t) => t.id === type)?.label ?? "미선택";
+}
+
+/** 소득 종류. 사업소득은 매출이 아니라 소득금액(순소득) 기준이다. */
+export type IncomeType = "earned" | "business";
 
 export interface Conditions {
   cashMan: number;
@@ -227,6 +248,24 @@ export interface Conditions {
   hasJeonseLoan?: boolean;
   /** 방공제 방 수. 기본 1(아파트). 다가구·다세대는 방 수만큼 곱한다. */
   bangGongjeRooms?: number;
+  /** 사용자 유형(첫 진입 게이트 또는 내 조건에서 선택). 미선택이면 기본 순서. */
+  userType?: UserType;
+  /**
+   * 배우자 연소득(만원). 부부합산은 combinedIncomeMan 직접 입력이 있으면
+   * 그 값, 없으면 본인+배우자로 자동 계산한다(combinedIncomeOf).
+   * incomeMan은 본인 소득이다(구버전 저장값의 연소득도 본인 소득으로 본다).
+   */
+  spouseIncomeMan?: number;
+  /** 본인 소득 종류(근로/사업). 안내 문구 구분용, 금액은 소득금액 기준. */
+  incomeType?: IncomeType;
+  /** 전세 보증금 반환액(만원). 만기·이사 시점에 쓸 수 있는 돈. */
+  jeonseReturnMan?: number;
+  /** 기존 주택 매도 순현금(만원). 매도가-대출상환-세금·비용 후 남는 돈. */
+  homeSaleNetMan?: number;
+  /** 보증금 반환액을 매수 상한 현금에 포함할지. 미입력이면 입력값이 있을 때 포함. */
+  includeJeonseReturn?: boolean;
+  /** 매도 순현금을 매수 상한 현금에 포함할지. 미입력이면 입력값이 있을 때 포함. */
+  includeHomeSaleNet?: boolean;
 }
 
 export interface ResolvedConditions {
@@ -257,6 +296,13 @@ export interface ResolvedConditions {
   existingDebtLimitMan?: number;
   hasJeonseLoan?: boolean;
   bangGongjeRooms?: number;
+  userType: UserType | undefined;
+  spouseIncomeMan: number | undefined;
+  incomeType: IncomeType | undefined;
+  jeonseReturnMan: number | undefined;
+  homeSaleNetMan: number | undefined;
+  includeJeonseReturn: boolean | undefined;
+  includeHomeSaleNet: boolean | undefined;
 }
 
 // 공개용 예시값이다. 실제 사용자는 내 조건 탭에서 본인 값으로 바꾼다.
@@ -288,6 +334,13 @@ export const DEFAULT_CONDITIONS: ResolvedConditions = {
   existingDebtLimitMan: undefined,
   hasJeonseLoan: undefined,
   bangGongjeRooms: undefined,
+  userType: undefined,
+  spouseIncomeMan: undefined,
+  incomeType: undefined,
+  jeonseReturnMan: undefined,
+  homeSaleNetMan: undefined,
+  includeJeonseReturn: undefined,
+  includeHomeSaleNet: undefined,
 };
 
 const nonNeg = (v: number | undefined, fallback: number): number =>
@@ -355,7 +408,109 @@ export function resolveConditions(c: Conditions): ResolvedConditions {
       c.bangGongjeRooms >= 0
         ? Math.floor(c.bangGongjeRooms)
         : undefined,
+    userType: USER_TYPES.some((t) => t.id === c.userType) ? c.userType : undefined,
+    spouseIncomeMan: optNonNeg(c.spouseIncomeMan),
+    incomeType:
+      c.incomeType === "earned" || c.incomeType === "business" ? c.incomeType : undefined,
+    jeonseReturnMan: optNonNeg(c.jeonseReturnMan),
+    homeSaleNetMan: optNonNeg(c.homeSaleNetMan),
+    includeJeonseReturn:
+      typeof c.includeJeonseReturn === "boolean" ? c.includeJeonseReturn : undefined,
+    includeHomeSaleNet:
+      typeof c.includeHomeSaleNet === "boolean" ? c.includeHomeSaleNet : undefined,
   };
+}
+
+/**
+ * 부부합산 소득(만원). 직접 입력(combinedIncomeMan)이 있으면 그 값을,
+ * 없으면 배우자 소득 입력 시 본인+배우자를 쓴다. 둘 다 없으면 undefined
+ * (합산 기준 판정은 확인 필요로 남는다 — 본인 소득으로 대신하지 않는다).
+ */
+export function combinedIncomeOf(conditions: Conditions): number | undefined {
+  const c = resolveConditions(conditions);
+  if (c.combinedIncomeMan !== undefined) return c.combinedIncomeMan;
+  if (c.spouseIncomeMan !== undefined) return c.incomeMan + c.spouseIncomeMan;
+  return undefined;
+}
+
+/** 합산 소득의 출처: 직접 입력 / 자동 계산(본인+배우자) / 미입력. */
+export function combinedIncomeSource(
+  conditions: Conditions,
+): "manual" | "auto" | "none" {
+  const c = resolveConditions(conditions);
+  if (c.combinedIncomeMan !== undefined) return "manual";
+  if (c.spouseIncomeMan !== undefined) return "auto";
+  return "none";
+}
+
+export interface CashBreakdown {
+  /** 보유 현금 */
+  heldMan: number;
+  /** 상한 계산에 포함된 보증금 반환액(미포함·미입력이면 0) */
+  jeonseReturnIncludedMan: number;
+  /** 상한 계산에 포함된 매도 순현금(미포함·미입력이면 0) */
+  homeSaleNetIncludedMan: number;
+  /** 입력했지만 포함 토글이 꺼져 빠진 금액 합계 */
+  excludedMan: number;
+  /** 매수 상한·부족액 계산에 쓰는 현금 합계 */
+  totalMan: number;
+}
+
+/**
+ * 현금 출처 합산. 반환액·매도 순현금은 입력값이 있고 포함 토글이
+ * 꺼져 있지 않을 때만 상한 현금에 넣는다. 화면은 이 breakdown으로
+ * 포함 여부를 그대로 표시한다.
+ */
+export function cashBreakdown(conditions: Conditions): CashBreakdown {
+  const c = resolveConditions(conditions);
+  const jeonseIn =
+    c.includeJeonseReturn !== false && (c.jeonseReturnMan ?? 0) > 0
+      ? (c.jeonseReturnMan as number)
+      : 0;
+  const saleIn =
+    c.includeHomeSaleNet !== false && (c.homeSaleNetMan ?? 0) > 0
+      ? (c.homeSaleNetMan as number)
+      : 0;
+  const excludedMan =
+    (c.includeJeonseReturn === false ? (c.jeonseReturnMan ?? 0) : 0) +
+    (c.includeHomeSaleNet === false ? (c.homeSaleNetMan ?? 0) : 0);
+  return {
+    heldMan: c.cashMan,
+    jeonseReturnIncludedMan: jeonseIn,
+    homeSaleNetIncludedMan: saleIn,
+    excludedMan,
+    totalMan: c.cashMan + jeonseIn + saleIn,
+  };
+}
+
+/** 매수 상한·후보 부족액 기준 현금(보유+포함된 반환액·매도 순현금). */
+export function effectiveCashMan(conditions: Conditions): number {
+  return cashBreakdown(conditions).totalMan;
+}
+
+/**
+ * 사용자 유형 선택 시 기본값 조정. 사용자가 이미 입력한 값은 덮지 않는다.
+ * - 기존 주택 보유: 생애최초 해제, 주택 수 최소 1
+ * - 무주택 월세·전세 거주: 주택 수 0(미입력일 때만)
+ * - 신혼 매수: 정책대출 상향 요건 해당으로 표시(미입력일 때만)
+ */
+export function applyUserTypeDefaults(
+  conditions: Conditions,
+  userType: UserType,
+): ResolvedConditions {
+  const c = resolveConditions(conditions);
+  const next: ResolvedConditions = { ...c, userType };
+  if (userType === "owner") {
+    next.firstHome = false;
+    if (next.homeCount === undefined || next.homeCount < 1) next.homeCount = 1;
+  }
+  if ((userType === "wolse" || userType === "jeonse") && next.homeCount === undefined) {
+    next.homeCount = 0;
+  }
+  if (userType === "newlywed-buy" && next.newlywedOrMultiChild === undefined) {
+    next.newlywedOrMultiChild = true;
+  }
+  return next;
 }
 
 /** 기본 전제 문구(호환용). 화면에서는 assumptionText(조건)를 쓴다. */
@@ -385,9 +540,10 @@ export function isSeominRealDemand(
     return false;
   }
   if (c.seominRealDemand !== undefined) return c.seominRealDemand;
+  const combined = combinedIncomeOf(c);
   return (
-    c.combinedIncomeMan !== undefined &&
-    c.combinedIncomeMan <= ASSUMPTIONS.seominCombinedIncomeLimitMan
+    combined !== undefined &&
+    combined <= ASSUMPTIONS.seominCombinedIncomeLimitMan
   );
 }
 
@@ -909,7 +1065,7 @@ export function ceilingMan(
 export function ceilingForConditions(conditions: Conditions): number {
   const c = resolveConditions(conditions);
   const bang = bangGongjeTotalManFor(c);
-  return ceilingMan(c.cashMan, effectiveDsrCapMan(c), {
+  return ceilingMan(effectiveCashMan(c), effectiveDsrCapMan(c), {
     includeClosingCosts: true,
     conditions: c,
     ltvDeductionMan: c.bangGongjeExempt === false && bang !== null ? bang : 0,
@@ -936,7 +1092,7 @@ export function ceilingRangeForConditions(conditions: Conditions): CeilingRange 
     c.bangGongjeExempt === true ? 0 : (bang ?? 0);
   const pointMan = ceilingForConditions(c);
   const lowMan = ceilingMan(
-    c.cashMan,
+    effectiveCashMan(c),
     Math.max(0, cap - debt.highMan, dsrExemptFloorMan(c)),
     {
       includeClosingCosts: true,
@@ -946,7 +1102,7 @@ export function ceilingRangeForConditions(conditions: Conditions): CeilingRange 
     },
   );
   const highMan = ceilingMan(
-    c.cashMan,
+    effectiveCashMan(c),
     Math.max(0, cap - debt.lowMan, dsrExemptFloorMan(c)),
     {
       includeClosingCosts: true,
@@ -1061,8 +1217,9 @@ export function evaluateCandidate(
     ltvDeductionMan: bangApplied,
   });
   const required = requiredExcl + costs;
-  const shortfall = Math.max(0, required - c.cashMan);
-  const shortfallExcl = Math.max(0, requiredExcl - c.cashMan);
+  const cash = effectiveCashMan(c);
+  const shortfall = Math.max(0, required - cash);
+  const shortfallExcl = Math.max(0, requiredExcl - cash);
 
   // 방공제 실제 영향: 면제 확인 시 0. 그 외에는 점값 상한에서
   // 차감 전후 대출 차이로 잰다(LTV 항에서만 차감하므로 DSR·DTI·
@@ -1171,9 +1328,9 @@ export function evaluateCandidate(
   let verdict: AffordabilityVerdict =
     priceMan <= 0
       ? "unaffordable"
-      : c.cashMan >= highMan
+      : cash >= highMan
         ? "affordable"
-        : c.cashMan >= lowMan
+        : cash >= lowMan
           ? "borderline"
           : "unaffordable";
   // 자격 제한이 있으면 돈이 맞아도 확정 가능으로 내지 않는다.
@@ -1203,8 +1360,8 @@ export function evaluateCandidate(
     eligibilityRestrictions,
     shortfallMan: shortfall,
     shortfallRangeMan: {
-      lowMan: Math.max(0, lowMan - c.cashMan),
-      highMan: Math.max(0, highMan - c.cashMan),
+      lowMan: Math.max(0, lowMan - cash),
+      highMan: Math.max(0, highMan - cash),
     },
     shortfallExclCostsMan: shortfallExcl,
     verdict,
@@ -1264,11 +1421,12 @@ export function diagnose(conditions: Conditions): Diagnosis {
   const incomeCap = Math.min(effectiveCap, dtiCap);
   const incomeCapLabel = dtiCap < effectiveCap ? "DTI" : "DSR";
   const ltv = ltvFor(c);
-  const ltvLoanRoomMan = Math.round((c.cashMan / (1 - ltv)) * ltv);
+  const cash = effectiveCashMan(c);
+  const ltvLoanRoomMan = Math.round((cash / (1 - ltv)) * ltv);
 
   let bottleneck: Bottleneck;
   let explanation: string;
-  if (c.cashMan <= 0) {
+  if (cash <= 0) {
     bottleneck = "cash";
     explanation = "현금이 없어 대출만으로는 살 수 없어요. 자기자본이 먼저예요.";
   } else if (incomeCap < ltvLoanRoomMan && c.existingDebtMan > 0 && cap >= ltvLoanRoomMan && dtiCap >= ltvLoanRoomMan) {
@@ -1286,7 +1444,10 @@ export function diagnose(conditions: Conditions): Diagnosis {
   } else {
     bottleneck = "cash";
     explanation =
-      "현금(자기자본)이 병목이에요. 현금이 늘면 LTV 범위에서 상한도 같이 늘어요.";
+      "현금(자기자본)이 병목이에요. 현금이 늘면 LTV 범위에서 상한도 같이 늘어요." +
+      (cash > c.cashMan
+        ? ` 보유 ${formatMan(c.cashMan)}에 반환·매도 포함분까지 합쳐 ${formatMan(cash)} 기준이에요.`
+        : "");
   }
 
   return {
@@ -1399,7 +1560,7 @@ function pathCardFields(
       };
     return {
       reason: "혼인·합산소득·순자산 입력이 부족해요",
-      nextAction: "내 조건 전세대출 입력 채우기",
+      nextAction: "내 조건 자격 정보 채우기",
     };
   }
   return {
@@ -1427,9 +1588,42 @@ export interface PathRecommendation {
  * 자격을 판정하지 않으므로 추천 후보에서 제외한다(병행 채널).
  * 최고점이 동률이면 고르지 않고 동률 사실을 반환한다.
  */
-export function recommendPath(paths: PathVerdict[]): PathRecommendation {
+/** 유형별 경로 표시 순서. 추천 카드 뒤 나머지 경로 정렬에 쓴다. */
+export function orderPathsByUserType(
+  paths: PathVerdict[],
+  userType: UserType | undefined,
+): PathVerdict[] {
+  const order: Record<UserType, PathId[]> = {
+    wolse: ["jeonse", "cheongyak", "save", "now"],
+    jeonse: ["jeonse", "now", "save", "cheongyak"],
+    "newlywed-buy": ["now", "save", "jeonse", "cheongyak"],
+    owner: ["now", "save", "cheongyak", "jeonse"],
+    other: ["now", "save", "jeonse", "cheongyak"],
+  };
+  const rank = order[userType ?? "other"];
+  return [...paths].sort((a, b) => rank.indexOf(a.id) - rank.indexOf(b.id));
+}
+
+/**
+ * 유형별 추천 가중(점수 가산). 지금 살 수 있는 후보(100)는 가중으로도
+ * 뒤집지 않는다 — 월세·전세 거주여도 매수 가능이 먼저다.
+ */
+function userTypeBonus(id: PathId, userType: UserType | undefined): number {
+  if (userType === "wolse") return id === "jeonse" ? 20 : 0;
+  if (userType === "jeonse") return id === "jeonse" ? 20 : 0;
+  if (userType === "newlywed-buy") return id === "now" || id === "save" ? 5 : 0;
+  if (userType === "owner") return id === "jeonse" ? -20 : id === "now" ? 5 : 0;
+  return 0;
+}
+
+export function recommendPath(
+  paths: PathVerdict[],
+  userType?: UserType,
+): PathRecommendation {
   const scoreOf = (p: PathVerdict): number | null => {
-    if (p.id === "cheongyak") return null;
+    // 청약은 자격 미판정이라 기본 제외. 무주택 월세 유형만 병행 채널로
+    // 점수를 준다(자격 확인 전제라 확정 추천 점수에는 못 미친다).
+    if (p.id === "cheongyak") return userType === "wolse" ? 50 : null;
     if (p.verdict === "후보 없음") return null;
     if (p.id === "now") {
       if (p.verdict === "가능") return 100;
@@ -1449,7 +1643,13 @@ export function recommendPath(paths: PathVerdict[]): PathRecommendation {
     return 40;
   };
   const scored = paths
-    .map((p) => ({ path: p, score: scoreOf(p) }))
+    .map((p) => {
+      const base = scoreOf(p);
+      return {
+        path: p,
+        score: base === null ? null : base + userTypeBonus(p.id, userType),
+      };
+    })
     .filter((x): x is { path: PathVerdict; score: number } => x.score !== null)
     .sort((a, b) => b.score - a.score);
   if (scored.length === 0) {
@@ -1483,9 +1683,13 @@ export function recommendPath(paths: PathVerdict[]): PathRecommendation {
     pathId: top.path.id,
     tiedIds: [],
     uncertain,
-    reason: uncertain
-      ? `${top.path.name} 판정(${top.path.verdict})이 확정 전이라 잠정 추천이에요`
-      : `${top.path.name} 판정(${top.path.verdict})이 다른 경로보다 앞서요`,
+    reason:
+      (uncertain
+        ? `${top.path.name} 판정(${top.path.verdict})이 확정 전이라 잠정 추천이에요`
+        : `${top.path.name} 판정(${top.path.verdict})이 다른 경로보다 앞서요`) +
+      (userType && userTypeBonus(top.path.id, userType) !== 0
+        ? ` · ${userTypeLabel(userType)} 기준 가중 반영`
+        : ""),
   };
 }
 
@@ -1510,7 +1714,7 @@ export function jeonseInputFromConditions(
     marriageStatus: c.marriageStatus,
     marriageYears: c.marriageYears,
     ageYears: c.ageYears,
-    combinedIncomeMan: c.combinedIncomeMan,
+    combinedIncomeMan: combinedIncomeOf(c),
     applicantIncomeMan: c.incomeMan > 0 ? c.incomeMan : undefined,
     netAssetsMan: c.netAssetsMan,
     homeCount: c.homeCount,
@@ -1646,8 +1850,8 @@ export function evaluatePaths(
     id: "jeonse",
     name: "전세·월세",
     verdict:
-      c.cashMan <= 0 ? "현금 없음" : anyEligible ? "가능권 있음" : "자격 확인 필요",
-    ok: c.cashMan > 0 && anyEligible,
+      effectiveCashMan(c) <= 0 ? "현금 없음" : anyEligible ? "가능권 있음" : "자격 확인 필요",
+    ok: effectiveCashMan(c) > 0 && anyEligible,
     numberMan: jeonseDepositMan,
     numberLabel: `보증금 ${formatMan(jeonseDepositMan)}${c.jeonseDepositMan ? "" : " 예시"}`,
     detail:
@@ -1657,7 +1861,7 @@ export function evaluatePaths(
       (c.region === "seoul"
         ? `서울시 이자지원(서울 전용) ${seoul.statusLabel}: 현금 ${formatMan(seoul.requiredCashMan ?? 0)}·월 약 ${seoul.monthlyInterestExampleMan}만. `
         : "서울시 이자지원은 서울 전용이라 이 지역에는 적용하지 않아요. ") +
-      "내 조건 탭 전세대출 섹션에서 혼인기간·합산 소득·순자산·주택 수를 넣으면 개인별 판정이 돼요. " +
+      "내 조건 탭 자격 정보에서 혼인기간·합산 소득·순자산·주택 수를 넣으면 개인별 판정이 돼요. " +
       "월세 총비용·전세 비교와 청년 월세 지원 간이 판정은 이 경로를 열면 보여요(2026년 신청은 마감, 다음 공고 미확정).",
   };
 
@@ -1676,10 +1880,10 @@ function cheongyakPath(
     name: "청약",
     verdict: "자격 확인",
     ok: false,
-    numberMan: c.cashMan > 0 ? c.cashMan * 10 : null,
+    numberMan: effectiveCashMan(c) > 0 ? effectiveCashMan(c) * 10 : null,
     numberLabel:
-      c.cashMan > 0
-        ? `계약금 10% 기준 분양가 ${formatMan(c.cashMan * 10)}까지`
+      effectiveCashMan(c) > 0
+        ? `계약금 10% 기준 분양가 ${formatMan(effectiveCashMan(c) * 10)}까지`
         : "계약금 현금 없음",
     detail:
       "통장 가입기간·무주택·혼인기간 입력이 없어 자격은 판정하지 않아요. " +
@@ -1725,12 +1929,14 @@ export interface PolicyLoanVerdict {
  */
 export function evaluatePolicyLoans(conditions: Conditions): PolicyLoanVerdict[] {
   const c = resolveConditions(conditions);
-  // 판정 소득: 합산 입력이 있으면 합산, 없으면 입력 소득(1인)으로 본다.
-  const judgedIncomeMan = c.combinedIncomeMan ?? c.incomeMan;
+  // 판정 소득: 합산(직접 입력 또는 본인+배우자 자동)이 있으면 합산,
+  // 없으면 본인 소득으로 본다(합산 기준 상품은 확인 필요로 남는다).
+  const combined = combinedIncomeOf(c);
+  const judgedIncomeMan = combined ?? c.incomeMan;
   const incomeLabel =
-    c.combinedIncomeMan !== undefined
+    combined !== undefined
       ? `합산 소득 ${formatMan(judgedIncomeMan)}`
-      : `입력 소득 ${formatMan(judgedIncomeMan)}`;
+      : `본인 소득 ${formatMan(judgedIncomeMan)}`;
 
   const judge = (
     baseLimitMan: number | null,

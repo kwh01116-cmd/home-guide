@@ -7,6 +7,7 @@
 // 상세는 진입 후). 단계·카드는 한 번에 하나만 열어 목록 벽을 만들지 않는다.
 import { useMemo, useState, type CSSProperties } from "react";
 import {
+  combinedIncomeOf,
   DEFAULT_CONDITIONS,
   evaluatePolicyLoans,
   formatMan,
@@ -255,7 +256,7 @@ const RAW: Raw[] = [
     "서울시 신혼 이자지원(서울 전용, 자격 확인 필요): 부부합산 소득 1.3억 이하·최대 3억(보증금 90%)·본인부담 예시 약 2.7% → 보증금 3.3억이면 대출 2.97억·현금 3,300만·월 약 67만",
     "신혼부부전용 버팀목(혼인 7년 이내·합산 7,500만 이하, 신청인 5,000만 이하 예외): 보증금 80%·수도권 최대 2.5억 → 보증금 3.3억이면 대출 2.5억·현금 8,000만·월 60.4만(예시 금리 2.9%)",
     "은행 전세대출(보증금 80%·최대 4억, 예시 금리 4.6%·구간 4.4~4.9%): 보증금 3.3억이면 대출 2.64억·현금 6,600만·월 101.2만",
-    "결론: 90%·현금 3,300만 숫자는 서울시 이자지원 전용 전제예요. 버팀목·은행 숫자와 섞으면 안 돼요 — 내 조건 탭 전세대출 섹션에서 개인별 판정"],
+    "결론: 90%·현금 3,300만 숫자는 서울시 이자지원 전용 전제예요. 버팀목·은행 숫자와 섞으면 안 돼요 — 내 조건 탭 자격 정보에서 개인별 판정"],
   ["jeonse-switch", "전세→매수 전환 시점", "전세 이자를 반영하면 전환이 늦어져요", "서울시 이자지원 전제 5.5억 기준 76개월",
     ["jeonse", "save"], "money", "주택임대차보호법 제6조의3·제7조·직접 계산 · 2026-12-15",
     "아래 76개월은 서울시 신혼 이자지원 전제예요: 전세 3.3억(현금 3,300만+대출 2.97억)·월 이자 약 67만, 월 저축여력 400만(이자 전)→순저축 333만",
@@ -465,6 +466,11 @@ export function GuideCards({
   const cond = resolveConditions(conditions);
   const isExample = conditionsSource === "example";
   const policy = evaluatePolicyLoans(cond);
+  const combinedIncome = combinedIncomeOf(cond);
+  const policyIncomeLabel =
+    combinedIncome !== undefined
+      ? `합산 소득 ${formatMan(combinedIncome)}`
+      : `본인 소득 ${formatMan(cond.incomeMan)} (합산 미입력)`;
   const bogeum = policy.find((x) => x.id === "bogeumjari");
   const jeonseDeposit =
     cond.jeonseDepositMan !== undefined && cond.jeonseDepositMan > 0
@@ -482,11 +488,11 @@ export function GuideCards({
     "policy-loans": {
       verdict:
         didimdol?.incomeOk === false && bogeum?.incomeOk === false
-          ? `입력 소득 ${formatMan(cond.incomeMan)}이면 디딤돌·보금자리론 상향 상한까지 초과`
+          ? `${policyIncomeLabel}이면 디딤돌·보금자리론 상향 상한까지 초과`
           : policy.some((x) => x.incomeStatus === "needs-raised-check")
-            ? `입력 소득 ${formatMan(cond.incomeMan)}은 일부 정책대출 상향 구간 — 신혼·맞벌이 요건과 합산 소득 확인 필요`
-            : `입력 소득 ${formatMan(cond.incomeMan)} 기준 정책대출 소득 구간 확인`,
-      key: `기본 상한 안 ${policy.filter((x) => x.incomeOk === true).length}/${policy.length}종 · 상향 확인 필요 ${policy.filter((x) => x.incomeStatus === "needs-raised-check").length}종 · 입력 ${formatMan(cond.incomeMan)}`,
+            ? `${policyIncomeLabel}은 일부 정책대출 상향 구간 — 신혼·맞벌이 요건 확인 필요`
+            : `${policyIncomeLabel} 기준 정책대출 소득 구간 확인`,
+      key: `기본 상한 안 ${policy.filter((x) => x.incomeOk === true).length}/${policy.length}종 · 상향 확인 필요 ${policy.filter((x) => x.incomeStatus === "needs-raised-check").length}종 · ${policyIncomeLabel}`,
       firstDetail:
         policy.map((x) => `${x.name}: ${x.verdict} (${x.note})`).join(" / ") +
         ` — ${isExample ? "예시" : "내"} 소득 기준, 합산·가격·자산 요건은 별도 확인`,
@@ -617,8 +623,12 @@ export function GuideCards({
         summary={`${isExample ? "예시" : "내"} 현금 ${formatMan(cond.cashMan)} · 카드 숫자는 예시 기준`}
       >
         <p className="section-note" style={{ marginTop: 0 }}>
-          {isExample ? "예시 조건" : "내 조건"} · 연소득{" "}
-          {formatMan(cond.incomeMan)} · 카드 숫자는 예시 기준
+          {isExample ? "예시 조건" : "내 조건"} · 본인 연소득{" "}
+          {formatMan(cond.incomeMan)}
+          {combinedIncome !== undefined
+            ? ` · 합산 ${formatMan(combinedIncome)}`
+            : ""}{" "}
+          · 카드 숫자는 예시 기준
           {cond.region !== "seoul" ? " · 서울 전용 카드는 선택 지역에 적용 안 돼요" : ""}
         </p>
       </Fold>
