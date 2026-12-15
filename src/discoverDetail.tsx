@@ -37,6 +37,7 @@ import { Fold } from "./ui";
 import { RentLookup } from "./rentLookup";
 import { coordPrecisionLabel } from "./transport";
 import { TransportLine } from "./transportSection";
+import { SchoolLine } from "./schoolSection";
 
 async function copyText(text: string): Promise<boolean> {
   try {
@@ -600,6 +601,11 @@ export function DiscoverDetail({
               </a>
             </p>
             <TransportLine
+              lat={geo.result.lat}
+              lng={geo.result.lng}
+              precision={geo.result.precision}
+            />
+            <SchoolLine
               lat={geo.result.lat}
               lng={geo.result.lng}
               precision={geo.result.precision}

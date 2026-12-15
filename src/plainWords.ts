@@ -1,0 +1,75 @@
+// 화면 문구를 쉬운 우리말로 바꾸는 표시 전용 변환.
+// 계산 규칙(calc.ts)은 건드리지 않고, 이미 계산된 문장만 풀어 쓴다.
+
+import type { PathVerdict } from "./calc.ts";
+
+/** 개월 수를 사람이 읽는 기간으로. 134개월 → 약 11년, 30개월 → 약 2년 6개월. */
+export function humanizeMonths(months: number): string {
+  if (!Number.isFinite(months) || months <= 0) return "기간 미정";
+  if (months < 12) return `약 ${Math.round(months)}개월`;
+  // 5년 넘으면 개월 단위는 의미가 없어 연 단위로 반올림한다 (134개월 → 약 11년).
+  if (months >= 60) return `약 ${Math.round(months / 12)}년`;
+  const years = Math.floor(months / 12);
+  const rest = Math.round(months % 12);
+  if (rest === 0) return `약 ${years}년`;
+  return `약 ${years}년 ${rest}개월`;
+}
+
+/** 문장 속 "약 N개월"을 연 단위로 풀어 쓴다. */
+export function humanizeMonthsInText(text: string): string {
+  return text.replace(/약\s*(\d+)개월/g, (_, n: string) =>
+    humanizeMonths(Number(n)),
+  );
+}
+
+/**
+ * 경로 카드의 큰 숫자와 이유를 처음 온 사람 기준으로 풀어 쓴다.
+ * 예: 전세 "보증금 3.3억 예시" + detail의 필요현금 →
+ *     "내 현금은 신혼 대출이면 8,000만원, 은행 대출이면 6,600만원 필요해요"
+ */
+export function plainPathText(path: PathVerdict): {
+  numberLabel: string;
+  reason: string;
+} {
+  let numberLabel = humanizeMonthsInText(path.numberLabel);
+  let reason = humanizeMonthsInText(path.reason);
+
+  if (path.id === "save" && /^약 /.test(numberLabel)) {
+    reason = `지금처럼 모으면 ${numberLabel} 뒤에 가장 가까운 집에 닿아요. ${reason}`;
+    numberLabel = `${numberLabel} 모으면 닿아요`;
+  }
+  if (path.id === "jeonse") {
+    const m = path.detail.match(
+      /필요현금 신혼 현금 ([^·]+)· 은행 ([^.]+)\./,
+    );
+    if (m) {
+      reason = `전세 보증금 중 대출로 못 채우는 만큼 내 현금이 필요해요. 신혼 대출이면 ${m[1].trim()}, 은행 대출이면 ${m[2].trim()}이에요.`;
+    }
+    numberLabel = numberLabel.replace("보증금 ", "전세 보증금 ");
+  }
+  if (path.id === "cheongyak" && numberLabel.includes("계약금 10%")) {
+    reason =
+      "당첨되면 분양가의 10%를 계약금으로 먼저 내야 해요. 내 현금으로 감당할 수 있는 분양가 상한이에요.";
+  }
+  if (path.id === "now" && numberLabel.includes("가장 가까운 곳 부족")) {
+    reason = `가장 가까운 집도 내 현금이 이만큼 더 필요해요. ${reason}`;
+  }
+  return { numberLabel, reason };
+}
+
+/** 집 사기 순서 5단계. 첫 화면 맨 위에 짧게 보여준다. */
+export const BUYING_STEPS = [
+  "자금 확인",
+  "대출",
+  "지역·집 고르기",
+  "계약",
+  "잔금",
+] as const;
+
+/** 주택형 코드 "059.9960A"를 "59㎡"로. 코드가 아니면 그대로 둔다. */
+export function formatHouseType(code: string): string {
+  const m = code.trim().match(/^0*(\d+(?:\.\d+)?)[A-Za-z]*$/);
+  if (!m) return code;
+  const area = Math.floor(Number(m[1]));
+  return area > 0 ? `${area}㎡` : code;
+}

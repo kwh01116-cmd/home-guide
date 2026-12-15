@@ -181,6 +181,12 @@ button { font: inherit; cursor: pointer; color: inherit; }
 .map-layer.on { background: var(--primary-bg); color: var(--primary-ink); }
 .map-fit-btn { position: absolute; top: 14px; right: 14px; z-index: 600; min-height: 48px; padding: 0 20px; border: none; border-radius: 999px; background: var(--primary-bg); color: var(--primary-ink); font-size: 16px; font-weight: 800; box-shadow: 0 4px 16px rgb(0 0 0 / 0.4); }
 
+.layer-pin-wrap { background: transparent; border: none; }
+.layer-pin { width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; color: #fff; border: 2px solid rgb(255 255 255 / 0.85); box-shadow: 0 2px 8px rgb(0 0 0 / 0.45); }
+.layer-pin.station { background: #2563eb; }
+.layer-pin.school { background: #15803d; }
+.layer-pin.commerce { background: #b45309; }
+
 .price-pin-wrap { background: transparent; border: none; }
 /* 검정 카드 핀: 1행 가격(빨강) 2행 괴리·역 도보(흰 글자) */
 .price-pin {
@@ -622,3 +628,16 @@ img, svg { max-width: 100%; }
 .chip-btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .card-actions .card-open { min-width: 0; }
 .pin-price { flex: none; }
+
+/* 첫 화면: 지금 할 일 하나 + 집 사기 순서 */
+.next-step-card { background: var(--surface); border: 1px solid var(--line); border-radius: 22px; padding: 20px 16px 16px; margin-bottom: 12px; }
+.next-step-title { margin: 0 0 6px; font-size: 20px; font-weight: 800; letter-spacing: -0.02em; word-break: keep-all; }
+.next-step-body { margin: 0 0 14px; font-size: 15px; line-height: 1.55; color: var(--muted); word-break: keep-all; }
+.buying-steps { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 16px 0 0; padding: 14px 0 0; border-top: 1px solid var(--line); list-style: none; font-size: 13px; font-weight: 600; color: var(--muted); }
+.buying-steps li { display: inline-flex; align-items: center; gap: 5px; word-break: keep-all; }
+.buying-step-num { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: var(--surface-2, rgba(127,127,127,0.18)); font-size: 11px; font-weight: 800; }
+.example-banner { margin: 0 0 12px; padding: 12px 16px; border-radius: 14px; background: rgba(255, 176, 32, 0.14); border: 1px solid rgba(255, 176, 32, 0.45); font-size: 16px; font-weight: 800; word-break: keep-all; }
+
+/* 제안 버튼이 좁은 화면에서 두 줄로 접혀 설명과 붙지 않게 */
+.setting-summary .card-actions { flex-wrap: wrap; }
+.setting-summary .card-actions .btn { flex: 1 1 150px; white-space: nowrap; word-break: keep-all; }
