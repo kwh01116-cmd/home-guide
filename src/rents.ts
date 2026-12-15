@@ -261,9 +261,22 @@ export function summarizeRents(
 /* 청약홈 분양정보                                                     */
 /* ------------------------------------------------------------------ */
 
+export type ApplyhomeCategory = "apt" | "remndr" | "urbty";
+export type ApplyhomeNoticeStatus =
+  | "closing"
+  | "open"
+  | "upcoming"
+  | "closed"
+  | "unknown";
+
 export interface ApplyhomeNotice {
   houseManageNo: string;
   pblancNo: string;
+  category: ApplyhomeCategory;
+  categoryLabel: string;
+  status: ApplyhomeNoticeStatus;
+  statusLabel: string;
+  receiptDays: number | null;
   name: string;
   areaName: string;
   address: string;
@@ -282,40 +295,75 @@ export interface ApplyhomeNotice {
   houseTypes: string[];
 }
 
+export interface ApplyhomeCounts {
+  total: number;
+  closing: number;
+  open: number;
+  upcoming: number;
+  unknown: number;
+  remndr: number;
+}
+
 export interface ApplyhomeResult {
   status: SupplyStatus;
+  /** "nationwide" 또는 시도 id */
+  scope: string;
   notices: ApplyhomeNotice[];
+  counts: ApplyhomeCounts | null;
   source: string;
   applyUrl: string;
   fetchedAt: string;
   areaName: string;
+  /** 서버가 공공 API를 다시 검색하는 주기(분) */
+  refreshMinutes: number;
+  /** 업스트림 실패로 이전 조회 결과를 보여주는 중이면 true */
+  stale: boolean;
   note?: string;
 }
 
+/** scope: "nationwide"(전국 일괄) 또는 시도 id(예: "seoul"). */
 export async function fetchApplyhome(
-  sido = "seoul",
+  scope = "nationwide",
   fetchFn: typeof fetch = fetch,
 ): Promise<ApplyhomeResult> {
   const record = await postJson(
     "/api/applyhome",
-    { sido },
+    scope === "nationwide" ? { scope: "nationwide" } : { sido: scope },
     fetchFn,
     "분양정보를 조회하지 못했어요. 잠시 후 다시 시도해 주세요.",
   );
   const status = record.status;
+  const counts =
+    record.counts !== null &&
+    typeof record.counts === "object" &&
+    typeof (record.counts as ApplyhomeCounts).total === "number"
+      ? (record.counts as ApplyhomeCounts)
+      : null;
   return {
     status:
       status === "not_registered" || status === "key_not_set" || status === "error"
         ? status
         : "ok",
+    scope: typeof record.scope === "string" ? record.scope : scope,
     notices: Array.isArray(record.notices)
-      ? (record.notices as ApplyhomeNotice[])
+      ? (record.notices as ApplyhomeNotice[]).map((n) => ({
+          ...n,
+          category: n.category ?? "apt",
+          categoryLabel: n.categoryLabel ?? "APT 분양",
+          status: n.status ?? "unknown",
+          statusLabel: n.statusLabel ?? "",
+          receiptDays: n.receiptDays ?? null,
+        }))
       : [],
+    counts,
     source: typeof record.source === "string" ? record.source : "",
     applyUrl:
       typeof record.applyUrl === "string" ? record.applyUrl : APPLYHOME_APPLY_URL,
     fetchedAt: typeof record.fetchedAt === "string" ? record.fetchedAt : "",
-    areaName: typeof record.areaName === "string" ? record.areaName : sido,
+    areaName: typeof record.areaName === "string" ? record.areaName : scope,
+    refreshMinutes:
+      typeof record.refreshMinutes === "number" ? record.refreshMinutes : 30,
+    stale: record.stale === true,
     ...(typeof record.note === "string" ? { note: record.note } : {}),
   };
 }
@@ -323,14 +371,33 @@ export async function fetchApplyhome(
 /**
  * 공고 접수 상태 문구. today는 YYYY-MM-DD.
  * 일정이 없으면 지어내지 않고 "일정 미확인"으로 둔다.
+ * 서버 statusLabel이 있으면 그걸 우선한다(마감 임박 구분 포함).
  */
 export function noticeReceiptLabel(
-  notice: Pick<ApplyhomeNotice, "receiptBegin" | "receiptEnd">,
+  notice: Pick<ApplyhomeNotice, "receiptBegin" | "receiptEnd"> &
+    Partial<Pick<ApplyhomeNotice, "statusLabel">>,
   today: string,
 ): string {
+  if (notice.statusLabel) return notice.statusLabel;
   const { receiptBegin, receiptEnd } = notice;
   if (!receiptBegin && !receiptEnd) return "접수 일정 미확인";
   if (receiptBegin && today < receiptBegin) return `접수 예정 ${receiptBegin}부터`;
   if (receiptEnd && today > receiptEnd) return `접수 종료 ${receiptEnd}`;
   return `접수 중${receiptEnd ? ` ~${receiptEnd}` : ""}`;
+}
+
+/** 접수 기간 짧은 표기: "12.15~12.17" / "12.16 하루" / "일정 미확인". */
+export function noticeReceiptRange(
+  notice: Pick<ApplyhomeNotice, "receiptBegin" | "receiptEnd" | "receiptDays">,
+): string {
+  const short = (d: string) => `${Number(d.slice(5, 7))}.${Number(d.slice(8, 10))}`;
+  if (notice.receiptBegin && notice.receiptEnd) {
+    if (notice.receiptBegin === notice.receiptEnd) {
+      return `${short(notice.receiptBegin)} 하루`;
+    }
+    return `${short(notice.receiptBegin)}~${short(notice.receiptEnd)}`;
+  }
+  if (notice.receiptBegin) return `${short(notice.receiptBegin)}부터`;
+  if (notice.receiptEnd) return `~${short(notice.receiptEnd)}`;
+  return "일정 미확인";
 }

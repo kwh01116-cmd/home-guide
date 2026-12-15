@@ -360,7 +360,7 @@ test("청약홈 전남광주: 광주·전남 두 지역을 조회해 합치고 �
   const queried = [];
   globalThis.fetch = async (url) => {
     const text = decodeURIComponent(String(url));
-    if (text.includes("getAPTLttotPblancMdl")) {
+    if (text.includes("LttotPblancMdl")) {
       return Response.json({ data: [], totalCount: 0 });
     }
     const area = text.match(/SUBSCRPT_AREA_CODE_NM::EQ\]=([^&]+)/)?.[1];
@@ -377,7 +377,9 @@ test("청약홈 전남광주: 광주·전남 두 지역을 조회해 합치고 �
     const body = await res.json();
     assert.equal(body.status, "ok");
     assert.equal(body.areaName, "광주·전남");
-    assert.deepEqual([...queried].sort(), ["광주", "전남"]);
+    // 오퍼레이션 3개(APT·무순위·오피스텔)마다 광주·전남을 조회한다.
+    assert.deepEqual([...new Set(queried)].sort(), ["광주", "전남"]);
+    assert.equal(queried.length, 6);
     assert.deepEqual(
       body.notices.map((n) => `${n.name}:${n.areaName}`).sort(),
       ["광주예시:광주", "광양예시:전남"].sort(),

@@ -1473,6 +1473,7 @@ async function readPayloadCache<T extends { fetchedAt: string }>(
   env: Env,
   cacheKey: string,
   validate: (value: unknown) => value is T,
+  ttlMs: number = TRADE_CACHE_TTL_MS,
 ): Promise<T | null> {
   if (!env.DB) return null;
   try {
@@ -1483,7 +1484,7 @@ async function readPayloadCache<T extends { fetchedAt: string }>(
     if (!row) return null;
     const fetchedAtMs = Date.parse(row.fetched_at);
     if (!Number.isFinite(fetchedAtMs)) return null;
-    if (Date.now() - fetchedAtMs > TRADE_CACHE_TTL_MS) return null; // 24시간 지남
+    if (Date.now() - fetchedAtMs > ttlMs) return null; // TTL 지남
     const payload: unknown = JSON.parse(row.payload_json);
     return validate(payload) ? payload : null;
   } catch {
@@ -3509,25 +3510,87 @@ async function handleComplexInfo(request: Request, env: Env): Promise<Response> 
 // 공공데이터포털 https://www.data.go.kr/data/15098547/openapi.do
 // 같은 일반 인증키(MOLIT_SERVICE_KEY)를 재사용한다. 활용신청은 API별로
 // 따로라 미신청이면 status="not_registered" + 신청 링크를 돌려준다.
-// APT 분양정보 상세(getAPTLttotPblancDetail)로 서울 공고를 받고, 주택형별
-// 분양정보(getAPTLttotPblancMdl)로 분양가(최고금액) 범위를 붙인다.
+// 전국 실시간 파서: APT 일반분양(getAPTLttotPblancDetail) +
+// 무순위·잔여세대(getRemndrLttotPblancDetail, 계약취소 재공급·임의공급 포함) +
+// 오피스텔·도시형 등(getUrbtyOfctlLttotPblancDetail) 세 오퍼레이션을
+// 모집공고일 최근 60일 조건으로 일괄 조회한다(지역 조건 없이 전국).
+// 주택형별 분양정보(*Mdl)로 분양가(최고금액) 범위를 붙인다.
+// 갱신 주기: 서버 캐시 TTL 30분 — TTL이 지나면 다음 요청에서 공공 API를
+// 다시 실제로 검색한다. 업스트림 실패 시 24시간 이내 캐시를 낡은 데이터로
+// 표시해 돌려준다(stale-if-error). 분양가는 공고별 24시간 캐시로 호출량을 줄인다.
 // 주택형 조회가 실패해도 공고 목록은 그대로 보여준다(부분 실패 허용).
 // 접수 일정은 공고 원문이 기준이라 청약홈 링크를 함께 준다.
 
-const APPLYHOME_DETAIL_ENDPOINT =
-  "https://api.odcloud.kr/api/ApplyhomeInfoDetailSvc/v1/getAPTLttotPblancDetail";
-const APPLYHOME_MDL_ENDPOINT =
-  "https://api.odcloud.kr/api/ApplyhomeInfoDetailSvc/v1/getAPTLttotPblancMdl";
+export type ApplyhomeCategory = "apt" | "remndr" | "urbty";
+export type ApplyhomeNoticeStatus =
+  | "closing" // 마감 임박: 접수 중이고 종료까지 1일 이내
+  | "open" // 접수 중
+  | "upcoming" // 접수 예정
+  | "closed" // 접수 종료
+  | "unknown"; // 일정 미확인
+
+const APPLYHOME_OPERATIONS: {
+  category: ApplyhomeCategory;
+  label: string;
+  detailEndpoint: string;
+  mdlEndpoint: string;
+}[] = [
+  {
+    category: "apt",
+    label: "APT 분양",
+    detailEndpoint:
+      "https://api.odcloud.kr/api/ApplyhomeInfoDetailSvc/v1/getAPTLttotPblancDetail",
+    mdlEndpoint:
+      "https://api.odcloud.kr/api/ApplyhomeInfoDetailSvc/v1/getAPTLttotPblancMdl",
+  },
+  {
+    category: "remndr",
+    label: "무순위·잔여세대",
+    detailEndpoint:
+      "https://api.odcloud.kr/api/ApplyhomeInfoDetailSvc/v1/getRemndrLttotPblancDetail",
+    mdlEndpoint:
+      "https://api.odcloud.kr/api/ApplyhomeInfoDetailSvc/v1/getRemndrLttotPblancMdl",
+  },
+  {
+    category: "urbty",
+    label: "오피스텔·도시형",
+    detailEndpoint:
+      "https://api.odcloud.kr/api/ApplyhomeInfoDetailSvc/v1/getUrbtyOfctlLttotPblancDetail",
+    mdlEndpoint:
+      "https://api.odcloud.kr/api/ApplyhomeInfoDetailSvc/v1/getUrbtyOfctlLttotPblancMdl",
+  },
+];
 const APPLYHOME_SOURCE = "한국부동산원 청약홈 분양정보 조회 서비스 (공공데이터포털)";
 export const APPLYHOME_APPLY_URL = "https://www.data.go.kr/data/15098547/openapi.do";
 const APPLYHOME_FETCH_TIMEOUT_MS = 8_000;
-const APPLYHOME_LIST_LIMIT = 20;
+/** 서버 캐시 TTL = 실제 재검색 주기. 화면에도 같은 숫자를 표시한다. */
+export const APPLYHOME_REFRESH_MINUTES = 30;
+const APPLYHOME_CACHE_TTL_MS = APPLYHOME_REFRESH_MINUTES * 60 * 1000;
+/** 업스트림 실패 시 낡은 캐시를 쓸 수 있는 최대 나이. */
+const APPLYHOME_STALE_TTL_MS = 24 * 60 * 60 * 1000;
+/** 모집공고일 조회 창(일). 접수 일정이 이보다 늦게 잡히는 공고는 드물다. */
+const APPLYHOME_RECRUIT_WINDOW_DAYS = 60;
+const APPLYHOME_PAGE_SIZE = 200;
+/** 오퍼레이션당 페이지 상한 — 호출량 예산(갱신 1회 최대 상세 15회). */
+const APPLYHOME_MAX_PAGES = 5;
+const APPLYHOME_LIST_LIMIT_NATIONWIDE = 150;
+const APPLYHOME_LIST_LIMIT_SIDO = 60;
 /** 분양가(주택형)까지 붙이는 공고 수 상한 — 공고당 1회 호출이라 제한한다. */
-const APPLYHOME_PRICE_LIMIT = 8;
+const APPLYHOME_PRICE_LIMIT_NATIONWIDE = 36;
+const APPLYHOME_PRICE_LIMIT_SIDO = 16;
+const APPLYHOME_PRICE_CONCURRENCY = 6;
 
 export interface ApplyhomeNotice {
   houseManageNo: string;
   pblancNo: string;
+  /** 공고 유형: APT 분양 / 무순위·잔여세대 / 오피스텔·도시형 */
+  category: ApplyhomeCategory;
+  categoryLabel: string;
+  /** 접수 상태(서버 KST 기준). 마감 임박은 접수 중 + 종료 1일 이내. */
+  status: ApplyhomeNoticeStatus;
+  statusLabel: string;
+  /** 접수 기간 일수(시작~종료 포함). 일정 없으면 null. 1~2일이면 순간 공고. */
+  receiptDays: number | null;
   name: string; // 주택명
   areaName: string; // 공급지역명 (예: 서울)
   address: string; // 공급위치
@@ -3583,36 +3646,127 @@ export function safeApplyhomeUrl(text: string | undefined): string | null {
   }
 }
 
-/** getAPTLttotPblancDetail item 목록 → 공고 목록(정규화만, 필터는 호출부). */
+const APPLYHOME_CATEGORY_LABEL: Record<ApplyhomeCategory, string> = {
+  apt: "APT 분양",
+  remndr: "무순위·잔여세대",
+  urbty: "오피스텔·도시형",
+};
+
+function dayDiff(from: string, to: string): number {
+  return Math.round(
+    (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) /
+      (24 * 60 * 60 * 1000),
+  );
+}
+
+/**
+ * 접수 상태 분류. today는 YYYY-MM-DD(KST).
+ * 마감 임박 = 접수 중이고 종료까지 1일 이내(오늘·내일 마감).
+ * 접수 기간이 1~2일뿐인 순간 공고(무순위 등)는 시작 전이어도
+ * receiptDays로 따로 표시한다.
+ */
+export function applyhomeNoticeStatus(
+  notice: Pick<ApplyhomeNotice, "receiptBegin" | "receiptEnd">,
+  today: string,
+): { status: ApplyhomeNoticeStatus; statusLabel: string; receiptDays: number | null } {
+  const { receiptBegin, receiptEnd } = notice;
+  const receiptDays =
+    receiptBegin && receiptEnd && receiptEnd >= receiptBegin
+      ? dayDiff(receiptBegin, receiptEnd) + 1
+      : null;
+  if (!receiptBegin && !receiptEnd) {
+    return { status: "unknown", statusLabel: "일정 미확인", receiptDays };
+  }
+  if (receiptBegin && today < receiptBegin) {
+    const d = dayDiff(today, receiptBegin);
+    return {
+      status: "upcoming",
+      statusLabel: d === 1 ? "내일 접수 시작" : `접수 예정 D-${d}`,
+      receiptDays,
+    };
+  }
+  if (receiptEnd && today > receiptEnd) {
+    return { status: "closed", statusLabel: "접수 종료", receiptDays };
+  }
+  if (receiptEnd) {
+    const left = dayDiff(today, receiptEnd);
+    if (left <= 1) {
+      return {
+        status: "closing",
+        statusLabel: left === 0 ? "오늘 마감" : "내일 마감",
+        receiptDays,
+      };
+    }
+    return { status: "open", statusLabel: `접수 중 · 마감 D-${left}`, receiptDays };
+  }
+  return { status: "open", statusLabel: "접수 중", receiptDays };
+}
+
+/**
+ * 청약홈 상세 item 목록 → 공고 목록(정규화만, 필터는 호출부).
+ * 오퍼레이션마다 접수일 필드명이 다르다: APT는 SPSPLY/GNRL_RNK*,
+ * 무순위·오피스텔은 SUBSCRPT_RCEPT_*, GNRL_RCEPT_*, RCEPT_* 변형이 있어
+ * 전부 후보로 본다. category 기본값은 기존 호출 호환을 위해 "apt".
+ * today를 주면 상태까지 분류하고, 없으면 unknown으로 둔다(호출부가 채운다).
+ */
 export function applyhomeNoticesFromItems(
   items: Record<string, string>[],
+  category: ApplyhomeCategory = "apt",
+  today?: string,
 ): ApplyhomeNotice[] {
   const notices: ApplyhomeNotice[] = [];
   for (const item of items) {
     const name = (item.HOUSE_NM ?? "").trim();
     if (!name) continue;
+    const receiptBegin = earliestDate([
+      odcloudDate(item.SPSPLY_RCEPT_BGNDE),
+      odcloudDate(item.GNRL_RNK1_CRSPAREA_RCPTDE),
+      odcloudDate(item.GNRL_RNK1_ETC_AREA_RCPTDE),
+      odcloudDate(item.GNRL_RNK2_CRSPAREA_RCPTDE),
+      odcloudDate(item.GNRL_RNK2_ETC_AREA_RCPTDE),
+      odcloudDate(item.SUBSCRPT_RCEPT_BGNDE),
+      odcloudDate(item.GNRL_RCEPT_BGNDE),
+      odcloudDate(item.RCEPT_BGNDE),
+    ]);
+    const receiptEnd = latestDate([
+      odcloudDate(item.SPSPLY_RCEPT_ENDDE),
+      odcloudDate(item.GNRL_RNK1_CRSPAREA_ENDDE),
+      odcloudDate(item.GNRL_RNK1_ETC_AREA_ENDDE),
+      odcloudDate(item.GNRL_RNK2_CRSPAREA_ENDDE),
+      odcloudDate(item.GNRL_RNK2_ETC_AREA_ENDDE),
+      odcloudDate(item.SUBSCRPT_RCEPT_ENDDE),
+      odcloudDate(item.GNRL_RCEPT_ENDDE),
+      odcloudDate(item.RCEPT_ENDDE),
+    ]);
+    const classified = today
+      ? applyhomeNoticeStatus({ receiptBegin, receiptEnd }, today)
+      : { status: "unknown" as ApplyhomeNoticeStatus, statusLabel: "일정 미확인", receiptDays: null };
     notices.push({
       houseManageNo: (item.HOUSE_MANAGE_NO ?? "").trim(),
       pblancNo: (item.PBLANC_NO ?? "").trim(),
+      category,
+      categoryLabel: APPLYHOME_CATEGORY_LABEL[category],
+      status: classified.status,
+      statusLabel: classified.statusLabel,
+      receiptDays: classified.receiptDays,
       name,
       areaName: (item.SUBSCRPT_AREA_CODE_NM ?? "").trim(),
       address: (item.HSSPLY_ADRES ?? "").trim(),
-      houseTypeName: (item.HOUSE_SECD_NM ?? item.HOUSE_DTL_SECD_NM ?? "").trim(),
+      // 무순위 세부 유형(계약취소·임의공급 등)은 코드 필드가 비어 있는
+      // 경우가 있어 주택명 텍스트에서도 찾는다. 못 찾으면 유형 라벨로 둔다.
+      houseTypeName: (() => {
+        const raw = (item.HOUSE_SECD_NM ?? item.HOUSE_DTL_SECD_NM ?? "").trim();
+        if (raw) return raw;
+        if (category !== "remndr") return "";
+        if (/계약\s*취소/.test(name)) return "계약취소 재공급";
+        if (/임의\s*공급/.test(name)) return "임의공급";
+        if (/무순위/.test(name)) return "무순위";
+        if (/잔여/.test(name)) return "잔여세대";
+        return "";
+      })(),
       recruitDate: odcloudDate(item.RCRIT_PBLANC_DE),
-      receiptBegin: earliestDate([
-        odcloudDate(item.SPSPLY_RCEPT_BGNDE),
-        odcloudDate(item.GNRL_RNK1_CRSPAREA_RCPTDE),
-        odcloudDate(item.GNRL_RNK1_ETC_AREA_RCPTDE),
-        odcloudDate(item.GNRL_RNK2_CRSPAREA_RCPTDE),
-        odcloudDate(item.GNRL_RNK2_ETC_AREA_RCPTDE),
-      ]),
-      receiptEnd: latestDate([
-        odcloudDate(item.SPSPLY_RCEPT_ENDDE),
-        odcloudDate(item.GNRL_RNK1_CRSPAREA_ENDDE),
-        odcloudDate(item.GNRL_RNK1_ETC_AREA_ENDDE),
-        odcloudDate(item.GNRL_RNK2_CRSPAREA_ENDDE),
-        odcloudDate(item.GNRL_RNK2_ETC_AREA_ENDDE),
-      ]),
+      receiptBegin,
+      receiptEnd,
       winnerDate: odcloudDate(item.PRZWNER_PRESNATN_DE),
       contractBegin: odcloudDate(item.CNTRCT_CNCLS_BGNDE),
       contractEnd: odcloudDate(item.CNTRCT_CNCLS_ENDDE),
@@ -3628,29 +3782,46 @@ export function applyhomeNoticesFromItems(
 }
 
 /**
- * 지금 볼 공고만 남긴다: 접수 종료가 지났거나(7일 유예) 공고가 오래된
- * (60일) 공고는 뺀다. 접수 시작이 가까운 순, 없으면 공고일 최신 순.
- * today는 YYYY-MM-DD (KST 기준 호출부가 준다).
+ * 지금 볼 공고만 남기고 상태까지 분류한다.
+ * 접수 종료된 공고는 뺀다(실시간 목록). 일정이 없으면 모집공고일
+ * 60일 이내만 남긴다. 정렬: 마감 임박(종료 임박순) → 접수 중(종료순) →
+ * 예정(시작순) → 미확인. 같은 상태에서는 무순위·잔여세대를 먼저 둔다
+ * (순간 공고라 놓치면 끝이다). today는 YYYY-MM-DD(KST).
  */
 export function filterUpcomingNotices(
   notices: ApplyhomeNotice[],
   today: string,
-  limit = APPLYHOME_LIST_LIMIT,
+  limit = APPLYHOME_LIST_LIMIT_NATIONWIDE,
 ): ApplyhomeNotice[] {
-  const dayMs = 24 * 60 * 60 * 1000;
-  const todayMs = Date.parse(`${today}T00:00:00Z`);
-  const within = (date: string | null, days: number) =>
-    date !== null && Math.abs(Date.parse(`${date}T00:00:00Z`) - todayMs) <= days * dayMs;
+  const statusRank: Record<ApplyhomeNoticeStatus, number> = {
+    closing: 0,
+    open: 1,
+    upcoming: 2,
+    unknown: 3,
+    closed: 4,
+  };
   return notices
+    .map((n) => ({ ...n, ...applyhomeNoticeStatus(n, today) }))
     .filter((n) => {
-      if (n.receiptEnd) {
-        return Date.parse(`${n.receiptEnd}T00:00:00Z`) >= todayMs - 7 * dayMs;
+      if (n.status === "closed") return false;
+      if (n.status === "unknown") {
+        return n.recruitDate !== null && Math.abs(dayDiff(today, n.recruitDate)) <= 60;
       }
-      return within(n.recruitDate, 60);
+      return true;
     })
     .sort((a, b) => {
-      const aKey = a.receiptBegin ?? a.recruitDate ?? "9999-12-31";
-      const bKey = b.receiptBegin ?? b.recruitDate ?? "9999-12-31";
+      const rank = statusRank[a.status] - statusRank[b.status];
+      if (rank !== 0) return rank;
+      const lotto = Number(b.category === "remndr") - Number(a.category === "remndr");
+      if (lotto !== 0) return lotto;
+      const aKey =
+        a.status === "upcoming"
+          ? (a.receiptBegin ?? "9999-12-31")
+          : (a.receiptEnd ?? a.receiptBegin ?? a.recruitDate ?? "9999-12-31");
+      const bKey =
+        b.status === "upcoming"
+          ? (b.receiptBegin ?? "9999-12-31")
+          : (b.receiptEnd ?? b.receiptBegin ?? b.recruitDate ?? "9999-12-31");
       return aKey.localeCompare(bKey) || a.name.localeCompare(b.name);
     })
     .slice(0, limit);
@@ -3738,14 +3909,30 @@ async function fetchOdcloud(
   };
 }
 
+export interface ApplyhomeCounts {
+  total: number;
+  closing: number;
+  open: number;
+  upcoming: number;
+  unknown: number;
+  remndr: number;
+}
+
 interface ApplyhomePayload {
   ok: true;
   status: "ok" | "not_registered" | "key_not_set" | "error";
+  /** "nationwide" 또는 시도 id. 옛 캐시에는 없을 수 있다. */
+  scope?: string;
   notices: ApplyhomeNotice[];
+  counts?: ApplyhomeCounts;
   source: string;
   applyUrl: string;
   fetchedAt: string;
   areaName: string;
+  /** 서버 캐시 TTL(분). 이 주기로 공공 API를 다시 실제로 검색한다. */
+  refreshMinutes?: number;
+  /** 업스트림 실패로 낡은 캐시를 돌려줄 때 true. */
+  stale?: boolean;
   note?: string;
 }
 
@@ -3759,30 +3946,109 @@ function isApplyhomePayload(value: unknown): value is ApplyhomePayload {
   );
 }
 
+interface ApplyhomePriceCache {
+  fetchedAt: string;
+  minPriceMan: number | null;
+  maxPriceMan: number | null;
+  houseTypes: string[];
+}
+
+function isApplyhomePriceCache(value: unknown): value is ApplyhomePriceCache {
+  return (
+    isPlainObject(value) &&
+    typeof value.fetchedAt === "string" &&
+    Array.isArray(value.houseTypes)
+  );
+}
+
+function kstDateString(offsetDays = 0): string {
+  return new Date(Date.now() + 9 * 60 * 60 * 1000 + offsetDays * 24 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10);
+}
+
+/**
+ * 오퍼레이션 1개를 페이지네이션으로 전부 받는다.
+ * 모집공고일 최근 창 + (시도 조회면) 공급지역명 조건.
+ * 중간 페이지 실패는 부분 실패로 표시하고 받은 만큼 쓴다.
+ */
+async function fetchApplyhomeOperation(
+  op: (typeof APPLYHOME_OPERATIONS)[number],
+  serviceKey: string,
+  recruitFrom: string,
+  areaNames: string[] | null,
+): Promise<{ status: OdcloudOutcome["status"]; items: Record<string, string>[]; partial: boolean }> {
+  const queries = areaNames ?? [null];
+  const items: Record<string, string>[] = [];
+  let sawOk = false;
+  let sawNotRegistered = false;
+  let partial = false;
+  for (const areaName of queries) {
+    for (let page = 1; page <= APPLYHOME_MAX_PAGES; page += 1) {
+      const params: Record<string, string> = {
+        page: String(page),
+        perPage: String(APPLYHOME_PAGE_SIZE),
+        "cond[RCRIT_PBLANC_DE::GTE]": recruitFrom,
+      };
+      if (areaName) params["cond[SUBSCRPT_AREA_CODE_NM::EQ]"] = areaName;
+      const outcome = await fetchOdcloud(op.detailEndpoint, serviceKey, params);
+      if (outcome.status === "not_registered") {
+        sawNotRegistered = true;
+        break;
+      }
+      if (outcome.status !== "ok") {
+        partial = true;
+        break;
+      }
+      sawOk = true;
+      items.push(...outcome.items);
+      const total = outcome.totalCount;
+      if (
+        outcome.items.length < APPLYHOME_PAGE_SIZE ||
+        (total !== null && page * APPLYHOME_PAGE_SIZE >= total)
+      ) {
+        break;
+      }
+      if (page === APPLYHOME_MAX_PAGES) partial = true; // 상한 도달 — 빠진 공고 가능
+    }
+  }
+  return {
+    status: sawOk ? "ok" : sawNotRegistered ? "not_registered" : "error",
+    items,
+    partial,
+  };
+}
+
 async function handleApplyhome(request: Request, env: Env): Promise<Response> {
   const body = await readJsonObjectBody(request, TRADE_BODY_MAX_BYTES);
   if (!body.ok) return body.response;
 
-  // 공급지역: body.sido(id)를 청약홈 공급지역명 목록으로 바꾼다. 옛
-  // 클라이언트의 areaName 문자열도 받는다. 전남광주통합특별시는 청약홈이
-  // "광주"·"전남"으로 분리 유지해(2026-12-15 실측) 두 지역을 모두
-  // 조회해 합친다 — src/regions.ts APPLYHOME_AREA_BY_SIDO 참조.
+  // 범위: scope="nationwide"면 전국 일괄, sido면 해당 시도만.
+  // 옛 클라이언트(areaName 문자열·빈 본문)는 기존처럼 서울로 본다.
+  // 전남광주통합특별시는 청약홈이 "광주"·"전남"으로 분리 유지해
+  // (2026-12-15 실측) 두 지역을 모두 조회해 합친다.
+  const nationwide = body.value.scope === "nationwide" || body.value.sido === "all";
   const sido = isSido(body.value.sido) ? body.value.sido : null;
   const legacyAreaName =
     typeof body.value.areaName === "string" && body.value.areaName.trim()
       ? body.value.areaName.trim().slice(0, 20)
       : null;
-  const areaNames = sido
-    ? APPLYHOME_AREA_BY_SIDO[sido]
-    : [legacyAreaName ?? "서울"];
-  const areaName = areaNames.join("·");
-  const kstToday = new Date(Date.now() + 9 * 60 * 60 * 1000)
-    .toISOString()
-    .slice(0, 10);
-  // 접수 일정이 날짜 단위로 바뀌므로 캐시 키에 날짜를 넣어 하루 단위로 갱신한다.
-  const cacheKey = `applyhome:${areaNames.join("+")}:${kstToday}`;
-  const cached = await readPayloadCache(env, cacheKey, isApplyhomePayload);
-  if (cached) return jsonResponse(200, cached);
+  const areaNames = nationwide
+    ? null
+    : sido
+      ? APPLYHOME_AREA_BY_SIDO[sido]
+      : [legacyAreaName ?? "서울"];
+  const scope = nationwide ? "nationwide" : (sido ?? "seoul");
+  const areaName = nationwide ? "전국" : (areaNames as string[]).join("·");
+  const kstToday = kstDateString();
+  const cacheKey = `applyhome:v2:${nationwide ? "nationwide" : (areaNames as string[]).join("+")}`;
+  const cached = await readPayloadCache(
+    env,
+    cacheKey,
+    isApplyhomePayload,
+    APPLYHOME_CACHE_TTL_MS,
+  );
+  if (cached) return jsonResponse(200, { ...cached, stale: false });
 
   const statusPayload = (
     status: ApplyhomePayload["status"],
@@ -3790,89 +4056,166 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
   ): ApplyhomePayload => ({
     ok: true,
     status,
+    scope,
     notices: [],
     source: APPLYHOME_SOURCE,
     applyUrl: APPLYHOME_APPLY_URL,
     fetchedAt: new Date().toISOString(),
     areaName,
+    refreshMinutes: APPLYHOME_REFRESH_MINUTES,
     note,
   });
 
+  // 업스트림이 죽으면 24시간 이내 캐시를 낡은 데이터로 표시해 돌려준다.
+  const staleOr = async (
+    status: ApplyhomePayload["status"],
+    note: string,
+  ): Promise<Response> => {
+    const stale = await readPayloadCache(
+      env,
+      cacheKey,
+      isApplyhomePayload,
+      APPLYHOME_STALE_TTL_MS,
+    );
+    if (stale) {
+      return jsonResponse(200, {
+        ...stale,
+        stale: true,
+        note: "새로 불러오지 못해 이전 조회 결과를 보여줘요. 접수 일정은 공고 원문을 확인하세요.",
+      });
+    }
+    return jsonResponse(200, statusPayload(status, note));
+  };
+
   const serviceKey = env.MOLIT_SERVICE_KEY?.trim();
   if (!serviceKey) {
-    return jsonResponse(
-      200,
-      statusPayload("key_not_set", "청약 분양정보 자동 조회 키가 아직 등록되지 않았어요."),
+    return staleOr(
+      "key_not_set",
+      "청약 분양정보 자동 조회 키가 아직 등록되지 않았어요.",
     );
   }
   const normalizedKey = normalizeServiceKey(serviceKey);
-  const details = await Promise.all(
-    areaNames.map((name) =>
-      fetchOdcloud(APPLYHOME_DETAIL_ENDPOINT, normalizedKey, {
-        page: "1",
-        perPage: "200",
-        "cond[SUBSCRPT_AREA_CODE_NM::EQ]": name,
-      }),
-    ),
+  const recruitFrom = kstDateString(-APPLYHOME_RECRUIT_WINDOW_DAYS);
+  const results = await Promise.all(
+    APPLYHOME_OPERATIONS.map(async (op) => ({
+      op,
+      ...(await fetchApplyhomeOperation(op, normalizedKey, recruitFrom, areaNames)),
+    })),
   );
-  if (details.every((d) => d.status === "not_registered")) {
-    return jsonResponse(
-      200,
-      statusPayload(
-        "not_registered",
-        "청약홈 분양정보는 공공데이터 활용신청이 필요해요. 신청이 끝나면 이 자리에 바로 표시돼요.",
-      ),
+  if (results.every((r) => r.status === "not_registered")) {
+    return staleOr(
+      "not_registered",
+      "청약홈 분양정보는 공공데이터 활용신청이 필요해요. 신청이 끝나면 이 자리에 바로 표시돼요.",
     );
   }
-  const okDetails = details.filter((d) => d.status === "ok");
-  if (okDetails.length === 0) {
-    return jsonResponse(
-      200,
-      statusPayload("error", "분양정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요."),
+  const okResults = results.filter((r) => r.status === "ok");
+  if (okResults.length === 0) {
+    return staleOr(
+      "error",
+      "분양정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.",
     );
   }
-  // 복수 지역(광주·전남) 합치기: 같은 공고가 양쪽에 걸리면 한 번만 남긴다.
+  // 유형 간·지역 간 중복 제거: 같은 공고가 양쪽에 걸리면 한 번만 남긴다.
   const seen = new Set<string>();
-  const merged = applyhomeNoticesFromItems(
-    okDetails.flatMap((d) => d.items),
-  ).filter((notice) => {
-    const key = notice.houseManageNo
-      ? `${notice.houseManageNo}:${notice.pblancNo}`
-      : `${notice.name}:${notice.address}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-  const notices = filterUpcomingNotices(merged, kstToday);
-  // 분양가는 앞쪽 공고만 붙인다(공고당 1회 호출). 실패해도 목록은 유지한다.
-  await Promise.all(
-    notices.slice(0, APPLYHOME_PRICE_LIMIT).map(async (notice) => {
-      if (!notice.houseManageNo) return;
-      const mdl = await fetchOdcloud(APPLYHOME_MDL_ENDPOINT, normalizedKey, {
-        page: "1",
-        perPage: "100",
-        "cond[HOUSE_MANAGE_NO::EQ]": notice.houseManageNo,
-      });
-      if (mdl.status !== "ok") return;
-      const price = applyhomePriceFromMdlItems(mdl.items);
-      notice.minPriceMan = price.minPriceMan;
-      notice.maxPriceMan = price.maxPriceMan;
-      notice.houseTypes = price.houseTypes;
-    }),
-  );
+  const merged = okResults
+    .flatMap((r) => applyhomeNoticesFromItems(r.items, r.op.category, kstToday))
+    // 시도 조회에서는 공급지역명이 어긋난 공고를 버린다(지역 오분류 방지).
+    .filter(
+      (notice) =>
+        nationwide ||
+        !notice.areaName ||
+        (areaNames as string[]).includes(notice.areaName),
+    )
+    .filter((notice) => {
+      const key = notice.houseManageNo
+        ? `${notice.houseManageNo}:${notice.pblancNo}`
+        : `${notice.category}:${notice.name}:${notice.address}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  const listLimit = nationwide
+    ? APPLYHOME_LIST_LIMIT_NATIONWIDE
+    : APPLYHOME_LIST_LIMIT_SIDO;
+  const allCurrent = filterUpcomingNotices(merged, kstToday, Number.MAX_SAFE_INTEGER);
+  const notices = allCurrent.slice(0, listLimit);
+  const counts: ApplyhomeCounts = {
+    total: allCurrent.length,
+    closing: allCurrent.filter((n) => n.status === "closing").length,
+    open: allCurrent.filter((n) => n.status === "open").length,
+    upcoming: allCurrent.filter((n) => n.status === "upcoming").length,
+    unknown: allCurrent.filter((n) => n.status === "unknown").length,
+    remndr: allCurrent.filter((n) => n.category === "remndr").length,
+  };
 
-  const partial = okDetails.length < details.length;
+  // 분양가는 앞쪽 공고만 붙인다(공고당 1회 호출, 공고별 24시간 캐시).
+  // 실패해도 목록은 유지한다.
+  const priceLimit = nationwide
+    ? APPLYHOME_PRICE_LIMIT_NATIONWIDE
+    : APPLYHOME_PRICE_LIMIT_SIDO;
+  const mdlEndpointByCategory = new Map(
+    APPLYHOME_OPERATIONS.map((op) => [op.category, op.mdlEndpoint]),
+  );
+  const priceTargets = notices.slice(0, priceLimit).filter((n) => n.houseManageNo);
+  for (let i = 0; i < priceTargets.length; i += APPLYHOME_PRICE_CONCURRENCY) {
+    await Promise.all(
+      priceTargets.slice(i, i + APPLYHOME_PRICE_CONCURRENCY).map(async (notice) => {
+        const priceCacheKey =
+          `applyhome-price:${notice.category}:${notice.houseManageNo}:${notice.pblancNo}`;
+        const cachedPrice = await readPayloadCache(
+          env,
+          priceCacheKey,
+          isApplyhomePriceCache,
+          APPLYHOME_STALE_TTL_MS,
+        );
+        if (cachedPrice) {
+          notice.minPriceMan = cachedPrice.minPriceMan;
+          notice.maxPriceMan = cachedPrice.maxPriceMan;
+          notice.houseTypes = cachedPrice.houseTypes;
+          return;
+        }
+        const mdl = await fetchOdcloud(
+          mdlEndpointByCategory.get(notice.category) as string,
+          normalizedKey,
+          {
+            page: "1",
+            perPage: "100",
+            "cond[HOUSE_MANAGE_NO::EQ]": notice.houseManageNo,
+          },
+        );
+        if (mdl.status !== "ok") return;
+        const price = applyhomePriceFromMdlItems(mdl.items);
+        notice.minPriceMan = price.minPriceMan;
+        notice.maxPriceMan = price.maxPriceMan;
+        notice.houseTypes = price.houseTypes;
+        await writePayloadCache(env, priceCacheKey, {
+          fetchedAt: new Date().toISOString(),
+          ...price,
+        });
+      }),
+    );
+  }
+
+  const partial =
+    okResults.length < results.length || results.some((r) => r.partial);
   const payload: ApplyhomePayload = {
     ok: true,
     status: "ok",
+    scope,
     notices,
+    counts,
     source: APPLYHOME_SOURCE,
     applyUrl: APPLYHOME_APPLY_URL,
     fetchedAt: new Date().toISOString(),
     areaName,
+    refreshMinutes: APPLYHOME_REFRESH_MINUTES,
+    stale: false,
     note:
       "접수 일정·자격은 청약홈 공고 원문이 기준이에요. 분양가는 주택형별 분양최고금액 범위예요." +
-      (partial ? " 일부 지역 조회가 실패해 빠진 공고가 있을 수 있어요." : ""),
+      (partial ? " 일부 조회가 실패해 빠진 공고가 있을 수 있어요." : "") +
+      (allCurrent.length > notices.length
+        ? ` 전체 ${allCurrent.length}건 중 ${notices.length}건만 표시해요.`
+        : ""),
   };
   // 부분 실패 결과는 캐시하지 않는다. 다음 조회에서 다시 시도한다.
   if (!partial) await writePayloadCache(env, cacheKey, payload);
