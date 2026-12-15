@@ -3965,6 +3965,64 @@ function writeApplyhomeMemoryCache(
   }
 }
 
+// Cloudflare Cache API(colo 공유) 캐시. D1 테이블이 없어도 갱신 주기를
+// 지킨다. 항목 자체는 24시간 두고, 신선/낡음은 fetchedAt으로 판정한다.
+interface EdgeCacheLike {
+  match(request: Request): Promise<Response | undefined>;
+  put(request: Request, response: Response): Promise<void>;
+}
+
+function applyhomeEdgeCache(): EdgeCacheLike | null {
+  const caches = (globalThis as { caches?: { default?: EdgeCacheLike } }).caches;
+  return caches?.default ?? null;
+}
+
+function applyhomeCacheRequest(cacheKey: string): Request {
+  return new Request(
+    `https://applyhome-cache.internal/${encodeURIComponent(cacheKey)}`,
+  );
+}
+
+async function readApplyhomeEdgeCache<T extends { fetchedAt: string }>(
+  cacheKey: string,
+  validate: (value: unknown) => value is T,
+  ttlMs: number,
+): Promise<T | null> {
+  const cache = applyhomeEdgeCache();
+  if (!cache) return null;
+  try {
+    const hit = await cache.match(applyhomeCacheRequest(cacheKey));
+    if (!hit) return null;
+    const payload: unknown = await hit.json();
+    if (!validate(payload)) return null;
+    if (Date.now() - Date.parse(payload.fetchedAt) > ttlMs) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+async function writeApplyhomeEdgeCache(
+  cacheKey: string,
+  payload: { fetchedAt: string },
+): Promise<void> {
+  const cache = applyhomeEdgeCache();
+  if (!cache) return;
+  try {
+    await cache.put(
+      applyhomeCacheRequest(cacheKey),
+      new Response(JSON.stringify(payload), {
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": "public, max-age=86400",
+        },
+      }),
+    );
+  } catch {
+    // 캐시 실패는 응답에 영향이 없다.
+  }
+}
+
 function isApplyhomePayload(value: unknown): value is ApplyhomePayload {
   return (
     isPlainObject(value) &&
@@ -4072,6 +4130,7 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
   const kstToday = kstDateString();
   const cacheKey = `applyhome:v2:${nationwide ? "nationwide" : (areaNames as string[]).join("+")}`;
   const cached =
+    (await readApplyhomeEdgeCache(cacheKey, isApplyhomePayload, APPLYHOME_CACHE_TTL_MS)) ??
     readApplyhomeMemoryCache(cacheKey, isApplyhomePayload, APPLYHOME_CACHE_TTL_MS) ??
     (await readPayloadCache(env, cacheKey, isApplyhomePayload, APPLYHOME_CACHE_TTL_MS));
   if (cached) return jsonResponse(200, { ...cached, stale: false });
@@ -4098,6 +4157,7 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
     note: string,
   ): Promise<Response> => {
     const stale =
+      (await readApplyhomeEdgeCache(cacheKey, isApplyhomePayload, APPLYHOME_STALE_TTL_MS)) ??
       readApplyhomeMemoryCache(cacheKey, isApplyhomePayload, APPLYHOME_STALE_TTL_MS) ??
       (await readPayloadCache(env, cacheKey, isApplyhomePayload, APPLYHOME_STALE_TTL_MS));
     if (stale) {
@@ -4186,6 +4246,7 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
         const priceCacheKey =
           `applyhome-price:${notice.category}:${notice.houseManageNo}:${notice.pblancNo}`;
         const cachedPrice =
+          (await readApplyhomeEdgeCache(priceCacheKey, isApplyhomePriceCache, APPLYHOME_STALE_TTL_MS)) ??
           readApplyhomeMemoryCache(priceCacheKey, isApplyhomePriceCache, APPLYHOME_STALE_TTL_MS) ??
           (await readPayloadCache(env, priceCacheKey, isApplyhomePriceCache, APPLYHOME_STALE_TTL_MS));
         if (cachedPrice) {
@@ -4210,6 +4271,7 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
         notice.houseTypes = price.houseTypes;
         const pricePayload = { fetchedAt: new Date().toISOString(), ...price };
         writeApplyhomeMemoryCache(priceCacheKey, pricePayload);
+        await writeApplyhomeEdgeCache(priceCacheKey, pricePayload);
         await writePayloadCache(env, priceCacheKey, pricePayload);
       }),
     );
@@ -4239,6 +4301,7 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
   // 부분 실패 결과는 캐시하지 않는다. 다음 조회에서 다시 시도한다.
   if (!partial) {
     writeApplyhomeMemoryCache(cacheKey, payload);
+    await writeApplyhomeEdgeCache(cacheKey, payload);
     await writePayloadCache(env, cacheKey, payload);
   }
   return jsonResponse(200, payload);
