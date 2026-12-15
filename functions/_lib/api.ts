@@ -3936,6 +3936,35 @@ interface ApplyhomePayload {
   note?: string;
 }
 
+// D1 trade_cache 테이블이 없는 환경(마이그레이션 미적용)에서도 갱신 주기를
+// 지키기 위한 isolate 메모리 캐시. D1이 있으면 D1이 우선이고, 메모리는 보조다.
+const applyhomeMemoryCache = new Map<string, { fetchedAt: string; payload: unknown }>();
+
+function readApplyhomeMemoryCache<T extends { fetchedAt: string }>(
+  cacheKey: string,
+  validate: (value: unknown) => value is T,
+  ttlMs: number,
+): T | null {
+  const entry = applyhomeMemoryCache.get(cacheKey);
+  if (!entry) return null;
+  if (Date.now() - Date.parse(entry.fetchedAt) > ttlMs) return null;
+  return validate(entry.payload) ? entry.payload : null;
+}
+
+function writeApplyhomeMemoryCache(
+  cacheKey: string,
+  payload: { fetchedAt: string },
+): void {
+  applyhomeMemoryCache.set(cacheKey, { fetchedAt: payload.fetchedAt, payload });
+  // 무한히 쌓이지 않게 오래된 항목부터 정리한다.
+  if (applyhomeMemoryCache.size > 200) {
+    const oldest = [...applyhomeMemoryCache.entries()]
+      .sort((a, b) => a[1].fetchedAt.localeCompare(b[1].fetchedAt))
+      .slice(0, applyhomeMemoryCache.size - 200);
+    for (const [key] of oldest) applyhomeMemoryCache.delete(key);
+  }
+}
+
 function isApplyhomePayload(value: unknown): value is ApplyhomePayload {
   return (
     isPlainObject(value) &&
@@ -4042,12 +4071,9 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
   const areaName = nationwide ? "전국" : (areaNames as string[]).join("·");
   const kstToday = kstDateString();
   const cacheKey = `applyhome:v2:${nationwide ? "nationwide" : (areaNames as string[]).join("+")}`;
-  const cached = await readPayloadCache(
-    env,
-    cacheKey,
-    isApplyhomePayload,
-    APPLYHOME_CACHE_TTL_MS,
-  );
+  const cached =
+    readApplyhomeMemoryCache(cacheKey, isApplyhomePayload, APPLYHOME_CACHE_TTL_MS) ??
+    (await readPayloadCache(env, cacheKey, isApplyhomePayload, APPLYHOME_CACHE_TTL_MS));
   if (cached) return jsonResponse(200, { ...cached, stale: false });
 
   const statusPayload = (
@@ -4071,12 +4097,9 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
     status: ApplyhomePayload["status"],
     note: string,
   ): Promise<Response> => {
-    const stale = await readPayloadCache(
-      env,
-      cacheKey,
-      isApplyhomePayload,
-      APPLYHOME_STALE_TTL_MS,
-    );
+    const stale =
+      readApplyhomeMemoryCache(cacheKey, isApplyhomePayload, APPLYHOME_STALE_TTL_MS) ??
+      (await readPayloadCache(env, cacheKey, isApplyhomePayload, APPLYHOME_STALE_TTL_MS));
     if (stale) {
       return jsonResponse(200, {
         ...stale,
@@ -4162,12 +4185,9 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
       priceTargets.slice(i, i + APPLYHOME_PRICE_CONCURRENCY).map(async (notice) => {
         const priceCacheKey =
           `applyhome-price:${notice.category}:${notice.houseManageNo}:${notice.pblancNo}`;
-        const cachedPrice = await readPayloadCache(
-          env,
-          priceCacheKey,
-          isApplyhomePriceCache,
-          APPLYHOME_STALE_TTL_MS,
-        );
+        const cachedPrice =
+          readApplyhomeMemoryCache(priceCacheKey, isApplyhomePriceCache, APPLYHOME_STALE_TTL_MS) ??
+          (await readPayloadCache(env, priceCacheKey, isApplyhomePriceCache, APPLYHOME_STALE_TTL_MS));
         if (cachedPrice) {
           notice.minPriceMan = cachedPrice.minPriceMan;
           notice.maxPriceMan = cachedPrice.maxPriceMan;
@@ -4188,10 +4208,9 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
         notice.minPriceMan = price.minPriceMan;
         notice.maxPriceMan = price.maxPriceMan;
         notice.houseTypes = price.houseTypes;
-        await writePayloadCache(env, priceCacheKey, {
-          fetchedAt: new Date().toISOString(),
-          ...price,
-        });
+        const pricePayload = { fetchedAt: new Date().toISOString(), ...price };
+        writeApplyhomeMemoryCache(priceCacheKey, pricePayload);
+        await writePayloadCache(env, priceCacheKey, pricePayload);
       }),
     );
   }
@@ -4218,7 +4237,10 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
         : ""),
   };
   // 부분 실패 결과는 캐시하지 않는다. 다음 조회에서 다시 시도한다.
-  if (!partial) await writePayloadCache(env, cacheKey, payload);
+  if (!partial) {
+    writeApplyhomeMemoryCache(cacheKey, payload);
+    await writePayloadCache(env, cacheKey, payload);
+  }
   return jsonResponse(200, payload);
 }
 

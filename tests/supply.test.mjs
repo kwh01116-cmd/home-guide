@@ -616,13 +616,13 @@ test("전국 청약 API: 업스트림 실패 시 낡은 캐시를 stale로 돌�
   const stalePayload = {
     ok: true,
     status: "ok",
-    scope: "nationwide",
+    scope: "jeju",
     notices: [],
     counts: { total: 0, closing: 0, open: 0, upcoming: 0, unknown: 0, remndr: 0 },
     source: "test",
     applyUrl: "https://www.data.go.kr/data/15098547/openapi.do",
     fetchedAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
-    areaName: "전국",
+    areaName: "제주",
     refreshMinutes: 30,
     stale: false,
   };
@@ -647,7 +647,7 @@ test("전국 청약 API: 업스트림 실패 시 낡은 캐시를 stale로 돌�
     async () => new Response("upstream down", { status: 502 }),
     async () => {
       const res = await handleApiRequest(
-        apiRequest("/api/applyhome", { scope: "nationwide" }),
+        apiRequest("/api/applyhome", { sido: "jeju" }),
         { DB: db, MOLIT_SERVICE_KEY: "test-key" },
       );
       const body = await res.json();
