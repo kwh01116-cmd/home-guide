@@ -128,10 +128,9 @@ export function Simulator({
             <p className="stat-label">필요현금</p>
             <p className="stat-num">{formatMan(required)}</p>
             <p className="stat-note">
-              대출 {formatMan(loan)} · 세금·중개 추정 {formatMan(ev.closingCostsMan)} 포함
-              (제외 시 {formatMan(ev.requiredCashExclCostsMan)})
+              대출 {formatMan(loan)} · 세금·중개 포함
               {ev.requiredCashRangeMan.highMan > required
-                ? ` · 구간 상단(등기비용·방공제 실제 영향 반영) ${formatMan(ev.requiredCashRangeMan.highMan)}`
+                ? ` · 구간 상단 ${formatMan(ev.requiredCashRangeMan.highMan)}`
                 : ""}
             </p>
           </div>
@@ -144,7 +143,7 @@ export function Simulator({
               <p className="stat-note">
                 {ev.affordable
                   ? "목표가 매수 가능"
-                  : "경계 · 구간 상단(등기비용·방공제 실제 영향) 확인 필요"}
+                  : "경계 · 구간 상단 확인 필요"}
               </p>
             )}
           </div>
@@ -160,7 +159,7 @@ export function Simulator({
       </div>
 
       <div style={{ marginTop: 12 }}>
-        <Fold title="계산 전제·공식·출처" summary="방공제 · DSR">
+        <Fold title="계산 전제" summary="지역 · LTV · 방공제">
           <p className="card-meta">{assumptionText(conditions)}</p>
         </Fold>
       </div>
@@ -184,7 +183,7 @@ export function Simulator({
         />
         <SliderField
           label="기존대출"
-          hint="종류는 내 조건에서 선택 — 신용대출은 잔액보다 크게, 장기 주담대는 작게 차감"
+          hint="종류는 내 조건에서 선택"
           value={debtMan}
           min={0}
           max={10_000}

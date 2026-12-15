@@ -498,14 +498,14 @@ export function GuideCards({
         jeonseRows
           .map((x) => `${x.name} ${x.statusLabel}(${x.reasons.join(" · ")})`)
           .join(" / ") +
-        " — 금리 기준일 2026-12-15, 출처 주택도시기금·HUG, 은행 금리는 예시 구간",
+        " — 은행 금리는 예시 구간",
     },
     ...(bogeum
       ? {
           bogeum: {
             verdict: bogeum.verdict,
             key: `기본 상한 ${formatMan(bogeum.incomeLimitMan ?? 0)} · 상향 ${formatMan(bogeum.incomeLimitRaisedMan ?? 0)} · 한도 ${formatMan(bogeum.loanLimitMan ?? 0)}`,
-            firstDetail: `${bogeum.name}: ${bogeum.verdict}. ${bogeum.note}. 출처 ${bogeum.source} (${bogeum.asOf})`,
+            firstDetail: `${bogeum.name}: ${bogeum.verdict}. ${bogeum.note}`,
           },
         }
       : {}),
@@ -617,19 +617,10 @@ export function GuideCards({
         summary={`${isExample ? "예시 조건" : "내 조건"} · 카드 숫자는 예시 기준`}
       >
         <p className="section-note" style={{ marginTop: 0 }}>
-          {isExample ? "예시 조건" : "내 조건"} 기준 · 현금 {formatMan(cond.cashMan)} · 연소득{" "}
-          {formatMan(cond.incomeMan)} · 기존대출 {formatMan(cond.existingDebtMan)} ·{" "}
-          {cond.regulated ? "규제지역" : "비규제지역"} · {cond.firstHome ? "생애최초" : "생애최초 아님"}
-          {" "}(정책대출 판정만 입력 반영, 나머지 카드 숫자는 예시 조건 기준)
+          {isExample ? "예시 조건" : "내 조건"} · 현금 {formatMan(cond.cashMan)} · 연소득{" "}
+          {formatMan(cond.incomeMan)} · 카드 숫자는 예시 기준
+          {cond.region !== "seoul" ? " · 서울 전용 카드는 선택 지역에 적용 안 돼요" : ""}
         </p>
-        {cond.region !== "seoul" && (
-          <p className="section-note" role="status">
-            {cond.districtName ?? (cond.region === "capital" ? "수도권" : "비수도권")}{" "}
-            전제로 보고 있어요. "서울 전용" 표시 카드는 서울시 제도·서울 전역
-            조건 서술이라 선택 지역에 그대로 적용되지 않아요. 방공제·규제지역은
-            선택한 시군구 기준으로 계산 화면에 반영돼요.
-          </p>
-        )}
       </Fold>
       {path === "jeonse" && !searching && <WolsePanel conditions={conditions} />}
       {filtered.length === 0 ? (

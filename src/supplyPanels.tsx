@@ -162,18 +162,15 @@ export function JeonseSupplyPanel({
         summary={cond.cashMan > 0 ? `상한 최대 약 ${formatMan(maxCapMan)}` : "중앙값 기준"}
       >
         <p className="section-note">
-          최근 3개월 아파트 전세 계약을 단지·면적형별로 묶어 보증금 중앙값이
-          예산권인 단지를 보여줘요. 지금 전세 매물이 있다는 뜻은 아니에요.
+          최근 3개월 전세 중앙값 기준이에요. 지금 매물이 있다는 뜻은 아니에요.
         </p>
         {cond.cashMan > 0 && (
           <p className="section-note">
-            현금 {formatMan(cond.cashMan)} 기준 보증금 상한(자격 충족 전제 추정) —{" "}
+            현금 {formatMan(cond.cashMan)} 기준 보증금 상한 추정 —{" "}
             {cond.region === "seoul"
-              ? `서울시 이자지원(서울 전용) 약 ${formatMan(capMan)} · `
-              : "서울시 이자지원은 서울 전용이라 제외 · "}
-            신혼 버팀목 약 {formatMan(newlywedCapMan)}{" "}
-            · 은행 약 {formatMan(bankCapMan)}.
-            상품별 자격은 내 조건 탭 전세대출 섹션에서 확인하세요.
+              ? `서울시 약 ${formatMan(capMan)} · `
+              : ""}
+            신혼 버팀목 약 {formatMan(newlywedCapMan)} · 은행 약 {formatMan(bankCapMan)} (자격 확인 필요)
           </p>
         )}
         {topGuarantee.status !== "ineligible" && (
@@ -190,11 +187,6 @@ export function JeonseSupplyPanel({
             </p>
           </div>
         )}
-        <p className="section-note">
-          단지 카드의 반환보증 표시는 보증금 중앙값만으로 본 상태예요.
-          반환보증 90% 규칙(보증금+선순위채권 ≤ 주택가격 90%)은 주택가격과
-          선순위채권을 입력해야 확정할 수 있어요.
-        </p>
       </Fold>
 
       {state.kind === "error" && (
@@ -330,11 +322,7 @@ export function JeonseSupplyPanel({
               })()}
             </>
           )}
-          <p className="section-note">
-            출처: {result.source}
-            {result.fetchedAt ? ` · 조회 ${result.fetchedAt.slice(0, 10)}` : ""} ·
-            계약 전 HUG 반환보증 가입 가능액과 등기부를 확인하세요.
-          </p>
+          <p className="section-note">계약 전 반환보증 가입 가능액과 등기부를 확인하세요.</p>
         </>
       )}
     </section>
@@ -385,7 +373,10 @@ export function ApplyhomePanel({
     <section aria-label="청약홈 분양 공고" className="card" style={{ marginBottom: 12 }}>
       <h3 style={{ marginTop: 0 }}>청약홈 분양 공고 ({SIDO_LABEL[prefs.sido ?? "seoul"]})</h3>
       <p className="section-note">
-        자격·일정은 청약홈 공고 원문이 기준이에요.
+        자격·일정은 공고 원문 기준
+        {cond.cashMan > 0
+          ? ` · 현금 ${formatMan(cond.cashMan)}이면 계약금 10% 기준 분양가 약 ${formatMan(cond.cashMan * 10)}까지`
+          : ""}
       </p>
       <div className="find-links">
         <button
@@ -407,23 +398,6 @@ export function ApplyhomePanel({
           </button>
         )}
       </div>
-      <Fold
-        title="조회 기준"
-        summary={
-          cond.cashMan > 0
-            ? `계약금 10% 기준 분양가 약 ${formatMan(cond.cashMan * 10)}까지`
-            : "접수 예정·진행 공고"
-        }
-      >
-        <p className="section-note">
-          최근 공고 중 접수 예정·진행 중인 APT 분양을 보여줘요. 자격·일정은
-          청약홈 공고 원문이 기준이에요.
-          {cond.cashMan > 0
-            ? ` 현금 ${formatMan(cond.cashMan)}이면 계약금 10% 기준 분양가 약 ${formatMan(cond.cashMan * 10)}까지가 1차 관문이에요.`
-            : ""}
-        </p>
-      </Fold>
-
       {state.kind === "error" && (
         <div className="dup-box" role="alert">
           <p className="section-note" style={{ margin: 0 }}>{state.message}</p>
@@ -521,10 +495,6 @@ export function ApplyhomePanel({
               })}
             </div>
           )}
-          <p className="section-note">
-            출처: {result.source}
-            {result.fetchedAt ? ` · 조회 ${result.fetchedAt.slice(0, 10)}` : ""}
-          </p>
           {result.note && (
             <Fold title="조회 안내">
               <p className="section-note">{result.note}</p>

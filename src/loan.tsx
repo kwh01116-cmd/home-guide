@@ -10,7 +10,6 @@ import { safeSetItem } from "./storage";
 import {
   assumptionText,
   DEFAULT_CONDITIONS,
-  dsrCapBreakdown,
   evaluatePolicyLoans,
   formatMan,
   ltvFor,
@@ -73,7 +72,7 @@ const PRODUCTS: {
   name: string; rate: string; limit: string; income: string; price: string;
   verdict?: string; policyId?: string;
 }[] = [
-  { name: "은행 주택담보대출", rate: "공시 4.3~6.9%대", limit: "min(DSR, DTI, LTV−방공제, 가격상한)", income: "요건 없음", price: "상한표 적용", verdict: "주력" },
+  { name: "은행 주택담보대출", rate: "공시 4.3~6.9%대", limit: "DSR·DTI·LTV 중 작은 쪽", income: "요건 없음", price: "상한표 적용", verdict: "주력" },
   { name: "보금자리론", rate: "아낌e 5.00~5.30% 고정 (2026-12 동결)", limit: "일반 3.6억 · 생애최초 4.2억", income: "합산 기본 7,000만 · 신혼 8,500만 · 2자녀 이상 1억 이하", price: "6억 이하", policyId: "bogeumjari" },
   { name: "디딤돌대출", rate: "2.85~4.15%", limit: "일반 2억 · 생애최초 2.4억", income: "생애최초 합산 7,000만 · 신혼 8,500만 이하", price: "5억 이하", policyId: "didimdol" },
   { name: "신생아 특례 디딤돌", rate: "1.8~4.5% (가이드 카드 기준)", limit: "4억", income: "합산 1.3억 · 맞벌이 2억 이하", price: "9억 이하 (가이드 카드 기준)", policyId: "newborn" },
@@ -89,8 +88,8 @@ const LIMIT_CHECKLIST = [
   "소득 인정(원천징수 전액, 인센티브·이직 변수)",
   "기존 부채 종류·만기·상환방식 (한도를 0.3~0.9억 좌우)",
   "신용점수",
-  "담보평가(시가 기준 — KB시세 vs 감정가 낮은 쪽, 호가 아님)",
-  "방공제 지역별(서울 5,500만·과밀권/세종/용인/화성/김포 4,800만·광역시 구/안산/경기 광주/파주/이천/평택 2,800만·그 밖 2,500만, 방 수만큼) — LTV 한도에서 차감 / MCI·MCG 가입 여부",
+  "담보평가(시가 기준, 호가 아님)",
+  "방공제(서울 5,500만·지역별) — MCI·MCG 면제 여부",
   "근속(단기 재직 연환산 방식 은행 확인)",
   "만기 30년 이내",
   "전입 의무 실행 후 6개월",
@@ -130,7 +129,7 @@ const COSTS = [
 ];
 
 const TRAPS = [
-  "방공제(서울 5,500만·지역별 2,500만~4,800만, 방 수만큼): 대출 총액이 아니라 LTV 한도에서 차감돼요. LTV 병목일 때만 대출이 줄고 DSR 병목이면 영향 없어요. MCI/MCG 가입 시 면제",
+  "방공제는 LTV 병목일 때만 대출을 줄여요. MCI/MCG 가입 시 면제",
   "계약~실행 사이 금리·스트레스 DSR로 한도 축소 (금리는 실행일 기준, 상담 3.9%→실행 4.3% 후기)",
   "실행 전 할부·신규부채·이직·연체로 본심사 부결",
   "신용대출 1억 초과 시 규제지역 구입 1년 제한 (약정액 기준)",
@@ -214,69 +213,42 @@ export function LoanDashboard() {
       <p style={s.verdict}>
         같은 약정금리(4.5% 가정)에서는 한도가 고정 &gt; 주기 &gt; 혼합 &gt; 변동 순이에요
       </p>
-      <Fold title="계산 전제·공식·출처" summary="방공제 · DSR">
+      <Fold title="계산 전제" summary="지역 · LTV · 방공제">
         <p style={{ ...s.rowSub, margin: 0 }}>{assumptionText(cond)}</p>
       </Fold>
 
       <Section summary={`${rateTypeLimits(cond).length}종`}
         title="금리 유형별 한도 (DSR·가격상한 중 작은 쪽)"
-        source={`스트레스 DSR 가산 공식(금융위 3단계, 수도권·규제지역) · DSR 상한은 규정값이 아닌 추정(모델 가정: 순수 원리금 환산의 약 88.7% 할인값, 구간 병기) · ${AS_OF}`}
+        source={`${AS_OF} 기준 · DSR 상한은 추정값`}
       >
         {rateTypeLimits(cond).map((r) => {
-          const breakdown = dsrCapBreakdown(cond.incomeMan, r.stressAddonPp);
           return (
             <div key={r.id} style={s.row}>
               <div style={s.rowMain}>
                 <p style={s.rowTitle}>{r.name}</p>
                 <p style={s.rowSub}>
-                  스트레스 가산 +{r.stressAddonPp.toFixed(2)}%p · 약정 {r.contractRatePct}%
-                  가정(전 유형 동일)
+                  스트레스 가산 +{r.stressAddonPp.toFixed(2)}%p
                   {cond.existingDebtMan > 0
-                    ? ` · 기존대출 차감 ${formatMan(r.debtDeduction.appliedMan)}${r.debtDeduction.known ? "" : ` (종류 미입력, 환산 구간 ${formatMan(r.debtDeduction.lowMan)}~${formatMan(r.debtDeduction.highMan)})`}`
+                    ? ` · 기존대출 차감 ${formatMan(r.debtDeduction.appliedMan)}`
                     : ""}
-                </p>
-                <p style={s.rowSub}>
-                  DSR 상한 {formatMan(r.effectiveCapMan)}{" "}
-                  {breakdown.estimate ? (
-                    <span style={{ ...s.chip, padding: "2px 8px", fontSize: 12 }}>추정</span>
-                  ) : null}{" "}
-                  {breakdown.rangeLowMan != null && breakdown.rangeHighMan != null
-                    ? `구간 ${formatMan(breakdown.rangeLowMan)}~${formatMan(breakdown.rangeHighMan)} · `
-                    : ""}
-                  (순수 환산 {formatMan(breakdown.pureCapMan)}의 약 {breakdown.modelRatioPct}%)
-                  {r.priceCapMaxMan !== null
-                    ? ` · 가격별 상한 최대 ${formatMan(r.priceCapMaxMan)}`
-                    : " · 비규제지역이라 가격별 상한 없음"}
                   {r.bottleneck === "priceCap" ? " · 병목은 가격별 상한" : " · 병목은 DSR 상한"}
                 </p>
-                {r.referenceRateCapMan !== null && (
-                  <p style={s.rowSub}>
-                    참고 평균금리 {r.referenceContractRatePct}% 적용 시 DSR 상한{" "}
-                    {formatMan(r.referenceRateCapMan)} (한국은행 2026-10 신규취급 평균)
-                  </p>
-                )}
               </div>
               <div style={{ textAlign: "right" }}>
                 <p style={s.rowNum}>{formatMan(r.loanCapMan)}</p>
-                <p style={s.rowSub}>min(DSR, 가격상한)</p>
+                <p style={s.rowSub}>한도</p>
               </div>
             </div>
           );
         })}
         <p style={{ ...s.rowSub, marginTop: 12 }}>
-          실제 대출은 min(DSR, DTI, LTV−방공제, 가격상한) 중 가장 작은 값이에요.
-          위 표는 그중 DSR·가격상한까지만 반영했어요. LTV{" "}
-          {Math.round(ltvFor(cond) * 100)}%는 호가가 아닌 시가(담보평가액) 기준이고,
-          방공제는 대출 총액이 아니라 LTV 한도에서 차감돼요(MCI·MCG 면제 시 차감
-          없음). 그래서 DSR이 병목이면 방공제 차감은 대출을 줄이지 않아요.
-          기존대출 실제 차감은 종류에 따라 잔액보다 클 수도(신용대출), 작을
-          수도(장기 주담대) 있어요.
+          실제 대출은 LTV·DTI까지 반영해 위 한도보다 작을 수 있어요.
         </p>
       </Section>
 
       <Section summary={`${BANKS.length}곳`}
         title="은행 금리표"
-        source={`은행 공시 2026-12-11 (토스뱅크 2026-10-27 출시 기준) · 평균금리 한국은행 2026-10 신규취급 · ${AS_OF} 정리`}
+        source={`은행 공시 2026-12-11 · ${AS_OF} 정리`}
       >
         <p style={s.warn}>조건이 달라 최저금리만 비교하면 안 돼요. 우대는 매월 재산정돼요.</p>
         {BANKS.map((b) => (
@@ -288,14 +260,11 @@ export function LoanDashboard() {
             <p style={s.rowNum}>{b.rate}</p>
           </div>
         ))}
-        <p style={{ ...s.rowSub, marginTop: 12 }}>
-          평균 4.98% (한국은행 2026-10 신규, 고정 5.13%·변동 4.90%, 기준금리 인상 미반영)
-        </p>
       </Section>
 
       <Section summary={`${PRODUCTS.length}종`}
         title="상품 자격"
-        source={`dashboard-research §2·§8 · 신생아 특례/청년 주택드림 세부값은 가이드 카드(2026-12-14 확인) · ${AS_OF}`}
+        source={`${AS_OF} 기준`}
       >
         {PRODUCTS.map((p) => {
           const policy = p.policyId ? policyById.get(p.policyId) : undefined;
@@ -312,21 +281,18 @@ export function LoanDashboard() {
                 </p>
                 {policy && (
                   <p style={s.rowSub}>
-                    {policy.note} · 출처 {policy.source} ({policy.asOf})
+                    {policy.note}
                   </p>
                 )}
               </div>
             </div>
           );
         })}
-        <p style={{ ...s.rowSub, marginTop: 12 }}>
-          청년 버팀목 소득 5,000만 이하 · 청년미래보금자리론 2027-01 예정 7,000만 이하 4억 이하 비아파트 · 주택드림통장 7,000만 이하 (2026-11-30 완화)
-        </p>
       </Section>
 
       <Section summary={`${LIMIT_CHECKLIST.length}개`}
         title="한도 요인"
-        source={`dashboard-research §3 · ${AS_OF}`}
+        source={`${AS_OF} 기준`}
       >
         <ul style={{ margin: 0, paddingLeft: 18 }}>
           {LIMIT_CHECKLIST.map((item) => (
@@ -337,16 +303,12 @@ export function LoanDashboard() {
             </li>
           ))}
         </ul>
-        <p style={{ ...s.rowSub, marginTop: 12 }}>
-          생애최초 혜택은 LTV 70%+DTI 60%가 핵심, 취득세 감면은 최대 200만(2028년까지·1회)이에요.
-          전세가율 동작 47~52% · 관악 54~62%.
-        </p>
       </Section>
 
       <Section
         summary={`${checked.size}/${DOCUMENTS.length}`}
         title="서류"
-        source={`dashboard-research §4 · ${AS_OF}. 체크는 이 기기에만 저장돼요.`}
+        source={`${AS_OF} 기준 · 체크는 이 기기에만 저장`}
       >
         <p style={s.warn}>신청 직전 일괄 발급하세요. 일찍 떼면 유효기간이 지나요.</p>
         {DOCUMENTS.map((d) => (
@@ -369,7 +331,7 @@ export function LoanDashboard() {
 
       <Section summary="D-30 신청"
         title="잔금 일정"
-        source={`dashboard-research §5 · ${AS_OF}`}
+        source={`${AS_OF} 기준`}
       >
         {TIMELINE.map((t) => (
           <div key={t.stage} style={s.row}>
@@ -385,7 +347,7 @@ export function LoanDashboard() {
         </p>
       </Section>
 
-      <Section summary="인지세·채권" title="비용" source={`dashboard-research §6 · ${AS_OF}`}>
+      <Section summary="인지세·채권" title="비용" source={`${AS_OF} 기준`}>
         {COSTS.map((c) => (
           <div key={c.item} style={s.row}>
             <div style={s.rowMain}>
@@ -397,7 +359,7 @@ export function LoanDashboard() {
         ))}
       </Section>
 
-      <Section summary={`${TRAPS.length}개`} title="함정" source={`dashboard-research §7 · ${AS_OF}`}>
+      <Section summary={`${TRAPS.length}개`} title="함정" source={`${AS_OF} 기준`}>
         {TRAPS.map((t) => (
           <div key={t} style={s.row}>
             <p style={{ ...s.rowTitle, fontWeight: 600 }}>{t}</p>
@@ -409,9 +371,6 @@ export function LoanDashboard() {
             <span key={q} style={s.chip}>{q}</span>
           ))}
         </div>
-        <p style={{ ...s.rowSub, marginTop: 12 }}>
-          공식 확인 안 된 마케팅 주장(낮은 금리 적용·DSR 별도 산정)은 반영하지 않았어요.
-        </p>
       </Section>
     </section>
   );

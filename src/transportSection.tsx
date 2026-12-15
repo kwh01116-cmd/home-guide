@@ -42,7 +42,6 @@ export function TransportLine({
   const computable =
     lat !== undefined && lng !== undefined && canComputeStationDistance(precision);
   const [nearest, setNearest] = useState<NearestStation | null>(null);
-  const [meta, setMeta] = useState<StationsData["meta"] | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -51,7 +50,6 @@ export function TransportLine({
     loadStations()
       .then((data) => {
         if (cancelled) return;
-        setMeta(data.meta);
         setNearest(nearestStation(data.stations, lat, lng));
       })
       .catch(() => {
@@ -96,8 +94,6 @@ export function TransportLine({
       </p>
       <p className="section-note" style={{ margin: 0 }}>
         직선거리예요. 도보 시간·실제 경로는 달라요.
-        {precision === "manual" ? " 직접 입력한 좌표 기준이에요." : ""}
-        {meta ? ` 역 위치: ${meta.source}, ${meta.asOf} 기준.` : ""}
       </p>
     </div>
   );

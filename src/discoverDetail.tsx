@@ -19,7 +19,6 @@ import {
   classifyHousingType,
   housingTypeChipText,
   needsNonApartmentCaution,
-  NON_APARTMENT_CAUTION,
 } from "./housingType";
 import {
   areaGroupStats,
@@ -258,28 +257,6 @@ export function DiscoverDetail({
         </button>
       </div>
 
-      {needsNonApartmentCaution(cls) && (
-        <Fold
-          title="비아파트 주의"
-          summary="아파트 전제 숫자와 다를 수 있어요"
-        >
-          <p className="section-note" style={{ margin: 0 }} role="note">
-            {cls.basis}. {NON_APARTMENT_CAUTION}
-          </p>
-        </Fold>
-      )}
-      {cls.type === "unknown" && (
-        <Fold
-          title="유형 미확인 주의"
-          summary="아파트 전제 계산을 그대로 믿지 마세요"
-        >
-          <p className="section-note" style={{ margin: 0 }} role="note">
-            {cls.basis}. 유형을 확인하기 전에는 아파트 전제 계산을 그대로 믿지
-            마세요.
-          </p>
-        </Fold>
-      )}
-
       {load.kind === "loading" && (
         <p className="section-note" role="status">
           최근 12개월 실거래를 불러오는 중…
@@ -444,15 +421,8 @@ export function DiscoverDetail({
               </div>
             )}
             <p className="section-note">
-              신고 지연 고지: 최근 1~2개월 거래는 아직 신고되지 않아 보이지 않을
-              수 있어요. 해제된 거래는 제외했어요.
-              {trades.length >= 30 ? " 최근 30건까지만 표시해요." : ""}
-            </p>
-            <p className="section-note">
-              출처: {load.result.source}
-              {load.result.fetchedAt
-                ? ` · 조회 ${load.result.fetchedAt.slice(0, 10)}`
-                : ""}
+              최근 계약은 신고 지연으로 빠질 수 있어요 · 해제 거래 제외
+              {trades.length >= 30 ? " · 최근 30건까지 표시" : ""}
             </p>
           </Fold>
         </>
@@ -471,7 +441,7 @@ export function DiscoverDetail({
           </li>
           <li>
             대출 {formatMan(ev.loanMan)} · 필요현금 {formatMan(ev.requiredCashMan)}{" "}
-            (세금·중개 추정 {formatMan(ev.closingCostsMan)} 포함, 아파트 전제)
+            (세금·중개 포함)
           </li>
           <li>주거 유형: {housingTypeChipText(cls)} — {cls.basis}</li>
           <li>방 수·역 도보·언덕: 실거래로 알 수 없어 미확인</li>
@@ -486,10 +456,7 @@ export function DiscoverDetail({
           basePriceMan={s.medianPriceMan}
           areaSqm={s.areaSqm}
         />
-        <p className="section-note">
-          전세가율은 매매 실거래 중앙값({formatMan(s.medianPriceMan)}) 대비예요.
-          호가가 다르면 비율도 달라져요.
-        </p>
+        <p className="section-note">전세가율은 실거래 중앙값 대비예요.</p>
       </Fold>
 
       <Fold title="단지 정보·위치" summary={`${s.district} ${s.dong}${jibun ? ` ${jibun}` : ""}`}>
@@ -597,12 +564,6 @@ export function DiscoverDetail({
                     {partial}
                   </p>
                 )}
-                <p className="section-note">
-                  출처: {complex.result.source || "국토교통부 공공데이터"}
-                  {complex.result.fetchedAt
-                    ? ` · 조회 ${complex.result.fetchedAt.slice(0, 10)}`
-                    : ""}
-                </p>
               </>
             );
           })()}
@@ -690,10 +651,7 @@ export function DiscoverDetail({
                 : "단지명 복사"}
           </button>
         </div>
-        <p className="section-note">
-          네이버부동산은 단지명이 검색어로 전달돼요. 호갱노노·아실은 단지명 검색
-          링크가 확인되지 않아 홈 열기+단지명 복사로 연결해요. 붙여넣어 검색하세요.
-        </p>
+        <p className="section-note">호갱노노·아실은 단지명을 복사해 붙여넣어 검색하세요.</p>
       </Fold>
     </section>
   );

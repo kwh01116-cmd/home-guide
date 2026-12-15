@@ -26,7 +26,6 @@ import {
   classifyHousingType,
   housingTypeChipText,
   needsNonApartmentCaution,
-  NON_APARTMENT_CAUTION,
 } from "./housingType";
 import { resolveCoordPrecision } from "./transport";
 import { TransportLine } from "./transportSection";
@@ -418,7 +417,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
         </span>
         {ev.requiredCashRangeMan.highMan > ev.requiredCashMan && (
           <span className="nowrap">
-            {" "}· 구간 상단(등기비용·방공제 실제 영향 반영) {formatMan(ev.requiredCashRangeMan.highMan)}
+            {" "}· 구간 상단 {formatMan(ev.requiredCashRangeMan.highMan)}
           </span>
         )}
       </p>
@@ -468,16 +467,6 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
               </li>
             ))}
           </ul>
-        </Fold>
-      )}
-      {nonApartmentCaution && (
-        <Fold
-          title="비아파트 주의"
-          summary="아파트 전제 숫자와 다를 수 있어요"
-        >
-          <p style={bodyStyle} role="note">
-            {housingCls.basis}. {NON_APARTMENT_CAUTION}
-          </p>
         </Fold>
       )}
 

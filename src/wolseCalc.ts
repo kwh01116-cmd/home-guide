@@ -30,7 +30,7 @@ export const MEDIAN_INCOME_2026_MAN: Record<number, number> = {
 /** 법정 전환율 상한: min(연 10%, 기준금리+2%). 기준금리 3.25%(2026-11-26 공시). */
 export const LEGAL_CONVERSION_CAP_PCT = 5.25;
 export const LEGAL_CONVERSION_NOTE =
-  "법정 상한 연 5.25%(기준금리 3.25%+2%, 2026-11-26 공시)는 기존 계약 보증금을 월세로 전환할 때만 적용돼요. 신규 계약 전환율이 이를 넘는다고 위법은 아니에요.";
+  "법정 상한은 기존 계약 전환에만 적용돼요. 신규 계약은 참고선이에요.";
 
 /** 서울시 청년월세지원 자격 판정용 보증금 환산율(2026년 공고 명시). 법정 상한과 별개. */
 export const SEOUL_SUPPORT_CONVERSION_PCT = 4.5;

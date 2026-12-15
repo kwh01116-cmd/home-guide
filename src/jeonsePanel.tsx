@@ -12,7 +12,6 @@ import {
   evaluateReturnGuarantee,
   jeonseDepositExample,
   JEONSE_AS_OF,
-  JEONSE_SOURCE,
   type MarriageStatus,
 } from "./jeonse";
 import { Fold } from "./ui";
@@ -181,24 +180,8 @@ export function JeonseLoanSection({
   return (
     <div>
       <p className="section-note" style={{ marginTop: 0 }}>
-        상품마다 자격·한도가 달라 섞지 않고 따로 판정해요. 지역 기준: {regionLabel}
-        {c.region === "other"
-          ? " — 버팀목 한도는 비수도권 값이에요."
-          : " — 버팀목 한도는 수도권 값이에요."}
+        상품별로 따로 판정해요 · {regionLabel} 기준
       </p>
-      <Fold
-        title="상품별 비율·한도·소득 재사용"
-        summary="서울 90%·3억 · 신혼 80%·2.5억 · 은행 80%·4억"
-      >
-        <p className="section-note" style={{ margin: 0 }}>
-          서울시 이자지원(서울 전용·보증금 90%·최대 3억), 신혼 버팀목(80%·수도권 최대
-          2.5억), 은행(80%·최대 4억)을 섞지 않고 따로 판정해요. 신청인 소득은 위 연 소득(
-          {formatMan(c.incomeMan)})을 재사용해요. 지역 기준: {regionLabel}
-          {c.region === "other"
-            ? " — 버팀목 한도는 비수도권 값이에요."
-            : " — 버팀목 한도는 수도권 값이에요."}
-        </p>
-      </Fold>
 
       <div className="card" style={{ marginBottom: 12 }}>
         <p className="field-label" style={{ marginTop: 0 }}>
@@ -374,16 +357,9 @@ export function JeonseLoanSection({
       <p className="section-note">
         승인 보장이 아니니 신청 전 주택도시기금·취급은행에서 재확인하세요.
       </p>
-      <Fold
-        title="금리 기준일·출처·공식·제외 항목"
-        summary={`${JEONSE_AS_OF} 기준 · 필요현금 제외 항목`}
-      >
+      <Fold title="기준일·제외 항목" summary={`${JEONSE_AS_OF} 기준`}>
         <p className="section-note" style={{ margin: 0 }}>
-          금리 기준일 {JEONSE_AS_OF} · 출처: {JEONSE_SOURCE}. 은행 금리는 고정값이 아니라
-          예시 구간(연 4.4~4.9%, 예시 4.6%)이에요. 필요현금은 보증금−대출액으로
-          중개보수·이사비·보증료를 뺐어요. 반환보증료는 HUG 연 0.097~0.211%×보증금×2년
-          추정이고, 대출 보증과 반환보증은 별개예요. 승인 보장이 아니니 신청 전
-          주택도시기금·취급은행에서 재확인하세요.
+          {JEONSE_AS_OF} 기준 · 필요현금은 중개·이사·보증료 제외 · 은행 금리는 예시 구간
         </p>
       </Fold>
     </div>

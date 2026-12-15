@@ -278,10 +278,7 @@ export function TradeLookup({
         </>
       )}
 
-      <p className="section-note">
-        신고 지연 고지: 최근 1~2개월 거래는 아직 신고되지 않아 보이지 않을 수
-        있어요. 해제된 거래는 제외했어요.
-      </p>
+      <p className="section-note">최근 거래는 신고 지연으로 빠질 수 있어요 · 해제 거래 제외</p>
     </div>
   );
 }

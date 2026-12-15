@@ -266,9 +266,7 @@ export function CompareTable({ candidates, conditions }: CompareTableProps) {
       </p>
       {renderTable(coreRows, `후보 ${candidates.length}곳`)}
       <p className="section-note" style={{ margin: "10px 4px 12px" }}>
-        초록 = 행별 최선 · {isExample ? "예시 프로필" : "내 조건"} 기준 LTV{" "}
-        {Math.round(ltvFor(cond) * 100)}%·DSR 상한 · 필요현금에 세금·중개 추정
-        포함(등기·채권 제외)
+        초록 = 행별 최선 · {isExample ? "예시" : "내"} 조건 기준 · 필요현금 세금·중개 포함
         {expiredCount > 0 ? ` · 만료 ${expiredCount}곳은 최선 계산에서 제외` : ""}
       </p>
       <Fold title="집·계약 상세" summary="면적·강점·리스크·출처">

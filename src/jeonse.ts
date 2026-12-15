@@ -403,8 +403,7 @@ export function evaluateReturnGuarantee(input: {
       debtRatioPct: null,
       maxDepositMan: null,
       riskLabel: null,
-      message:
-        "반환보증 90% 규칙 확인 필요 — 보증금+선순위채권 ≤ 주택가격 90%인지 보려면 주택가격과 선순위채권을 입력하세요.",
+      message: "주택가격·선순위채권을 입력하면 90% 이내인지 확정돼요.",
     };
   }
   const limitMan = Math.floor(homePriceMan * 0.9);
@@ -416,9 +415,7 @@ export function evaluateReturnGuarantee(input: {
       debtRatioPct: ratio,
       maxDepositMan: valid(seniorDebtMan) ? limitMan - seniorDebtMan : limitMan,
       riskLabel: "가입 불가 가능",
-      message:
-        `보증금만으로 주택가격의 ${ratio}%라 반환보증 90% 규칙을 넘어요. ` +
-        "HUG·HF 반환보증 가입이 어려울 수 있어 계약 제외를 권해요.",
+      message: `보증금만으로 주택가격의 ${ratio}% — 반환보증 가입이 어려워 계약 제외를 권해요.`,
     };
   }
   if (!valid(seniorDebtMan)) {
@@ -428,9 +425,7 @@ export function evaluateReturnGuarantee(input: {
       debtRatioPct: null,
       maxDepositMan: null,
       riskLabel: null,
-      message:
-        `보증금은 주택가격의 ${Math.round((depositMan / homePriceMan) * 1000) / 10}%예요. ` +
-        "선순위채권을 입력해야 보증금+선순위 ≤ 주택가격 90%인지 확정할 수 있어요.",
+      message: `보증금은 주택가격의 ${Math.round((depositMan / homePriceMan) * 1000) / 10}% — 선순위채권을 입력하면 확정돼요.`,
     };
   }
   const total = depositMan + seniorDebtMan;
@@ -444,9 +439,7 @@ export function evaluateReturnGuarantee(input: {
       debtRatioPct: ratio,
       maxDepositMan: limitMan - seniorDebtMan,
       riskLabel,
-      message:
-        `보증금+선순위가 주택가격의 ${ratio}%로 반환보증 90% 규칙을 넘어요. ` +
-        "가입이 어려울 수 있어 계약 제외를 권해요.",
+      message: `보증금+선순위가 주택가격의 ${ratio}% — 반환보증 가입이 어려워 계약 제외를 권해요.`,
     };
   }
   return {
@@ -455,9 +448,7 @@ export function evaluateReturnGuarantee(input: {
     debtRatioPct: ratio,
     maxDepositMan: limitMan - seniorDebtMan,
     riskLabel,
-    message:
-      `보증금+선순위가 주택가격의 ${ratio}%로 반환보증 90% 규칙 안이에요(위험 표시: ${riskLabel}). ` +
-      "실제 가입은 주택가격 산정·권리관계 심사로 확정돼요.",
+    message: `보증금+선순위가 주택가격의 ${ratio}%로 90% 규칙 안이에요.`,
   };
 }
 

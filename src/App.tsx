@@ -1,6 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import {
-  assumptionText,
   conditionsForRegionSelection,
   DEFAULT_CONDITIONS,
   diagnose,
@@ -861,10 +860,7 @@ export default function App() {
         {unknown.length > 0 && (
           <>
             <h3 className="section-title">유형 미확인 {unknown.length}곳</h3>
-            <p className="section-note">
-              아파트인지 오피스텔인지 근거가 약한 후보예요. 대출·세금 전제가
-              달라질 수 있어 따로 모았어요.
-            </p>
+            <p className="section-note">유형 근거가 약해 따로 모았어요.</p>
             {renderGroups(unknown)}
           </>
         )}
@@ -973,11 +969,8 @@ export default function App() {
           <section aria-label="지역 선택" className="card" style={{ marginTop: 16 }}>
             <h2 style={{ marginTop: 0 }}>어디에서 집을 찾으세요?</h2>
             <p className="section-note">
-              지역을 먼저 고르면 규제지역·방공제·실거래 조회 전제가 그 지역에
-              맞춰져요.
-              {conditionsSource === "example"
-                ? " 숫자는 예시 조건으로 시작하고, 내 조건 탭에서 바꿀 수 있어요."
-                : " 지금 저장된 조건은 그대로 두고 지역만 확인할게요."}
+              고른 지역 기준으로 계산해요.
+              {conditionsSource === "example" ? " 숫자는 예시 조건이에요." : ""}
             </p>
             <SearchPrefsEditor prefs={gatePrefs} onChange={setGatePrefs} regionOnly />
             <button
@@ -1508,11 +1501,11 @@ function TodayTab(p: TodayProps) {
       </div>
 
       <Fold
-        title="계산 전제·공식·출처"
+        title="왜 이 상한인가요"
         summary={
           p.ceilingRangeLow < p.ceiling
-            ? "병목 · 구간 사유"
-            : `${isExample ? "예시" : "내"} 숫자 · 병목 이유`
+            ? "내 숫자 · 병목 · 구간 사유"
+            : `${isExample ? "예시" : "내"} 숫자 · 병목`
         }
       >
         <p className="card-meta">
@@ -1520,17 +1513,12 @@ function TodayTab(p: TodayProps) {
           {formatMan(c.incomeMan)} · 기존대출 {formatMan(c.existingDebtMan)} · 월저축{" "}
           {formatMan(c.monthlySavingMan)}
         </p>
-        <p className="card-meta">
-          전제: {c.districtName ?? (c.region === "seoul" ? "서울" : c.region === "capital" ? "수도권" : "그 외 지역")} ·{" "}
-          {c.regulated ? "규제지역" : "비규제지역"} · {c.firstHome ? "생애최초" : "생애최초 아님"}
-        </p>
-        <p className="card-meta">{p.bottleneckExplanation}</p>
+        <p className="card-meta">병목: {p.bottleneckExplanation}</p>
         {p.ceilingRangeLow < p.ceiling && (
           <p className="card-meta">
-            확인 전 상한 구간 {formatMan(p.ceilingRangeLow)}~{formatMan(p.ceiling)} — {p.ceilingRangeNote}
+            확인 전 구간 {formatMan(p.ceilingRangeLow)}~{formatMan(p.ceiling)} — {p.ceilingRangeNote}
           </p>
         )}
-        <p className="card-meta">{assumptionText(p.conditions)}</p>
       </Fold>
 
       {isExample ? (
@@ -1674,7 +1662,7 @@ function CandidateCard(p: CardProps) {
         </span>
         {p.requiredCashHighMan > p.requiredCashMan && (
           <span className="nowrap">
-            {" "}· 구간 상단(등기비용·방공제 실제 영향 반영) {formatMan(p.requiredCashHighMan)}
+            {" "}· 구간 상단 {formatMan(p.requiredCashHighMan)}
           </span>
         )}
         {" · "}
@@ -1807,7 +1795,7 @@ function ConditionsTab(p: ConditionsProps) {
     {
       key: "existingDebtMan",
       label: "기존 대출",
-      hint: "종류를 고르면 원리금 환산으로 차감해요. 신용대출은 잔액보다 크게, 장기 주담대는 작게 차감돼요",
+      hint: "종류에 따라 차감이 달라요",
     },
     { key: "monthlySavingMan", label: "월 저축 가능액", hint: "저축 후 사기 도달 기간 계산" },
   ];
@@ -1856,28 +1844,17 @@ function ConditionsTab(p: ConditionsProps) {
         )}
       </div>
 
-      <Fold
-        title="계산 전제·공식·출처"
-        summary={
-          draftDiagnosis.ceilingRange.lowMan < draftDiagnosis.ceilingMan
-            ? "구간 사유 · 출처"
-            : "방공제 · DSR · 출처"
-        }
-      >
-        {draftDiagnosis.ceilingRange.lowMan < draftDiagnosis.ceilingMan && (
-          <p className="card-meta">
-            확인 전 상한 구간 {formatMan(draftDiagnosis.ceilingRange.lowMan)}~
-            {formatMan(draftDiagnosis.ceilingMan)} — {draftDiagnosis.ceilingRange.note}
-          </p>
-        )}
-        <p className="card-meta">{assumptionText(c)}</p>
-      </Fold>
+      {draftDiagnosis.ceilingRange.lowMan < draftDiagnosis.ceilingMan && (
+        <Fold
+          title="상한 구간 사유"
+          summary={`${formatMan(draftDiagnosis.ceilingRange.lowMan)}~${formatMan(draftDiagnosis.ceilingMan)}`}
+        >
+          <p className="card-meta">{draftDiagnosis.ceilingRange.note}</p>
+        </Fold>
+      )}
 
       <h2 className="section-title">지역 · 검색 조건</h2>
-      <p className="section-note">
-        지역·예산·방·역도보·피할 조건을 고르고 적용하면 후보 목록과 지도가
-        그 조건으로 다시 구성돼요. 실거래 단지 제안도 이 지역·예산으로 받아요.
-      </p>
+      <p className="section-note">적용하면 후보·지도·제안이 이 조건으로 다시 구성돼요.</p>
       <div className="card">
         <SearchPrefsEditor
           prefs={draftPrefs}
@@ -1901,8 +1878,8 @@ function ConditionsTab(p: ConditionsProps) {
       <div className="card">
         <p className="section-note" style={{ marginTop: 0 }}>
           {isExample && !dirty
-            ? "지금은 예시 숫자예요. 본인 값으로 바꾸고 적용하면 내 조건이 돼요."
-            : "값을 바꾸는 것만으로는 반영되지 않아요. 아래 적용 버튼을 눌러야 홈·후보·지도·가이드가 새 세팅으로 다시 계산돼요."}
+            ? "지금은 예시 숫자예요."
+            : "바꾼 값은 아래 적용 버튼을 눌러야 반영돼요."}
         </p>
         {fields.map((f) => (
           <label key={f.key} className="field">
@@ -1927,7 +1904,7 @@ function ConditionsTab(p: ConditionsProps) {
         ))}
         <p className="field-label" style={{ marginTop: 12 }}>
           전제
-          <span className="field-hint">검색 지역에서 자동 연동 · 직접 바꾸면 수동 override로 유지돼요</span>
+          <span className="field-hint">지역에서 자동 연동 · 직접 바꾸면 유지</span>
         </p>
         <div className="chip-row">
           {premiseChips.map((chip) => (
@@ -1943,10 +1920,8 @@ function ConditionsTab(p: ConditionsProps) {
           ))}
         </div>
         <p className="section-note" style={{ marginTop: 8 }}>
-          생애최초는 세대원 전원 주택 소유 이력이 없을 때만 해당해요(배우자
-          소유 이력이 있으면 무효). 서민·실수요는 부부합산 소득 9,000만원
-          이하·주택가격 8억원 이하·무주택세대주일 때 규제지역 LTV 60%가
-          적용돼요.
+          생애최초는 배우자 포함 세대원 전원 무소유 이력일 때만, 서민·실수요는
+          합산소득 9,000만·가격 8억 이하 무주택일 때만 켜세요.
         </p>
         <p className="field-label" style={{ marginTop: 12 }}>
           기존대출 종류
@@ -1977,10 +1952,7 @@ function ConditionsTab(p: ConditionsProps) {
           <label className="field">
             <span className="field-label">
               마이너스통장 약정한도
-              <span className="field-hint">
-                마이너스통장은 잔액이 아니라 약정한도 전액이 DSR에 잡혀요.
-                한도를 넣으면 잔액 대신 한도 기준으로 차감해요
-              </span>
+              <span className="field-hint">잔액이 아닌 약정한도 기준 차감</span>
             </span>
             <span className="field-input">
               <input
@@ -2005,9 +1977,7 @@ function ConditionsTab(p: ConditionsProps) {
         )}
         <p className="field-label" style={{ marginTop: 12 }}>
           방공제 면제
-          <span className="field-hint">
-            MCI·MCG 가입 등으로 면제가 확인됐을 때만 "면제 확인됨"을 고르세요. 미확인이면 경계 판정이에요
-          </span>
+          <span className="field-hint">면제 확인됐을 때만 고르세요. 미확인이면 경계 판정</span>
         </p>
         <div className="chip-row" role="group" aria-label="방공제 면제 여부">
           {(
@@ -2030,9 +2000,7 @@ function ConditionsTab(p: ConditionsProps) {
         </div>
         <p className="field-label" style={{ marginTop: 12 }}>
           방공제 방 수
-          <span className="field-hint">
-            아파트는 보통 1개분, 다가구·다세대는 방 수만큼 차감돼요(지역 금액 × 방 수, LTV 한도에서 차감)
-          </span>
+          <span className="field-hint">아파트 1개 · 다가구·다세대는 방 수만큼</span>
         </p>
         <div className="chip-row" role="group" aria-label="방공제 방 수">
           {[1, 2, 3].map((rooms) => (
@@ -2049,10 +2017,7 @@ function ConditionsTab(p: ConditionsProps) {
         </div>
         <p className="field-label" style={{ marginTop: 12 }}>
           전세대출 보유
-          <span className="field-hint">
-            전세대출 보유자는 규제지역 3억원 초과 아파트 취득이 제한돼요. 보유
-            중으로 표시하면 후보 상세에 자격 제한이 떠요
-          </span>
+          <span className="field-hint">보유 중이면 규제지역 3억 초과 아파트 취득 제한</span>
         </p>
         <div className="chip-row" role="group" aria-label="전세대출 보유 여부">
           {(

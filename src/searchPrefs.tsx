@@ -2,13 +2,11 @@
 // 내 조건 탭과 후보 추가의 "조건으로 찾기"가 같은 상태를 공유한다.
 
 import { useState } from "react";
-import { Fold } from "./ui";
 import { formatMan } from "./calc";
 import { AVOID_CHIPS, type SearchPrefs } from "./find";
 import {
   entriesForSido,
   premiseForSelection,
-  REGION_PREMISE_SOURCE,
   SIDO_GROUPS,
   SIDO_LABEL,
 } from "./regions";
@@ -118,13 +116,6 @@ export function SearchPrefsEditor({ prefs, onChange, ceilingMan, regionOnly }: S
         {premiseForSelection(prefs.sido ?? "seoul", prefs.districts).label} 전제:{" "}
         {premiseForSelection(prefs.sido ?? "seoul", prefs.districts).note}
       </p>
-      {!regionOnly && (
-        <Fold title="지역 전제 출처" summary="규제 · 방공제 · 토허">
-          <p className="section-note" style={{ margin: 0 }}>
-            {REGION_PREMISE_SOURCE}
-          </p>
-        </Fold>
-      )}
       {regionOnly ? null : (
       <>
       <div className="find-grid">

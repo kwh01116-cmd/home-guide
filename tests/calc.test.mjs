@@ -75,7 +75,7 @@ test('C1 기존대출: 종류 미입력 시 잔액 임시 차감 + 환산 구간
   // > 잔액 > 장기 주담대 환산 약 1,449만. 구간 상단도 공식값이다.
   assert.equal(debt.highMan, 5959);
   assert.equal(debt.lowMan, 1449);
-  assert.match(debt.note, /신용대출이면 공식 산정으로 잔액보다 큼/);
+  assert.match(debt.note, /종류 미입력 — 차감 구간/);
   const ev = evaluateCandidate(55000, cond);
   assert.equal(ev.debtDeductionMan, 2000);
   assert.equal(ev.debtDeduction.highMan, 5959);
@@ -190,7 +190,7 @@ test('병목 판정: 현금 / DSR / 기존대출', () => {
   const debt = diagnose({ cashMan: 10000, incomeMan: 6000, existingDebtMan: 5000 });
   assert.equal(debt.bottleneck, 'existingDebt');
   assert.equal(debt.effectiveCapMan, DSR_CAP - 5000);
-  assert.match(debt.explanation, /종류 미입력/);
+  assert.match(debt.explanation, /기존대출 차감으로 대출상한이/);
   // 현금 0 → 현금 병목
   assert.equal(diagnose({ cashMan: 0, incomeMan: 6000, existingDebtMan: 0 }).bottleneck, 'cash');
 });
@@ -335,23 +335,22 @@ test('H1 DSR 상한: 순수 환산값과 할인 폭 공개', () => {
   assert.ok(b.rangeLowMan < b.rangeHighMan);
 });
 
-test('H2 전제 문구는 실제 조건을 반영한다', () => {
+test('H2 전제 문구는 한 줄 요약으로 실제 조건을 반영한다', () => {
   const text = assumptionText({ ...EXAMPLE, firstHome: false, regulated: false, region: 'other' });
   assert.match(text, /그 외 지역·비규제지역·생애최초 아님/);
   assert.match(text, /LTV 70%/);
-  assert.doesNotMatch(text, /서울·규제지역·생애최초 전제/);
+  assert.doesNotMatch(text, /서울·규제지역·생애최초/);
   const regulatedNotFirst = assumptionText({ ...EXAMPLE, firstHome: false });
   assert.match(regulatedNotFirst, /LTV 40%/);
   assert.match(regulatedNotFirst, /방공제 면제 미확인/);
-  assert.match(regulatedNotFirst, /88\.7%/);
   const example = assumptionText(EXAMPLE);
-  assert.match(example, /\[추정\] DSR 상한 구간/);
-  assert.match(example, /대출=min\(시가 LTV한도-방공제, DSR, DTI 60%, 시가 가격별 상한\)/);
-  assert.match(example, /세대원 전원 주택 소유 이력 없음/);
-  assert.match(example, /아파트 1방 전제, MCG 보증료 미반영/);
-  assert.match(example, /시가\(담보평가액\) 기준/);
-  assert.match(example, /12월말 은행연합회 고시 후 재확인/);
+  assert.match(example, /서울·규제지역·생애최초/);
   assert.match(example, /2026-12-15 기준/);
+  // 공식·모델값·출처 줄글은 화면 문구에 넣지 않는다.
+  for (const t of [text, regulatedNotFirst, example]) {
+    assert.ok(t.length < 80, `전제 문구가 한 줄을 넘음: ${t.length}자`);
+    assert.doesNotMatch(t, /min\(|88\.7%|모델값|출처|공식 산정/);
+  }
   assert.equal(ASSUMPTIONS.asOf, '2026-12-15');
 });
 
@@ -476,7 +475,7 @@ test('지적6 신용대출 공식 산정: 약정한도·1억 초과 스트레스
   // 잔액 1.2억: 금리 5%+1.5%p → 연 12,000/5+12,000*6.5%=3,180만
   const stressed = existingDebtDeduction({ ...credit, existingDebtMan: 12000 });
   assert.equal(stressed.appliedMan, 37900);
-  assert.match(stressed.note, /\+1\.5%p 스트레스/);
+  assert.match(stressed.note, /신용대출 차감 .*잔액보다 큼/);
   // 남은 만기 입력 시 분할상환 환산 유지(구 5년 환산 5,398만)
   assert.equal(
     existingDebtDeduction({ ...credit, existingDebtTermYears: 5 }).appliedMan,

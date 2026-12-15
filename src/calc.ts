@@ -1,6 +1,6 @@
 // 순수 계산 함수 — 앱 전체의 단일 계산 원천. 단위는 전부 만원.
 //
-// 모델 전제 (ASSUMPTIONS로도 export해 화면에서 그대로 공개한다):
+// 모델 전제 (ASSUMPTIONS로 export. 화면에는 한 줄 요약만 공개한다):
 // - 서울·규제지역·생애최초가 기본 전제다. 조건(Conditions)으로 바꿀 수 있다.
 // - LTV: 규제지역 생애최초 70%(세대원 전원 소유 이력 없음 전제),
 //   서민·실수요 60%(합산소득 9,000만 이하 또는 해당 확인, 가격 8억 이하,
@@ -49,7 +49,6 @@ import {
 import {
   entryByName,
   premiseForSelection,
-  REGION_PREMISE_SOURCE,
   sidoFromRegionLabel,
   type Sido,
 } from "./regions.ts";
@@ -107,8 +106,8 @@ export const ASSUMPTIONS = {
 } as const;
 
 /**
- * 화면 공개용 전제 설명 — 실제 조건(지역·규제·생애최초·LTV·기존대출 종류·
- * 방공제 면제 확인 여부)을 반영해 만든다. 조건 없이 부르면 기본 전제 문구.
+ * 화면 공개용 전제 한 줄 — 지역·규제·생애최초·LTV·방공제 상태·기준일만.
+ * 공식·모델값·출처 줄글은 화면에 내지 않는다(상세 전제는 파일 상단 주석).
  */
 export function assumptionText(conditions?: Conditions): string {
   const c = conditions
@@ -129,48 +128,20 @@ export function assumptionText(conditions?: Conditions): string {
   const region =
     c.districtName ||
     (c.region === "seoul" ? "서울" : c.region === "capital" ? "수도권" : "그 외 지역");
-  const rooms = c.bangGongjeRooms ?? 1;
-  const bangPerRoomMan = bangGongjeManFor(c);
-  const bangMan = bangPerRoomMan !== null ? bangPerRoomMan * rooms : null;
-  const debt =
-    c.existingDebtMan <= 0
-      ? "기존대출 없음"
-      : c.existingDebtType === "credit"
-        ? "기존대출은 신용대출 공식 산정(max(잔액, 약정한도)/5+잔액×금리, 잔액 1억 초과 시 금리 +1.5%p)으로 차감(잔액보다 클 수 있음)"
-        : c.existingDebtType === "mortgage"
-          ? "기존대출은 장기 주담대 원리금 환산으로 차감(잔액보다 작을 수 있음)"
-          : "기존대출 종류 미입력 — 점값은 잔액 차감 임시값, 신용대출이면 공식 산정으로 실제 차감이 더 크고 장기 주담대면 더 작음(구간 표시)";
-  const bang =
-    c.bangGongjeExempt === true
-      ? "방공제 면제 확인됨(MCI·MCG 등)"
-      : c.bangGongjeExempt === false
-        ? `방공제 LTV 한도에서 차감 반영(${bangMan !== null ? formatMan(bangMan) : "지역별 금액 확인 필요"})`
-        : `방공제 면제 미확인 — MCI·MCG 가입 등으로 면제되지 않으면 LTV 한도에서 ${bangMan !== null ? formatMan(bangMan) : "지역별 방공제만큼"} 차감(DSR·DTI가 병목이면 실제 대출 영향 없음)`;
-  const dsr = dsrCapBreakdown(c.incomeMan);
-  const dsrRange =
-    c.incomeMan > 0
-      ? `[추정] DSR 상한 구간 ${formatMan(dsr.rangeLowMan)}~${formatMan(dsr.rangeHighMan)}` +
-        `(약정 ${ASSUMPTIONS.dsrRangeLowContractRatePct}%~${ASSUMPTIONS.contractRatePct}% 모델값, ` +
-        `스트레스 ${ASSUMPTIONS.stressAddonPp.toFixed(2)}%p·${ASSUMPTIONS.termYears}년, 순수 원리금 환산의 약 88.7%로 할인)`
-      : `[추정] DSR ${ASSUMPTIONS.dsrRatio * 100}% (약정 ${ASSUMPTIONS.contractRatePct}%는 공시 평균이 아닌 모델 가정+스트레스 ` +
-        `${ASSUMPTIONS.stressAddonPp.toFixed(2)}%p, ${ASSUMPTIONS.termYears}년, 순수 원리금 환산의 약 88.7%로 할인, ` +
-        `약정 ${ASSUMPTIONS.dsrRangeLowContractRatePct}% 기준 구간 하단 병기)`;
   const firstHomeLabel = c.firstHome
-    ? "생애최초(세대원 전원 주택 소유 이력 없음 전제)"
+    ? "생애최초"
     : isSeominRealDemand(c)
-      ? "생애최초 아님·서민·실수요(가격 8억 이하·무주택 전제)"
+      ? "서민·실수요"
       : "생애최초 아님";
+  const bangLabel =
+    c.bangGongjeExempt === true
+      ? "방공제 면제 확인됨"
+      : c.bangGongjeExempt === false
+        ? "방공제 차감 반영"
+        : "방공제 면제 미확인";
   return (
-    `${region}·${c.regulated ? "규제지역" : "비규제지역"}·${firstHomeLabel} 전제 · ` +
-    `LTV ${Math.round(ltvFor(c) * 100)}% · 입력 소득 1인 기준 · ` +
-    `대출=min(시가 LTV한도-방공제, DSR, DTI ${Math.round(dtiRatioFor(c) * 100)}%, 시가 가격별 상한) · ` +
-    `${dsrRange} · 총대출 1억원 이하면 DSR 미적용(DTI 적용) · ` +
-    `스트레스 금리는 2026년 12월말 은행연합회 고시 후 재확인 필요 · ` +
-    `${debt} · 필요현금에 취득세·중개 추정 포함, 등기·채권 등 부대비용 약 ` +
-    `${ASSUMPTIONS.registrationCostsLowMan}~${ASSUMPTIONS.registrationCostsHighMan}만원은 구간 상단에 반영 · ` +
-    `${bang} · 방공제는 ${rooms === 1 ? "아파트 1방" : `${rooms}방`} 전제, MCG 보증료 미반영 · ` +
-    `LTV·가격상한은 시가(담보평가액) 기준이며 시가 미입력 시 호가로 대체(시가 낮으면 한도 축소) · ` +
-    `${ASSUMPTIONS.asOf} 기준 · 지역 전제 출처: ${REGION_PREMISE_SOURCE}`
+    `${region}·${c.regulated ? "규제지역" : "비규제지역"}·${firstHomeLabel} · ` +
+    `LTV ${Math.round(ltvFor(c) * 100)}% · ${bangLabel} · ${ASSUMPTIONS.asOf} 기준`
   );
 }
 
@@ -646,20 +617,15 @@ export function existingDebtDeduction(
     stressAddonPp,
   );
   if (c.existingDebtType === "credit") {
-    const basis =
-      creditAmortizingMan !== null
-        ? `신용대출 분할상환 환산(남은 만기 ${c.existingDebtTermYears}년 입력)`
-        : `신용대출 공식 산정(max(잔액, 약정한도)/5+잔액×금리` +
-          `${creditStressPp > 0 ? ", 잔액 1억 초과로 금리 +1.5%p 스트레스" : ""})`;
     return {
       appliedMan: creditMan, lowMan: creditMan, highMan: creditMan, known: true,
-      note: `${basis} 차감 ${formatMan(creditMan)} (잔액 ${formatMan(balance)}보다 큼)`,
+      note: `신용대출 차감 ${formatMan(creditMan)} (잔액보다 큼)`,
     };
   }
   if (c.existingDebtType === "mortgage") {
     return {
       appliedMan: mortgageMan, lowMan: mortgageMan, highMan: mortgageMan, known: true,
-      note: `장기 주담대 원리금 환산 차감 ${formatMan(mortgageMan)} (잔액 ${formatMan(balance)}보다 작음)`,
+      note: `장기 주담대 차감 ${formatMan(mortgageMan)} (잔액보다 작음)`,
     };
   }
   return {
@@ -668,8 +634,7 @@ export function existingDebtDeduction(
     highMan: Math.max(mortgageMan, creditMan),
     known: false,
     note:
-      `기존대출 종류 미입력 — 차감 환산 구간 ${formatMan(Math.min(mortgageMan, creditMan))}~${formatMan(Math.max(mortgageMan, creditMan))}` +
-      ` (장기 주담대면 잔액보다 작고, 신용대출이면 공식 산정으로 잔액보다 큼). 점값은 잔액 ${formatMan(balance)} 임시 차감`,
+      `기존대출 종류 미입력 — 차감 구간 ${formatMan(Math.min(mortgageMan, creditMan))}~${formatMan(Math.max(mortgageMan, creditMan))}, 점값은 잔액 임시 차감`,
   };
 }
 
@@ -991,21 +956,13 @@ export function ceilingRangeForConditions(conditions: Conditions): CeilingRange 
   );
   const parts: string[] = [];
   if (!debt.known && c.existingDebtMan > 0) parts.push("기존대출 종류");
-  if (c.bangGongjeExempt === undefined) {
-    parts.push(
-      bang !== null
-        ? `방공제 면제 여부(LTV 한도에서 ${formatMan(bang)} 차감, DSR·DTI 병목이면 상한 영향 없음)`
-        : "방공제 면제 여부·지역별 금액",
-    );
-  }
-  parts.push(
-    `등기·채권 등 부대비용 약 ${ASSUMPTIONS.registrationCostsLowMan}~${ASSUMPTIONS.registrationCostsHighMan}만원`,
-  );
+  if (c.bangGongjeExempt === undefined) parts.push("방공제 면제 여부");
+  parts.push("등기비용");
   return {
     pointMan,
     lowMan: Math.min(lowMan, pointMan),
     highMan: Math.max(highMan, pointMan),
-    note: `상한 구간은 ${parts.join(" · ")} 미확인을 반영해요. 방공제 면제는 MCI·MCG 가입 등으로 확인돼야 해요.`,
+    note: `구간은 ${parts.join("·")} 미확인 때문이에요.`,
   };
 }
 
@@ -1160,23 +1117,23 @@ export function evaluateCandidate(
     c.existingDebtMan > ASSUMPTIONS.dsrExemptTotalMan
   ) {
     hardRestrictions.push(
-      "신용대출 잔액 1억원 초과 보유 — 대출 후 1년 안에는 규제지역 주택 구입이 제한돼요. 상환·구입 시점 확인 필요",
+      "신용대출 잔액 1억원 초과 — 규제지역 구입 1년 제한, 상환 시점 확인 필요",
     );
   }
   if (c.regulated && c.hasJeonseLoan === true && priceMan > 30_000) {
     hardRestrictions.push(
-      "전세대출 보유자는 규제지역 3억원 초과 아파트 취득이 제한돼요. 상환·반환 시점 확인 필요",
+      "전세대출 보유자는 규제지역 3억원 초과 아파트 취득 제한 — 반환 시점 확인 필요",
     );
   }
   const eligibilityRestrictions = [...hardRestrictions];
   if (priceMan > 0 && (c.region === "seoul" || (c.region === "capital" && c.regulated))) {
     eligibilityRestrictions.push(
-      "토지거래허가구역 해당 시 허가 후 4개월 내 취득·취득일부터 2년 실거주 의무가 있어요(토허 매입 대출은 6개월 전입의무 미적용 예외, 일반 수도권·규제 주담대는 6개월 내 전입 의무 확인 필요)",
+      "토지거래허가구역이면 허가 후 4개월 내 취득·2년 실거주 의무 — 계약 전 확인",
     );
   } else if (priceMan > 0) {
     // 지방 국지 지정이 많아 지역만으로 단정하지 않는다.
     eligibilityRestrictions.push(
-      "토지거래허가구역은 지방 국지 지정도 있어 계약 전 토지이음에서 지번 단위 확인이 필요해요. 해당 시 허가 후 4개월 내 취득·취득일부터 2년 실거주 의무가 있어요",
+      "토지거래허가구역 해당 여부는 계약 전 지번으로 확인 — 해당 시 2년 실거주 의무",
     );
   }
 
@@ -1185,28 +1142,28 @@ export function evaluateCandidate(
     reasons.push(...hardRestrictions);
     if (!valuationGiven) {
       reasons.push(
-        "시가(담보평가액) 미입력 — 호가 기준 LTV·가격상한이라 시가가 호가보다 낮으면 대출 한도가 줄어요",
+        "시가(담보평가액) 미입력 — 호가 기준이라 시가가 낮으면 한도가 줄어요",
       );
     }
     if (c.bangGongjeExempt === undefined) {
       reasons.push(
         bang === null
-          ? "방공제 면제 여부·지역별 금액 미확인 — 면제되지 않으면 LTV 한도에서 차감돼 필요현금이 늘 수 있어요"
+          ? "방공제 면제·금액 미확인 — 필요현금이 늘 수 있어요"
           : bangImpactMan > 0
-            ? `방공제 면제 미확인 — MCI·MCG 등으로 면제되지 않으면 필요현금 +${formatMan(bangImpactMan)} (방공제 ${formatMan(bang)}을 LTV 한도에서 차감한 실제 영향)`
-            : `방공제 면제 미확인 — 다만 ${bottleneckCapLabel} 병목이라 방공제 ${formatMan(bang)}을 LTV 한도에서 차감해도 실제 대출 감소 영향 없음`,
+            ? `방공제 면제 미확인(MCI·MCG) — 면제 안 되면 필요현금 +${formatMan(bangImpactMan)}`
+            : `방공제 면제 미확인 — ${bottleneckCapLabel} 병목이라 실제 대출 감소 영향 없음`,
       );
     } else if (c.bangGongjeExempt === false && bang === null) {
-      reasons.push("방공제 차감이 확정됐지만 지역별 금액 미확인 — 점값에 반영 못 했어요");
+      reasons.push("방공제 차감 확정·금액 미확인 — 점값에 미반영");
     } else if (c.bangGongjeExempt === false && bang !== null && bangImpactMan < bang) {
       reasons.push(
         bangImpactMan > 0
-          ? `방공제 ${formatMan(bang)} 차감 반영 — ${bottleneckCapLabel} 병목이라 실제 대출 감소는 ${formatMan(bangImpactMan)}`
-          : `방공제 ${formatMan(bang)} 차감 반영 — 다만 ${bottleneckCapLabel} 병목이라 실제 대출 감소 영향 없음`,
+          ? `방공제 ${formatMan(bang)} 차감 반영 — 실제 대출 감소 ${formatMan(bangImpactMan)}`
+          : `방공제 ${formatMan(bang)} 차감 반영 — ${bottleneckCapLabel} 병목이라 대출 영향 없음`,
       );
     }
     reasons.push(
-      `등기·채권 등 부대비용 약 ${ASSUMPTIONS.registrationCostsLowMan}~${ASSUMPTIONS.registrationCostsHighMan}만원 미반영(구간 상단에 ${ASSUMPTIONS.registrationCostsHighMan}만원 반영)`,
+      `등기·채권 등 부대비용 ${ASSUMPTIONS.registrationCostsLowMan}~${ASSUMPTIONS.registrationCostsHighMan}만원 미반영`,
     );
     if (!debt.known && c.existingDebtMan > 0) reasons.push(debt.note);
   }
@@ -1317,8 +1274,7 @@ export function diagnose(conditions: Conditions): Diagnosis {
   } else if (incomeCap < ltvLoanRoomMan && c.existingDebtMan > 0 && cap >= ltvLoanRoomMan && dtiCap >= ltvLoanRoomMan) {
     bottleneck = "existingDebt";
     explanation =
-      `기존대출 ${formatMan(c.existingDebtMan)} 차감(${debt.note})이 대출상한을 ` +
-      `${formatMan(cap)}에서 ${formatMan(effectiveCap)}로 줄여 병목이에요.`;
+      `기존대출 차감으로 대출상한이 ${formatMan(cap)}에서 ${formatMan(effectiveCap)}로 줄아 병목이에요.`;
   } else if (incomeCap < ltvLoanRoomMan) {
     bottleneck = "dsr";
     explanation =
@@ -1326,7 +1282,7 @@ export function diagnose(conditions: Conditions): Diagnosis {
       (c.existingDebtMan > 0 && incomeCapLabel === "DSR"
         ? `, 기존대출 차감 ${formatMan(debt.appliedMan)} 반영 후`
         : "") +
-      ")이 현금 기준 대출 여력보다 작아 병목이에요. 현금을 늘려도 대출은 고정이에요.";
+      ")이 현금 기준 대출 여력보다 작아 병목이에요.";
   } else {
     bottleneck = "cash";
     explanation =

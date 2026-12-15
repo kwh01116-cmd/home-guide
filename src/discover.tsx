@@ -333,7 +333,7 @@ export function DiscoverPanel({
           {unknownGroups.length > 0 && (
             <>
               <h3 className="section-title">유형 미확인 {unknownGroups.length}곳</h3>
-              <p className="section-note">아파트인지 오피스텔인지 근거가 약한 단지예요. 대출·세금 전제가 달라질 수 있어 따로 모았어요.</p>
+              <p className="section-note">유형 근거가 약해 따로 모았어요.</p>
               <div className="card-list">{unknownGroups.map(renderGroup)}</div>
             </>
           )}

@@ -275,7 +275,7 @@ export function Consult({
 
   if (minCash !== null || ceiling !== null)
     grounds.push(
-      `메인 상한과 같은 계산(세금·중개 추정 포함). 기존대출 미입력이라 0으로 가정 — ${assumptionText(consultConditions)}`,
+      `세금·중개 포함 · 기존대출 0 가정 · ${assumptionText(consultConditions)}`,
     );
   if (minCash !== null && slots.cashMan !== null && slots.cashMan < minCash)
     risks.push("현금이 최소현금에 못 미침 — 예산 하향 또는 저축 기간 필요");

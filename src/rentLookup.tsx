@@ -286,10 +286,7 @@ export function RentLookup({
         </>
       )}
 
-      <p className="section-note">
-        신고 지연 고지: 최근 1~2개월 계약은 아직 신고되지 않아 보이지 않을 수 있어요.
-        갱신 계약은 보증금이 과거 수준일 수 있어 중앙값은 신규 계약을 우선해요.
-      </p>
+      <p className="section-note">최근 계약은 신고 지연으로 빠질 수 있어요 · 중앙값은 신규 계약 우선</p>
     </div>
   );
 }

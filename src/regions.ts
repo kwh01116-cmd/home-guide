@@ -592,13 +592,13 @@ function premiseFromEntries(
   if (wholeSido === "gyeonggi") {
     return {
       region, regulated, bangGongjeMan, label,
-      note: "경기는 규제 15곳·비규제가 섞여 있어요. 시군구를 고르면 규제·방공제가 확정돼요",
+      note: "규제·비규제 섞임 — 시군구를 고르면 확정돼요",
     };
   }
   if (wholeSido === "incheon") {
     return {
       region, regulated, bangGongjeMan, label,
-      note: "인천은 비규제지역이에요. 방공제는 강화·옹진 2,500만, 서해·검단 동별 확인, 그 외 구 4,800만이라 시군구를 고르면 확정돼요",
+      note: "비규제지역 · 방공제는 시군구마다 달라 고르면 확정돼요",
     };
   }
   const noteParts = [
@@ -636,15 +636,6 @@ export function premiseForSelection(sido: Sido, districts: string[]): RegionPrem
   return premiseFromEntries(region, label, entries);
 }
 
-/** 전제 출처·기준일 문구 (화면 공개용). */
+/** 전제 출처·기준일 (코드 provenance용, 화면에는 표시하지 않는다). */
 export const REGION_PREMISE_SOURCE =
-  "규제지역 국토교통부·정책브리핑(서울 전역+경기 15곳만 규제, 인천·지방 비규제), " +
-  "방공제 주택임대차보호법 시행령 제10조, LTV·가격별 상한 금융위원회" +
-  "(가격별 상한은 수도권·규제만, 지방 비규제 없음), " +
-  "시군구 코드 행정안전부 행정표준코드관리시스템 · 2026-12-15 확인. " +
-  "토지거래허가구역은 서울 전역+경기 12곳이 2026-12-31 만료·연장 미확정, " +
-  "경기 3곳(화성 동탄·용인 기흥·구리)은 2027-12-31까지이고 지방 국지 지정도 있어 " +
-  "계약 전 토지이음에서 지번 단위 확인이 필요해요. " +
-  "남양주·시흥·인천 서해/검단 방공제는 동 단위로 갈리고, 전남광주 옛 광주 구 " +
-  "방공제 고시 여부는 확인이 필요해요. " +
-  "스트레스 금리는 12월말 은행연합회 고시 후 재확인이 필요해요";
+  "국토교통부·금융위원회·주택임대차보호법 시행령 · 2026-12-15 확인";

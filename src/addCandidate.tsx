@@ -494,9 +494,7 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
           </div>
           <Fold title="링크 입력 자세히" summary="설명 복사 방법">
             <p className="section-note">
-              링크만으론 가격·단지명을 못 읽어요(페이지를 열어 읽지 않아요).
-              매물 화면에서 단지명과 매매가를 보고 아래 칸에 직접 입력하거나,
-              설명을 복사해 텍스트 탭에 붙여넣으세요.
+              링크만으론 못 읽어요. 단지명·가격을 직접 입력하거나 설명을 복사해 붙여넣으세요.
             </p>
           </Fold>
         </>
@@ -547,18 +545,10 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
       </p>
       <Fold title="붙여넣는 법" summary="복사 범위·예시">
         <ol className="section-note" style={{ margin: "0 0 10px", paddingLeft: 20, lineHeight: 1.7 }}>
-          <li>위 링크로 네이버부동산·직방 등에서 매물을 여세요. 예산·방·도보 필터는 플랫폼에서 맞추세요.</li>
-          <li>
-            매물 화면에서 <strong>단지명(제목)부터 정보 표까지</strong> 복사하세요.
-            매매가·전용면적·방/욕실·층·향·주소·역 도보·관리비가 표에 있어요.
-            PC는 드래그, 모바일은 길게 눌러 선택하세요.
-          </li>
-          <li>
-            텍스트 탭에 붙여넣으세요. 매물 링크도 함께 붙이면 출처가 남아요.
-            표 복사가 어려우면 제목·가격·전용·방/욕실·층·주소·역 도보만
-            한 줄로 적어 붙여넣어도 돼요.
-          </li>
-          <li>링크만 있으면 링크 탭에 넣고 단지명·가격은 직접 입력하세요. 링크 페이지는 열어 읽지 않아요.</li>
+          <li>네이버부동산·직방 등에서 매물을 여세요.</li>
+          <li><strong>단지명부터 정보 표까지</strong> 복사하세요.</li>
+          <li>텍스트 탭에 붙여넣으세요. 링크도 함께 붙이면 출처가 남아요.</li>
+          <li>링크만 있으면 단지명·가격은 직접 입력하세요.</li>
         </ol>
         <div className="chip-row">
           <button
@@ -735,7 +725,7 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
               순위 {analysis.ranks.shortfall.label} · {analysis.ranks.price.label} ·{" "}
               {analysis.ranks.pricePerPyeong.label}
             </p>
-            <p className="section-note">필요현금에 세금·중개 추정 포함(등기·채권 제외) · 기존 대출은 DSR 상한에서 차감 반영</p>
+            <p className="section-note">필요현금 세금·중개 포함 · 기존대출 차감 반영</p>
             {analysis.signals.length > 0 && (
               <div className="chip-row">
                 {analysis.signals.map((s) => (
