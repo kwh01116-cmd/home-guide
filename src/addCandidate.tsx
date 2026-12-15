@@ -439,43 +439,8 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
 
       {/* 2. 후보 추가: 필수(단지명·가격)만 열고 나머지는 그룹 접힘 */}
       <h3 className="find-title">후보 추가</h3>
-      <ol className="section-note" style={{ margin: "0 0 10px", paddingLeft: 20, lineHeight: 1.7 }}>
-        <li>위 링크로 네이버부동산·직방 등에서 매물을 여세요. 예산·방·도보 필터는 플랫폼에서 맞추세요.</li>
-        <li>
-          매물 화면에서 <strong>단지명(제목)부터 정보 표까지</strong> 복사하세요.
-          매매가·전용면적·방/욕실·층·향·주소·역 도보·관리비가 표에 있어요.
-          PC는 드래그, 모바일은 길게 눌러 선택하세요.
-        </li>
-        <li>
-          아래 텍스트 탭에 붙여넣으세요. 매물 링크도 함께 붙이면 출처가 남아요.
-          표 복사가 어려우면 제목·가격·전용·방/욕실·층·주소·역 도보만
-          한 줄로 적어 붙여넣어도 돼요.
-        </li>
-        <li>링크만 있으면 링크 탭에 넣고 단지명·가격은 직접 입력하세요. 링크 페이지는 열어 읽지 않아요.</li>
-      </ol>
-      <div className="chip-row">
-        <button
-          type="button"
-          className="chip-btn"
-          onClick={() =>
-            copy(
-              "붙여넣기 예시",
-              "○○아파트 매매 6억5천 전용 84.97㎡ 방3 욕실2 남향 7층/15층 ○○구 ○○동 ○○역 도보 8분 관리비 월 18만원",
-            )
-          }
-        >
-          붙여넣기 예시 복사
-        </button>
-        {copiedIn("붙여넣기 예시") && (
-          <span className="section-note" role="status">{copiedIn("붙여넣기 예시")}</span>
-        )}
-      </div>
-      <p className="section-note" role="status">
-        {restored ? "이전 초안을 복원했어요. " : ""}입력 중 자동 저장돼 시트를
-        닫아도 이어서 쓸 수 있어요. 추가하면 초안은 지워져요.{" "}
-        <button type="button" className="expand-btn" onClick={clearDraft}>
-          초안 지우기
-        </button>
+      <p className="section-note" style={{ margin: "0 0 10px" }}>
+        매물 화면을 복사해 아래 텍스트 탭에 붙여넣으세요.
       </p>
       <div className="mode-row" role="tablist" aria-label="입력 방식">
         {([["link", "링크"], ["text", "텍스트"], ["manual", "직접 입력"]] as [Mode, string][]).map(
@@ -503,9 +468,7 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
             </span>
           </label>
           <p className="section-note">
-            링크만으론 가격·단지명을 못 읽어요(페이지를 열어 읽지 않아요).
-            매물 화면에서 단지명과 매매가를 보고 아래 칸에 직접 입력하거나,
-            설명을 복사해 텍스트 탭에 붙여넣으세요.
+            링크 페이지는 열어 읽지 않아요 — 단지명·가격은 아래 칸에 직접 입력하세요.
             {parsedInfo?.sourceLabel ? ` 출처 ${parsedInfo.sourceLabel}` : ""}
             {parsedInfo?.sourceArticleId ? ` · 매물번호 ${parsedInfo.sourceArticleId}` : ""}
           </p>
@@ -529,6 +492,13 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
               설명 붙여넣기로 바꾸기
             </button>
           </div>
+          <Fold title="링크 입력 자세히" summary="설명 복사 방법">
+            <p className="section-note">
+              링크만으론 가격·단지명을 못 읽어요(페이지를 열어 읽지 않아요).
+              매물 화면에서 단지명과 매매가를 보고 아래 칸에 직접 입력하거나,
+              설명을 복사해 텍스트 탭에 붙여넣으세요.
+            </p>
+          </Fold>
         </>
       )}
       {mode === "text" && (
@@ -568,6 +538,50 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
           )}
         </>
       )}
+
+      <p className="section-note" role="status">
+        {restored ? "이전 초안 복원됨 · " : ""}자동 저장 중{" "}
+        <button type="button" className="expand-btn" onClick={clearDraft}>
+          초안 지우기
+        </button>
+      </p>
+      <Fold title="붙여넣는 법" summary="복사 범위·예시">
+        <ol className="section-note" style={{ margin: "0 0 10px", paddingLeft: 20, lineHeight: 1.7 }}>
+          <li>위 링크로 네이버부동산·직방 등에서 매물을 여세요. 예산·방·도보 필터는 플랫폼에서 맞추세요.</li>
+          <li>
+            매물 화면에서 <strong>단지명(제목)부터 정보 표까지</strong> 복사하세요.
+            매매가·전용면적·방/욕실·층·향·주소·역 도보·관리비가 표에 있어요.
+            PC는 드래그, 모바일은 길게 눌러 선택하세요.
+          </li>
+          <li>
+            텍스트 탭에 붙여넣으세요. 매물 링크도 함께 붙이면 출처가 남아요.
+            표 복사가 어려우면 제목·가격·전용·방/욕실·층·주소·역 도보만
+            한 줄로 적어 붙여넣어도 돼요.
+          </li>
+          <li>링크만 있으면 링크 탭에 넣고 단지명·가격은 직접 입력하세요. 링크 페이지는 열어 읽지 않아요.</li>
+        </ol>
+        <div className="chip-row">
+          <button
+            type="button"
+            className="chip-btn"
+            onClick={() =>
+              copy(
+                "붙여넣기 예시",
+                "○○아파트 매매 6억5천 전용 84.97㎡ 방3 욕실2 남향 7층/15층 ○○구 ○○동 ○○역 도보 8분 관리비 월 18만원",
+              )
+            }
+          >
+            붙여넣기 예시 복사
+          </button>
+          {copiedIn("붙여넣기 예시") && (
+            <span className="section-note" role="status">{copiedIn("붙여넣기 예시")}</span>
+          )}
+        </div>
+        <p className="section-note">
+          {restored ? "이전 초안을 복원했어요. " : ""}입력 중 자동 저장돼 시트를
+          닫아도 이어서 쓸 수 있어요. 추가하면 초안은 지워져요.
+        </p>
+      </Fold>
 
       <div className="find-grid">
         {textField("단지명 *", draft.name, (s) => { set("name", s); setLookup(null); }, "예: ○○아파트")}

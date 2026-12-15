@@ -1500,7 +1500,22 @@ function TodayTab(p: TodayProps) {
             ? ` · 가장 가까운 ${p.cheapestName} 부족 ${formatMan(p.cheapestShortfall)}`
             : " · 비교할 후보 없음"}
         </p>
-        <p className="card-meta" style={{ marginTop: 8 }}>
+        {p.ceilingRangeLow < p.ceiling && (
+          <p className="card-meta" style={{ marginTop: 8 }}>
+            확인 전 상한 구간 {formatMan(p.ceilingRangeLow)}~{formatMan(p.ceiling)}
+          </p>
+        )}
+      </div>
+
+      <Fold
+        title="계산 전제·공식·출처"
+        summary={
+          p.ceilingRangeLow < p.ceiling
+            ? "병목 · 구간 사유"
+            : `${isExample ? "예시" : "내"} 숫자 · 병목 이유`
+        }
+      >
+        <p className="card-meta">
           {isExample ? "예시 숫자" : "내 숫자"}: 현금 {formatMan(c.cashMan)} · 연소득{" "}
           {formatMan(c.incomeMan)} · 기존대출 {formatMan(c.existingDebtMan)} · 월저축{" "}
           {formatMan(c.monthlySavingMan)}
@@ -1516,7 +1531,7 @@ function TodayTab(p: TodayProps) {
           </p>
         )}
         <p className="card-meta">{assumptionText(p.conditions)}</p>
-      </div>
+      </Fold>
 
       {isExample ? (
         <>
@@ -1836,11 +1851,27 @@ function ConditionsTab(p: ConditionsProps) {
         {draftDiagnosis.ceilingRange.lowMan < draftDiagnosis.ceilingMan && (
           <p className="card-meta" style={{ marginTop: 8 }}>
             확인 전 상한 구간 {formatMan(draftDiagnosis.ceilingRange.lowMan)}~
+            {formatMan(draftDiagnosis.ceilingMan)}
+          </p>
+        )}
+      </div>
+
+      <Fold
+        title="계산 전제·공식·출처"
+        summary={
+          draftDiagnosis.ceilingRange.lowMan < draftDiagnosis.ceilingMan
+            ? "구간 사유 · 출처"
+            : "방공제 · DSR · 출처"
+        }
+      >
+        {draftDiagnosis.ceilingRange.lowMan < draftDiagnosis.ceilingMan && (
+          <p className="card-meta">
+            확인 전 상한 구간 {formatMan(draftDiagnosis.ceilingRange.lowMan)}~
             {formatMan(draftDiagnosis.ceilingMan)} — {draftDiagnosis.ceilingRange.note}
           </p>
         )}
-        <p className="card-meta" style={{ marginTop: 8 }}>{assumptionText(c)}</p>
-      </div>
+        <p className="card-meta">{assumptionText(c)}</p>
+      </Fold>
 
       <h2 className="section-title">지역 · 검색 조건</h2>
       <p className="section-note">

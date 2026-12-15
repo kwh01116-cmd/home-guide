@@ -18,6 +18,7 @@ import {
   type WolseStatsResult,
 } from "./wolse";
 import { entryByName, SIDO_LABEL, sidoFromRegionLabel } from "./regions";
+import { Fold } from "./ui";
 
 const th: CSSProperties = {
   textAlign: "left",
@@ -88,6 +89,10 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
     monthlyRentMan: rentMan,
   });
   const anySupportPossible = support.some((r) => r.status !== "ineligible");
+  const supportCheckCount = support.filter((r) => r.status === "check").length;
+  const supportIneligibleCount = support.filter(
+    (r) => r.status === "ineligible",
+  ).length;
   const supportMonthly = Math.min(20, rentMan);
 
   const numField = (
@@ -215,10 +220,17 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
       </div>
       <p className="section-note" style={{ marginTop: 0 }}>
         2년 차이 {cmp.diff24Man > 0 ? `월세가 ${cmp.diff24Man}만원 절약` : cmp.diff24Man < 0 ? `전세가 ${Math.abs(cmp.diff24Man)}만원 절약` : "없음"}.
-        전세 대출은 은행 예시(보증금 80%·최대 4억) 기준이에요. 버팀목·서울시 이자지원이 되면
-        자금비용률을 그 금리(예: 신혼 버팀목 예시 2.9%)로 낮춰 다시 보세요. {LEGAL_CONVERSION_NOTE}{" "}
-        (법정 상한 {LEGAL_CONVERSION_CAP_PCT}%)
       </p>
+      <Fold
+        title="전세대출 전제·법정전환율"
+        summary={`은행 예시 80%·최대 4억 · 법정 상한 ${LEGAL_CONVERSION_CAP_PCT}%`}
+      >
+        <p className="section-note" style={{ margin: 0 }}>
+          전세 대출은 은행 예시(보증금 80%·최대 4억) 기준이에요. 버팀목·서울시 이자지원이 되면
+          자금비용률을 그 금리(예: 신혼 버팀목 예시 2.9%)로 낮춰 다시 보세요.{" "}
+          {LEGAL_CONVERSION_NOTE} (법정 상한 {LEGAL_CONVERSION_CAP_PCT}%)
+        </p>
+      </Fold>
 
       <p className="field-label" style={{ marginTop: 18 }}>
         청년 월세 지원 간이 판정
@@ -259,24 +271,38 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
           </tbody>
         </table>
       </div>
-      <ul style={{ margin: "12px 0 0", paddingLeft: 18, lineHeight: 1.65, fontSize: 14 }}>
-        {support.map((r) => (
-          <li key={r.id}>
-            <strong>
-              {r.name} {r.statusLabel}
-            </strong>{" "}
-            — {r.reasons.join(" · ")}
-          </li>
-        ))}
-      </ul>
+      <div style={{ marginTop: 12 }}>
+        <Fold
+          title="청년지원 판정 사유"
+          summary={`확인 필요 ${supportCheckCount}개 · 불가 ${supportIneligibleCount}개`}
+        >
+          <ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.65, fontSize: 14 }}>
+            {support.map((r) => (
+              <li key={r.id}>
+                <strong>
+                  {r.name} {r.statusLabel}
+                </strong>{" "}
+                — {r.reasons.join(" · ")}
+              </li>
+            ))}
+          </ul>
+        </Fold>
+      </div>
       {anySupportPossible && rentMan > 0 && (
-        <p className="section-note">
-          참고: 지원을 받으면 월 총비용은 {cmp.wolseMonthlyTotalMan}만원 → 약{" "}
-          {Math.round((cmp.wolseMonthlyTotalMan - supportMonthly) * 10) / 10}만원(월{" "}
-          {supportMonthly}만원 차감). 다음 공고·선정이 전제인 참고값이에요. 주거급여(중위 48%
-          이하, 서울 1인 상한 월 36.9만원)와 월세 세액공제(총급여 8,000만원 이하, 연 월세
-          1,000만원 한도 15~17%)는 별도 제도라 위 판정에 넣지 않았어요.
-        </p>
+        <>
+          <p className="section-note">
+            참고: 지원을 받으면 월 총비용은 {cmp.wolseMonthlyTotalMan}만원 → 약{" "}
+            {Math.round((cmp.wolseMonthlyTotalMan - supportMonthly) * 10) / 10}만원(월{" "}
+            {supportMonthly}만원 차감).
+          </p>
+          <Fold title="지원 참고 전제·별도 제도" summary="다음 공고·선정 전제 · 주거급여·세액공제">
+            <p className="section-note" style={{ margin: 0 }}>
+              다음 공고·선정이 전제인 참고값이에요. 주거급여(중위 48% 이하, 서울 1인 상한 월
+              36.9만원)와 월세 세액공제(총급여 8,000만원 이하, 연 월세 1,000만원 한도
+              15~17%)는 별도 제도라 위 판정에 넣지 않았어요.
+            </p>
+          </Fold>
+        </>
       )}
 
       <p className="field-label" style={{ marginTop: 18 }}>
@@ -359,20 +385,35 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
               </tbody>
             </table>
           </div>
-          <p className="section-note">
-            최근 {stats.result.months}개월 · 출처: {stats.result.source}
-            {stats.result.fetchedAt ? ` · 조회 ${stats.result.fetchedAt.slice(0, 10)}` : ""}.
-            전환율은 같은 단지·면적형 전세 중앙값에서 역산한 시장 추정치로 법정 상한과 달라요.
-            최근 1~2개월 계약은 신고 지연으로 빠질 수 있어요.
-          </p>
+          <div style={{ marginTop: 12 }}>
+            <Fold
+              title="통계 출처·전환율 설명"
+              summary={`최근 ${stats.result.months}개월 · 신고 지연 가능`}
+            >
+              <p className="section-note" style={{ margin: 0 }}>
+                최근 {stats.result.months}개월 · 출처: {stats.result.source}
+                {stats.result.fetchedAt
+                  ? ` · 조회 ${stats.result.fetchedAt.slice(0, 10)}`
+                  : ""}
+                . 전환율은 같은 단지·면적형 전세 중앙값에서 역산한 시장 추정치로 법정 상한과
+                달라요. 최근 1~2개월 계약은 신고 지연으로 빠질 수 있어요.
+              </p>
+            </Fold>
+          </div>
         </>
       )}
 
       <p className="section-note">
-        제도 기준일 {WOLSE_AS_OF} · 출처: {WOLSE_SOURCE}. 소득은 연소득 월환산, 재산은 순자산
-        입력 재사용 간이 판정이라 실제 소득평가액·총재산가액 심사와 다를 수 있어요. 신청 전
+        간이 판정이라 실제 소득평가액·총재산가액 심사와 다를 수 있어요. 신청 전
         복지로·서울주거포털 공고로 재확인하세요.
       </p>
+      <Fold title="제도 기준일·출처·간이 판정 한계" summary={`${WOLSE_AS_OF} 기준`}>
+        <p className="section-note" style={{ margin: 0 }}>
+          제도 기준일 {WOLSE_AS_OF} · 출처: {WOLSE_SOURCE}. 소득은 연소득 월환산, 재산은
+          순자산 입력 재사용 간이 판정이라 실제 소득평가액·총재산가액 심사와 다를 수 있어요.
+          신청 전 복지로·서울주거포털 공고로 재확인하세요.
+        </p>
+      </Fold>
     </section>
   );
 }

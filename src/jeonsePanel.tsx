@@ -15,6 +15,7 @@ import {
   JEONSE_SOURCE,
   type MarriageStatus,
 } from "./jeonse";
+import { Fold } from "./ui";
 
 const th: CSSProperties = {
   textAlign: "left",
@@ -59,18 +60,47 @@ export function ReturnGuaranteeBadge({
   seniorDebtMan?: number;
 }) {
   const v = evaluateReturnGuarantee({ depositMan, homePriceMan, seniorDebtMan });
+  const detail = (
+    <>
+      {v.message}
+      {v.maxDepositMan !== null && v.status !== "check"
+        ? ` 가입 가능 보증금 상한 약 ${formatMan(Math.max(0, v.maxDepositMan))}.`
+        : ""}
+    </>
+  );
   return (
-    <div style={{ margin: "10px 0" }} role={v.status === "ineligible" ? "alert" : "status"}>
+    <div
+      style={{ margin: v.status === "ineligible" ? "10px 0" : "10px 0 0" }}
+      role={v.status === "ineligible" ? "alert" : "status"}
+    >
       <span className={statusClass(v.status)}>
         반환보증 90% 규칙 · {v.statusLabel}
         {v.debtRatioPct !== null ? ` · ${v.debtRatioPct}%` : ""}
       </span>
-      <p className="section-note" style={{ margin: "6px 0 0" }}>
-        {v.message}
-        {v.maxDepositMan !== null && v.status !== "check"
-          ? ` 가입 가능 보증금 상한 약 ${formatMan(Math.max(0, v.maxDepositMan))}.`
-          : ""}
-      </p>
+      {v.status === "ineligible" ? (
+        // 실제 초과 경고는 접지 않고 그대로 보여준다.
+        <p className="section-note" style={{ margin: "6px 0 0" }}>
+          {detail}
+        </p>
+      ) : (
+        // 확인 필요·이내 설명은 반복 화면에서 길어지지 않게 접는다(삭제 아님).
+        <div style={{ marginTop: 8 }}>
+          <Fold
+            title="90% 규칙 설명"
+            summary={
+              v.status === "check"
+                ? "입력하면 90% 이내인지 확정"
+                : v.maxDepositMan !== null
+                  ? `가입 가능 상한 약 ${formatMan(Math.max(0, v.maxDepositMan))}`
+                  : "90% 규칙 안"
+            }
+          >
+            <p className="section-note" style={{ margin: 0 }}>
+              {detail}
+            </p>
+          </Fold>
+        </div>
+      )}
     </div>
   );
 }
@@ -94,6 +124,8 @@ export function JeonseLoanSection({
 }) {
   const c = resolveConditions(conditions);
   const rows = evaluateJeonseLoans(jeonseInputFromConditions(c));
+  const checkCount = rows.filter((r) => r.status === "check").length;
+  const ineligibleCount = rows.filter((r) => r.status === "ineligible").length;
   const example = jeonseDepositExample(33_000);
   const regionLabel =
     c.region === "seoul" ? "서울(수도권)" : c.region === "capital" ? "수도권" : "비수도권";
@@ -149,12 +181,24 @@ export function JeonseLoanSection({
   return (
     <div>
       <p className="section-note" style={{ marginTop: 0 }}>
-        상품마다 자격·한도가 달라요. 서울시 이자지원(서울 전용·보증금 90%·최대
-        3억), 신혼 버팀목(80%·수도권 최대 2.5억), 은행(80%·최대 4억)을 섞지
-        않고 따로 판정해요. 신청인 소득은 위 연 소득({formatMan(c.incomeMan)})을
-        재사용해요. 지역 기준: {regionLabel}
-        {c.region === "other" ? " — 버팀목 한도는 비수도권 값이에요." : " — 버팀목 한도는 수도권 값이에요."}
+        상품마다 자격·한도가 달라 섞지 않고 따로 판정해요. 지역 기준: {regionLabel}
+        {c.region === "other"
+          ? " — 버팀목 한도는 비수도권 값이에요."
+          : " — 버팀목 한도는 수도권 값이에요."}
       </p>
+      <Fold
+        title="상품별 비율·한도·소득 재사용"
+        summary="서울 90%·3억 · 신혼 80%·2.5억 · 은행 80%·4억"
+      >
+        <p className="section-note" style={{ margin: 0 }}>
+          서울시 이자지원(서울 전용·보증금 90%·최대 3억), 신혼 버팀목(80%·수도권 최대
+          2.5억), 은행(80%·최대 4억)을 섞지 않고 따로 판정해요. 신청인 소득은 위 연 소득(
+          {formatMan(c.incomeMan)})을 재사용해요. 지역 기준: {regionLabel}
+          {c.region === "other"
+            ? " — 버팀목 한도는 비수도권 값이에요."
+            : " — 버팀목 한도는 수도권 값이에요."}
+        </p>
+      </Fold>
 
       <div className="card" style={{ marginBottom: 12 }}>
         <p className="field-label" style={{ marginTop: 0 }}>
@@ -309,24 +353,39 @@ export function JeonseLoanSection({
         </table>
       </div>
 
-      <ul style={{ margin: "12px 0 0", paddingLeft: 18, lineHeight: 1.65, fontSize: 14 }}>
-        {rows.map((r) => (
-          <li key={r.id}>
-            <strong>
-              {r.name} {r.statusLabel}
-            </strong>{" "}
-            — {r.reasons.join(" · ")}
-          </li>
-        ))}
-      </ul>
+      <div style={{ marginTop: 12 }}>
+        <Fold
+          title="상품 판정 사유"
+          summary={`확인 필요 ${checkCount}개 · 불가 ${ineligibleCount}개`}
+        >
+          <ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.65, fontSize: 14 }}>
+            {rows.map((r) => (
+              <li key={r.id}>
+                <strong>
+                  {r.name} {r.statusLabel}
+                </strong>{" "}
+                — {r.reasons.join(" · ")}
+              </li>
+            ))}
+          </ul>
+        </Fold>
+      </div>
 
       <p className="section-note">
-        금리 기준일 {JEONSE_AS_OF} · 출처: {JEONSE_SOURCE}. 은행 금리는 고정값이
-        아니라 예시 구간(연 4.4~4.9%, 예시 4.6%)이에요. 필요현금은 보증금−대출액으로
-        중개보수·이사비·보증료를 뺐어요. 반환보증료는 HUG 연 0.097~0.211%×보증금×2년
-        추정이고, 대출 보증과 반환보증은 별개예요. 승인 보장이 아니니 신청 전
-        주택도시기금·취급은행에서 재확인하세요.
+        승인 보장이 아니니 신청 전 주택도시기금·취급은행에서 재확인하세요.
       </p>
+      <Fold
+        title="금리 기준일·출처·공식·제외 항목"
+        summary={`${JEONSE_AS_OF} 기준 · 필요현금 제외 항목`}
+      >
+        <p className="section-note" style={{ margin: 0 }}>
+          금리 기준일 {JEONSE_AS_OF} · 출처: {JEONSE_SOURCE}. 은행 금리는 고정값이 아니라
+          예시 구간(연 4.4~4.9%, 예시 4.6%)이에요. 필요현금은 보증금−대출액으로
+          중개보수·이사비·보증료를 뺐어요. 반환보증료는 HUG 연 0.097~0.211%×보증금×2년
+          추정이고, 대출 보증과 반환보증은 별개예요. 승인 보장이 아니니 신청 전
+          주택도시기금·취급은행에서 재확인하세요.
+        </p>
+      </Fold>
     </div>
   );
 }

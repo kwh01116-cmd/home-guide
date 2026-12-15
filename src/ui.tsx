@@ -1,4 +1,4 @@
-import { Component, useEffect, useRef, useState, type ReactNode } from "react";
+import { Component, useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 /**
  * 접힘 진입 행 — 정보 삭제 없이 위계로 숨긴다.
@@ -16,12 +16,14 @@ export function Fold({
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(defaultOpen);
+  const bodyId = useId();
   return (
     <section className="fold">
       <button
         type="button"
         className="fold-head"
         aria-expanded={open}
+        aria-controls={bodyId}
         onClick={() => setOpen((v) => !v)}
       >
         <span className="fold-title">{title}</span>
@@ -30,7 +32,11 @@ export function Fold({
           {open ? "접기" : "열기"}
         </span>
       </button>
-      {open && <div className="fold-body">{children}</div>}
+      {open && (
+        <div className="fold-body" id={bodyId} role="region" aria-label={title}>
+          {children}
+        </div>
+      )}
     </section>
   );
 }

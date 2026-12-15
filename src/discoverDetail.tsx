@@ -204,14 +204,24 @@ export function DiscoverDetail({
             ? "최근 실거래가 기준 경계예요 — 방공제 면제(MCI·MCG)·등기비용 확인 전에는 확정할 수 없고, 매물·호가도 미확인이에요."
             : "최근 실거래가 기준으로도 현금이 부족해요. 호가가 더 높으면 부족액이 커져요."}
       </p>
+      {/* 경고는 짧은 1줄로 보이게, 분류 근거·상세 주의는 숫자·행동 아래 접힘으로 */}
       {needsNonApartmentCaution(cls) && (
-        <p className="section-note" role="note">
-          {cls.basis}. {NON_APARTMENT_CAUTION}
+        <p
+          className="section-note"
+          style={{ color: "var(--warn)", fontWeight: 700 }}
+          role="note"
+        >
+          주의: 비아파트({housingTypeChipText(cls)})라 아파트 전제 숫자와 다를
+          수 있어요
         </p>
       )}
       {cls.type === "unknown" && (
-        <p className="section-note" role="note">
-          {cls.basis}. 유형을 확인하기 전에는 아파트 전제 계산을 그대로 믿지 마세요.
+        <p
+          className="section-note"
+          style={{ color: "var(--warn)", fontWeight: 700 }}
+          role="note"
+        >
+          주의: 유형 미확인이라 아파트 전제 계산을 그대로 믿지 마세요
         </p>
       )}
 
@@ -247,6 +257,28 @@ export function DiscoverDetail({
           {alreadyAdded ? "이미 후보에 있어요" : "내 후보로 추가"}
         </button>
       </div>
+
+      {needsNonApartmentCaution(cls) && (
+        <Fold
+          title="비아파트 주의"
+          summary="아파트 전제 숫자와 다를 수 있어요"
+        >
+          <p className="section-note" style={{ margin: 0 }} role="note">
+            {cls.basis}. {NON_APARTMENT_CAUTION}
+          </p>
+        </Fold>
+      )}
+      {cls.type === "unknown" && (
+        <Fold
+          title="유형 미확인 주의"
+          summary="아파트 전제 계산을 그대로 믿지 마세요"
+        >
+          <p className="section-note" style={{ margin: 0 }} role="note">
+            {cls.basis}. 유형을 확인하기 전에는 아파트 전제 계산을 그대로 믿지
+            마세요.
+          </p>
+        </Fold>
+      )}
 
       {load.kind === "loading" && (
         <p className="section-note" role="status">

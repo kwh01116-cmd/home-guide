@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Fold } from "./ui";
 import {
   assumptionText,
   DEFAULT_CONDITIONS,
@@ -109,7 +110,7 @@ export function Simulator({
 
   return (
     <section aria-label="조건 시뮬레이터">
-      <p className="section-note">{initialConditions ? "내 조건에서 시작" : "예시값으로 시작"} · {assumptionText(conditions)}</p>
+      <p className="section-note">{initialConditions ? "내 조건에서 시작" : "예시값으로 시작"}</p>
 
       {/* 결론 먼저: 상한 + 병목 1줄 + 숫자 3열. 입력은 아래. */}
       <div className="card" aria-label="시뮬레이션 결과">
@@ -156,6 +157,12 @@ export function Simulator({
           </div>
         </div>
 
+      </div>
+
+      <div style={{ marginTop: 12 }}>
+        <Fold title="계산 전제·공식·출처" summary="방공제 · DSR">
+          <p className="card-meta">{assumptionText(conditions)}</p>
+        </Fold>
       </div>
 
       <div className="card" style={{ marginTop: 14 }}>

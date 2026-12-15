@@ -214,7 +214,9 @@ export function LoanDashboard() {
       <p style={s.verdict}>
         같은 약정금리(4.5% 가정)에서는 한도가 고정 &gt; 주기 &gt; 혼합 &gt; 변동 순이에요
       </p>
-      <p style={{ ...s.rowSub, margin: "0 4px 16px" }}>{assumptionText(cond)}</p>
+      <Fold title="계산 전제·공식·출처" summary="방공제 · DSR">
+        <p style={{ ...s.rowSub, margin: 0 }}>{assumptionText(cond)}</p>
+      </Fold>
 
       <Section summary={`${rateTypeLimits(cond).length}종`}
         title="금리 유형별 한도 (DSR·가격상한 중 작은 쪽)"

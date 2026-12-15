@@ -294,6 +294,9 @@ button.path-card { text-align: left; color: inherit; min-height: 96px; display: 
 .fold-summary { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fold-chevron { flex: none; font-size: 13px; font-weight: 700; color: var(--blue); }
 .fold-body { padding: 0 16px 16px; }
+.hero + .fold { margin-top: 12px; }
+.hero.compact + .fold { margin-top: 0; }
+.fold-body > .card-meta + .card-meta { margin-top: 8px; }
 .fold-body > .section-title:first-child,
 .fold-body > section > .section-title:first-child { display: none; }
 .fold-body .card { background: var(--surface-2); }

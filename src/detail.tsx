@@ -305,6 +305,20 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
   const cond = conditions ?? DEFAULT_CONDITIONS;
   const isExample = conditions === undefined;
   const ev = evaluateCandidate(c.priceMan, cond);
+  const housingCls = classifyHousingType(c.name, c.areaSqm);
+  const nonApartmentCaution = needsNonApartmentCaution(housingCls);
+  // eligibilityRestrictions는 문자열 배열(calc.ts): 토허 일반 안내만
+  // "토지거래허가구역"으로 시작하고, 실제 자격 제한(신용대출 1억 초과·
+  // 전세대출 보유 등)은 그렇지 않다. 실제 제한은 경고로 보이게 유지하고
+  // 일반 안내만 접는다. 새 제한 문구가 생겨도 접히지 않도록 토허 안내가
+  // 아닌 것은 전부 실제 제한으로 취급한다.
+  const eligibility = ev.eligibilityRestrictions ?? [];
+  const generalEligibility = eligibility.filter((r) =>
+    r.startsWith("토지거래허가구역"),
+  );
+  const hardRestrictions = eligibility.filter(
+    (r) => !r.startsWith("토지거래허가구역"),
+  );
   const extra: DetailExtra = EXTRA[c.id] ?? {
     // 자동 조회 결과가 저장돼 있으면 아래 조회 표가 본표라 중복 행을 만들지 않는다.
     trades: c.trades && c.trades.length > 0 ? [] : c.lastTradeMan > 0 ? [
@@ -356,7 +370,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
           </p>
           <div className="chip-row" style={{ margin: "8px 0 0" }}>
             <span className="signal-chip">
-              {housingTypeChipText(classifyHousingType(c.name, c.areaSqm))}
+              {housingTypeChipText(housingCls)}
             </span>
           </div>
           {(c.sourceUrl || c.url) && (
@@ -408,24 +422,64 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
           </span>
         )}
       </p>
+      {/* 판정 라벨·실제 자격 제한·비아파트 경고는 보이게, 긴 근거는 아래 접힘으로 */}
       <p style={mutedStyle}>
         판정: {ev.verdictLabel}
-        {ev.verdict !== "affordable" ? ` — ${ev.verdictReasons.join(" · ")}` : ""}
+        {isExample ? " · 예시 프로필 기준" : ""}
       </p>
-      {ev.eligibilityRestrictions && ev.eligibilityRestrictions.length > 0 && (
+      {hardRestrictions.length > 0 && (
         <p style={{ ...mutedStyle, color: "var(--warn)", fontWeight: 700 }} role="note">
-          자격 제한: {ev.eligibilityRestrictions.join(" · ")}
+          자격 제한: {hardRestrictions.join(" · ")}
         </p>
       )}
-      {isExample && <p style={mutedStyle}>예시 프로필 기준</p>}
-      {needsNonApartmentCaution(classifyHousingType(c.name, c.areaSqm)) && (
-        <p style={mutedStyle} role="note">
-          {classifyHousingType(c.name, c.areaSqm).basis}. {NON_APARTMENT_CAUTION}
+      {nonApartmentCaution && (
+        <p style={{ ...mutedStyle, color: "var(--warn)", fontWeight: 700 }} role="note">
+          주의: 비아파트({housingTypeChipText(housingCls)})라 아파트 전제 숫자와
+          다를 수 있어요
         </p>
       )}
       <div className="sheet-actions">
         <SaveExcludeButtons candidateId={c.id} compact onChange={onMarkChange} />
       </div>
+
+      {ev.verdictReasons.length > 0 && (
+        <Fold
+          title="판정 근거"
+          summary={`${ev.verdictReasons.length}건 · ${ev.verdictReasons[0]}`}
+        >
+          <ul style={listStyle}>
+            {ev.verdictReasons.map((r) => (
+              <li key={r} style={liStyle}>
+                {r}
+              </li>
+            ))}
+          </ul>
+        </Fold>
+      )}
+      {generalEligibility.length > 0 && (
+        <Fold
+          title="자격·토허 안내"
+          summary={`${generalEligibility.length}건 · ${generalEligibility[0]}`}
+        >
+          <ul style={listStyle}>
+            {generalEligibility.map((r) => (
+              <li key={r} style={liStyle}>
+                {r}
+              </li>
+            ))}
+          </ul>
+        </Fold>
+      )}
+      {nonApartmentCaution && (
+        <Fold
+          title="비아파트 주의"
+          summary="아파트 전제 숫자와 다를 수 있어요"
+        >
+          <p style={bodyStyle} role="note">
+            {housingCls.basis}. {NON_APARTMENT_CAUTION}
+          </p>
+        </Fold>
+      )}
 
       {/* 2. 가격 근거 */}
       <Fold title="가격 근거" summary={c.lastTradeMan > 0 ? `괴리 ${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "실거래 미입력"}>
