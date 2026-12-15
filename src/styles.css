@@ -84,8 +84,8 @@ button { font: inherit; cursor: pointer; color: inherit; }
 .topbar h1 { font-size: 20px; margin: 0; letter-spacing: -0.02em; }
 .source-badge { font-size: 12px; color: var(--muted); background: var(--surface-2); border-radius: 999px; padding: 5px 11px; font-weight: 600; }
 
-.main { padding: 14px 16px calc(var(--tabbar-h) + 36px); }
-.main.map-main { padding: 0 0 calc(var(--tabbar-h) + 28px); }
+.main { padding: 14px 16px calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 36px); }
+.main.map-main { padding: 0 0 calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 28px); }
 
 .section-title { font-size: 18px; margin: 26px 4px 12px; letter-spacing: -0.01em; }
 .section-note { color: var(--muted); font-size: 13px; margin: 0 4px 14px; }
@@ -225,7 +225,7 @@ button { font: inherit; cursor: pointer; color: inherit; }
 .field-unit { font-size: 14px; color: var(--muted); font-weight: 600; }
 .field-eok { min-width: 76px; text-align: right; font-size: 17px; font-weight: 800; }
 .chip-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
-.chip { min-height: 44px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); padding: 8px 16px; font-size: 15px; font-weight: 600; color: var(--muted); }
+.chip { white-space: nowrap; word-break: keep-all; min-height: 44px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); padding: 8px 16px; font-size: 15px; font-weight: 600; color: var(--muted); }
 .chip.on { background: var(--primary-bg); border-color: var(--primary-bg); color: var(--primary-ink); }
 
 @media (max-width: 520px) {
@@ -403,7 +403,9 @@ img, svg { max-width: 100%; }
   position: sticky; top: -8px; z-index: 5;
   display: flex; align-items: flex-start; gap: 12px;
   background: var(--bg);
-  padding: 16px 0 12px; margin-bottom: 4px;
+  /* 시트 좌우 패딩까지 덮어 본문이 헤더 옆으로 비치지 않게 */
+  padding: 16px 16px 12px; margin: -8px -16px 4px;
+  border-radius: 24px 24px 0 0;
   border-bottom: 1px solid var(--line);
 }
 .sheet-title { margin: 0 0 4px; font-size: 22px; letter-spacing: -0.02em; word-break: keep-all; }

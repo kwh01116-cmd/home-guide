@@ -234,7 +234,7 @@ export function RentLookup({
               ))}
             </div>
           )}
-          <div style={{ overflowX: "auto" }}>
+          <div className="table-scroll"><p className="scroll-hint" style={{ position: "sticky", left: 0 }}>표는 옆으로 밀어 볼 수 있어요 →</p>
             <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 430 }}>
               <thead>
                 <tr>

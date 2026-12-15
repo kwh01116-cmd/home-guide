@@ -342,7 +342,7 @@ export function DiscoverDetail({
             {groups.length === 0 ? (
               <p className="section-note">면적이 있는 거래가 없어요.</p>
             ) : (
-              <div style={{ overflowX: "auto" }}>
+              <div className="table-scroll"><p className="scroll-hint" style={{ position: "sticky", left: 0 }}>표는 옆으로 밀어 볼 수 있어요 →</p>
                 <table className="detail-table">
                   <thead>
                     <tr>
@@ -384,7 +384,7 @@ export function DiscoverDetail({
                 최근 12개월 신고된 거래를 찾지 못했어요.
               </p>
             ) : (
-              <div style={{ overflowX: "auto" }}>
+              <div className="table-scroll"><p className="scroll-hint" style={{ position: "sticky", left: 0 }}>표는 옆으로 밀어 볼 수 있어요 →</p>
                 <table className="detail-table">
                   <thead>
                     <tr>

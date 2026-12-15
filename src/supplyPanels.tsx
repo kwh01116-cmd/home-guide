@@ -210,12 +210,12 @@ export function JeonseSupplyPanel({
                         <span className="signal-chip">{housingTypeChipText(cls)}</span>
                       </div>
                       {group.variants.length > 1 && (
-                        <div className="chip-row" role="group" aria-label={`${s.name} 면적형 선택`}>
+                        <div className="variant-row" role="group" aria-label={`${s.name} 면적형 선택`}>
                           {group.variants.map((v) => (
                             <button
                               key={variantKey(v)}
                               type="button"
-                              className={variantKey(v) === variantKey(s) ? "chip on" : "chip"}
+                              className={variantKey(v) === variantKey(s) ? "chip variant-chip on" : "chip variant-chip"}
                               aria-pressed={variantKey(v) === variantKey(s)}
                               onClick={() =>
                                 setSelectedByGroup((prev) => ({ ...prev, [group.key]: variantKey(v) }))

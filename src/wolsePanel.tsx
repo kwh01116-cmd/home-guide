@@ -212,7 +212,7 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
           둘 다 2026년 신청 마감 · 2027년 공고 미확정 — 지금 신청할 수 있는 회차는 없어요
         </span>
       </p>
-      <div style={{ overflowX: "auto" }}>
+      <div className="table-scroll"><p className="scroll-hint" style={{ position: "sticky", left: 0 }}>표는 옆으로 밀어 볼 수 있어요 →</p>
         <table
           style={{ borderCollapse: "collapse", width: "100%", minWidth: 520 }}
           aria-label="청년 월세 지원 판정"
@@ -298,7 +298,7 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
       )}
       {stats.kind === "done" && stats.result.status === "ok" && (
         <>
-          <div style={{ overflowX: "auto" }}>
+          <div className="table-scroll"><p className="scroll-hint" style={{ position: "sticky", left: 0 }}>표는 옆으로 밀어 볼 수 있어요 →</p>
             <table
               style={{ borderCollapse: "collapse", width: "100%", minWidth: 520 }}
               aria-label="구별 월세 실거래 통계"
