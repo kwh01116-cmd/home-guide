@@ -103,7 +103,8 @@ test("가격별 상한은 경기 비규제에도 적용, 전세 이자지원은 
   // 보증금 미입력 시 3.3억 예시로 신혼 버팀목·은행을 분리해 보여주고,
   // 서울시 이자지원은 서울 전용이라 제외했다고 명시한다.
   assert.equal(jeonse.numberMan, 33000);
-  assert.match(jeonse.numberLabel, /신혼 현금/);
+  assert.match(jeonse.numberLabel, /^보증금 /);
+  assert.match(jeonse.detail, /신혼 현금/);
   assert.match(jeonse.detail, /서울 전용/);
   const seoul = evaluatePaths({ ...BASE, region: "seoul" }, []).find((p) => p.id === "jeonse");
   assert.ok(seoul.numberMan > 0);

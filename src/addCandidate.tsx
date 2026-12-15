@@ -712,7 +712,7 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
             {" · "}조건 {analysis.passCount}/{analysis.totalChecks}
             {analysis.unknownCount > 0 ? ` · 미확인 ${analysis.unknownCount}` : ""}
           </p>
-          <Fold title="조건 체크" summary="순위·의심 신호">
+          <Fold title="조건 체크" summary={`${analysis.passCount}/${analysis.totalChecks} 통과`}>
             <ul className="check-list">
               {analysis.checks.map((c) => (
                 <li key={c.label} className={`check-item ${c.status}`}>

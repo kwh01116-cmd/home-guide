@@ -174,8 +174,9 @@ test('4경로 전세: 상품 분리 숫자와 개인별 판정 반영', () => {
   const paths = evaluatePaths(DEFAULT_CONDITIONS, [56500]);
   const jeonse = paths.find((p) => p.id === 'jeonse');
   assert.equal(jeonse.verdict, '자격 확인 필요');
-  assert.match(jeonse.numberLabel, /신혼 현금 8,000만원/);
-  assert.match(jeonse.numberLabel, /은행 6,600만원/);
+  assert.match(jeonse.numberLabel, /^보증금 /);
+  assert.match(jeonse.detail, /신혼 현금 8,000만원/);
+  assert.match(jeonse.detail, /은행 6,600만원/);
   assert.match(jeonse.detail, /서울시 이자지원\(서울 전용\)/);
 
   const eligible = evaluatePaths(

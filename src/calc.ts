@@ -1317,7 +1317,176 @@ export interface PathVerdict {
   /** 핵심 숫자(만원). 없으면 null — 0으로 위장하지 않는다. */
   numberMan: number | null;
   numberLabel: string;
+  /** 카드 근거 1줄. 핵심 숫자를 반복하지 않는다. */
+  reason: string;
+  /** 카드 다음 행동 1줄. */
+  nextAction: string;
   detail: string;
+}
+
+/** 경로 카드 공통 필드(근거·다음 행동)를 판정에서 도출한다. */
+function pathCardFields(
+  id: PathId,
+  verdict: string,
+): { reason: string; nextAction: string } {
+  if (id === "now") {
+    if (verdict === "가능")
+      return {
+        reason: "구간 상단까지 반영해도 닿는 후보가 있어요",
+        nextAction: "후보 상세에서 괴리·리스크 확인",
+      };
+    if (verdict.startsWith("경계"))
+      return {
+        reason: "점값은 닿지만 확인 전 구간이 걸려요",
+        nextAction: "방공제·등기비용·기존대출 종류 확인",
+      };
+    if (verdict === "후보 없음")
+      return {
+        reason: "비교할 후보가 없어 판정할 수 없어요",
+        nextAction: "후보 추가 또는 제외 해제",
+      };
+    return {
+      reason: "모든 후보가 필요현금 구간 하단에도 못 닿아요",
+      nextAction: "아래 다른 경로와 비교",
+    };
+  }
+  if (id === "save") {
+    if (verdict === "지금 가능")
+      return {
+        reason: "저축을 기다리지 않아도 되는 후보가 있어요",
+        nextAction: "후보 상세에서 괴리·리스크 확인",
+      };
+    if (verdict.startsWith("경계"))
+      return {
+        reason: "점값은 닿지만 확인 전 구간이 걸려요",
+        nextAction: "방공제·등기비용·기존대출 종류 확인",
+      };
+    if (verdict === "후보 없음")
+      return {
+        reason: "목표 후보가 없어 도달 기간을 못 구해요",
+        nextAction: "후보 추가 또는 제외 해제",
+      };
+    if (verdict === "월저축 입력 필요")
+      return {
+        reason: "월 저축액이 없어 도달 기간을 못 구해요",
+        nextAction: "내 조건에서 월 저축액 입력",
+      };
+    if (verdict === "현실적")
+      return {
+        reason: "월 저축 가정으로 3년 안에 닿아요",
+        nextAction: "목표 후보를 정해 저축 계획 고정",
+      };
+    if (verdict === "장기")
+      return {
+        reason: "월 저축 가정으로 3~6년이 걸려요",
+        nextAction: "전세·월세와 병행할지 결정",
+      };
+    return {
+      reason: "월 저축 가정으로 6년 넘게 걸려요",
+      nextAction: "목표 가격·지역을 낮춰 다시 계산",
+    };
+  }
+  if (id === "jeonse") {
+    if (verdict === "가능권 있음")
+      return {
+        reason: "입력 기준 자격 가능 상품이 있어요",
+        nextAction: "열어서 보증금·월 총비용 비교",
+      };
+    if (verdict === "현금 없음")
+      return {
+        reason: "보증금에 넣을 현금이 없어요",
+        nextAction: "내 조건에서 현금 입력 확인",
+      };
+    return {
+      reason: "혼인·합산소득·순자산 입력이 부족해요",
+      nextAction: "내 조건 전세대출 입력 채우기",
+    };
+  }
+  return {
+    reason: "자격은 아직 판정하지 않았어요",
+    nextAction: "청약 탭에서 공고·원문 자격 확인",
+  };
+}
+
+export interface PathRecommendation {
+  /** 추천 경로. 동률·판정 불가면 null(임의로 고르지 않는다). */
+  pathId: PathId | null;
+  /** 동률인 경로들. 동률이 아니면 빈 배열. */
+  tiedIds: PathId[];
+  /** 경계·입력 부족 등으로 확정 추천이 아니면 true. */
+  uncertain: boolean;
+  /** 추천 근거 1줄. */
+  reason: string;
+}
+
+/**
+ * 추천 경로를 4경로 판정에서 도출한다(하드코딩 아님).
+ * 점수: 지금 가능 100 · 저축 현실적 80 · 전세 가능권 70 · 저축 장기 60 ·
+ * 경계 55 · 전세 자격확인 40 · 저축 입력필요 30 · 저축 재검토 25 ·
+ * 지금 불가 10 · 전세 현금없음 5. 후보 없음 경로는 제외하고, 청약은
+ * 자격을 판정하지 않으므로 추천 후보에서 제외한다(병행 채널).
+ * 최고점이 동률이면 고르지 않고 동률 사실을 반환한다.
+ */
+export function recommendPath(paths: PathVerdict[]): PathRecommendation {
+  const scoreOf = (p: PathVerdict): number | null => {
+    if (p.id === "cheongyak") return null;
+    if (p.verdict === "후보 없음") return null;
+    if (p.id === "now") {
+      if (p.verdict === "가능") return 100;
+      if (p.verdict.startsWith("경계")) return 55;
+      return 10;
+    }
+    if (p.id === "save") {
+      if (p.verdict === "지금 가능") return 95;
+      if (p.verdict === "현실적") return 80;
+      if (p.verdict === "장기") return 60;
+      if (p.verdict.startsWith("경계")) return 55;
+      if (p.verdict === "월저축 입력 필요") return 30;
+      return 25;
+    }
+    if (p.verdict === "가능권 있음") return 70;
+    if (p.verdict === "현금 없음") return 5;
+    return 40;
+  };
+  const scored = paths
+    .map((p) => ({ path: p, score: scoreOf(p) }))
+    .filter((x): x is { path: PathVerdict; score: number } => x.score !== null)
+    .sort((a, b) => b.score - a.score);
+  if (scored.length === 0) {
+    return {
+      pathId: null,
+      tiedIds: [],
+      uncertain: true,
+      reason: "후보·자격 입력이 부족해 추천을 정할 수 없어요",
+    };
+  }
+  const top = scored[0]!;
+  if (top.score <= 10) {
+    return {
+      pathId: null,
+      tiedIds: [],
+      uncertain: true,
+      reason: "어느 경로도 지금 조건으로는 닿지 않아 추천을 정하지 않았어요",
+    };
+  }
+  const tied = scored.filter((x) => x.score === top.score);
+  if (tied.length > 1) {
+    return {
+      pathId: null,
+      tiedIds: tied.map((x) => x.path.id),
+      uncertain: true,
+      reason: `${tied.map((x) => x.path.name).join("·")}이(가) 동률이라 하나로 정하지 않았어요`,
+    };
+  }
+  const uncertain = top.score < 60;
+  return {
+    pathId: top.path.id,
+    tiedIds: [],
+    uncertain,
+    reason: uncertain
+      ? `${top.path.name} 판정(${top.path.verdict})이 확정 전이라 잠정 추천이에요`
+      : `${top.path.name} 판정(${top.path.verdict})이 다른 경로보다 앞서요`,
+  };
 }
 
 /**
@@ -1371,7 +1540,7 @@ export function evaluatePaths(
     e.verdictReasons.some((r) => r.includes("신용대출 잔액 1억원 초과") || r.includes("전세대출 보유자")),
   );
 
-  const now: PathVerdict =
+  const now: Omit<PathVerdict, "reason" | "nextAction"> =
     evals.length === 0
       ? {
           id: "now",
@@ -1405,7 +1574,7 @@ export function evaluatePaths(
                 : "필요현금 구간 하단 기준으로도 모든 후보가 현금 부족이에요.",
         };
 
-  let save: PathVerdict;
+  let save: Omit<PathVerdict, "reason" | "nextAction">;
   if (evals.length === 0) {
     save = {
       id: "save",
@@ -1456,7 +1625,7 @@ export function evaluatePaths(
       verdict: months <= 36 ? "현실적" : months <= 72 ? "장기" : "재검토",
       ok: months <= 72,
       numberMan: cheapestShortfall,
-      numberLabel: `부족 ${formatMan(cheapestShortfall ?? 0)} · 약 ${months}개월`,
+      numberLabel: `약 ${months}개월`,
       detail: `월 ${formatMan(c.monthlySavingMan)} 저축 가정, 가격·금리 변동 제외.`,
     };
   }
@@ -1473,19 +1642,18 @@ export function evaluatePaths(
   const bank = jeonseRows.find((r) => r.id === "bank")!;
   const seoul = jeonseRows.find((r) => r.id === "seoul")!;
   const anyEligible = jeonseRows.some((r) => r.status === "eligible");
-  const jeonse: PathVerdict = {
+  const jeonse: Omit<PathVerdict, "reason" | "nextAction"> = {
     id: "jeonse",
     name: "전세·월세",
     verdict:
       c.cashMan <= 0 ? "현금 없음" : anyEligible ? "가능권 있음" : "자격 확인 필요",
     ok: c.cashMan > 0 && anyEligible,
     numberMan: jeonseDepositMan,
-    numberLabel:
-      `보증금 ${formatMan(jeonseDepositMan)}${c.jeonseDepositMan ? "" : " 예시"} · ` +
-      `신혼 현금 ${formatMan(newlywed.requiredCashMan ?? 0)} / 은행 ${formatMan(bank.requiredCashMan ?? 0)}`,
+    numberLabel: `보증금 ${formatMan(jeonseDepositMan)}${c.jeonseDepositMan ? "" : " 예시"}`,
     detail:
       `상품별 판정 — 신혼 버팀목 ${newlywed.statusLabel}(월 ${newlywed.monthlyInterestExampleMan}만), ` +
-      `은행 ${bank.statusLabel}(월 ${bank.monthlyInterestExampleMan}만), ` +
+      `은행 ${bank.statusLabel}(월 ${bank.monthlyInterestExampleMan}만). ` +
+      `필요현금 신혼 현금 ${formatMan(newlywed.requiredCashMan ?? 0)} · 은행 ${formatMan(bank.requiredCashMan ?? 0)}. ` +
       (c.region === "seoul"
         ? `서울시 이자지원(서울 전용) ${seoul.statusLabel}: 현금 ${formatMan(seoul.requiredCashMan ?? 0)}·월 약 ${seoul.monthlyInterestExampleMan}만. `
         : "서울시 이자지원은 서울 전용이라 이 지역에는 적용하지 않아요. ") +
@@ -1493,11 +1661,16 @@ export function evaluatePaths(
       "월세 총비용·전세 비교와 청년 월세 지원 간이 판정은 이 경로를 열면 보여요(2026년 신청은 마감, 다음 공고 미확정).",
   };
 
-  const cheongyak: PathVerdict = cheongyakPath(c);
-  return [now, save, jeonse, cheongyak];
+  const cheongyak = cheongyakPath(c);
+  return [now, save, jeonse, cheongyak].map((path) => ({
+    ...path,
+    ...pathCardFields(path.id, path.verdict),
+  }));
 }
 
-function cheongyakPath(c: ResolvedConditions): PathVerdict {
+function cheongyakPath(
+  c: ResolvedConditions,
+): Omit<PathVerdict, "reason" | "nextAction"> {
   return {
     id: "cheongyak",
     name: "청약",

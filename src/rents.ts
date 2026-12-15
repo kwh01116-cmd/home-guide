@@ -401,3 +401,77 @@ export function noticeReceiptRange(
   if (notice.receiptEnd) return `~${short(notice.receiptEnd)}`;
   return "일정 미확인";
 }
+
+/**
+ * 청약 채널 피드 정렬: 마감 임박 → 무순위·잔여 → 접수 중 → 예정 → 미확인.
+ * 서버 정렬과 별개로 클라이언트에서도 같은 규칙을 보장한다.
+ * 같은 묶음 안에서는 접수 종료(예정은 시작) 빠른 순, 그다음 이름순.
+ */
+export function sortApplyhomeNotices(
+  notices: ApplyhomeNotice[],
+): ApplyhomeNotice[] {
+  const rank = (n: ApplyhomeNotice): number => {
+    if (n.status === "closing") return 0;
+    if (n.category === "remndr") return 1;
+    if (n.status === "open") return 2;
+    if (n.status === "upcoming") return 3;
+    if (n.status === "closed") return 5;
+    return 4;
+  };
+  const dateKey = (n: ApplyhomeNotice): string =>
+    n.status === "upcoming"
+      ? (n.receiptBegin ?? "9999-12-31")
+      : (n.receiptEnd ?? n.receiptBegin ?? n.recruitDate ?? "9999-12-31");
+  return [...notices].sort(
+    (a, b) =>
+      rank(a) - rank(b) ||
+      dateKey(a).localeCompare(dateKey(b)) ||
+      a.name.localeCompare(b.name),
+  );
+}
+
+export type ApplyhomeStatusFilter =
+  | "all"
+  | "closing"
+  | "open"
+  | "upcoming"
+  | "remndr";
+
+export interface ApplyhomeFilters {
+  status: ApplyhomeStatusFilter;
+  /** 지역명(areaName). 빈 문자열이면 전체. */
+  area: string;
+  /** 유형: category 값 또는 주택유형명. 빈 문자열이면 전체. */
+  type: string;
+  /** 최저 분양가 상한(만원). null이면 무관, 미확인 공고는 제외된다. */
+  priceCapMan: number | null;
+}
+
+/** 청약 채널 필터(지역·유형·상태·분양가). 정렬은 sortApplyhomeNotices가 맡는다. */
+export function filterApplyhomeNotices(
+  notices: ApplyhomeNotice[],
+  filters: ApplyhomeFilters,
+): ApplyhomeNotice[] {
+  return notices.filter((n) => {
+    if (filters.status === "remndr") {
+      if (n.category !== "remndr") return false;
+    } else if (filters.status !== "all" && n.status !== filters.status) {
+      return false;
+    }
+    if (filters.area && n.areaName !== filters.area) return false;
+    if (
+      filters.type &&
+      n.category !== filters.type &&
+      n.categoryLabel !== filters.type &&
+      n.houseTypeName !== filters.type
+    ) {
+      return false;
+    }
+    if (filters.priceCapMan !== null) {
+      if (n.minPriceMan === null || n.minPriceMan > filters.priceCapMan) {
+        return false;
+      }
+    }
+    return true;
+  });
+}

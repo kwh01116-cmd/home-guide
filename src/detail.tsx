@@ -407,14 +407,14 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
         </div>
       </div>
       <p className="cash-line">
-        <strong className="nowrap">부족 {formatMan(ev.shortfallMan)}</strong>
-        {" · "}
-        <span className="nowrap">대출 {formatMan(ev.loanMan)}</span>
-        {" · "}
         <span className="nowrap">
           필요현금 {formatMan(ev.requiredCashMan)} (세금·중개 추정{" "}
           {formatMan(ev.closingCostsMan)} 포함)
         </span>
+        {" · "}
+        <strong className="nowrap">부족 {formatMan(ev.shortfallMan)}</strong>
+        {" · "}
+        <span className="nowrap">대출 {formatMan(ev.loanMan)}</span>
         {ev.requiredCashRangeMan.highMan > ev.requiredCashMan && (
           <span className="nowrap">
             {" "}· 구간 상단 {formatMan(ev.requiredCashRangeMan.highMan)}

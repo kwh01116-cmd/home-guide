@@ -561,3 +561,16 @@ img, svg { max-width: 100%; }
   .apply-bar p { flex: 1 1 100%; }
   .apply-bar .chip-btn, .apply-bar .btn { flex: 1 1 0; }
 }
+
+/* 절충안: 5탭(가이드·지도·후보·청약·내 조건) + 추천 경로 카드 */
+.tabbar { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.path-card { width: 100%; text-align: left; color: inherit; display: flex; flex-direction: column; gap: 6px; }
+.path-card .path-head { width: 100%; }
+.path-card .path-number { margin: 4px 0 0; min-height: 0; word-break: keep-all; }
+.path-reason { display: block; font-size: 13px; color: var(--muted); line-height: 1.5; word-break: keep-all; }
+.path-next { display: block; font-size: 13px; font-weight: 700; color: var(--blue); line-height: 1.5; word-break: keep-all; }
+.path-card-large { background: var(--surface-2); border-color: var(--blue); padding: 18px; }
+.path-card-large .path-name { font-size: 17px; font-weight: 800; }
+.path-card-large .path-number { font-size: 28px; }
+.path-grid > .path-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.stat-num.compact { font-size: 16px; line-height: 1.35; word-break: keep-all; }

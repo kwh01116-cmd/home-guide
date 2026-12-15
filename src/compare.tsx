@@ -269,7 +269,7 @@ export function CompareTable({ candidates, conditions }: CompareTableProps) {
         초록 = 행별 최선 · {isExample ? "예시" : "내"} 조건 기준 · 필요현금 세금·중개 포함
         {expiredCount > 0 ? ` · 만료 ${expiredCount}곳은 최선 계산에서 제외` : ""}
       </p>
-      <Fold title="집·계약 상세" summary="면적·강점·리스크·출처">
+      <Fold title="집·계약 상세" summary={`${candidates.length}곳 면적·강점·리스크`}>
         {renderTable(detailRows, "상세")}
       </Fold>
     </section>

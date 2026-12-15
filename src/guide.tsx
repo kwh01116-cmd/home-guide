@@ -614,10 +614,10 @@ export function GuideCards({
       </div>
       <Fold
         title="가이드 카드 기준"
-        summary={`${isExample ? "예시 조건" : "내 조건"} · 카드 숫자는 예시 기준`}
+        summary={`${isExample ? "예시" : "내"} 현금 ${formatMan(cond.cashMan)} · 카드 숫자는 예시 기준`}
       >
         <p className="section-note" style={{ marginTop: 0 }}>
-          {isExample ? "예시 조건" : "내 조건"} · 현금 {formatMan(cond.cashMan)} · 연소득{" "}
+          {isExample ? "예시 조건" : "내 조건"} · 연소득{" "}
           {formatMan(cond.incomeMan)} · 카드 숫자는 예시 기준
           {cond.region !== "seoul" ? " · 서울 전용 카드는 선택 지역에 적용 안 돼요" : ""}
         </p>

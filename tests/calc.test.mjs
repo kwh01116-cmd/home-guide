@@ -218,8 +218,9 @@ test('4경로 판정: 실제 입력 반영', () => {
   assert.equal(rich.find((p) => p.id === 'save').verdict, '지금 가능');
   // 전세 경로는 상품을 분리해 보여준다(90% 숫자는 서울시 이자지원 전용).
   const jeonse = paths.find((p) => p.id === 'jeonse');
-  assert.match(jeonse.numberLabel, /신혼 현금 8,000만원/);
-  assert.match(jeonse.numberLabel, /은행 6,600만원/);
+  assert.match(jeonse.numberLabel, /^보증금 /);
+  assert.match(jeonse.detail, /신혼 현금 8,000만원/);
+  assert.match(jeonse.detail, /은행 6,600만원/);
   assert.match(jeonse.detail, /서울시 이자지원/);
 });
 

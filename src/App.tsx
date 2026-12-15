@@ -5,6 +5,7 @@ import {
   diagnose,
   evaluateCandidate,
   evaluatePaths,
+  recommendPath,
   formatMan,
   resolveConditions,
   type AffordabilityVerdict,
@@ -103,6 +104,12 @@ import {
 } from "./discover";
 import { groupByComplex } from "./grouping";
 import {
+  CANDIDATE_SORTS,
+  candidateSortLabel,
+  sortCandidateEntries,
+  type CandidateSortId,
+} from "./candidateSort";
+import {
   AccountCard,
   applyExtra,
   collectExtra,
@@ -110,12 +117,13 @@ import {
   type UserStatePayload,
 } from "./auth";
 
-type Tab = "today" | "map" | "candidates" | "conditions";
+type Tab = "today" | "map" | "candidates" | "cheongyak" | "conditions";
 
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "today", label: "가이드", icon: "M3 11.5 12 4l9 7.5M5.5 10v9h13v-9M9.5 19v-5h5v5" },
   { id: "map", label: "지도", icon: "M12 21s-6.5-5.4-6.5-10.2A6.5 6.5 0 0 1 12 4a6.5 6.5 0 0 1 6.5 6.8C18.5 15.6 12 21 12 21Zm0-8.2a2.3 2.3 0 1 0 0-4.6 2.3 2.3 0 0 0 0 4.6Z" },
   { id: "candidates", label: "후보", icon: "M5 20V9m7 11V4m7 16v-8" },
+  { id: "cheongyak", label: "청약", icon: "M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4Z" },
   { id: "conditions", label: "내 조건", icon: "M12 12.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8c.8-3.2 3.6-5 7-5s6.2 1.8 7 5" },
 ];
 
@@ -135,7 +143,7 @@ function loadRegionChosen(): boolean {
 }
 
 /* ---------- URL 라우팅 (hash) ----------
-   #/today · #/map · #/candidates · #/conditions, 상세는 #/<탭>/<후보 id>.
+   #/today · #/map · #/candidates · #/cheongyak · #/conditions, 상세는 #/<탭>/<후보 id>.
    새로고침해도 같은 화면이 열리고, 상세 링크를 공유할 수 있다. */
 function parseRoute(): { tab: Tab; candidateId: string | null } {
   const parts = window.location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
@@ -439,6 +447,7 @@ export default function App() {
     );
   };
   const [listFilter, setListFilter] = useState<ListFilter>("all");
+  const [candidateSort, setCandidateSort] = useState<CandidateSortId>("shortfall");
   const [showOutsideFilter, setShowOutsideFilter] = useState(false);
   const [journeyVersion, setJourneyVersion] = useState(0);
   const [showFind, setShowFind] = useState(false);
@@ -571,13 +580,11 @@ export default function App() {
   const borderlineCount = focusEvaluated.filter(
     (e) => e.eval.verdict === "borderline",
   ).length;
-  const cheapest = [...focusEvaluated].sort(
-    (a, b) => a.eval.shortfallMan - b.eval.shortfallMan,
-  )[0];
   const listIds = new Set(listCandidates.map((c) => c.id));
-  const byShortfall = [...evaluated]
-    .filter((e) => listIds.has(e.candidate.id))
-    .sort((a, b) => a.eval.shortfallMan - b.eval.shortfallMan);
+  const sortedEntries = sortCandidateEntries(
+    evaluated.filter((e) => listIds.has(e.candidate.id)),
+    candidateSort,
+  );
   const listExpired = expiredCandidates.filter((c) => listIds.has(c.id));
 
   const restoreExcluded = () => {
@@ -823,9 +830,9 @@ export default function App() {
       }
     />
   );
-  const myList = byShortfall.filter((e) => e.candidate.id.startsWith("custom-"));
-  const exampleList = byShortfall.filter((e) => !e.candidate.id.startsWith("custom-"));
-  type CandidateEntry = (typeof byShortfall)[number];
+  const myList = sortedEntries.filter((e) => e.candidate.id.startsWith("custom-"));
+  const exampleList = sortedEntries.filter((e) => !e.candidate.id.startsWith("custom-"));
+  type CandidateEntry = (typeof sortedEntries)[number];
   const groupCandidateEntries = (entries: CandidateEntry[]) =>
     groupByComplex(entries, {
       name: (e) => e.candidate.name,
@@ -1012,8 +1019,6 @@ export default function App() {
             conditionsSource={conditionsSource}
             bottleneckLabel={diagnosis.bottleneckLabel}
             bottleneckExplanation={diagnosis.explanation}
-            cheapestName={cheapest?.candidate.name ?? null}
-            cheapestShortfall={cheapest?.eval.shortfallMan ?? null}
             candidateCount={focusCandidates.length}
             candidateKind={focusKind}
             candidatePricesMan={focusCandidates.map((c) => c.priceMan)}
@@ -1021,7 +1026,11 @@ export default function App() {
             expiredCount={expiredCandidates.length}
             onSeeCandidates={() => navigate("candidates")}
             onEditConditions={() => navigate("conditions")}
-            onPath={(path) => setGuidePath((prev) => (prev === path ? null : path))}
+            onPath={(path) =>
+              path === "cheongyak"
+                ? navigate("cheongyak")
+                : setGuidePath((prev) => (prev === path ? null : path))
+            }
             activePath={guidePath}
           />
         )}
@@ -1034,7 +1043,7 @@ export default function App() {
             />
           </Suspense>
         )}
-        {!regionGateOpen && tab === "today" && guidePath === "cheongyak" && (
+        {!regionGateOpen && tab === "cheongyak" && (
           <Suspense fallback={<LazyFallback />}>
             <ApplyhomePanel
               key={currentSettingKey}
@@ -1193,16 +1202,29 @@ export default function App() {
                 </button>
               ))}
             </div>
+            <div className="chip-row" role="group" aria-label="후보 정렬">
+              {CANDIDATE_SORTS.map((sort) => (
+                <button
+                  key={sort.id}
+                  type="button"
+                  className={candidateSort === sort.id ? "chip on" : "chip"}
+                  aria-pressed={candidateSort === sort.id}
+                  onClick={() => setCandidateSort(sort.id)}
+                >
+                  {sort.label}
+                </button>
+              ))}
+            </div>
             <p className="section-note">
-              부족액 적은 순 · 검색 조건 충족 {visibleCandidates.length - outsideFilterCount}곳
+              {candidateSortLabel(candidateSort)} · 검색 조건 충족 {visibleCandidates.length - outsideFilterCount}곳
               {outsideFilterCount > 0
                 ? ` · 조건 밖 ${outsideFilterCount}곳 ${showOutsideFilter ? "포함 중" : "숨김"}`
                 : ""}
               {prefs.budgetMan > ceiling
-                ? ` · 찾기 예산 ${formatMan(prefs.budgetMan)}이 매수 상한 ${formatMan(ceiling)}보다 높아 조건 충족이어도 못 살 수 있어요`
+                ? ` · 찾기 예산 ${formatMan(prefs.budgetMan)}이 매수 상한보다 높아 조건 충족이어도 못 살 수 있어요`
                 : ""}
               {expiredCandidates.length > 0
-                ? ` · 만료 ${expiredCandidates.length}곳은 홈·비교 계산에서 제외`
+                ? ` · 만료 ${expiredCandidates.length}곳은 목록 맨 뒤, 홈·비교 계산에서 제외`
                 : ""}{" "}
               {outsideFilterCount > 0 && (
                 <button
@@ -1305,7 +1327,7 @@ export default function App() {
                 <Fold title="비교표" summary={`${listCandidates.length}곳 한눈에`}>
                   <CompareTable candidates={listCandidates} conditions={conditions} />
                 </Fold>
-                <Fold title="판단 리포트" summary="복사해서 공유">
+                <Fold title="판단 리포트" summary={`${listCandidates.length}곳 복사해서 공유`}>
                   <JudgmentReport candidates={listCandidates} conditions={conditions} />
                 </Fold>
               </>
@@ -1350,13 +1372,13 @@ export default function App() {
               ))}
             </div>
           </div>
-          <Fold title="대출 대시보드" summary="한도·금리·서류·타임라인">
+          <Fold title="대출 대시보드" summary="금리 유형 4개 한도 비교">
             <Suspense fallback={<LazyFallback />}><LoanDashboard /></Suspense>
           </Fold>
-          <Fold title="조건 시뮬레이터" summary="현금·소득 바꿔보기">
+          <Fold title="조건 시뮬레이터" summary="현금·소득 2개 축 바꿔보기">
             <Suspense fallback={<LazyFallback />}><Simulator conditions={conditions} onApply={applySimulator} /></Suspense>
           </Fold>
-          <Fold title="조건 상담" summary="문장으로 조건 입력">
+          <Fold title="조건 상담" summary="문장 1개로 조건 입력">
             <Suspense fallback={<LazyFallback />}><Consult onApply={applyConsult} /></Suspense>
           </Fold>
           <Fold title="팩터 219개" summary="집값·살기 요인 검색">
@@ -1405,7 +1427,10 @@ export default function App() {
               onTradesUpdate={(result) => updateCustomTrades(detailCandidate, result)}
             />
             </Suspense>
-            <Fold title="진행 단계">
+            <Fold
+              title="진행 단계"
+              summary={JOURNEY_STAGE_LABELS[journeyOf(detailCandidate.id).stage]}
+            >
               <JourneyChecklist
                 candidateId={detailCandidate.id}
                 candidateName={detailCandidate.name}
@@ -1450,8 +1475,6 @@ interface TodayProps {
   conditionsSource: ConditionsSource;
   bottleneckLabel: string;
   bottleneckExplanation: string;
-  cheapestName: string | null;
-  cheapestShortfall: number | null;
   candidateCount: number;
   candidateKind: string;
   candidatePricesMan: number[];
@@ -1466,58 +1489,90 @@ interface TodayProps {
 function TodayTab(p: TodayProps) {
   const c = resolveConditions(p.conditions);
   const isExample = p.conditionsSource === "example";
-  // 경로 판정은 calc.evaluatePaths가 실제 입력·후보 가격으로 계산한다.
+  // 경로 판정·추천은 calc가 실제 입력·후보 가격으로 계산한다.
   const paths = evaluatePaths(p.conditions, p.candidatePricesMan);
+  const recommendation = recommendPath(paths);
+  const recommended =
+    paths.find((path) => path.id === recommendation.pathId) ?? null;
+  const otherPaths = recommended
+    ? paths.filter((path) => path.id !== recommended.id)
+    : paths;
+  const conclusion =
+    p.candidateCount === 0
+      ? p.expiredCount > 0
+        ? `후보가 전부 만료됐어요 (만료 ${p.expiredCount}곳 제외)`
+        : p.excludedCount > 0
+          ? "후보를 전부 제외해 비교할 곳이 없어요"
+          : "아직 비교할 후보가 없어요"
+      : `${p.candidateKind} ${p.candidateCount}곳 중 지금 살 수 있는 곳 ${p.affordableCount}곳${p.borderlineCount > 0 ? ` · 경계(확인 필요) ${p.borderlineCount}곳` : ""}${
+          p.expiredCount > 0 ? ` (만료 ${p.expiredCount}곳 제외)` : ""
+        }`;
+
+  const pathCard = (
+    path: (typeof paths)[number],
+    variant: "large" | "small",
+  ) => (
+    <button
+      key={path.id}
+      type="button"
+      className={`path-card${variant === "large" ? " path-card-large" : ""}${
+        p.activePath === path.id ? " active" : ""
+      }`}
+      aria-expanded={path.id === "cheongyak" ? undefined : p.activePath === path.id}
+      onClick={() => p.onPath(path.id)}
+    >
+      <span className="path-head">
+        <span className="path-name">
+          {variant === "large" ? `추천 · ${path.name}` : path.name}
+        </span>
+        <span className={path.ok ? "verdict ok" : "verdict"}>{path.verdict}</span>
+      </span>
+      <span className="path-number">{path.numberLabel}</span>
+      <span className="path-reason">{path.reason}</span>
+      <span className="path-next">다음: {path.nextAction}</span>
+    </button>
+  );
 
   return (
     <section aria-label="오늘의 결론">
-      <p className="conclusion">
-        {p.candidateCount === 0
-          ? p.expiredCount > 0
-            ? `후보가 전부 만료됐어요 (만료 ${p.expiredCount}곳 제외)`
-            : p.excludedCount > 0
-              ? "후보를 전부 제외해 비교할 곳이 없어요"
-              : "아직 비교할 후보가 없어요"
-          : `${p.candidateKind} ${p.candidateCount}곳 중 지금 살 수 있는 곳 ${p.affordableCount}곳${p.borderlineCount > 0 ? ` · 경계(확인 필요) ${p.borderlineCount}곳` : ""}${
-              p.expiredCount > 0 ? ` (만료 ${p.expiredCount}곳 제외)` : ""
-            }`}
-      </p>
       <div className="hero">
+        <p className="conclusion" style={{ margin: "0 0 14px" }}>
+          {conclusion}
+        </p>
         <p className="hero-label">
           매수 상한 · {isExample ? "예시 조건" : "내 조건"}
         </p>
         <p className="hero-big">{formatMan(p.ceiling)}</p>
         <p className="hero-bottleneck">
           병목 <strong>{p.bottleneckLabel}</strong>
-          {p.cheapestShortfall !== null && p.cheapestName
-            ? ` · 가장 가까운 ${p.cheapestName} 부족 ${formatMan(p.cheapestShortfall)}`
-            : " · 비교할 후보 없음"}
+          {p.ceilingRangeLow < p.ceiling
+            ? ` · 확인 전 하한 ${formatMan(p.ceilingRangeLow)}`
+            : ""}
         </p>
-        {p.ceilingRangeLow < p.ceiling && (
-          <p className="card-meta" style={{ marginTop: 8 }}>
-            확인 전 상한 구간 {formatMan(p.ceilingRangeLow)}~{formatMan(p.ceiling)}
+        {recommended ? (
+          <>
+            <div style={{ marginTop: 16 }}>{pathCard(recommended, "large")}</div>
+            <p className="section-note" style={{ margin: "10px 0 0" }}>
+              {recommendation.reason}
+              {recommendation.uncertain ? " · 확정 아님" : ""}
+            </p>
+          </>
+        ) : (
+          <p className="section-note" style={{ margin: "16px 0 0" }}>
+            추천 경로를 하나로 정하지 않았어요. {recommendation.reason}
           </p>
         )}
       </div>
 
-      <Fold
-        title="왜 이 상한인가요"
-        summary={
-          p.ceilingRangeLow < p.ceiling
-            ? "내 숫자 · 병목 · 구간 사유"
-            : `${isExample ? "예시" : "내"} 숫자 · 병목`
-        }
-      >
+      <Fold title="왜 이 상한인가요" summary={`현금 ${formatMan(c.cashMan)}`}>
         <p className="card-meta">
-          {isExample ? "예시 숫자" : "내 숫자"}: 현금 {formatMan(c.cashMan)} · 연소득{" "}
-          {formatMan(c.incomeMan)} · 기존대출 {formatMan(c.existingDebtMan)} · 월저축{" "}
+          {isExample ? "예시 숫자" : "내 숫자"}: 연소득 {formatMan(c.incomeMan)} ·
+          기존대출 {formatMan(c.existingDebtMan)} · 월저축{" "}
           {formatMan(c.monthlySavingMan)}
         </p>
         <p className="card-meta">병목: {p.bottleneckExplanation}</p>
         {p.ceilingRangeLow < p.ceiling && (
-          <p className="card-meta">
-            확인 전 구간 {formatMan(p.ceilingRangeLow)}~{formatMan(p.ceiling)} — {p.ceilingRangeNote}
-          </p>
+          <p className="card-meta">구간 사유: {p.ceilingRangeNote}</p>
         )}
       </Fold>
 
@@ -1541,22 +1596,11 @@ function TodayTab(p: TodayProps) {
         </button>
       )}
 
-      <div className="path-grid" role="group" aria-label="경로 4개">
-        {paths.map((path) => (
-          <button
-            key={path.id}
-            type="button"
-            className={`path-card${p.activePath === path.id ? " active" : ""}`}
-            aria-expanded={p.activePath === path.id}
-            onClick={() => p.onPath(path.id)}
-          >
-            <span className="path-head">
-              <span className="path-name">{path.name}</span>
-              <span className={path.ok ? "verdict ok" : "verdict"}>{path.verdict}</span>
-            </span>
-            <span className="path-number">{path.numberLabel}</span>
-          </button>
-        ))}
+      <h2 className="section-title">
+        {recommended ? "다른 경로" : "경로 4개"}
+      </h2>
+      <div className="path-grid" role="group" aria-label="다른 경로">
+        {otherPaths.map((path) => pathCard(path, "small"))}
       </div>
     </section>
   );
@@ -1730,7 +1774,7 @@ function CandidateGroupCard({
             aria-pressed={e.candidate.id === selected.candidate.id}
             onClick={() => setSelectedId(e.candidate.id)}
           >
-            전용 {e.candidate.areaSqm}㎡ · {formatMan(e.candidate.priceMan)}
+            전용 {e.candidate.areaSqm}㎡
           </button>
         ))}
       </div>
@@ -1836,12 +1880,6 @@ function ConditionsTab(p: ConditionsProps) {
             ? ` · 지금 적용된 상한은 ${formatMan(p.ceiling)}`
             : ` · ${p.candidateKind} ${p.candidateCount}곳 중 살 수 있는 곳 ${p.affordableCount}곳${p.borderlineCount > 0 ? ` · 경계 ${p.borderlineCount}곳` : ""}`}
         </p>
-        {draftDiagnosis.ceilingRange.lowMan < draftDiagnosis.ceilingMan && (
-          <p className="card-meta" style={{ marginTop: 8 }}>
-            확인 전 상한 구간 {formatMan(draftDiagnosis.ceilingRange.lowMan)}~
-            {formatMan(draftDiagnosis.ceilingMan)}
-          </p>
-        )}
       </div>
 
       {draftDiagnosis.ceilingRange.lowMan < draftDiagnosis.ceilingMan && (
@@ -2041,7 +2079,11 @@ function ConditionsTab(p: ConditionsProps) {
 
       <Fold
         title="전세대출 자격 · 보증금"
-        summary="혼인·합산소득·순자산·주택 수·보증금 입력 · 상품별 판정"
+        summary={
+          c.jeonseDepositMan
+            ? `보증금 ${formatMan(c.jeonseDepositMan)} · 상품 5개 판정`
+            : "상품 5개 판정 · 입력하면 개인별"
+        }
       >
         <JeonseLoanSection conditions={c} onChange={(next) => setDraft(next)} />
       </Fold>

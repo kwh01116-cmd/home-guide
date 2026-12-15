@@ -231,6 +231,11 @@ export function DiscoverDetail({
           <p className="stat-note">{s.latestDate}</p>
         </div>
         <div>
+          <p className="stat-label">부족액</p>
+          <p className="stat-num nowrap">{formatMan(ev.shortfallMan)}</p>
+          <p className="stat-note">필요현금 {formatMan(ev.requiredCashMan)}</p>
+        </div>
+        <div>
           <p className="stat-label">거래량</p>
           <p className="stat-num nowrap">
             {load.kind === "done" ? `${trades.length}건` : `${s.tradeCount}건`}
@@ -238,11 +243,6 @@ export function DiscoverDetail({
           <p className="stat-note">
             {load.kind === "done" ? "최근 12개월" : "최근 6개월 제안 기준"}
           </p>
-        </div>
-        <div>
-          <p className="stat-label">부족액</p>
-          <p className="stat-num nowrap">{formatMan(ev.shortfallMan)}</p>
-          <p className="stat-note">필요현금 {formatMan(ev.requiredCashMan)}</p>
         </div>
       </div>
 
@@ -430,7 +430,7 @@ export function DiscoverDetail({
 
       <Fold
         title="내 조건"
-        summary={budgetOk === null ? "예산 무관" : budgetOk ? "예산 안" : "예산 초과"}
+        summary={`부족 ${formatMan(ev.shortfallMan)}${budgetOk === null ? "" : budgetOk ? " · 예산 안" : " · 예산 초과"}`}
       >
         <ul className="check-list">
           <li>
@@ -448,7 +448,7 @@ export function DiscoverDetail({
         </ul>
       </Fold>
 
-      <Fold title="전월세·전세가율" summary="전세 중앙값·갭 신호">
+      <Fold title="전월세·전세가율" summary={`실거래 중앙값 ${formatMan(s.medianPriceMan)} 기준`}>
         <RentLookup
           name={s.name}
           district={s.district}

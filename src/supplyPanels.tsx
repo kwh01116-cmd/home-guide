@@ -1,14 +1,15 @@
-// 전세·청약 경로 실데이터 패널: 오늘 탭에서 경로를 고르면 가이드 카드 위에 뜬다.
+// 전세 경로 실데이터 패널 + 청약 채널 탭.
 // - 전세 먼저: 구 단위 전월세 실거래 집계(POST /api/rents 집계 모드)로
 //   보증금 예산권 단지를 제안한다. 현재 전세 매물 존재는 보장하지 않는다.
-// - 청약: 청약홈 분양정보(POST /api/applyhome) 선택 시도 공고 목록.
-// 활용신청 전에는 신청 안내+링크를 보여주고, 가이드 카드는 그대로 쓸 수 있다.
+// - 청약 채널: 청약홈 분양정보(POST /api/applyhome, scope nationwide,
+//   무순위 포함, 서버 30분 캐시) 전국 피드. 가이드 홈에는 목록을 중복하지
+//   않고 이 탭으로 연결만 한다. 청약 카운트는 이 화면 요약 한 곳에만 둔다.
 
 import { useEffect, useState } from "react";
 import { formatMan, JEONSE_SUPPORT, resolveConditions, type Conditions } from "./calc";
 import { ReturnGuaranteeBadge } from "./jeonsePanel";
 import { evaluateReturnGuarantee } from "./jeonse";
-import { Fold } from "./ui";
+import { Fold, Sheet } from "./ui";
 import { districtLabel, parsePriceMan, type SearchPrefs } from "./find";
 import { addressMatchesEntry, entriesForSido, entryByName, SIDO_LABEL } from "./regions";
 import { groupByComplex } from "./grouping";
@@ -16,10 +17,14 @@ import { classifyHousingType, housingTypeChipText } from "./housingType";
 import {
   fetchApplyhome,
   fetchRents,
+  filterApplyhomeNotices,
   noticeReceiptLabel,
   noticeReceiptRange,
+  sortApplyhomeNotices,
   SupplyError,
+  type ApplyhomeNotice,
   type ApplyhomeResult,
+  type ApplyhomeStatusFilter,
   type RentsResult,
 } from "./rents";
 
@@ -255,7 +260,7 @@ export function JeonseSupplyPanel({
                                 setSelectedByGroup((prev) => ({ ...prev, [group.key]: variantKey(v) }))
                               }
                             >
-                              전용 {v.areaSqm}㎡ · {formatMan(v.medianDepositMan)}
+                              전용 {v.areaSqm}㎡
                             </button>
                           ))}
                         </div>
@@ -330,8 +335,6 @@ export function JeonseSupplyPanel({
   );
 }
 
-type ApplyhomeStatusFilter = "all" | "closing" | "open" | "upcoming" | "remndr";
-
 const APPLYHOME_STATUS_FILTERS: { id: ApplyhomeStatusFilter; label: string }[] = [
   { id: "all", label: "전체" },
   { id: "closing", label: "마감 임박" },
@@ -359,6 +362,21 @@ function fetchedAtLabel(fetchedAt: string): string {
   return `${mm}.${dd} ${hh}:${min} 조회`;
 }
 
+function noticePriceLabel(n: ApplyhomeNotice): string {
+  if (n.minPriceMan === null || n.maxPriceMan === null) return "공고 확인";
+  return n.minPriceMan === n.maxPriceMan
+    ? formatMan(n.minPriceMan)
+    : `${formatMan(n.minPriceMan)}~${formatMan(n.maxPriceMan)}`;
+}
+
+function noticeDeposit10Man(n: ApplyhomeNotice): number | null {
+  return n.minPriceMan !== null ? Math.round(n.minPriceMan * 0.1) : null;
+}
+
+/**
+ * 청약 채널 탭: 전국 피드(마감 임박·무순위 맨 위), 지역/유형/상태 필터,
+ * 공고 상세 시트. 카운트는 요약 한 줄에만 표시한다(필터 칩·탭 배지 없음).
+ */
 export function ApplyhomePanel({
   prefs,
   conditions,
@@ -373,9 +391,11 @@ export function ApplyhomePanel({
   const [state, setState] = useState<LoadState<ApplyhomeResult>>({ kind: "idle" });
   const [statusFilter, setStatusFilter] = useState<ApplyhomeStatusFilter>("all");
   const [areaFilter, setAreaFilter] = useState<string>("");
+  const [typeFilter, setTypeFilter] = useState<string>("");
   const [priceCapMan, setPriceCapMan] = useState<number | null>(null);
   const [onlyMyDistricts, setOnlyMyDistricts] = useState(false);
   const [visibleCount, setVisibleCount] = useState(20);
+  const [selected, setSelected] = useState<ApplyhomeNotice | null>(null);
   const today = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
   const lookup = async (targetScope: string) => {
@@ -394,7 +414,7 @@ export function ApplyhomePanel({
     }
   };
 
-  // 패널을 열면 바로 조회하고, 서버 갱신 주기(30분)마다 다시 검색한다.
+  // 탭을 열면 바로 조회하고, 서버 갱신 주기(30분)마다 다시 검색한다.
   useEffect(() => {
     void lookup(scope);
     const timer = window.setInterval(() => void lookup(scope), 30 * 60 * 1000);
@@ -406,194 +426,237 @@ export function ApplyhomePanel({
   const allNotices = result?.notices ?? [];
   const counts = result?.counts ?? null;
   const areas = [...new Set(allNotices.map((n) => n.areaName).filter(Boolean))].sort();
+  const types = [
+    ...new Set(
+      allNotices.flatMap((n) => [n.categoryLabel, n.houseTypeName].filter(Boolean)),
+    ),
+  ].sort();
   const priceKnownCount = allNotices.filter((n) => n.minPriceMan !== null).length;
 
-  const notices = allNotices.filter((n) => {
-    if (statusFilter === "remndr") {
-      if (n.category !== "remndr") return false;
-    } else if (statusFilter !== "all" && n.status !== statusFilter) {
-      return false;
-    }
-    if (areaFilter && n.areaName !== areaFilter) return false;
-    if (priceCapMan !== null) {
-      // 분양가 미확인 공고는 가격 필터에서 제외하되, 아래 건수 문구로 알린다.
-      if (n.minPriceMan === null || n.minPriceMan > priceCapMan) return false;
-    }
-    if (onlyMyDistricts && prefs.districts.length > 0) {
-      const hit = prefs.districts.some((d) => {
-        const entry = entryByName(d);
-        return entry ? addressMatchesEntry(n.address, entry) : n.address.includes(d);
-      });
-      if (!hit) return false;
-    }
-    return true;
+  const filtered = filterApplyhomeNotices(allNotices, {
+    status: statusFilter,
+    area: areaFilter,
+    type: typeFilter,
+    priceCapMan,
+  }).filter((n) => {
+    if (!onlyMyDistricts || prefs.districts.length === 0) return true;
+    return prefs.districts.some((d) => {
+      const entry = entryByName(d);
+      return entry ? addressMatchesEntry(n.address, entry) : n.address.includes(d);
+    });
   });
+  const notices = sortApplyhomeNotices(filtered);
   const visible = notices.slice(0, visibleCount);
   const filterActive =
-    statusFilter !== "all" || areaFilter !== "" || priceCapMan !== null || onlyMyDistricts;
+    statusFilter !== "all" ||
+    areaFilter !== "" ||
+    typeFilter !== "" ||
+    priceCapMan !== null ||
+    onlyMyDistricts;
 
-  const countFor = (id: ApplyhomeStatusFilter): number | null => {
-    if (!counts) return null;
-    if (id === "all") return counts.total;
-    if (id === "remndr") return counts.remndr;
-    return counts[id];
-  };
+  const resetVisible = () => setVisibleCount(20);
 
   return (
-    <section aria-label="청약홈 분양 공고" className="card" style={{ marginBottom: 12 }}>
-      <div className="card-head">
-        <h3 style={{ marginTop: 0 }}>
-          청약 공고 {scope === "nationwide" ? "전국" : SIDO_LABEL[mySido]}
-        </h3>
-        {result && (
-          <span className={result.stale ? "verdict" : "source-badge"}>
-            {result.stale ? "이전 조회 결과 · " : ""}
-            {fetchedAtLabel(result.fetchedAt)}
-          </span>
+    <section aria-label="청약 공고 채널">
+      <div className="card" style={{ marginBottom: 12 }}>
+        <div className="card-head">
+          <h3 style={{ marginTop: 0 }}>
+            청약 공고 {scope === "nationwide" ? "전국" : SIDO_LABEL[mySido]}
+          </h3>
+          {result && (
+            <span className={result.stale ? "verdict" : "source-badge"}>
+              {result.stale ? "이전 조회 결과 · " : ""}
+              {fetchedAtLabel(result.fetchedAt)}
+            </span>
+          )}
+        </div>
+        {counts ? (
+          <p className="conclusion" style={{ margin: "0 4px 10px" }}>
+            마감 임박 {counts.closing} · 접수 중 {counts.open} · 예정 {counts.upcoming}
+            {counts.remndr > 0 ? ` · 무순위 ${counts.remndr}` : ""}
+          </p>
+        ) : (
+          <p className="section-note">
+            전국 청약을 30분마다 다시 검색해요. 무순위·잔여세대 포함.
+            {cond.cashMan > 0
+              ? ` 현금 ${formatMan(cond.cashMan)}이면 계약금 10% 기준 분양가 약 ${formatMan(cond.cashMan * 10)}까지`
+              : ""}
+          </p>
         )}
-      </div>
-      {counts ? (
-        <p className="conclusion" style={{ margin: "0 4px 10px" }}>
-          마감 임박 {counts.closing} · 접수 중 {counts.open} · 예정 {counts.upcoming}
-          {counts.remndr > 0 ? ` · 무순위 ${counts.remndr}` : ""}
-        </p>
-      ) : (
-        <p className="section-note">
-          전국 청약을 30분마다 다시 검색해요. 무순위·잔여세대 포함.
-          {cond.cashMan > 0
-            ? ` 현금 ${formatMan(cond.cashMan)}이면 계약금 10% 기준 분양가 약 ${formatMan(cond.cashMan * 10)}까지`
-            : ""}
-        </p>
-      )}
 
-      <div className="chip-row chip-scroll" role="group" aria-label="청약 조회 범위">
-        <button
-          type="button"
-          className={scope === "nationwide" ? "chip on" : "chip"}
-          aria-pressed={scope === "nationwide"}
-          onClick={() => setScope("nationwide")}
-        >
-          전국
-        </button>
-        <button
-          type="button"
-          className={scope === mySido ? "chip on" : "chip"}
-          aria-pressed={scope === mySido}
-          onClick={() => setScope(mySido)}
-        >
-          {SIDO_LABEL[mySido]}만
-        </button>
-        <button
-          type="button"
-          className="chip"
-          disabled={state.kind === "loading"}
-          onClick={() => void lookup(scope)}
-        >
-          {state.kind === "loading" ? "조회 중…" : "다시 불러오기"}
-        </button>
-        {prefs.districts.length > 0 && (
+        <div className="chip-row chip-scroll" role="group" aria-label="청약 조회 범위">
           <button
             type="button"
-            className={onlyMyDistricts ? "chip on" : "chip"}
-            aria-pressed={onlyMyDistricts}
-            onClick={() => setOnlyMyDistricts((v) => !v)}
+            className={scope === "nationwide" ? "chip on" : "chip"}
+            aria-pressed={scope === "nationwide"}
+            onClick={() => setScope("nationwide")}
           >
-            {districtLabel(prefs.districts, mySido)}만
+            전국
           </button>
-        )}
-      </div>
-
-      {result && result.status === "ok" && (
-        <>
-          <div className="chip-row chip-scroll" role="group" aria-label="접수 상태 필터">
-            {APPLYHOME_STATUS_FILTERS.map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                className={statusFilter === f.id ? "chip on" : "chip"}
-                aria-pressed={statusFilter === f.id}
-                onClick={() => {
-                  setStatusFilter(f.id);
-                  setVisibleCount(20);
-                }}
-              >
-                {f.label}
-                {countFor(f.id) !== null ? ` ${countFor(f.id)}` : ""}
-              </button>
-            ))}
-          </div>
-          <Fold
-            title="지역·분양가 필터"
-            summary={
-              [
-                areaFilter || null,
-                priceCapMan !== null ? `최저 분양가 ${formatMan(priceCapMan)} 이하` : null,
-              ]
-                .filter(Boolean)
-                .join(" · ") || "전체"
-            }
+          <button
+            type="button"
+            className={scope === mySido ? "chip on" : "chip"}
+            aria-pressed={scope === mySido}
+            onClick={() => setScope(mySido)}
           >
-            {areas.length > 1 && (
-              <div className="chip-row chip-scroll" role="group" aria-label="지역 필터">
+            {SIDO_LABEL[mySido]}만
+          </button>
+          <button
+            type="button"
+            className="chip"
+            disabled={state.kind === "loading"}
+            onClick={() => void lookup(scope)}
+          >
+            {state.kind === "loading" ? "조회 중…" : "다시 불러오기"}
+          </button>
+          {prefs.districts.length > 0 && (
+            <button
+              type="button"
+              className={onlyMyDistricts ? "chip on" : "chip"}
+              aria-pressed={onlyMyDistricts}
+              onClick={() => {
+                setOnlyMyDistricts((v) => !v);
+                resetVisible();
+              }}
+            >
+              {districtLabel(prefs.districts, mySido)}만
+            </button>
+          )}
+        </div>
+
+        {result && result.status === "ok" && (
+          <>
+            <div className="chip-row chip-scroll" role="group" aria-label="접수 상태 필터">
+              {APPLYHOME_STATUS_FILTERS.map((f) => (
                 <button
+                  key={f.id}
                   type="button"
-                  className={areaFilter === "" ? "chip on" : "chip"}
-                  aria-pressed={areaFilter === ""}
-                  onClick={() => setAreaFilter("")}
+                  className={statusFilter === f.id ? "chip on" : "chip"}
+                  aria-pressed={statusFilter === f.id}
+                  onClick={() => {
+                    setStatusFilter(f.id);
+                    resetVisible();
+                  }}
                 >
-                  지역 전체
-                </button>
-                {areas.map((area) => (
-                  <button
-                    key={area}
-                    type="button"
-                    className={areaFilter === area ? "chip on" : "chip"}
-                    aria-pressed={areaFilter === area}
-                    onClick={() => setAreaFilter(area)}
-                  >
-                    {area}
-                  </button>
-                ))}
-              </div>
-            )}
-            <div className="chip-row chip-scroll" role="group" aria-label="분양가 필터">
-              {APPLYHOME_PRICE_CAPS.map((cap) => (
-                <button
-                  key={cap.label}
-                  type="button"
-                  className={priceCapMan === cap.capMan ? "chip on" : "chip"}
-                  aria-pressed={priceCapMan === cap.capMan}
-                  onClick={() => setPriceCapMan(cap.capMan)}
-                >
-                  {cap.label}
+                  {f.label}
                 </button>
               ))}
             </div>
-            <p className="section-note">
-              분양가는 최저 주택형 기준, 확인된 {priceKnownCount}건에만 붙어요.
-              가격 필터를 켜면 미확인 공고는 빠져요.
-            </p>
-          </Fold>
-        </>
-      )}
+            <Fold
+              title="지역·유형·분양가 필터"
+              summary={
+                [
+                  areaFilter || null,
+                  typeFilter || null,
+                  priceCapMan !== null
+                    ? `최저 분양가 ${formatMan(priceCapMan)} 이하`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || "전체"
+              }
+            >
+              {areas.length > 1 && (
+                <div className="chip-row chip-scroll" role="group" aria-label="지역 필터">
+                  <button
+                    type="button"
+                    className={areaFilter === "" ? "chip on" : "chip"}
+                    aria-pressed={areaFilter === ""}
+                    onClick={() => {
+                      setAreaFilter("");
+                      resetVisible();
+                    }}
+                  >
+                    지역 전체
+                  </button>
+                  {areas.map((area) => (
+                    <button
+                      key={area}
+                      type="button"
+                      className={areaFilter === area ? "chip on" : "chip"}
+                      aria-pressed={areaFilter === area}
+                      onClick={() => {
+                        setAreaFilter(area);
+                        resetVisible();
+                      }}
+                    >
+                      {area}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {types.length > 1 && (
+                <div className="chip-row chip-scroll" role="group" aria-label="유형 필터">
+                  <button
+                    type="button"
+                    className={typeFilter === "" ? "chip on" : "chip"}
+                    aria-pressed={typeFilter === ""}
+                    onClick={() => {
+                      setTypeFilter("");
+                      resetVisible();
+                    }}
+                  >
+                    유형 전체
+                  </button>
+                  {types.map((type) => (
+                    <button
+                      key={type}
+                      type="button"
+                      className={typeFilter === type ? "chip on" : "chip"}
+                      aria-pressed={typeFilter === type}
+                      onClick={() => {
+                        setTypeFilter(type);
+                        resetVisible();
+                      }}
+                    >
+                      {type}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="chip-row chip-scroll" role="group" aria-label="분양가 필터">
+                {APPLYHOME_PRICE_CAPS.map((cap) => (
+                  <button
+                    key={cap.label}
+                    type="button"
+                    className={priceCapMan === cap.capMan ? "chip on" : "chip"}
+                    aria-pressed={priceCapMan === cap.capMan}
+                    onClick={() => {
+                      setPriceCapMan(cap.capMan);
+                      resetVisible();
+                    }}
+                  >
+                    {cap.label}
+                  </button>
+                ))}
+              </div>
+              <p className="section-note">
+                분양가는 최저 주택형 기준, 확인된 {priceKnownCount}건에만 붙어요.
+                가격 필터를 켜면 미확인 공고는 빠져요.
+              </p>
+            </Fold>
+          </>
+        )}
 
-      {state.kind === "loading" && (
-        <p className="section-note" role="status">전국 청약 공고를 불러오는 중이에요…</p>
-      )}
-      {state.kind === "error" && (
-        <div className="dup-box" role="alert">
-          <p className="section-note" style={{ margin: 0 }}>{state.message}</p>
-        </div>
-      )}
-      {result && result.status !== "ok" && (
-        <p className="section-note" role="status">
-          {result.note ??
-            "청약홈 분양정보는 공공데이터 활용신청이 필요해요. 신청이 끝나면 이 자리에 바로 표시돼요."}{" "}
-          <a href={result.applyUrl} target="_blank" rel="noreferrer">
-            청약홈 분양정보 활용신청
-          </a>
-        </p>
-      )}
+        {state.kind === "loading" && (
+          <p className="section-note" role="status">전국 청약 공고를 불러오는 중이에요…</p>
+        )}
+        {state.kind === "error" && (
+          <div className="dup-box" role="alert">
+            <p className="section-note" style={{ margin: 0 }}>{state.message}</p>
+          </div>
+        )}
+        {result && result.status !== "ok" && (
+          <p className="section-note" role="status">
+            {result.note ??
+              "청약홈 분양정보는 공공데이터 활용신청이 필요해요. 신청이 끝나면 이 자리에 바로 표시돼요."}{" "}
+            <a href={result.applyUrl} target="_blank" rel="noreferrer">
+              청약홈 분양정보 활용신청
+            </a>
+          </p>
+        )}
+      </div>
+
       {result && result.status === "ok" && (
         <>
           {result.stale && (
@@ -604,9 +667,8 @@ export function ApplyhomePanel({
             </div>
           )}
           <p className="section-note" role="status">
-            {notices.length}건
-            {filterActive ? ` (전체 ${allNotices.length}건 중)` : ""}
-            {` · ${result.refreshMinutes}분마다 다시 검색`}
+            마감 임박·무순위 먼저 · {filterActive ? "필터 적용 중 · " : ""}
+            {result.refreshMinutes}분마다 다시 검색
           </p>
           {notices.length === 0 ? (
             <p className="section-note">
@@ -617,8 +679,7 @@ export function ApplyhomePanel({
           ) : (
             <div className="card-list">
               {visible.map((n) => {
-                const deposit10 =
-                  n.minPriceMan !== null ? Math.round(n.minPriceMan * 0.1) : null;
+                const deposit10 = noticeDeposit10Man(n);
                 const shortReceipt = n.receiptDays !== null && n.receiptDays <= 2;
                 return (
                   <article
@@ -642,18 +703,18 @@ export function ApplyhomePanel({
                     <p className="card-meta">
                       {scope === "nationwide" && n.areaName ? `${n.areaName} · ` : ""}
                       {n.address || n.areaName}
-                      {n.totalHouseholds ? ` · ${n.totalHouseholds.toLocaleString()}세대` : ""}
+                      {n.totalHouseholds
+                        ? ` · ${n.totalHouseholds.toLocaleString()}세대`
+                        : ""}
                     </p>
-                    <div className="chip-row" style={{ margin: "0 0 10px" }}>
+                    <div className="chip-row" style={{ margin: "8px 0 0" }}>
                       <span className="signal-chip">
                         {n.category === "remndr" && n.houseTypeName
                           ? n.houseTypeName
                           : n.categoryLabel}
                       </span>
                       {shortReceipt && (
-                        <span className="signal-chip">
-                          접수 {n.receiptDays}일뿐
-                        </span>
+                        <span className="signal-chip">접수 {n.receiptDays}일뿐</span>
                       )}
                       {n.houseTypeName && n.category !== "remndr" && (
                         <span className="signal-chip">{n.houseTypeName}</span>
@@ -662,22 +723,14 @@ export function ApplyhomePanel({
                     <div className="stat-3col">
                       <div>
                         <p className="stat-label">접수</p>
-                        <p className="stat-num" style={{ fontSize: 15 }}>
-                          {noticeReceiptRange(n)}
-                        </p>
+                        <p className="stat-num compact">{noticeReceiptRange(n)}</p>
                         <p className="stat-note">
                           {n.recruitDate ? `공고 ${n.recruitDate}` : "공고일 미확인"}
                         </p>
                       </div>
                       <div>
                         <p className="stat-label">분양가(최고금액)</p>
-                        <p className="stat-num" style={{ fontSize: 15 }}>
-                          {n.minPriceMan !== null && n.maxPriceMan !== null
-                            ? n.minPriceMan === n.maxPriceMan
-                              ? formatMan(n.minPriceMan)
-                              : `${formatMan(n.minPriceMan)}~${formatMan(n.maxPriceMan)}`
-                            : "공고 확인"}
-                        </p>
+                        <p className="stat-num compact">{noticePriceLabel(n)}</p>
                         <p className="stat-note">
                           {n.houseTypes.length > 0
                             ? `주택형 ${n.houseTypes.slice(0, 3).join(", ")}`
@@ -686,7 +739,7 @@ export function ApplyhomePanel({
                       </div>
                       <div>
                         <p className="stat-label">계약금 10% 추정</p>
-                        <p className="stat-num" style={{ fontSize: 15 }}>
+                        <p className="stat-num compact">
                           {deposit10 !== null ? formatMan(deposit10) : "-"}
                         </p>
                         <p className="stat-note">
@@ -698,20 +751,25 @@ export function ApplyhomePanel({
                         </p>
                       </div>
                     </div>
-                    <p className="section-note">
-                      {n.winnerDate ? `당첨자 발표 ${n.winnerDate}` : "당첨자 발표 미확인"}
-                      {n.contractBegin
-                        ? ` · 계약 ${n.contractBegin}${n.contractEnd ? `~${n.contractEnd}` : ""}`
-                        : ""}
-                      {n.builder ? ` · ${n.builder}` : ""}
-                    </p>
-                    {n.url && (
-                      <div className="chip-row">
-                        <a className="chip-btn link-btn" target="_blank" rel="noreferrer" href={n.url}>
-                          청약홈 공고 보기
+                    <div className="card-actions">
+                      <button
+                        type="button"
+                        className="btn primary card-open"
+                        onClick={() => setSelected(n)}
+                      >
+                        공고 상세
+                      </button>
+                      {n.url && (
+                        <a
+                          className="btn link-btn"
+                          target="_blank"
+                          rel="noreferrer"
+                          href={n.url}
+                        >
+                          청약홈 원문
                         </a>
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </article>
                 );
               })}
@@ -723,16 +781,113 @@ export function ApplyhomePanel({
               className="expand-btn"
               onClick={() => setVisibleCount((v) => v + 20)}
             >
-              공고 {notices.length - visibleCount}건 더 보기
+              공고 더 보기
             </button>
           )}
           {result.note && (
-            <Fold title="조회 안내">
+            <Fold title="조회 안내" summary={`${result.refreshMinutes}분마다 갱신`}>
               <p className="section-note">{result.note}</p>
               <p className="section-note">출처: {result.source}</p>
             </Fold>
           )}
         </>
+      )}
+
+      {selected && (
+        <Sheet label={`${selected.name} 공고 상세`} onClose={() => setSelected(null)}>
+          <div className="sheet-head">
+            <h2 className="sheet-title">{selected.name}</h2>
+            <button
+              type="button"
+              className="sheet-close"
+              aria-label="닫기"
+              onClick={() => setSelected(null)}
+            >
+              ✕
+            </button>
+          </div>
+          <p className="card-meta">
+            {selected.areaName ? `${selected.areaName} · ` : ""}
+            {selected.address || "주소 미확인"}
+            {selected.totalHouseholds
+              ? ` · ${selected.totalHouseholds.toLocaleString()}세대`
+              : ""}
+            {selected.builder ? ` · ${selected.builder}` : ""}
+          </p>
+          <div className="chip-row" style={{ margin: "10px 0 0" }}>
+            <span className="signal-chip">{selected.categoryLabel}</span>
+            {selected.houseTypeName && (
+              <span className="signal-chip">{selected.houseTypeName}</span>
+            )}
+            <span className="signal-chip">{noticeReceiptLabel(selected, today)}</span>
+          </div>
+          <dl className="detail">
+            <div>
+              <dt>일정</dt>
+              <dd>
+                {selected.recruitDate ? `모집공고 ${selected.recruitDate}` : "모집공고일 미확인"}
+                <br />
+                접수{" "}
+                {selected.receiptBegin || selected.receiptEnd
+                  ? `${selected.receiptBegin ?? "미확인"} ~ ${selected.receiptEnd ?? "미확인"}`
+                  : "미확인"}
+                {selected.receiptDays !== null ? ` (${selected.receiptDays}일)` : ""}
+                <br />
+                {selected.winnerDate
+                  ? `당첨자 발표 ${selected.winnerDate}`
+                  : "당첨자 발표 미확인"}
+                <br />
+                {selected.contractBegin
+                  ? `계약 ${selected.contractBegin}${selected.contractEnd ? ` ~ ${selected.contractEnd}` : ""}`
+                  : "계약 일정 미확인"}
+              </dd>
+            </div>
+            <div>
+              <dt>분양가</dt>
+              <dd>
+                {noticePriceLabel(selected)}
+                {selected.houseTypes.length > 0
+                  ? ` · 주택형 ${selected.houseTypes.join(", ")}`
+                  : " · 주택형별 금액은 원문 확인"}
+              </dd>
+            </div>
+            <div>
+              <dt>계약금</dt>
+              <dd>
+                {noticeDeposit10Man(selected) !== null
+                  ? `10% 추정 ${formatMan(noticeDeposit10Man(selected) ?? 0)} (최저 분양가 기준)`
+                  : "분양가 미확인이라 추정할 수 없어요"}
+                {noticeDeposit10Man(selected) !== null && cond.cashMan > 0
+                  ? (noticeDeposit10Man(selected) ?? 0) <= cond.cashMan
+                    ? " · 현금 범위 안"
+                    : ` · 현금보다 ${formatMan((noticeDeposit10Man(selected) ?? 0) - cond.cashMan)} 부족`
+                  : ""}
+              </dd>
+            </div>
+            <div>
+              <dt>자격</dt>
+              <dd>
+                자격·순위·거주요건은 이 화면에서 판정하지 않아요. 모집공고 원문이
+                기준이에요.
+              </dd>
+            </div>
+          </dl>
+          {selected.url ? (
+            <a
+              className="btn primary link-btn"
+              style={{ marginTop: 16 }}
+              target="_blank"
+              rel="noreferrer"
+              href={selected.url}
+            >
+              청약홈 공고 원문 보기
+            </a>
+          ) : (
+            <p className="section-note" style={{ marginTop: 16 }}>
+              원문 링크가 없어요. 청약홈에서 단지명으로 검색해 주세요.
+            </p>
+          )}
+        </Sheet>
       )}
     </section>
   );

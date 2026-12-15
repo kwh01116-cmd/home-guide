@@ -249,7 +249,7 @@ export function DiscoverPanel({
                             setSelectedByGroup((prev) => ({ ...prev, [group.key]: suggestionKey(v) }));
                           }}
                         >
-                          전용 {v.areaSqm}㎡ · {formatMan(v.latestPriceMan)}
+                          전용 {v.areaSqm}㎡
                         </button>
                       ))}
                     </div>
@@ -261,14 +261,14 @@ export function DiscoverPanel({
                     <p className="stat-note">{s.latestDate}</p>
                   </div>
                   <div>
-                    <p className="stat-label">거래 건수</p>
-                    <p className="stat-num">{s.tradeCount}건</p>
-                    <p className="stat-note">중앙값 {formatMan(s.medianPriceMan)}</p>
-                  </div>
-                  <div>
                     <p className="stat-label">부족액</p>
                     <p className="stat-num">{formatMan(ev.shortfallMan)}</p>
                     <p className="stat-note">필요현금 {formatMan(ev.requiredCashMan)}</p>
+                  </div>
+                  <div>
+                    <p className="stat-label">거래 건수</p>
+                    <p className="stat-num">{s.tradeCount}건</p>
+                    <p className="stat-note">중앙값 {formatMan(s.medianPriceMan)}</p>
                   </div>
                 </div>
                 <div className="card-actions">
