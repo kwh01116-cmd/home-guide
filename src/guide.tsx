@@ -16,6 +16,7 @@ import {
   type ConditionsSource,
 } from "./calc";
 import { evaluateJeonseLoans } from "./jeonse";
+import { Fold } from "./ui";
 import { WolsePanel } from "./wolsePanel";
 
 export type GuidePath = "now" | "save" | "jeonse" | "cheongyak";
@@ -611,20 +612,25 @@ export function GuideCards({
           </button>
         ))}
       </div>
-      <p className="section-note">
-        {isExample ? "예시 조건" : "내 조건"} 기준 · 현금 {formatMan(cond.cashMan)} · 연소득{" "}
-        {formatMan(cond.incomeMan)} · 기존대출 {formatMan(cond.existingDebtMan)} ·{" "}
-        {cond.regulated ? "규제지역" : "비규제지역"} · {cond.firstHome ? "생애최초" : "생애최초 아님"}
-        {" "}(정책대출 판정만 입력 반영, 나머지 카드 숫자는 예시 조건 기준)
-      </p>
-      {cond.region !== "seoul" && (
-        <p className="section-note" role="status">
-          {cond.districtName ?? (cond.region === "capital" ? "수도권" : "비수도권")}{" "}
-          전제로 보고 있어요. "서울 전용" 표시 카드는 서울시 제도·서울 전역
-          조건 서술이라 선택 지역에 그대로 적용되지 않아요. 방공제·규제지역은
-          선택한 시군구 기준으로 계산 화면에 반영돼요.
+      <Fold
+        title="가이드 카드 기준"
+        summary={`${isExample ? "예시 조건" : "내 조건"} · 카드 숫자는 예시 기준`}
+      >
+        <p className="section-note" style={{ marginTop: 0 }}>
+          {isExample ? "예시 조건" : "내 조건"} 기준 · 현금 {formatMan(cond.cashMan)} · 연소득{" "}
+          {formatMan(cond.incomeMan)} · 기존대출 {formatMan(cond.existingDebtMan)} ·{" "}
+          {cond.regulated ? "규제지역" : "비규제지역"} · {cond.firstHome ? "생애최초" : "생애최초 아님"}
+          {" "}(정책대출 판정만 입력 반영, 나머지 카드 숫자는 예시 조건 기준)
         </p>
-      )}
+        {cond.region !== "seoul" && (
+          <p className="section-note" role="status">
+            {cond.districtName ?? (cond.region === "capital" ? "수도권" : "비수도권")}{" "}
+            전제로 보고 있어요. "서울 전용" 표시 카드는 서울시 제도·서울 전역
+            조건 서술이라 선택 지역에 그대로 적용되지 않아요. 방공제·규제지역은
+            선택한 시군구 기준으로 계산 화면에 반영돼요.
+          </p>
+        )}
+      </Fold>
       {path === "jeonse" && !searching && <WolsePanel conditions={conditions} />}
       {filtered.length === 0 ? (
         <p className="section-note">없어요. 검색어를 줄여보세요.</p>
