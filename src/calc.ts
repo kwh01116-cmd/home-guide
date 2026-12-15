@@ -50,6 +50,7 @@ import {
   entryByName,
   premiseForSelection,
   REGION_PREMISE_SOURCE,
+  sidoFromRegionLabel,
   type Sido,
 } from "./regions.ts";
 
@@ -127,7 +128,7 @@ export function assumptionText(conditions?: Conditions): string {
       };
   const region =
     c.districtName ||
-    (c.region === "seoul" ? "서울" : c.region === "capital" ? "수도권(경기)" : "그 외 지역");
+    (c.region === "seoul" ? "서울" : c.region === "capital" ? "수도권" : "그 외 지역");
   const rooms = c.bangGongjeRooms ?? 1;
   const bangPerRoomMan = bangGongjeManFor(c);
   const bangMan = bangPerRoomMan !== null ? bangPerRoomMan * rooms : null;
@@ -479,8 +480,8 @@ export function dsrExemptFloorMan(conditions?: Conditions): number {
 }
 
 /**
- * 주택가격별 대출상한(만원). 수도권(서울·경기)·규제지역 전체에 적용되므로
- * 경기 비규제도 상한이 있다. 그 외 지역 비규제만 상한 없음(Infinity).
+ * 주택가격별 대출상한(만원). 수도권(서울·경기·인천)·규제지역 전체에 적용되므로
+ * 경기·인천 비규제도 상한이 있다. 지방 비규제만 상한 없음(Infinity).
  */
 export function priceLoanCapMan(
   priceMan: number,
@@ -674,17 +675,18 @@ export function existingDebtDeduction(
 
 /**
  * 방공제 금액(만원). 선택 지역(districtName)이 확정되면 지역 표 값을 쓴다
- * (서울 5,500만 / 경기 과밀권 등 4,800만 / 안산·광주·파주·이천·평택 2,800만 /
- * 그 밖 경기 2,500만). 남양주·시흥은 동 단위로 갈려 null, 전역·미선택도
- * 확정 불가라 null이다(구간·경계 판정으로 처리).
+ * (서울 5,500만 / 과밀권·세종 등 4,800만 / 광역시 구 등 2,800만 / 그 밖
+ * 2,500만). 남양주·시흥·인천 서해/검단은 동 단위로 갈려 null이고,
+ * 전역 선택은 시도 안에서 금액이 하나로 확정될 때만 값을 돌려준다
+ * (예: 대전 전역 2,800만, 부산 전역은 구·군이 갈려 null).
  */
 export function bangGongjeManFor(conditions: Conditions): number | null {
   const c = resolveConditions(conditions);
   if (c.districtName) {
     const entry = entryByName(c.districtName);
     if (entry) return entry.bangGongjeMan;
-    if (c.districtName === "서울 전역") return ASSUMPTIONS.bangGongjeSeoulMan;
-    if (c.districtName === "경기 전역") return null;
+    const wholeSido = sidoFromRegionLabel(c.districtName);
+    if (wholeSido) return premiseForSelection(wholeSido, []).bangGongjeMan;
   }
   return c.region === "seoul" ? ASSUMPTIONS.bangGongjeSeoulMan : null;
 }
@@ -1170,6 +1172,11 @@ export function evaluateCandidate(
   if (priceMan > 0 && (c.region === "seoul" || (c.region === "capital" && c.regulated))) {
     eligibilityRestrictions.push(
       "토지거래허가구역 해당 시 허가 후 4개월 내 취득·취득일부터 2년 실거주 의무가 있어요(토허 매입 대출은 6개월 전입의무 미적용 예외, 일반 수도권·규제 주담대는 6개월 내 전입 의무 확인 필요)",
+    );
+  } else if (priceMan > 0) {
+    // 지방 국지 지정이 많아 지역만으로 단정하지 않는다.
+    eligibilityRestrictions.push(
+      "토지거래허가구역은 지방 국지 지정도 있어 계약 전 토지이음에서 지번 단위 확인이 필요해요. 해당 시 허가 후 4개월 내 취득·취득일부터 2년 실거주 의무가 있어요",
     );
   }
 

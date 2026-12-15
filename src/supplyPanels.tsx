@@ -306,7 +306,7 @@ export function ApplyhomePanel({
   const lookup = async () => {
     setState({ kind: "loading" });
     try {
-      const result = await fetchApplyhome(SIDO_LABEL[prefs.sido ?? "seoul"]);
+      const result = await fetchApplyhome(prefs.sido ?? "seoul");
       setState({ kind: "done", result });
     } catch (err) {
       setState({

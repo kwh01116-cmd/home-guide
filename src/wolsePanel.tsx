@@ -1,6 +1,6 @@
 // 월세 화면 — 월 총비용·전세 비교·청년 월세 지원 간이 판정.
 // 판정·숫자는 src/wolseCalc.ts 순수 함수가 단일 원천이다.
-// 구별 월세 통계는 백엔드 집계 API(POST /api/wolse, src/wolse.ts)가
+// 시군구별 월세 통계는 백엔드 집계 API(POST /api/wolse, src/wolse.ts)가
 // 응답할 때만 덧붙이고, 없거나 실패해도 입력 기반 계산으로 완결된다.
 import { useState, type CSSProperties } from "react";
 import { formatMan, resolveConditions, type Conditions } from "./calc";
@@ -17,6 +17,7 @@ import {
   WolseError,
   type WolseStatsResult,
 } from "./wolse";
+import { entryByName, SIDO_LABEL, sidoFromRegionLabel } from "./regions";
 
 const th: CSSProperties = {
   textAlign: "left",
@@ -120,14 +121,27 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
     </label>
   );
 
-  const district =
-    c.districtName && c.districtName.endsWith("구") ? c.districtName : undefined;
+  // 선택 지역 라벨을 그대로 조회 범위로 바꾼다. "과천시"·"목포시"처럼
+  // 구로 끝나지 않는 시군구와 "부산 전역"도 서울 전역으로 새지 않는다.
+  const wholeSido = c.districtName
+    ? sidoFromRegionLabel(c.districtName)
+    : undefined;
+  const selectedDistricts = (c.districtName ?? "")
+    .split("·")
+    .map((name) => entryByName(name.trim())?.name)
+    .filter((name): name is string => Boolean(name));
+  const statsScopeLabel = wholeSido
+    ? `${SIDO_LABEL[wholeSido]} 전역`
+    : selectedDistricts.length
+      ? selectedDistricts.join("·")
+      : "서울 전역";
   const loadStats = async () => {
     setStats({ kind: "loading" });
     try {
       const result = await fetchWolseStats({
-        districts: district ? [district] : undefined,
-        months: district ? 6 : 2,
+        sido: wholeSido,
+        districts: selectedDistricts.length ? selectedDistricts : undefined,
+        months: selectedDistricts.length ? 6 : 2,
       });
       setStats({ kind: "done", result });
     } catch (err) {
@@ -266,9 +280,12 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
       )}
 
       <p className="field-label" style={{ marginTop: 18 }}>
-        구별 월세 실거래 통계
+        시군구별 월세 실거래 통계
         <span className="field-hint">
-          {district ? `${district} 최근 6개월` : "서울 전역 최근 2개월"} · 국토교통부 전월세 신고자료 집계
+          {selectedDistricts.length
+            ? `${statsScopeLabel} 최근 6개월`
+            : `${statsScopeLabel} 최근 2개월 이내`}{" "}
+          · 국토교통부 전월세 신고자료 집계
         </span>
       </p>
       <div className="find-links">
@@ -278,7 +295,7 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
           disabled={stats.kind === "loading"}
           onClick={loadStats}
         >
-          {stats.kind === "loading" ? "조회 중…" : "구별 월세 통계 조회"}
+          {stats.kind === "loading" ? "조회 중…" : "시군구별 월세 통계 조회"}
         </button>
         <span className="section-note" role="status">
           조회가 안 돼도 위 계산은 그대로 쓸 수 있어요

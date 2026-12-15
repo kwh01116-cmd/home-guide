@@ -38,7 +38,7 @@ import {
   type SearchPrefs,
 } from "./find";
 import { SearchPrefsEditor } from "./searchPrefs";
-import { SIDO_LABEL } from "./regions";
+import { entriesForSido, queryMonthsCap, SIDO_LABEL } from "./regions";
 import type { GuidePath } from "./guide";
 const GuideCards = lazy(() =>
   import("./guide").then((m) => ({ default: m.GuideCards })),
@@ -1096,9 +1096,10 @@ export default function App() {
                 제안은 최근 실거래가 예산권인 단지예요. 지금 매물이 있다는 뜻은
                 아니고, 방·역도보·언덕은 실거래로 알 수 없어요.
                 {prefs.districts.length === 0
-                  ? ` ${SIDO_LABEL[prefs.sido ?? "seoul"]} 전역은 호출량을 줄이려 최근 ${
-                      (prefs.sido ?? "seoul") === "gyeonggi" ? 1 : 2
-                    }개월만 조회해요.`
+                  ? ` ${SIDO_LABEL[prefs.sido ?? "seoul"]} 전역은 호출량을 줄이려 최근 ${queryMonthsCap(
+                      entriesForSido(prefs.sido ?? "seoul").length,
+                      12,
+                    )}개월만 조회해요.`
                   : ""}
               </p>
             </div>
@@ -1483,7 +1484,7 @@ function TodayTab(p: TodayProps) {
           {formatMan(c.monthlySavingMan)}
         </p>
         <p className="card-meta">
-          전제: {c.districtName ?? (c.region === "seoul" ? "서울" : c.region === "capital" ? "수도권(경기)" : "그 외 지역")} ·{" "}
+          전제: {c.districtName ?? (c.region === "seoul" ? "서울" : c.region === "capital" ? "수도권" : "그 외 지역")} ·{" "}
           {c.regulated ? "규제지역" : "비규제지역"} · {c.firstHome ? "생애최초" : "생애최초 아님"}
         </p>
         <p className="card-meta">{p.bottleneckExplanation}</p>

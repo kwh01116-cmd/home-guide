@@ -178,7 +178,7 @@ test("백엔드 resolveLawdCd: 경기 이름·행정주소·코드·이름 충�
   assert.deepEqual(resolveLawdCd("과천시"), { lawdCd: "41290", district: "과천시" });
   assert.deepEqual(resolveLawdCd("관악구"), { lawdCd: "11620", district: "관악구" });
   assert.deepEqual(resolveLawdCd("화성 동탄구"), { lawdCd: "41597", district: "화성 동탄구" });
-  assert.equal(resolveLawdCd("광주광역시 서구"), null);
+  assert.deepEqual(resolveLawdCd("광주광역시 서구"), { lawdCd: "12240", district: "광주 서구" }); // 전남광주통합특별시 코드로 해소, 경기 광주시 아님
   assert.equal(resolveLawdCd("없는구"), null);
 });
 

@@ -5,11 +5,18 @@
 
 import {
   addressMatchesEntry,
+  entriesForSido,
   entryByName,
   entryFromAddress,
   GYEONGGI_ENTRIES,
+  REGION_ENTRIES,
   regionLabel,
   SEOUL_ENTRIES,
+  SIDO_FULL,
+  SIDO_LABEL,
+  SIDO_ORDER,
+  sidoFromAddress,
+  type RegionEntry,
   type Sido,
 } from "./regions.ts";
 import {
@@ -23,7 +30,7 @@ import {
 export interface SearchPrefs {
   /** 검색 시도. districts가 비면 이 시도 전역이다. */
   sido: Sido;
-  /** 빈 배열 = sido 전역(서울 25개 구 / 경기 47개 시군구). */
+  /** 빈 배열 = sido 전역(그 시도 시군구 전부). */
   districts: string[];
   budgetMan: number;
   rooms: number;
@@ -41,38 +48,98 @@ export function districtLabel(districts: string[], sido: Sido = "seoul"): string
   return regionLabel(sido, districts);
 }
 
+/**
+ * 상담 문장에서 지역(시도·시군구·전역 여부)을 읽는다. 전국 시도명·
+ * 시군구 표시이름·행정주소 형태를 보고, "부산 중구" 속 "중구"가 서울
+ * 중구로 잡히지 않게 시도 맥락이 있으면 그 시도 안에서만 찾는다.
+ * "광주"는 경기 맥락이 있을 때만 경기 광주시다.
+ */
+export function regionFromConsultText(t: string): {
+  sido: Sido;
+  districts: string[];
+  regionAny: boolean;
+} {
+  const wholeSido = SIDO_ORDER.find((id) =>
+    new RegExp(`${SIDO_LABEL[id]}\\s*(전역|전체|어디든|무관)`).test(t),
+  );
+  const contextSido = wholeSido ?? sidoFromAddress(t);
+  const stemWord = (stem: string) =>
+    stem.length >= 2 &&
+    new RegExp(`${stem}(시|군|구)?(?=[\\s,·이나와과]|$)`).test(t);
+  const matchesEntry = (e: RegionEntry): boolean => {
+    if (t.includes(e.name)) return true;
+    if (e.gu) {
+      if (e.sido === "seoul") return stemWord(e.gu.replace(/구$/, ""));
+      const cityStem = e.city.replace(/(특별시|광역시|특별자치시|시)$/, "");
+      if (t.includes(e.gu) && (t.includes(e.city) || t.includes(cityStem)))
+        return true;
+      // 옛 표기 "광주광역시 동구"
+      return e.sido === "jeonnamgwangju" && t.includes(e.gu) && /광주/.test(t);
+    }
+    const stem = e.city.replace(/(시|군)$/, "");
+    if (stem === "광주")
+      return /경기/.test(t) && /광주/.test(t) && !/광주광역시/.test(t);
+    if (stem === "고성") return false; // 경남·강원 동명이라 수식 이름만 인정
+    return stemWord(stem);
+  };
+  const pool = contextSido ? entriesForSido(contextSido) : REGION_ENTRIES;
+  let matched = pool.filter(matchesEntry);
+  if (
+    !contextSido &&
+    matched.some((e) => e.sido === "seoul") &&
+    matched.some((e) => e.sido !== "seoul")
+  ) {
+    // 맥락 없이 서울 구와 타 지역이 섞이면 기존처럼 서울을 우선한다.
+    matched = matched.filter((e) => e.sido === "seoul");
+  }
+  const sido: Sido = wholeSido ?? matched[0]?.sido ?? "seoul";
+  const districts = matched
+    .filter((e) => e.sido === sido)
+    .sort(
+      (a, b) =>
+        t.indexOf(a.name.split(" ")[0]) - t.indexOf(b.name.split(" ")[0]),
+    )
+    .map((e) => e.name);
+  return {
+    sido,
+    districts,
+    regionAny: wholeSido !== undefined || /지역\s*무관/.test(t),
+  };
+}
+
 export const AVOID_CHIPS = ["언덕", "저층", "복도식", "소규모 단지", "주차 부족", "북향"];
 
 export function prefsFromChips(chips: string[]): SearchPrefs {
   const text = chips.join(" ");
   // 명시적 "무관" 칩이 있으면 기본값으로 되돌리지 않는다(값 편집 결과 보존).
-  // 지역 칩: "지역 서울 전역" / "지역 경기 전역" / "지역 성남 분당구·수원 영통구".
-  // 기존 저장 칩(서울 구 이름·서울 전역)은 그대로 읽힌다(하위호환).
+  // 지역 칩: "지역 서울 전역" / "지역 부산 전역" / "지역 부산 중구·부산 동구".
+  // 기존 저장 칩(서울 구 이름·서울/경기 전역)은 그대로 읽힌다(하위호환).
   const regionChip = chips.find((c) => c.startsWith("지역")) ?? "";
-  const gyeonggiAll = /경기\s*(전역|전체)/.test(text);
-  const seoulAll = /서울\s*(전역|전체)/.test(text) || /지역\s*무관/.test(text);
-  const named = (names: string[]) =>
-    names
-      .filter((d) => regionChip.includes(d))
-      .sort((a, b) => regionChip.indexOf(a) - regionChip.indexOf(b));
-  const gyeonggiNamed = named(GYEONGGI_DISTRICTS);
-  const seoulNamed = named(SEOUL_DISTRICTS);
-  // 칩이 아닌 곳(상담 문장 등)에서 온 구 이름도 기존처럼 읽는다.
+  // 전역 칩: "지역 부산 전역"처럼 시도 라벨로 읽는다. "지역 무관"은
+  // 기존 저장 칩 호환으로 서울 전역이다.
+  const wholeSido = SIDO_ORDER.find((id) =>
+    new RegExp(`${SIDO_LABEL[id]}\\s*(전역|전체)`).test(regionChip),
+  );
+  // 시군구 칩은 "·"로 나열된 표시이름을 토큰 단위로 정확히 맞춘다.
+  // 부분 문자열로 찾으면 "부산 중구" 속 "중구"가 서울 중구로도 잡힌다.
+  const namedEntries = regionChip
+    .replace(/^지역\s*/, "")
+    .split("·")
+    .map((token) => entryByName(token.trim()))
+    .filter((e): e is NonNullable<typeof e> => Boolean(e));
+  // 칩이 아닌 곳(상담 문장 등)에서 온 서울 구 이름도 기존처럼 읽는다.
   const seoulLoose = SEOUL_DISTRICTS.filter((d) =>
     chips.some((c) => c.includes(d.replace(/구$/, ""))),
   );
   const sido: Sido =
-    gyeonggiAll || (gyeonggiNamed.length > 0 && seoulNamed.length === 0)
-      ? "gyeonggi"
-      : "seoul";
-  const districts =
-    gyeonggiAll || seoulAll
-      ? []
-      : sido === "gyeonggi"
-        ? gyeonggiNamed
-        : seoulNamed.length
-          ? seoulNamed
-          : seoulLoose;
+    wholeSido ??
+    namedEntries[0]?.sido ??
+    (/지역\s*무관/.test(text) ? "seoul" : "seoul");
+  const districts = wholeSido
+    ? []
+    : namedEntries.length
+      ? namedEntries.filter((e) => e.sido === sido).map((e) => e.name)
+      : seoulLoose;
   const budget = text.match(/([\d.]+)\s*억/);
   const budgetManWon = text.match(/([\d,]+)\s*만원\s*이하/);
   const rooms = text.match(/방\s*(\d)/);
@@ -189,7 +256,7 @@ export function platformSearches(p: SearchPrefs): PlatformSearch[] {
   const typeLabel = p.housingTypes?.length
     ? p.housingTypes.map((t) => HOUSING_TYPE_LABELS[t]).join(" ")
     : "아파트";
-  const sidoName = (p.sido ?? "seoul") === "gyeonggi" ? "경기" : "서울";
+  const sidoName = SIDO_LABEL[p.sido ?? "seoul"];
   const districts = p.districts.length ? p.districts : [sidoName];
   const naver = districts.map((d) => ({
     platform: "네이버부동산",
@@ -501,17 +568,23 @@ function addressFromText(t: string): { address: string; district: string; dong: 
     : "";
   // 도로명주소: "관악로29길 12", "사당로 123-4"
   const road = t.match(/([가-힣0-9]{2,}(?:대로|로|길))\s*(\d+(?:-\d+)?)(?=[\s,·]|$)/);
+  const detectedSido = entry?.sido ?? sidoFromAddress(t);
   const city = entry
-    ? entry.sido === "seoul"
-      ? "서울특별시"
-      : `경기도 ${entry.city}`
-    : /서울(?:특별시|시)?/.test(t)
-      ? "서울특별시"
-      : /경기(?:도)?/.test(t)
-        ? "경기도"
-        : "";
-  // 경기 구는 표시이름("성남 분당구") 대신 행정주소("경기도 성남시 분당구")로 적는다.
-  const districtPart = entry?.gu && entry.sido === "gyeonggi" ? entry.gu : district;
+    ? entry.gu && entry.city !== SIDO_FULL[entry.sido]
+      ? `${SIDO_FULL[entry.sido]} ${entry.city}`
+      : SIDO_FULL[entry.sido]
+    : detectedSido
+      ? SIDO_FULL[detectedSido]
+      : "";
+  // 구는 표시이름("성남 분당구"·"부산 중구") 대신 행정주소
+  // ("경기도 성남시 분당구"·"부산광역시 중구")로 적는다. 서울 구는
+  // 표시이름 자체가 구 이름이라 그대로 둔다.
+  const districtPart =
+    entry?.name === "세종시"
+      ? ""
+      : entry?.gu && entry.sido !== "seoul"
+        ? entry.gu
+        : district;
 
   const parts = road && !lot
     ? [city, districtPart, `${road[1]} ${road[2]}`]
@@ -536,8 +609,10 @@ function nameFromText(
       .replace(/\[[^\]]*\]/g, " ")
       .replace(/[가-힣A-Za-z0-9]+역\s*(?:도보|걸어서)\s*(?:약\s*)?\d+\s*분/g, " ")
       .replace(/(?:도보|걸어서)\s*(?:약\s*)?\d+\s*분/g, " ")
-      .replace(/서울특별시|서울시|경기도/g, "")
+      .replace(/서울특별시|서울시|인천광역시|경기도|부산광역시|대구광역시|대전광역시|울산광역시|세종특별자치시|강원특별자치도|충청북도|충청남도|전북특별자치도|전남광주통합특별시|광주광역시|전라남도|경상북도|경상남도|제주특별자치도/g, "")
       .replace(district, "")
+      .replace(district.split(" ").pop() ?? "", "")
+      .replace(`${district.split(" ")[0] ?? ""}시`, "")
       .replace(dong, "")
       .replace(/^(?:매매|급매|전세|신규|추천)\s*/g, "")
       .replace(/[가-힣0-9]+(?:대로|로|길)\s*\d+(?:-\d+)?/g, "") // 도로명주소 제거
@@ -556,8 +631,10 @@ function nameFromText(
     .replace(/[\d.]+[A-Za-z]?\s*(?:㎡|m2|평형|평)/gi, " ")
     .replace(/\d+(?:\.\d+)?\s*억(?:\s*[\d,]+\s*(?:천|백|십)?\s*(?:만원|만)?)?/g, " ")
     .replace(/(?:매매|전세|월세|급매|신규|추천)\b/g, " ")
-    .replace(/서울특별시|서울시|경기도/g, " ")
+    .replace(/서울특별시|서울시|인천광역시|경기도|부산광역시|대구광역시|대전광역시|울산광역시|세종특별자치시|강원특별자치도|충청북도|충청남도|전북특별자치도|전남광주통합특별시|광주광역시|전라남도|경상북도|경상남도|제주특별자치도/g, " ")
     .replace(district, " ")
+    .replace(district.split(" ").pop() ?? "", " ")
+    .replace(`${district.split(" ")[0] ?? ""}시`, " ")
     .replace(dong, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -840,7 +917,7 @@ export async function geocodeAddress(
     .trim();
   const entry = entryFromAddress(cleaned);
   const district = entry?.name ?? "";
-  const sidoName = entry?.sido === "gyeonggi" ? "경기도" : "서울";
+  const sidoName = entry ? SIDO_LABEL[entry.sido] : "서울";
   const dong = cleaned.match(/([가-힣]{1,6}동)(?=[\s,·]|$)/)?.[1] ?? "";
   const attempts = [
     cleaned,
@@ -1128,7 +1205,7 @@ export function candidateMatchesPrefs(
         .filter((e): e is NonNullable<typeof e> => Boolean(e));
       if (selected.some((e) => addressMatchesEntry(address, e))) {
         // 통과
-      } else if (addressEntry || /서울|경기|인천|부산|대구|광주|대전|울산|세종|강원|충청|전라|경상|제주/.test(address)) {
+      } else if (addressEntry || sidoFromAddress(address)) {
         failures.push(`지역 ${p.districts.join("·")} 밖`);
       } else {
         unknowns.push("지역 미확인");
@@ -1136,11 +1213,9 @@ export function candidateMatchesPrefs(
     } else if (addressEntry) {
       // 전역: 같은 시도면 통과, 다른 시도면 위반
       if (addressEntry.sido !== sido) failures.push(`${districtLabel([], sido)} 밖`);
-    } else if (sido === "seoul" && /서울/.test(address)) {
-      // 서울 전역 통과
-    } else if (sido === "gyeonggi" && /경기/.test(address)) {
-      // 경기 전역 통과
-    } else if (/서울|경기|인천|부산|대구|광주|대전|울산|세종|강원|충청|전라|경상|제주/.test(address)) {
+    } else if (sidoFromAddress(address) === sido) {
+      // 시도 전역 통과
+    } else if (sidoFromAddress(address)) {
       failures.push(`${districtLabel([], sido)} 밖`);
     } else {
       unknowns.push("지역 미확인");

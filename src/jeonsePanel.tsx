@@ -96,7 +96,7 @@ export function JeonseLoanSection({
   const rows = evaluateJeonseLoans(jeonseInputFromConditions(c));
   const example = jeonseDepositExample(33_000);
   const regionLabel =
-    c.region === "seoul" ? "서울(수도권)" : c.region === "capital" ? "수도권(경기)" : "비수도권";
+    c.region === "seoul" ? "서울(수도권)" : c.region === "capital" ? "수도권" : "비수도권";
 
   const setNum = (key: NumKey) => (e: React.ChangeEvent<HTMLInputElement>) => {
     const raw = e.target.value.replace(/[^0-9.]/g, "");

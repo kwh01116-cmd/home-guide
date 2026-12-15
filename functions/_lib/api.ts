@@ -42,6 +42,20 @@ import {
   type WolseDistrictStat,
   type WolseRentInput,
 } from "../../src/wolse.ts";
+import {
+  APPLYHOME_AREA_BY_SIDO,
+  entriesForSido,
+  entryByCode,
+  entryByName,
+  entryFromAddress,
+  isSido,
+  queryMonthsCap,
+  REGION_ENTRIES,
+  SIDO_LABEL,
+  SIDO_ORDER,
+  sidoFromRegionLabel,
+  type Sido,
+} from "../../src/regions.ts";
 
 // ── D1 최소 인터페이스 (@cloudflare/workers-types 의존성 없이) ──────────────
 
@@ -870,128 +884,132 @@ const TRADE_MAX_RESULTS = 30;
 const TRADE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const TRADE_FETCH_TIMEOUT_MS = 8_000;
 
-/** 서울 25개 구 → 시군구 코드(LAWD_CD, 법정동 코드 앞 5자리). */
-export const SEOUL_LAWD_CODES: Record<string, string> = {
-  종로구: "11110",
-  중구: "11140",
-  용산구: "11170",
-  성동구: "11200",
-  광진구: "11215",
-  동대문구: "11230",
-  중랑구: "11260",
-  성북구: "11290",
-  강북구: "11305",
-  도봉구: "11320",
-  노원구: "11350",
-  은평구: "11380",
-  서대문구: "11410",
-  마포구: "11440",
-  양천구: "11470",
-  강서구: "11500",
-  구로구: "11530",
-  금천구: "11545",
-  영등포구: "11560",
-  동작구: "11590",
-  관악구: "11620",
-  서초구: "11650",
-  강남구: "11680",
-  송파구: "11710",
-  강동구: "11740",
-};
-
 /**
- * 경기 47개 시군구 → LAWD_CD. 표시이름은 프론트 src/regions.ts와 같다
- * ("성남 분당구"·"과천시"). 출처: 행정안전부 행정표준코드
- * https://www.data.go.kr/data/15077871/openapi.do (2026-12-15 확인).
- * 화성 4개 구는 2026-02-01 신설 코드다. 실거래 API가 신설 코드를 아직
- * 받지 못하면 구 코드 41590으로 폴백한다(fetchMolitMonthWithFallback).
+ * 시군구 코드표는 src/regions.ts가 단일 원천이다(전국 16개 시도·256개,
+ * 행정안전부 행정표준코드관리시스템 2026-12-15 확인). 여기서는 이름→코드
+ * 조회용으로 파생만 한다 — 표를 복제하지 않으므로 어긋날 수 없다.
  */
-export const GYEONGGI_LAWD_CODES: Record<string, string> = {
-  "수원 장안구": "41111", "수원 권선구": "41113", "수원 팔달구": "41115", "수원 영통구": "41117",
-  "성남 수정구": "41131", "성남 중원구": "41133", "성남 분당구": "41135",
-  의정부시: "41150",
-  "안양 만안구": "41171", "안양 동안구": "41173",
-  "부천 원미구": "41192", "부천 소사구": "41194", "부천 오정구": "41196",
-  광명시: "41210", 평택시: "41220", 동두천시: "41250",
-  "안산 상록구": "41271", "안산 단원구": "41273",
-  "고양 덕양구": "41281", "고양 일산동구": "41285", "고양 일산서구": "41287",
-  과천시: "41290", 구리시: "41310", 남양주시: "41360", 오산시: "41370",
-  시흥시: "41390", 군포시: "41410", 의왕시: "41430", 하남시: "41450",
-  "용인 처인구": "41461", "용인 기흥구": "41463", "용인 수지구": "41465",
-  파주시: "41480", 이천시: "41500", 안성시: "41550", 김포시: "41570",
-  "화성 만세구": "41591", "화성 효행구": "41593", "화성 병점구": "41595", "화성 동탄구": "41597",
-  광주시: "41610", 양주시: "41630", 포천시: "41650", 여주시: "41670",
-  연천군: "41800", 가평군: "41820", 양평군: "41830",
-};
+const lawdCodesFor = (sido: Sido): Record<string, string> =>
+  Object.fromEntries(entriesForSido(sido).map((e) => [e.name, e.code]));
+
+/** 서울 25개 구 → 시군구 코드(LAWD_CD, 법정동 코드 앞 5자리). */
+export const SEOUL_LAWD_CODES: Record<string, string> = lawdCodesFor("seoul");
+
+/** 경기 47개 시군구 → LAWD_CD. 표시이름은 src/regions.ts와 같다. */
+export const GYEONGGI_LAWD_CODES: Record<string, string> = lawdCodesFor("gyeonggi");
+
+/** 전국 통합 코드표. 동명 구·군은 "부산 중구"처럼 시도 수식 이름이다. */
+export const ALL_LAWD_CODES: Record<string, string> = Object.fromEntries(
+  REGION_ENTRIES.map((e) => [e.name, e.code]),
+);
 
 /** 화성 신설 구 코드 → 신설 전 코드. 실거래 API 미수용 시 폴백. */
 export const HWASEONG_LEGACY_CODE = "41590";
-const HWASEONG_NEW_CODES = new Set(["41591", "41593", "41595", "41597"]);
 
-/** 서울+경기 통합 코드표. 이름이 겹치지 않게 경기 구는 "시 구"로 적는다. */
-export const ALL_LAWD_CODES: Record<string, string> = {
-  ...SEOUL_LAWD_CODES,
-  ...GYEONGGI_LAWD_CODES,
+/**
+ * 신설 코드 → 신설 전 코드 폴백. 실거래 API가 신설 코드를 아직 받지
+ * 못하거나 과거 거래가 옛 코드에만 있으면 옛 코드로 한 번 더 조회한다.
+ * - 화성 4개 구(2026-02-01) → 화성시 41590 (구 구분 없음)
+ * - 인천 제물포/영종구(2026-07-01) → 옛 중구 28110 (제물포는 옛 동구분
+ *   누락 가능), 서해/검단구 → 옛 서구 28260
+ * - 전남광주통합특별시(2026-07-01, 12xxx) → 옛 광주(29xxx)·전남(46xxx)
+ *   코드. 옛 코드는 행정표준코드관리시스템 시도 목록에서 확인했다.
+ */
+export const LEGACY_FALLBACK_CODES: Record<string, string> = {
+  "41591": HWASEONG_LEGACY_CODE,
+  "41593": HWASEONG_LEGACY_CODE,
+  "41595": HWASEONG_LEGACY_CODE,
+  "41597": HWASEONG_LEGACY_CODE,
+  "28125": "28110",
+  "28155": "28110",
+  "28275": "28260",
+  "28290": "28260",
+  // 옛 광주 5개 자치구
+  "12210": "29110", "12240": "29140", "12270": "29155",
+  "12300": "29170", "12330": "29200",
+  // 옛 전남 시군
+  "12110": "46110", "12130": "46130", "12150": "46150", "12170": "46170",
+  "12190": "46230", "12710": "46710", "12720": "46720", "12730": "46730",
+  "12740": "46770", "12750": "46780", "12760": "46790", "12770": "46800",
+  "12780": "46810", "12790": "46820", "12800": "46830", "12810": "46840",
+  "12820": "46860", "12830": "46870", "12840": "46880", "12850": "46890",
+  "12860": "46900", "12870": "46910",
+};
+
+/** 폐지 코드 직접 입력 → 표시이름. 조회 코드는 입력값을 그대로 쓴다. */
+const LEGACY_CODE_DISTRICT: Record<string, string> = {
+  [HWASEONG_LEGACY_CODE]: "화성시",
+  ...Object.fromEntries(
+    Object.entries(LEGACY_FALLBACK_CODES)
+      .filter(([code]) => code.startsWith("12"))
+      .map(([code, legacy]) => [legacy, entryByCode(code)?.name ?? legacy]),
+  ),
 };
 
 /**
- * district("관악구"·"성남 분당구"·"과천시"·"41135")나
- * address("경기도 성남시 분당구 …")에서 서울·경기 시군구를 찾아
- * LAWD_CD를 돌려준다. 못 찾으면 null.
+ * district("관악구"·"부산 해운대구"·"성남 분당구"·"과천시"·"41135")나
+ * address("부산광역시 해운대구 …")에서 전국 시군구를 찾아 LAWD_CD를
+ * 돌려준다. 동명 구는 시도 맥락이 있어야 확정되고, 맥락 없는 "중구"는
+ * 기존 호환으로 서울 중구다. 못 찾으면 null.
  */
 export function resolveLawdCd(
   district?: unknown,
   address?: unknown,
 ): { lawdCd: string; district: string } | null {
-  const byCode = new Map(
-    Object.entries(ALL_LAWD_CODES).map(([name, code]) => [code, name]),
-  );
-  // 화성 신설 전 코드로 들어오면 화성시 전체로 본다(표시이름은 동탄구로
-  // 단정하지 않는다 — 호출 쪽이 폴백 코드로 조회한다).
-  byCode.set(HWASEONG_LEGACY_CODE, "화성시");
-  // 긴 이름부터 봐야 "동대문구"·"성남 분당구" 같은 주소에서 짧은 이름이
-  // 먼저 걸리지 않는다. "광주광역시"는 경기 "광주시"와 부분 문자열이
-  // 겹치지 않아 오인하지 않는다.
-  const namesLongFirst = Object.keys(ALL_LAWD_CODES).sort(
-    (a, b) => b.length - a.length,
-  );
   for (const raw of [district, address]) {
     if (typeof raw !== "string") continue;
     const text = raw.trim();
     if (!text) continue;
-    // 서울 11xxx·경기 41xxx 대역 코드 직접 입력.
-    const codeMatch = text.match(/\b((?:11|41)\d{3})\b/);
-    if (codeMatch && byCode.has(codeMatch[1] ?? "")) {
+    // 전국 코드 대역 직접 입력(폐지 코드 포함).
+    const codeMatch = text.match(/\b(\d{5})\b/);
+    if (codeMatch) {
       const code = codeMatch[1] as string;
-      return { lawdCd: code, district: byCode.get(code) as string };
-    }
-    for (const name of namesLongFirst) {
-      if (text.includes(name)) {
-        return { lawdCd: ALL_LAWD_CODES[name] as string, district: name };
+      const entry = entryByCode(code);
+      if (entry) return { lawdCd: code, district: entry.name };
+      if (LEGACY_CODE_DISTRICT[code]) {
+        return { lawdCd: code, district: LEGACY_CODE_DISTRICT[code] };
       }
     }
-    // 행정주소 형태: "경기도 성남시 분당구 …" / "성남시 분당구"
-    for (const [name, code] of Object.entries(GYEONGGI_LAWD_CODES)) {
-      const [cityStem, gu] = name.split(" ");
-      if (gu && text.includes(gu) && text.includes(`${cityStem}시`)) {
-        return { lawdCd: code, district: name };
-      }
-    }
-    // "관악"처럼 구를 뗀 형태 (district 칸에 단독으로 온 경우만).
-    const bareGu = `${text.replace(/\s+/g, "")}구`;
-    if (SEOUL_LAWD_CODES[bareGu]) {
-      return { lawdCd: SEOUL_LAWD_CODES[bareGu], district: bareGu };
-    }
-    // "과천"·"성남 분당"처럼 시/군·구를 뗀 형태.
+    const exact = entryByName(text);
+    if (exact) return { lawdCd: exact.code, district: exact.name };
+    // 행정주소·표시이름 포함 형태. 시도 맥락으로 동명 구를 가른다.
+    const fromAddress = entryFromAddress(text);
+    if (fromAddress) return { lawdCd: fromAddress.code, district: fromAddress.name };
+    // "관악"·"과천"·"성남 분당"·"해운대구"처럼 줄인 형태. 후보가
+    // 하나로 확정될 때만 인정한다("고성"·"동구"는 동명이 있어 null).
     const compact = text.replace(/\s+/g, "");
-    for (const [name, code] of Object.entries(GYEONGGI_LAWD_CODES)) {
-      const stem = name.replace(/\s+/g, "").replace(/(시|군|구)$/, "");
-      if (compact === stem || compact === name.replace(/\s+/g, "")) {
-        return { lawdCd: code, district: name };
-      }
+    const bare = REGION_ENTRIES.filter((e) => {
+      const nameCompact = e.name.replace(/\s+/g, "");
+      const stem = nameCompact.replace(/(시|군|구)$/, "");
+      return compact === nameCompact || compact === stem || compact === e.gu;
+    });
+    if (bare.length === 1) {
+      const entry = bare[0] as (typeof REGION_ENTRIES)[number];
+      return { lawdCd: entry.code, district: entry.name };
     }
     // 시 이름만 온 경우("성남시"·"수원"): 구가 여럿이라 하나로 단정할 수
     // 없어 null로 둔다. 구 없는 시는 위 이름 매칭에서 이미 잡힌다.
+  }
+  return null;
+}
+
+/**
+ * 요청의 시도 전역 선택을 읽는다. body.sido(id) 또는 districts 안의
+ * "부산 전역" 표기를 받고, districts가 비고 sido도 없으면 서울 전역
+ * (기존 호환)이다. 시군구가 명시됐으면 전역이 아니다.
+ */
+function wholeSidoFromRequest(
+  sidoValue: unknown,
+  rawDistricts: unknown[],
+): Sido | null {
+  for (const raw of rawDistricts) {
+    if (typeof raw !== "string") continue;
+    const label = raw.trim().replace(/\s*(전체)$/, " 전역");
+    const sido = sidoFromRegionLabel(label);
+    if (sido) return sido;
+  }
+  if (rawDistricts.length === 0) {
+    return isSido(sidoValue) ? sidoValue : "seoul";
   }
   return null;
 }
@@ -1440,10 +1458,10 @@ async function fetchMolitMonth<T = MolitTrade>(
 }
 
 /**
- * 화성 신설 구 코드 조회. 실거래 API가 신설 코드를 받지 못해 오류거나
- * 빈 결과면 신설 전 코드(41590, 화성시 전체)로 한 번 폴백한다.
- * 폴백 결과는 구 구분이 없으므로 호출 쪽 표시에서 그 점을 알 수 있게
- * district 이름은 그대로 두고 코드만 바꾼다.
+ * 신설 구·통합 시도 코드 조회. 실거래 API가 신설 코드를 받지 못해
+ * 오류거나 빈 결과면 신설 전 코드(LEGACY_FALLBACK_CODES)로 한 번
+ * 폴백한다. 폴백 결과는 구 구분이 없을 수 있으므로 district 이름은
+ * 그대로 두고 코드만 바꾼다.
  */
 async function fetchMolitMonthWithFallback<T = MolitTrade>(
   serviceKey: string,
@@ -1456,15 +1474,16 @@ async function fetchMolitMonthWithFallback<T = MolitTrade>(
     parse
       ? fetchMolitMonth(serviceKey, code, dealYmd, endpoint, parse)
       : fetchMolitMonth<T>(serviceKey, code, dealYmd, endpoint);
-  if (!HWASEONG_NEW_CODES.has(lawdCd)) return run(lawdCd);
+  const legacyCode = LEGACY_FALLBACK_CODES[lawdCd];
+  if (!legacyCode) return run(lawdCd);
   try {
     const rows = await run(lawdCd);
     if (rows.length > 0) return rows;
-    return await run(HWASEONG_LEGACY_CODE);
+    return await run(legacyCode);
   } catch (err) {
     // 키 거부(auth)는 폴백해도 같으므로 그대로 던진다.
     if (err instanceof TradeUpstreamError && err.diagnostic.stage === "auth") throw err;
-    return run(HWASEONG_LEGACY_CODE);
+    return run(legacyCode);
   }
 }
 
@@ -1588,7 +1607,7 @@ async function handleTrades(request: Request, env: Env): Promise<Response> {
     return errorResponse(
       400,
       "DISTRICT_NOT_FOUND",
-      "서울·경기 시군구 중 하나를 주소나 지역 이름으로 알려주세요. 예: 관악구 봉천동, 성남 분당구",
+      "시군구 중 하나를 주소나 지역 이름으로 알려주세요. 예: 관악구 봉천동, 부산 해운대구, 성남 분당구",
     );
   }
 
@@ -2023,7 +2042,7 @@ async function handleRents(request: Request, env: Env): Promise<Response> {
       return errorResponse(
         400,
         "DISTRICT_NOT_FOUND",
-        "서울·경기 시군구 중 하나를 주소나 지역 이름으로 알려주세요. 예: 관악구 봉천동, 성남 분당구",
+        "시군구 중 하나를 주소나 지역 이름으로 알려주세요. 예: 관악구 봉천동, 부산 해운대구, 성남 분당구",
       );
     }
     resolved.push(hit);
@@ -2037,7 +2056,7 @@ async function handleRents(request: Request, env: Env): Promise<Response> {
       return errorResponse(
         400,
         "DISTRICT_NOT_FOUND",
-        "전세 집계는 지역을 골라야 해요. 서울·경기 시군구 중 1~3개를 알려주세요. 예: 관악구, 성남 분당구",
+        "전세 집계는 지역을 골라야 해요. 시군구 중 1~3개를 알려주세요. 예: 관악구, 부산 해운대구, 성남 분당구",
       );
     }
     if (resolved.length > RENT_MAX_DISTRICTS) resolved.length = RENT_MAX_DISTRICTS;
@@ -2171,13 +2190,13 @@ async function handleRents(request: Request, env: Env): Promise<Response> {
   return jsonResponse(200, payload);
 }
 
-// ── 월세 구별 집계 (전월세 실거래에서 월세만 분리) ─────────────────────────
-// POST /api/wolse { districts?: string[], months?: number }
-// - districts를 비우거나 "서울 전역"이면 서울 25개 구 전부. 개별 시군구는
-//   서울·경기 모두 resolveLawdCd로 받되 최대 25개까지다.
+// ── 월세 시군구별 집계 (전월세 실거래에서 월세만 분리) ────────────────────
+// POST /api/wolse { sido?: string, districts?: string[], months?: number }
+// - districts를 비우면 sido 전역(없으면 서울 전역, 기존 호환). "부산 전역"
+//   표기도 받는다. 개별 시군구는 전국 resolveLawdCd로 받되 최대 25개까지다.
 // - 호출량 제한(discover 패턴): 3개 지역 이하는 최대 12개월(기본 3),
-//   그보다 넓으면 최근 2개월로 줄이고 note·requestedMonths로 드러낸다.
-//   서울 전역 2개월 = 50개 구·월 조회, 동시 4개.
+//   그보다 넓으면 시군구·월 총량 약 50 이내로 개월을 줄이고
+//   note·requestedMonths로 드러낸다. 동시 4개.
 // - 캐시: 집계 결과 전체(wolse:v1:…)와 구·월 원본(wolse-month:v1:…)을
 //   trade_cache에 24시간 둔다. 원본은 집계에 필요한 필드만 줄여 저장해
 //   지역 조합을 바꿔 다시 조회해도 공공데이터를 다시 때리지 않는다.
@@ -2186,8 +2205,6 @@ async function handleRents(request: Request, env: Env): Promise<Response> {
 
 const WOLSE_DEFAULT_MONTHS = 3;
 const WOLSE_MAX_MONTHS = 12;
-const WOLSE_WIDE_MAX_MONTHS = 2;
-const WOLSE_WIDE_DISTRICT_THRESHOLD = 3;
 const WOLSE_MAX_DISTRICTS = 25;
 const WOLSE_CONCURRENCY = 4;
 
@@ -2271,15 +2288,11 @@ async function handleWolse(request: Request, env: Env): Promise<Response> {
   const rawDistricts = Array.isArray(body.value.districts)
     ? body.value.districts
     : [];
-  const wantsSeoulAll =
-    rawDistricts.length === 0 ||
-    rawDistricts.some(
-      (raw) => typeof raw === "string" && /서울\s*(전역|전체)/.test(raw.trim()),
-    );
+  const wholeSido = wholeSidoFromRequest(body.value.sido, rawDistricts);
   const resolved: { lawdCd: string; district: string }[] = [];
-  if (wantsSeoulAll) {
-    for (const [district, lawdCd] of Object.entries(SEOUL_LAWD_CODES)) {
-      resolved.push({ district, lawdCd });
+  if (wholeSido) {
+    for (const entry of entriesForSido(wholeSido)) {
+      resolved.push({ district: entry.name, lawdCd: entry.code });
     }
   } else {
     for (const raw of rawDistricts) {
@@ -2288,7 +2301,7 @@ async function handleWolse(request: Request, env: Env): Promise<Response> {
         return errorResponse(
           400,
           "DISTRICT_NOT_FOUND",
-          "지역 이름이 맞는지 확인해 주세요. 비워 두면 서울 전역으로 조회해요. 예: 관악구, 성남 분당구",
+          "지역 이름이 맞는지 확인해 주세요. 비워 두면 선택 시도 전역으로 조회해요. 예: 관악구, 부산 해운대구, 성남 분당구",
         );
       }
       if (!resolved.some((r) => r.lawdCd === hit.lawdCd)) resolved.push(hit);
@@ -2302,14 +2315,11 @@ async function handleWolse(request: Request, env: Env): Promise<Response> {
     }
   }
   const districtNames = resolved.map((r) => r.district);
-  const wide = resolved.length > WOLSE_WIDE_DISTRICT_THRESHOLD;
-  const monthsCap = wide ? WOLSE_WIDE_MAX_MONTHS : WOLSE_MAX_MONTHS;
+  const monthsCap = queryMonthsCap(resolved.length, WOLSE_MAX_MONTHS);
   const monthsRaw = body.value.months;
   const requestedMonths =
     monthsRaw === undefined
-      ? wide
-        ? WOLSE_WIDE_MAX_MONTHS
-        : WOLSE_DEFAULT_MONTHS
+      ? Math.min(WOLSE_DEFAULT_MONTHS, monthsCap)
       : typeof monthsRaw === "string"
         ? Number.parseInt(monthsRaw, 10)
         : monthsRaw;
@@ -2327,8 +2337,8 @@ async function handleWolse(request: Request, env: Env): Promise<Response> {
   }
   const months = Math.min(requestedMonths, monthsCap);
 
-  const scopeKey = wantsSeoulAll
-    ? "seoul-all"
+  const scopeKey = wholeSido
+    ? `${wholeSido}-all`
     : resolved.map((r) => r.lawdCd).join(",");
   const cacheKey = `wolse:v1:${scopeKey}:${months}`;
   const cached = await readPayloadCache(env, cacheKey, isWolsePayload);
@@ -2583,7 +2593,7 @@ interface DiscoverPayload {
   suggestions: DiscoverSuggestion[];
   source: string;
   fetchedAt: string;
-  /** 표시용 지역. 전역이면 ["서울 전역"] 또는 ["경기 전역"]. */
+  /** 표시용 지역. 전역이면 ["부산 전역"]처럼 시도 전역 라벨 하나. */
   districts: string[];
   districtCount?: number;
   budgetMan: number;
@@ -2604,9 +2614,6 @@ function isDiscoverPayload(value: unknown): value is DiscoverPayload {
 
 const DISCOVER_DEFAULT_MONTHS = 6;
 const DISCOVER_MAX_MONTHS = 12;
-/** 구가 많을 때(서울 전역 포함) 호출량을 줄이는 기간 상한. */
-const DISCOVER_WIDE_MAX_MONTHS = 2;
-const DISCOVER_WIDE_DISTRICT_THRESHOLD = 3;
 /** 공공데이터 동시 호출 상한. 구·월 작업을 이 개수씩만 병렬로 돌린다. */
 const DISCOVER_CONCURRENCY = 4;
 const DISCOVER_SUGGESTION_LIMIT = 30;
@@ -2631,25 +2638,13 @@ async function handleDiscover(request: Request, env: Env): Promise<Response> {
   if (!body.ok) return body.response;
 
   const rawDistricts = Array.isArray(body.value.districts) ? body.value.districts : [];
-  // 시도: body.sido("gyeonggi") 또는 "경기 전역" 표기. 없으면 서울(기존 호환).
-  const wantsGyeonggiAll =
-    (body.value.sido === "gyeonggi" && rawDistricts.length === 0) ||
-    rawDistricts.some(
-      (raw) => typeof raw === "string" && /경기\s*(전역|전체)/.test(raw.trim()),
-    );
-  const wantsSeoulAll =
-    !wantsGyeonggiAll &&
-    (rawDistricts.length === 0 ||
-      rawDistricts.some(
-        (raw) => typeof raw === "string" && /서울\s*(전역|전체)/.test(raw.trim()),
-      ));
-  const wantsAll = wantsSeoulAll || wantsGyeonggiAll;
+  // 시도 전역: body.sido(id) 또는 "부산 전역" 표기. 없으면 서울(기존 호환).
+  // 전국 일괄 조회는 받지 않는다 — 전역은 선택 시도까지만이다.
+  const wholeSido = wholeSidoFromRequest(body.value.sido, rawDistricts);
   const resolved: { lawdCd: string; district: string }[] = [];
-  if (wantsAll) {
-    // 지역 미선택 = 시도 전역(서울 25개 구 / 경기 47개 시군구).
-    const table = wantsGyeonggiAll ? GYEONGGI_LAWD_CODES : SEOUL_LAWD_CODES;
-    for (const [district, lawdCd] of Object.entries(table)) {
-      resolved.push({ district, lawdCd });
+  if (wholeSido) {
+    for (const entry of entriesForSido(wholeSido)) {
+      resolved.push({ district: entry.name, lawdCd: entry.code });
     }
   } else {
     for (const raw of rawDistricts) {
@@ -2660,7 +2655,7 @@ async function handleDiscover(request: Request, env: Env): Promise<Response> {
       return errorResponse(
         400,
         "DISTRICT_NOT_FOUND",
-        "지역 이름이 맞는지 확인해 주세요. 비워 두면 서울 전역, sido=gyeonggi면 경기 전역으로 조회해요. 예: 관악구, 성남 분당구",
+        "지역 이름이 맞는지 확인해 주세요. 비워 두면 선택 시도 전역으로 조회해요. 예: 관악구, 부산 해운대구, 성남 분당구",
       );
     }
   }
@@ -2685,19 +2680,19 @@ async function handleDiscover(request: Request, env: Env): Promise<Response> {
       `조회 기간은 1~${DISCOVER_MAX_MONTHS}개월 사이여야 합니다.`,
     );
   }
-  // 전역( 서울 25구 / 경기 47시군구 )을 그대로 때리지 않는다. 지역이 많으면
-  // 최근 2개월, 경기 전역(47개)은 1개월로 제한하고 결과는 예산 중앙값으로
-  // 좁힌다(aggregateDiscoverTrades). 구·월 원본은 D1 캐시라 재조회는 싸다.
+  // 시도 전역을 그대로 때리지 않는다. 시군구·월 총량 약 50 이내로 개월을
+  // 줄이고(서울 25×2, 경기 47×1) 결과는 예산 중앙값으로 좁힌다
+  // (aggregateDiscoverTrades). 시군구·월 원본은 D1 캐시라 재조회는 싸다.
   // 운영 실측: 서울 전역 3개월·동시 4개는 약 20초에 일부 월이 시간 초과됐다.
-  const wide = districts.length > DISCOVER_WIDE_DISTRICT_THRESHOLD;
-  const wideMaxMonths = wantsGyeonggiAll ? 1 : DISCOVER_WIDE_MAX_MONTHS;
-  const months = wide ? Math.min(requestedMonths, wideMaxMonths) : requestedMonths;
+  const wide = districts.length > 3;
+  const months = Math.min(
+    requestedMonths,
+    queryMonthsCap(districts.length, DISCOVER_MAX_MONTHS),
+  );
 
-  const scopeKey = wantsGyeonggiAll
-    ? "gyeonggi-all"
-    : wantsSeoulAll
-      ? "seoul-all"
-      : districts.map((d) => d.lawdCd).join(",");
+  const scopeKey = wholeSido
+    ? `${wholeSido}-all`
+    : districts.map((d) => d.lawdCd).join(",");
   const cacheKey = `discover:codes2:${scopeKey}:${budgetMan}:${months}`;
   const cached = await readPayloadCache(env, cacheKey, isDiscoverPayload);
   if (cached) return jsonResponse(200, cached);
@@ -2821,7 +2816,7 @@ async function handleDiscover(request: Request, env: Env): Promise<Response> {
     suggestions: aggregateDiscoverTrades(rows, budgetMan, DISCOVER_SUGGESTION_LIMIT),
     source: MOLIT_SOURCE,
     fetchedAt: new Date().toISOString(),
-    districts: wantsAll ? [wantsGyeonggiAll ? "경기 전역" : "서울 전역"] : districts.map((d) => d.district),
+    districts: wholeSido ? [`${SIDO_LABEL[wholeSido]} 전역`] : districts.map((d) => d.district),
     districtCount: districts.length,
     budgetMan,
     months,
@@ -3813,11 +3808,31 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
   const body = await readJsonObjectBody(request, TRADE_BODY_MAX_BYTES);
   if (!body.ok) return body.response;
 
-  // 공급지역: 기본 서울. 다른 시도 이름도 받되 길이를 제한한다.
-  const areaName =
+  // 공급지역: body.sido(id)를 청약홈 공급지역명으로 바꾼다. 옛 클라이언트의
+  // areaName 문자열도 받는다. 전남광주통합특별시는 통합 후 공급지역명이
+  // 확인되지 않아 임의 매핑하지 않고 확인 필요로 돌려준다.
+  const sido = isSido(body.value.sido) ? body.value.sido : null;
+  const legacyAreaName =
     typeof body.value.areaName === "string" && body.value.areaName.trim()
       ? body.value.areaName.trim().slice(0, 20)
-      : "서울";
+      : null;
+  const areaName = sido
+    ? APPLYHOME_AREA_BY_SIDO[sido]
+    : legacyAreaName ?? "서울";
+  if (areaName === null) {
+    return jsonResponse(200, {
+      ok: true,
+      status: "error",
+      notices: [],
+      source: APPLYHOME_SOURCE,
+      applyUrl: APPLYHOME_APPLY_URL,
+      fetchedAt: new Date().toISOString(),
+      areaName: SIDO_LABEL[sido as Sido],
+      note:
+        "전남광주통합특별시는 통합 후 청약홈 공급지역명이 아직 확인되지 않아 " +
+        "공고를 자동으로 불러오지 않았어요. 청약홈에서 지역을 골라 확인해 주세요.",
+    } satisfies ApplyhomePayload);
+  }
   const kstToday = new Date(Date.now() + 9 * 60 * 60 * 1000)
     .toISOString()
     .slice(0, 10);

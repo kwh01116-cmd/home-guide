@@ -1,14 +1,15 @@
 // 검색 조건 편집: 지역/예산/방/역도보/언덕 값을 직접 고친다.
 // 내 조건 탭과 후보 추가의 "조건으로 찾기"가 같은 상태를 공유한다.
 
+import { useState } from "react";
 import { formatMan } from "./calc";
 import { AVOID_CHIPS, type SearchPrefs } from "./find";
 import {
   entriesForSido,
   premiseForSelection,
   REGION_PREMISE_SOURCE,
+  SIDO_GROUPS,
   SIDO_LABEL,
-  type Sido,
 } from "./regions";
 import {
   HOUSING_TYPE_LABELS,
@@ -28,6 +29,15 @@ export interface SearchPrefsEditorProps {
 export function SearchPrefsEditor({ prefs, onChange, ceilingMan, regionOnly }: SearchPrefsEditorProps) {
   const toggleIn = (list: string[], v: string) =>
     list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
+  const [districtQuery, setDistrictQuery] = useState("");
+  const sidoEntries = entriesForSido(prefs.sido ?? "seoul");
+  const visibleEntries = districtQuery.trim()
+    ? sidoEntries.filter(
+        (e) =>
+          e.name.includes(districtQuery.trim()) ||
+          prefs.districts.includes(e.name),
+      )
+    : sidoEntries;
   const budgetOverCeiling =
     ceilingMan !== undefined && prefs.budgetMan > 0 && prefs.budgetMan > ceilingMan;
 
@@ -36,22 +46,45 @@ export function SearchPrefsEditor({ prefs, onChange, ceilingMan, regionOnly }: S
       <p className="section-note" style={{ marginTop: 0 }}>
         지역 (시도 먼저 · 시군구 여러 개 가능 · 안 고르면 전역)
       </p>
-      <div className="chip-row" role="group" aria-label="시도">
-        {(["seoul", "gyeonggi"] as Sido[]).map((sido) => (
-          <button
-            key={sido}
-            type="button"
-            className={(prefs.sido ?? "seoul") === sido ? "chip on" : "chip"}
-            aria-pressed={(prefs.sido ?? "seoul") === sido}
-            onClick={() =>
-              (prefs.sido ?? "seoul") !== sido &&
-              onChange({ ...prefs, sido, districts: [] })
-            }
-          >
-            {SIDO_LABEL[sido]}
-          </button>
-        ))}
-      </div>
+      {SIDO_GROUPS.map((group) => (
+        <div key={group.label}>
+          <p className="section-note" style={{ margin: "0 0 6px" }}>{group.label}</p>
+          <div className="chip-row" role="group" aria-label={`시도 ${group.label}`} style={{ marginBottom: 10 }}>
+            {group.sidos.map((sido) => (
+              <button
+                key={sido}
+                type="button"
+                className={(prefs.sido ?? "seoul") === sido ? "chip on" : "chip"}
+                aria-pressed={(prefs.sido ?? "seoul") === sido}
+                onClick={() => {
+                  if ((prefs.sido ?? "seoul") !== sido) {
+                    setDistrictQuery("");
+                    onChange({ ...prefs, sido, districts: [] });
+                  }
+                }}
+              >
+                {SIDO_LABEL[sido]}
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+      {sidoEntries.length > 12 && (
+        <div className="find-grid">
+          <label className="find-field">
+            <span>시군구 검색</span>
+            <span className="field-input">
+              <input
+                type="search"
+                value={districtQuery}
+                placeholder="예: 해운대, 분당, 목포"
+                aria-label="시군구 검색"
+                onChange={(e) => setDistrictQuery(e.target.value)}
+              />
+            </span>
+          </label>
+        </div>
+      )}
       <div className="chip-scroll-wrap">
       <div className="chip-row chip-scroll" aria-label="지역">
         <button
@@ -62,7 +95,7 @@ export function SearchPrefsEditor({ prefs, onChange, ceilingMan, regionOnly }: S
         >
           {SIDO_LABEL[prefs.sido ?? "seoul"]} 전역
         </button>
-        {entriesForSido(prefs.sido ?? "seoul").map((entry) => {
+        {visibleEntries.map((entry) => {
           const d = entry.name;
           return (
           <button

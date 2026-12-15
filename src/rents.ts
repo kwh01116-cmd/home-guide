@@ -293,12 +293,12 @@ export interface ApplyhomeResult {
 }
 
 export async function fetchApplyhome(
-  areaName = "서울",
+  sido = "seoul",
   fetchFn: typeof fetch = fetch,
 ): Promise<ApplyhomeResult> {
   const record = await postJson(
     "/api/applyhome",
-    { areaName },
+    { sido },
     fetchFn,
     "분양정보를 조회하지 못했어요. 잠시 후 다시 시도해 주세요.",
   );
@@ -315,7 +315,7 @@ export async function fetchApplyhome(
     applyUrl:
       typeof record.applyUrl === "string" ? record.applyUrl : APPLYHOME_APPLY_URL,
     fetchedAt: typeof record.fetchedAt === "string" ? record.fetchedAt : "",
-    areaName: typeof record.areaName === "string" ? record.areaName : areaName,
+    areaName: typeof record.areaName === "string" ? record.areaName : sido,
     ...(typeof record.note === "string" ? { note: record.note } : {}),
   };
 }

@@ -7,8 +7,8 @@ import {
   formatMan,
   type Conditions,
 } from "./calc";
-import { GYEONGGI_DISTRICTS, SEOUL_DISTRICTS } from "./find";
-import type { Sido } from "./regions";
+import { regionFromConsultText } from "./find";
+import { SIDO_LABEL, type Sido } from "./regions";
 import { Fold } from "./ui";
 
 // 상담: 자연어 조건을 규칙(키워드·정규식)으로 파싱해 슬롯으로 보여주고,
@@ -91,30 +91,7 @@ export function parseConsult(text: string): ConsultSlots {
     }
   }
 
-  const seoulDistricts = SEOUL_DISTRICTS.filter((d) => {
-    if (t.includes(d)) return true;
-    const stem = d.replace(/구$/, "");
-    return stem.length >= 2 && new RegExp(`${stem}(?=[\s,·이나와과]|$)`).test(t);
-  });
-  // 경기: 표시이름("성남 분당구")·행정명("성남시 분당구")·단독 시("과천")를 본다.
-  // "광주"는 광주광역시와 겹쳐 경기 맥락이 있을 때만 광주시로 읽는다.
-  const gyeonggiDistricts = GYEONGGI_DISTRICTS.filter((d) => {
-    if (t.includes(d)) return true;
-    const [cityStem, gu] = d.split(" ");
-    if (gu) return t.includes(gu) && (t.includes(`${cityStem}시`) || t.includes(cityStem));
-    const stem = d.replace(/(시|군)$/, "");
-    if (stem === "광주") return /경기/.test(t) && /광주/.test(t) && !/광주광역시/.test(t);
-    return stem.length >= 2 && new RegExp(`${stem}(시|군)?(?=[\s,·이나와과]|$)`).test(t);
-  });
-  const sido: Sido =
-    /경기\s*(전역|전체|어디든|무관)/.test(t) ||
-    (gyeonggiDistricts.length > 0 && seoulDistricts.length === 0)
-      ? "gyeonggi"
-      : "seoul";
-  const districts = sido === "gyeonggi" ? gyeonggiDistricts : seoulDistricts;
-  districts.sort((a, b) => t.indexOf(a.split(" ")[0]) - t.indexOf(b.split(" ")[0]));
-  const regionAny =
-    /서울\s*(전역|전체|어디든|무관)|경기\s*(전역|전체|어디든|무관)|지역\s*(무관|서울\s*전역|경기\s*전역)/.test(t);
+  const { sido, districts, regionAny } = regionFromConsultText(t);
 
   const roomWord: Record<string, number> = { 원룸: 1, 투룸: 2, 쓰리룸: 3, 포룸: 4 };
   const rooms =
@@ -180,7 +157,7 @@ function missingQuestions(s: ConsultSlots): MissingQuestion[] {
     out.push({
       key: "region",
       question: "지역은?",
-      answers: ["마포구", "성남 분당구", "수원 영통구", "서울 전체 무관", "경기 전체 무관"],
+      answers: ["마포구", "성남 분당구", "부산 해운대구", "서울 전체 무관", "경기 전체 무관"],
     });
   if (s.rooms === null)
     out.push({
@@ -256,7 +233,7 @@ export function Consult({
   if (slots.cashMan !== null) slotChips.push(`현금 ${formatMan(slots.cashMan)}`);
   if (slots.incomeMan !== null) slotChips.push(`연소득 ${formatMan(slots.incomeMan)}`);
   if (slots.districts.length) slotChips.push(`지역 ${slots.districts.join("·")}`);
-  if (slots.regionAny) slotChips.push(`지역 ${slots.sido === "gyeonggi" ? "경기" : "서울"} 전역`);
+  if (slots.regionAny) slotChips.push(`지역 ${SIDO_LABEL[slots.sido]} 전역`);
   if (slots.rooms !== null) slotChips.push(`방 ${slots.rooms}개`);
   if (slots.walkMin !== null) slotChips.push(`역도보 ${slots.walkMin}분 이내`);
   else if (slots.nearStation) slotChips.push("역도보 역세권 희망");

@@ -1,51 +1,162 @@
-// 지역 레지스트리: 서울 25개 구 + 경기 47개 시군구(구 신설 포함).
+// 지역 레지스트리: 전국 16개 시도 · 시군구 256개.
 // 검색 지역·계산 전제(규제·방공제)·지도 중심이 이 표 하나를 공유한다.
-// 백엔드(functions/_lib/api.ts)는 같은 코드표를 복제해 둔다 — 바꾸면 양쪽 다 바꿀 것.
+// 백엔드(functions/_lib/api.ts)도 이 파일을 import해 같은 표를 쓴다 —
+// 코드표를 복제하지 않으므로 프론트/백엔드가 어긋날 수 없다.
 //
 // 출처(확인일 2026-12-15):
-// - 시군구 코드(LAWD_CD): 행정안전부 행정표준코드
-//   https://www.data.go.kr/data/15077871/openapi.do
-// - 규제지역(투기과열지구+조정대상지역 동시 지정): 국토교통부
-//   https://www.molit.go.kr/USR/NEWS/m_71/dtl.jsp?id=95091308
-//   정책브리핑 https://www.korea.kr/briefing/pressReleaseView.do?newsId=156768715
-//   경기 15곳: 과천·광명·의왕·하남·성남 분당/수정/중원·수원 영통/장안/팔달·
-//   안양 동안·용인 수지(2025-10-16~) + 화성 동탄·용인 기흥·구리(2026-07-01~).
-//   서울은 25개 구 전역 규제지역. 나머지 경기는 비규제.
-// - 방공제(최우선변제금): 주택임대차보호법 시행령 제10조
+// - 시군구 코드(LAWD_CD): 행정안전부 행정표준코드관리시스템
+//   https://www.code.go.kr/stdcode/regCodeL.do
+//   시도별 시군구 목록(sggCodeIL.do)에서 2026-12-15에 확보했다.
+//   전체자료 파일 다운로드는 승인 대기로 받지 못해 조회 화면의 공식
+//   목록을 썼다. 구 있는 시의 시 자체 코드(예: 수원시 41110), 폐지된
+//   청원군·인천 중구/동구/서구 코드는 제외했다. 화성 4개 구
+//   (2026-02-01 신설)·인천 제물포/영종/서해/검단구(2026-07-01 신설)·
+//   전남광주통합특별시(2026-07-01 신설, 시도 코드 12) 코드를 포함한다.
+//   세종은 시군구가 없어 세종시 36110 단일 항목이다.
+// - 규제지역(투기과열지구+조정대상지역 동시 지정): 국토교통부·정책브리핑
+//   https://www.korea.kr/briefing/pressReleaseView.do?newsId=156768715
+//   서울 25개 구 전역 + 경기 15곳(과천·광명·의왕·하남·성남 분당/수정/중원·
+//   수원 영통/장안/팔달·안양 동안·용인 수지 + 화성 동탄·용인 기흥·구리)뿐이다.
+//   인천과 지방은 규제지역이 없다.
+// - 방공제(최우선변제금): 주택임대차보호법 시행령 제10조(2023-02-21 개정 현행)
 //   https://www.law.go.kr/lsInfoP.do?lsiSeq=280995
-//   서울 5,500만 / 과밀억제권역(서울 제외)+용인·화성·김포 4,800만 /
-//   안산·광주·파주·이천·평택 2,800만 / 그 밖 경기 2,500만.
-//   남양주·시흥은 과밀억제권역에 일부 동만 포함돼 동 단위로 갈리므로
-//   금액을 확정하지 않는다(null = 구간/확인 필요).
+//   서울 5,500만 / 과밀억제권역(서울 제외)·세종·용인·화성·김포 4,800만 /
+//   광역시(과밀 포함 지역·군 제외)·안산·경기 광주·파주·이천·평택 2,800만 /
+//   그 밖 2,500만. 남양주·시흥·인천 서해구/검단구는 과밀억제권역에 일부
+//   동만 포함돼 금액을 확정하지 않는다(null = 구간/확인 필요).
+//   전남광주 옛 광주 5개 자치구는 종전 광역시 기준 2,800만으로 보되,
+//   통합특별시 출범 후 소관기관 고시 여부는 확인이 필요하다(bangNote).
 // - LTV·가격별 대출상한: 금융위원회 https://www.fsc.go.kr/no010101/85432
-//   https://fsc.go.kr/po010106/84824
-//   생애최초 수도권·규제 70%, 일반 무주택 규제 40%/비규제 70%.
-//   가격별 상한(15억↓6억/15~25억 4억/25억↑2억)은 수도권·규제 전체 적용이라
-//   경기 비규제에도 적용된다.
-// - 토지거래허가구역: 서울 전역+경기 12곳은 2026-12-31 만료·연장 미확정,
-//   경기 3곳(화성 동탄·용인 기흥·구리)은 2027-12-31까지. 기간을
-//   하드코딩하지 않고 확인 문구로만 안내한다.
+//   가격별 상한(15억↓6억/15~25억 4억/25억↑2억)은 수도권(서울·경기·인천)·
+//   규제지역만 적용되고 지방 비규제에는 없다. LTV 규제 40%(행정지도),
+//   수도권 비규제·지방 70%, 생애최초 수도권·규제 70%·지방 80%
+//   (생애최초 대출 6억 상한 별도). calc.ts가 region 값으로 반영한다.
+// - 토지거래허가구역: 서울 전역+경기 12곳 2025-10-20~2026-12-31(연장
+//   미확정), 경기 3곳(화성 동탄·용인 기흥·구리) 2026-07-05~2027-12-31.
+//   지방에도 국지 지정이 많아 지역 플래그로 단정하지 않는다 — 계약 전
+//   토지이음에서 지번 단위 확인이 필요하다는 공통 문구로만 안내한다.
 // - 스트레스 금리: 2027년 상반기 최종값은 12월말 은행연합회 고시 예정이라
 //   고시 후 재확인이 필요하다.
 
-export type Sido = "seoul" | "gyeonggi";
+export type Sido =
+  | "seoul"
+  | "incheon"
+  | "gyeonggi"
+  | "busan"
+  | "daegu"
+  | "daejeon"
+  | "ulsan"
+  | "sejong"
+  | "gangwon"
+  | "chungbuk"
+  | "chungnam"
+  | "jeonbuk"
+  | "jeonnamgwangju"
+  | "gyeongbuk"
+  | "gyeongnam"
+  | "jeju";
+
+/** 시도 표시 순서: 수도권 → 광역·특별 → 도. */
+export const SIDO_ORDER: Sido[] = [
+  "seoul", "gyeonggi", "incheon",
+  "busan", "daegu", "daejeon", "ulsan", "sejong", "jeonnamgwangju",
+  "gangwon", "chungbuk", "chungnam", "jeonbuk", "gyeongbuk", "gyeongnam", "jeju",
+];
+
+/** 시도 선택 UI 그룹. */
+export const SIDO_GROUPS: { label: string; sidos: Sido[] }[] = [
+  { label: "수도권", sidos: ["seoul", "gyeonggi", "incheon"] },
+  { label: "광역시·특별시", sidos: ["busan", "daegu", "daejeon", "ulsan", "sejong", "jeonnamgwangju"] },
+  { label: "도", sidos: ["gangwon", "chungbuk", "chungnam", "jeonbuk", "gyeongbuk", "gyeongnam", "jeju"] },
+];
 
 export const SIDO_LABEL: Record<Sido, string> = {
   seoul: "서울",
+  incheon: "인천",
   gyeonggi: "경기",
+  busan: "부산",
+  daegu: "대구",
+  daejeon: "대전",
+  ulsan: "울산",
+  sejong: "세종",
+  gangwon: "강원",
+  chungbuk: "충북",
+  chungnam: "충남",
+  jeonbuk: "전북",
+  jeonnamgwangju: "전남광주",
+  gyeongbuk: "경북",
+  gyeongnam: "경남",
+  jeju: "제주",
+};
+
+export const SIDO_FULL: Record<Sido, string> = {
+  seoul: "서울특별시",
+  incheon: "인천광역시",
+  gyeonggi: "경기도",
+  busan: "부산광역시",
+  daegu: "대구광역시",
+  daejeon: "대전광역시",
+  ulsan: "울산광역시",
+  sejong: "세종특별자치시",
+  gangwon: "강원특별자치도",
+  chungbuk: "충청북도",
+  chungnam: "충청남도",
+  jeonbuk: "전북특별자치도",
+  jeonnamgwangju: "전남광주통합특별시",
+  gyeongbuk: "경상북도",
+  gyeongnam: "경상남도",
+  jeju: "제주특별자치도",
+};
+
+/** 시도 코드(법정동 코드 앞 2자리). */
+export const SIDO_CODE: Record<Sido, string> = {
+  seoul: "11", incheon: "28", gyeonggi: "41", busan: "26", daegu: "27",
+  daejeon: "30", ulsan: "31", sejong: "36", gangwon: "51", chungbuk: "43",
+  chungnam: "44", jeonbuk: "52", jeonnamgwangju: "12", gyeongbuk: "47",
+  gyeongnam: "48", jeju: "50",
 };
 
 /** 지도 폴백 중심·줌 (후보 핀이 없을 때). */
 export const SIDO_MAP_VIEW: Record<Sido, { center: [number, number]; zoom: number }> = {
   seoul: { center: [37.5665, 126.978], zoom: 11 },
+  incheon: { center: [37.4563, 126.7052], zoom: 11 },
   gyeonggi: { center: [37.4138, 127.5183], zoom: 9 },
+  busan: { center: [35.1796, 129.0756], zoom: 11 },
+  daegu: { center: [35.8714, 128.6014], zoom: 11 },
+  daejeon: { center: [36.3504, 127.3845], zoom: 11 },
+  ulsan: { center: [35.5384, 129.3114], zoom: 11 },
+  sejong: { center: [36.48, 127.289], zoom: 11 },
+  gangwon: { center: [37.8228, 128.1555], zoom: 8 },
+  chungbuk: { center: [36.8, 127.7], zoom: 9 },
+  chungnam: { center: [36.5184, 126.8], zoom: 9 },
+  jeonbuk: { center: [35.7175, 127.153], zoom: 9 },
+  jeonnamgwangju: { center: [35.0, 126.9], zoom: 8 },
+  gyeongbuk: { center: [36.4919, 128.8889], zoom: 8 },
+  gyeongnam: { center: [35.4606, 128.2132], zoom: 9 },
+  jeju: { center: [33.4996, 126.5312], zoom: 10 },
+};
+
+/**
+ * 청약홈 공급지역명(SUBSCRPT_AREA_CODE_NM) 매핑.
+ * 전남광주통합특별시는 통합 후 공급지역명이 확인되지 않아 null이다 —
+ * 임의로 "광주"/"전남"으로 단정하지 않고 확인 필요로 표시한다.
+ */
+export const APPLYHOME_AREA_BY_SIDO: Record<Sido, string | null> = {
+  seoul: "서울", incheon: "인천", gyeonggi: "경기", busan: "부산",
+  daegu: "대구", daejeon: "대전", ulsan: "울산", sejong: "세종",
+  gangwon: "강원", chungbuk: "충북", chungnam: "충남", jeonbuk: "전북",
+  jeonnamgwangju: null, gyeongbuk: "경북", gyeongnam: "경남", jeju: "제주",
 };
 
 export interface RegionEntry {
-  /** 표시·칩 인코딩용 고유 이름. 예: "관악구", "성남 분당구", "과천시" */
+  /**
+   * 표시·칩 인코딩용 고유 이름. 서울·경기 기존 이름은 그대로 두고,
+   * 동명 구·군은 시도 수식을 붙인다. 예: "관악구", "성남 분당구",
+   * "부산 중구", "광주 동구", "경남 고성군", "과천시", "목포시"
+   */
   name: string;
   sido: Sido;
-  /** 시 이름(구 있는 시는 "성남시", 서울은 "서울특별시") */
+  /** 시 이름(구 있는 시는 "성남시", 광역시 구는 "부산광역시", 군은 그 군 이름) */
   city: string;
   /** 구 이름. 구 없는 시·군은 undefined */
   gu?: string;
@@ -122,6 +233,136 @@ const GYEONGGI_ROWS: GyeonggiRow[] = [
   ["양평군", "양평군", null, "41830", false, 2500],
 ];
 
+// 서울·경기 외 시도. 전부 비규제지역이다.
+// [표시이름, 시, 구|null, 코드, 방공제만원|null, 방공제 주석?]
+type OtherRow = [string, string, string | null, string, number | null, string?];
+const OTHER_ROWS: Record<Exclude<Sido, "seoul" | "gyeonggi">, OtherRow[]> = {
+  incheon: [
+    ["인천 제물포구", "인천광역시", "제물포구", "28125", 4800], ["인천 영종구", "인천광역시", "영종구", "28155", 4800],
+    ["인천 미추홀구", "인천광역시", "미추홀구", "28177", 4800], ["인천 연수구", "인천광역시", "연수구", "28185", 4800],
+    ["인천 남동구", "인천광역시", "남동구", "28200", 4800], ["인천 부평구", "인천광역시", "부평구", "28237", 4800],
+    ["인천 계양구", "인천광역시", "계양구", "28245", 4800], ["인천 서해구", "인천광역시", "서해구", "28275", null, "옛 인천 서구 중 과밀억제권역 제외 동이 섞여 동에 따라 2,800만~4,800만으로 갈려요"],
+    ["인천 검단구", "인천광역시", "검단구", "28290", null, "옛 인천 서구 중 과밀억제권역 제외 동이 섞여 동에 따라 2,800만~4,800만으로 갈려요"], ["강화군", "강화군", null, "28710", 2500],
+    ["옹진군", "옹진군", null, "28720", 2500],
+  ],
+  busan: [
+    ["부산 중구", "부산광역시", "중구", "26110", 2800], ["부산 서구", "부산광역시", "서구", "26140", 2800],
+    ["부산 동구", "부산광역시", "동구", "26170", 2800], ["부산 영도구", "부산광역시", "영도구", "26200", 2800],
+    ["부산 부산진구", "부산광역시", "부산진구", "26230", 2800], ["부산 동래구", "부산광역시", "동래구", "26260", 2800],
+    ["부산 남구", "부산광역시", "남구", "26290", 2800], ["부산 북구", "부산광역시", "북구", "26320", 2800],
+    ["부산 해운대구", "부산광역시", "해운대구", "26350", 2800], ["부산 사하구", "부산광역시", "사하구", "26380", 2800],
+    ["부산 금정구", "부산광역시", "금정구", "26410", 2800], ["부산 강서구", "부산광역시", "강서구", "26440", 2800],
+    ["부산 연제구", "부산광역시", "연제구", "26470", 2800], ["부산 수영구", "부산광역시", "수영구", "26500", 2800],
+    ["부산 사상구", "부산광역시", "사상구", "26530", 2800], ["기장군", "기장군", null, "26710", 2500],
+  ],
+  daegu: [
+    ["대구 중구", "대구광역시", "중구", "27110", 2800], ["대구 동구", "대구광역시", "동구", "27140", 2800],
+    ["대구 서구", "대구광역시", "서구", "27170", 2800], ["대구 남구", "대구광역시", "남구", "27200", 2800],
+    ["대구 북구", "대구광역시", "북구", "27230", 2800], ["대구 수성구", "대구광역시", "수성구", "27260", 2800],
+    ["대구 달서구", "대구광역시", "달서구", "27290", 2800], ["달성군", "달성군", null, "27710", 2500],
+    ["군위군", "군위군", null, "27720", 2500],
+  ],
+  daejeon: [
+    ["대전 동구", "대전광역시", "동구", "30110", 2800], ["대전 중구", "대전광역시", "중구", "30140", 2800],
+    ["대전 서구", "대전광역시", "서구", "30170", 2800], ["대전 유성구", "대전광역시", "유성구", "30200", 2800],
+    ["대전 대덕구", "대전광역시", "대덕구", "30230", 2800],
+  ],
+  ulsan: [
+    ["울산 중구", "울산광역시", "중구", "31110", 2800], ["울산 남구", "울산광역시", "남구", "31140", 2800],
+    ["울산 동구", "울산광역시", "동구", "31170", 2800], ["울산 북구", "울산광역시", "북구", "31200", 2800],
+    ["울주군", "울주군", null, "31710", 2500],
+  ],
+  sejong: [
+    ["세종시", "세종특별자치시", null, "36110", 4800],
+  ],
+  gangwon: [
+    ["춘천시", "춘천시", null, "51110", 2500], ["원주시", "원주시", null, "51130", 2500],
+    ["강릉시", "강릉시", null, "51150", 2500], ["동해시", "동해시", null, "51170", 2500],
+    ["태백시", "태백시", null, "51190", 2500], ["속초시", "속초시", null, "51210", 2500],
+    ["삼척시", "삼척시", null, "51230", 2500], ["홍천군", "홍천군", null, "51720", 2500],
+    ["횡성군", "횡성군", null, "51730", 2500], ["영월군", "영월군", null, "51750", 2500],
+    ["평창군", "평창군", null, "51760", 2500], ["정선군", "정선군", null, "51770", 2500],
+    ["철원군", "철원군", null, "51780", 2500], ["화천군", "화천군", null, "51790", 2500],
+    ["양구군", "양구군", null, "51800", 2500], ["인제군", "인제군", null, "51810", 2500],
+    ["강원 고성군", "고성군", null, "51820", 2500], ["양양군", "양양군", null, "51830", 2500],
+  ],
+  chungbuk: [
+    ["청주 상당구", "청주시", "상당구", "43111", 2500], ["청주 서원구", "청주시", "서원구", "43112", 2500],
+    ["청주 흥덕구", "청주시", "흥덕구", "43113", 2500], ["청주 청원구", "청주시", "청원구", "43114", 2500],
+    ["충주시", "충주시", null, "43130", 2500], ["제천시", "제천시", null, "43150", 2500],
+    ["보은군", "보은군", null, "43720", 2500], ["옥천군", "옥천군", null, "43730", 2500],
+    ["영동군", "영동군", null, "43740", 2500], ["증평군", "증평군", null, "43745", 2500],
+    ["진천군", "진천군", null, "43750", 2500], ["괴산군", "괴산군", null, "43760", 2500],
+    ["음성군", "음성군", null, "43770", 2500], ["단양군", "단양군", null, "43800", 2500],
+  ],
+  chungnam: [
+    ["천안 동남구", "천안시", "동남구", "44131", 2500], ["천안 서북구", "천안시", "서북구", "44133", 2500],
+    ["공주시", "공주시", null, "44150", 2500], ["보령시", "보령시", null, "44180", 2500],
+    ["아산시", "아산시", null, "44200", 2500], ["서산시", "서산시", null, "44210", 2500],
+    ["논산시", "논산시", null, "44230", 2500], ["계룡시", "계룡시", null, "44250", 2500],
+    ["당진시", "당진시", null, "44270", 2500], ["금산군", "금산군", null, "44710", 2500],
+    ["부여군", "부여군", null, "44760", 2500], ["서천군", "서천군", null, "44770", 2500],
+    ["청양군", "청양군", null, "44790", 2500], ["홍성군", "홍성군", null, "44800", 2500],
+    ["예산군", "예산군", null, "44810", 2500], ["태안군", "태안군", null, "44825", 2500],
+  ],
+  jeonbuk: [
+    ["전주 완산구", "전주시", "완산구", "52111", 2500], ["전주 덕진구", "전주시", "덕진구", "52113", 2500],
+    ["군산시", "군산시", null, "52130", 2500], ["익산시", "익산시", null, "52140", 2500],
+    ["정읍시", "정읍시", null, "52180", 2500], ["남원시", "남원시", null, "52190", 2500],
+    ["김제시", "김제시", null, "52210", 2500], ["완주군", "완주군", null, "52710", 2500],
+    ["진안군", "진안군", null, "52720", 2500], ["무주군", "무주군", null, "52730", 2500],
+    ["장수군", "장수군", null, "52740", 2500], ["임실군", "임실군", null, "52750", 2500],
+    ["순창군", "순창군", null, "52770", 2500], ["고창군", "고창군", null, "52790", 2500],
+    ["부안군", "부안군", null, "52800", 2500],
+  ],
+  jeonnamgwangju: [
+    ["목포시", "목포시", null, "12110", 2500], ["여수시", "여수시", null, "12130", 2500],
+    ["순천시", "순천시", null, "12150", 2500], ["나주시", "나주시", null, "12170", 2500],
+    ["광양시", "광양시", null, "12190", 2500], ["광주 동구", "전남광주통합특별시", "동구", "12210", 2800, "옛 광주 자치구 기준 2,800만원으로 보되, 전남광주통합특별시 출범 후 소관기관 고시 여부 확인 필요"],
+    ["광주 서구", "전남광주통합특별시", "서구", "12240", 2800, "옛 광주 자치구 기준 2,800만원으로 보되, 전남광주통합특별시 출범 후 소관기관 고시 여부 확인 필요"], ["광주 남구", "전남광주통합특별시", "남구", "12270", 2800, "옛 광주 자치구 기준 2,800만원으로 보되, 전남광주통합특별시 출범 후 소관기관 고시 여부 확인 필요"],
+    ["광주 북구", "전남광주통합특별시", "북구", "12300", 2800, "옛 광주 자치구 기준 2,800만원으로 보되, 전남광주통합특별시 출범 후 소관기관 고시 여부 확인 필요"], ["광주 광산구", "전남광주통합특별시", "광산구", "12330", 2800, "옛 광주 자치구 기준 2,800만원으로 보되, 전남광주통합특별시 출범 후 소관기관 고시 여부 확인 필요"],
+    ["담양군", "담양군", null, "12710", 2500], ["곡성군", "곡성군", null, "12720", 2500],
+    ["구례군", "구례군", null, "12730", 2500], ["고흥군", "고흥군", null, "12740", 2500],
+    ["보성군", "보성군", null, "12750", 2500], ["화순군", "화순군", null, "12760", 2500],
+    ["장흥군", "장흥군", null, "12770", 2500], ["강진군", "강진군", null, "12780", 2500],
+    ["해남군", "해남군", null, "12790", 2500], ["영암군", "영암군", null, "12800", 2500],
+    ["무안군", "무안군", null, "12810", 2500], ["함평군", "함평군", null, "12820", 2500],
+    ["영광군", "영광군", null, "12830", 2500], ["장성군", "장성군", null, "12840", 2500],
+    ["완도군", "완도군", null, "12850", 2500], ["진도군", "진도군", null, "12860", 2500],
+    ["신안군", "신안군", null, "12870", 2500],
+  ],
+  gyeongbuk: [
+    ["포항 남구", "포항시", "남구", "47111", 2500], ["포항 북구", "포항시", "북구", "47113", 2500],
+    ["경주시", "경주시", null, "47130", 2500], ["김천시", "김천시", null, "47150", 2500],
+    ["안동시", "안동시", null, "47170", 2500], ["구미시", "구미시", null, "47190", 2500],
+    ["영주시", "영주시", null, "47210", 2500], ["영천시", "영천시", null, "47230", 2500],
+    ["상주시", "상주시", null, "47250", 2500], ["문경시", "문경시", null, "47280", 2500],
+    ["경산시", "경산시", null, "47290", 2500], ["의성군", "의성군", null, "47730", 2500],
+    ["청송군", "청송군", null, "47750", 2500], ["영양군", "영양군", null, "47760", 2500],
+    ["영덕군", "영덕군", null, "47770", 2500], ["청도군", "청도군", null, "47820", 2500],
+    ["고령군", "고령군", null, "47830", 2500], ["성주군", "성주군", null, "47840", 2500],
+    ["칠곡군", "칠곡군", null, "47850", 2500], ["예천군", "예천군", null, "47900", 2500],
+    ["봉화군", "봉화군", null, "47920", 2500], ["울진군", "울진군", null, "47930", 2500],
+    ["울릉군", "울릉군", null, "47940", 2500],
+  ],
+  gyeongnam: [
+    ["창원 의창구", "창원시", "의창구", "48121", 2500], ["창원 성산구", "창원시", "성산구", "48123", 2500],
+    ["창원 마산합포구", "창원시", "마산합포구", "48125", 2500], ["창원 마산회원구", "창원시", "마산회원구", "48127", 2500],
+    ["창원 진해구", "창원시", "진해구", "48129", 2500], ["진주시", "진주시", null, "48170", 2500],
+    ["통영시", "통영시", null, "48220", 2500], ["사천시", "사천시", null, "48240", 2500],
+    ["김해시", "김해시", null, "48250", 2500], ["밀양시", "밀양시", null, "48270", 2500],
+    ["거제시", "거제시", null, "48310", 2500], ["양산시", "양산시", null, "48330", 2500],
+    ["의령군", "의령군", null, "48720", 2500], ["함안군", "함안군", null, "48730", 2500],
+    ["창녕군", "창녕군", null, "48740", 2500], ["경남 고성군", "고성군", null, "48820", 2500],
+    ["남해군", "남해군", null, "48840", 2500], ["하동군", "하동군", null, "48850", 2500],
+    ["산청군", "산청군", null, "48860", 2500], ["함양군", "함양군", null, "48870", 2500],
+    ["거창군", "거창군", null, "48880", 2500], ["합천군", "합천군", null, "48890", 2500],
+  ],
+  jeju: [
+    ["제주시", "제주시", null, "50110", 2500], ["서귀포시", "서귀포시", null, "50130", 2500],
+  ],
+};
+
 export const SEOUL_ENTRIES: RegionEntry[] = SEOUL_ROWS.map(([name, code]) => ({
   name,
   sido: "seoul" as const,
@@ -147,56 +388,172 @@ export const GYEONGGI_ENTRIES: RegionEntry[] = GYEONGGI_ROWS.map(
   }),
 );
 
-export const REGION_ENTRIES: RegionEntry[] = [...SEOUL_ENTRIES, ...GYEONGGI_ENTRIES];
+function otherEntries(sido: Exclude<Sido, "seoul" | "gyeonggi">): RegionEntry[] {
+  return OTHER_ROWS[sido].map(([name, city, gu, code, bangGongjeMan, bangNote]) => ({
+    name,
+    sido,
+    city,
+    ...(gu ? { gu } : {}),
+    code,
+    regulated: false,
+    bangGongjeMan,
+    ...(bangNote ? { bangNote } : {}),
+  }));
+}
+
+const ENTRIES_BY_SIDO: Record<Sido, RegionEntry[]> = {
+  seoul: SEOUL_ENTRIES,
+  gyeonggi: GYEONGGI_ENTRIES,
+  incheon: otherEntries("incheon"),
+  busan: otherEntries("busan"),
+  daegu: otherEntries("daegu"),
+  daejeon: otherEntries("daejeon"),
+  ulsan: otherEntries("ulsan"),
+  sejong: otherEntries("sejong"),
+  gangwon: otherEntries("gangwon"),
+  chungbuk: otherEntries("chungbuk"),
+  chungnam: otherEntries("chungnam"),
+  jeonbuk: otherEntries("jeonbuk"),
+  jeonnamgwangju: otherEntries("jeonnamgwangju"),
+  gyeongbuk: otherEntries("gyeongbuk"),
+  gyeongnam: otherEntries("gyeongnam"),
+  jeju: otherEntries("jeju"),
+};
+
+export const REGION_ENTRIES: RegionEntry[] = SIDO_ORDER.flatMap(
+  (sido) => ENTRIES_BY_SIDO[sido],
+);
 
 export function entriesForSido(sido: Sido): RegionEntry[] {
-  return sido === "seoul" ? SEOUL_ENTRIES : GYEONGGI_ENTRIES;
+  return ENTRIES_BY_SIDO[sido] ?? SEOUL_ENTRIES;
 }
 
 export function entryByName(name: string): RegionEntry | undefined {
   return REGION_ENTRIES.find((e) => e.name === name);
 }
 
-/** "서울 전역" / "경기 전역" / 선택 이름 나열. */
+export function entryByCode(code: string): RegionEntry | undefined {
+  return REGION_ENTRIES.find((e) => e.code === code);
+}
+
+/** 문자열이 시도 id인가. 저장값·API 입력 검증용. */
+export function isSido(value: unknown): value is Sido {
+  return typeof value === "string" && (SIDO_ORDER as string[]).includes(value);
+}
+
+/** "부산 전역" 같은 전역 라벨 → 시도. 아니면 undefined. */
+export function sidoFromRegionLabel(label: string): Sido | undefined {
+  return SIDO_ORDER.find((sido) => label.trim() === `${SIDO_LABEL[sido]} 전역`);
+}
+
+/** "서울 전역" / "부산 전역" / 선택 이름 나열. */
 export function regionLabel(sido: Sido, districts: string[]): string {
   return districts.length ? districts.join("·") : `${SIDO_LABEL[sido]} 전역`;
 }
 
 /**
+ * 넓은 지역 조회 개월 상한. 시군구·월 호출 총량을 약 50 이내로 묶는다
+ * (서울 전역 25×2, 경기 전역 47×1). 3개 이하 지역은 상한을 그대로 쓴다.
+ */
+export function queryMonthsCap(districtCount: number, maxMonths: number): number {
+  if (districtCount <= 3) return maxMonths;
+  return Math.max(1, Math.min(2, Math.floor(50 / districtCount)));
+}
+
+// 주소 속 시도 표기 → 시도. 긴 표기부터 본다. 옛 표기(광주광역시·
+// 전라남도·강원도 등)도 현재 시도로 읽는다. 맨 "광주"는 경기 광주시와
+// 겹쳐 시도 판정에 쓰지 않는다.
+const SIDO_ADDRESS_ALIASES: [string, Sido][] = [
+  ["전남광주통합특별시", "jeonnamgwangju"],
+  ["광주광역시", "jeonnamgwangju"],
+  ["전라남도", "jeonnamgwangju"],
+  ["세종특별자치시", "sejong"],
+  ["강원특별자치도", "gangwon"],
+  ["전북특별자치도", "jeonbuk"],
+  ["제주특별자치도", "jeju"],
+  ["서울특별시", "seoul"],
+  ["인천광역시", "incheon"],
+  ["부산광역시", "busan"],
+  ["대구광역시", "daegu"],
+  ["대전광역시", "daejeon"],
+  ["울산광역시", "ulsan"],
+  ["충청북도", "chungbuk"],
+  ["충청남도", "chungnam"],
+  ["전라북도", "jeonbuk"],
+  ["경상북도", "gyeongbuk"],
+  ["경상남도", "gyeongnam"],
+  ["경기도", "gyeonggi"],
+  ["강원도", "gangwon"],
+  ["서울", "seoul"],
+  ["인천", "incheon"],
+  ["경기", "gyeonggi"],
+  ["부산", "busan"],
+  ["대구", "daegu"],
+  ["대전", "daejeon"],
+  ["울산", "ulsan"],
+  ["세종", "sejong"],
+  ["강원", "gangwon"],
+  ["충북", "chungbuk"],
+  ["충남", "chungnam"],
+  ["전북", "jeonbuk"],
+  ["전남", "jeonnamgwangju"],
+  ["경북", "gyeongbuk"],
+  ["경남", "gyeongnam"],
+  ["제주", "jeju"],
+];
+
+/** 주소 문자열에서 시도를 읽는다. 표기가 없으면 undefined. */
+export function sidoFromAddress(address: string): Sido | undefined {
+  if (!address) return undefined;
+  return SIDO_ADDRESS_ALIASES.find(([alias]) => address.includes(alias))?.[1];
+}
+
+/**
  * 주소 문자열이 이 지역을 가리키는가.
- * 표시이름("성남 분당구")·행정주소("경기도 성남시 분당구")·단독 시 이름 모두 본다.
- * "광주광역시"는 경기 광주시로 오인하지 않는다(부분 문자열이 겹치지 않음).
+ * 표시이름("부산 중구")·행정주소("부산광역시 중구")·단독 시 이름 모두 본다.
+ * 주소에 다른 시도가 명시되면 그 시도의 지역으로만 인정해 동명 구
+ * (서울 중구 vs 부산 중구)가 섞이지 않는다. "광주광역시"는 경기
+ * 광주시로 오인하지 않는다.
  */
 export function addressMatchesEntry(address: string, entry: RegionEntry): boolean {
   if (!address) return false;
+  const detected = sidoFromAddress(address);
+  if (detected && detected !== entry.sido) return false;
   if (address.includes(entry.name)) return true;
   if (entry.gu) {
-    // 서울 구는 구 이름만으로 충분하고, 경기 구는 시 이름이 함께 있어야
-    // 다른 시의 같은 구 이름(중구 등)과 섞이지 않는다.
+    // 서울 구는 구 이름만으로 충분하고(기존 저장 주소 호환), 그 외 구는
+    // 시 이름이나 시도 맥락이 함께 있어야 동명 구와 섞이지 않는다.
     if (entry.sido === "seoul") return address.includes(entry.gu);
-    const cityStem = entry.city.replace(/시$/, "");
-    return address.includes(entry.gu) && (address.includes(entry.city) || address.includes(cityStem));
+    const cityStem = entry.city.replace(/(특별시|광역시|특별자치시|시)$/, "");
+    return (
+      address.includes(entry.gu) &&
+      (address.includes(entry.city) ||
+        address.includes(cityStem) ||
+        detected === entry.sido)
+    );
   }
   if (address.includes(entry.city)) return true;
-  // "경기도 광주 …"처럼 시를 뗀 표기는 경기 맥락이 있을 때만 인정한다.
+  // "경기도 광주 …"처럼 시를 뗀 표기는 시도 맥락이 있을 때만 인정한다.
   const stem = entry.city.replace(/(시|군)$/, "");
-  return /경기/.test(address) && stem.length >= 2 && address.includes(stem);
+  return detected === entry.sido && stem.length >= 2 && address.includes(stem);
 }
 
 /** 주소에서 지역 항목을 찾는다. 긴 이름부터 봐서 부분 겹침을 피한다. */
 export function entryFromAddress(address: string): RegionEntry | undefined {
   if (!address) return undefined;
-  const byName = [...REGION_ENTRIES]
+  const detected = sidoFromAddress(address);
+  const pool = detected ? entriesForSido(detected) : REGION_ENTRIES;
+  const byName = [...pool]
     .sort((a, b) => b.name.length - a.name.length)
     .find((e) => address.includes(e.name));
   if (byName) return byName;
-  // "성남시 분당구" / "경기도 과천시" 형태
-  return REGION_ENTRIES.find((e) => addressMatchesEntry(address, e));
+  // "성남시 분당구" / "부산광역시 해운대구" / "경기도 과천시" 형태
+  return pool.find((e) => addressMatchesEntry(address, e));
 }
 
 export interface RegionPremise {
   /** calc Conditions.region 값 */
-  region: "seoul" | "capital";
+  region: "seoul" | "capital" | "other";
   /** 선택 지역이 규제/비규제로 갈리면 null(확정 불가) */
   regulated: boolean | null;
   /** 방공제(만원). 지역마다 다르거나 동 단위로 갈리면 null */
@@ -205,35 +562,39 @@ export interface RegionPremise {
   note: string;
 }
 
-/**
- * 선택 지역 → 계산 전제. 전역/혼합 선택은 확정할 수 없는 항목을 null로
- * 돌려주고, 화면이 "지역을 좁히면 확정돼요"로 안내하게 한다.
- */
-export function premiseForSelection(sido: Sido, districts: string[]): RegionPremise {
-  const label = regionLabel(sido, districts);
-  const region = sido === "seoul" ? ("seoul" as const) : ("capital" as const);
-  if (districts.length === 0) {
-    return sido === "seoul"
-      ? { region, regulated: true, bangGongjeMan: 5500, label, note: "서울 전역 규제지역 · 방공제 5,500만원" }
-      : {
-          region,
-          regulated: null,
-          bangGongjeMan: null,
-          label,
-          note: "경기는 규제 15곳·비규제가 섞여 있어요. 시군구를 고르면 규제·방공제가 확정돼요",
-        };
-  }
-  const entries = districts
-    .map((d) => entryByName(d))
-    .filter((e): e is RegionEntry => Boolean(e));
-  if (entries.length === 0) {
-    return { region, regulated: null, bangGongjeMan: null, label, note: "지역 전제를 확정할 수 없어요" };
-  }
+/** 시도 → 계산 지역 구분. 인천은 수도권, 비수도권은 other. */
+export function premiseRegionForSido(sido: Sido): RegionPremise["region"] {
+  if (sido === "seoul") return "seoul";
+  if (sido === "gyeonggi" || sido === "incheon") return "capital";
+  return "other";
+}
+
+function premiseFromEntries(
+  region: RegionPremise["region"],
+  label: string,
+  entries: RegionEntry[],
+  wholeSido?: Sido,
+): RegionPremise {
   const regulatedFlags = new Set(entries.map((e) => e.regulated));
   const regulated = regulatedFlags.size === 1 ? entries[0].regulated : null;
   const bangValues = new Set(entries.map((e) => e.bangGongjeMan));
   const bangGongjeMan = bangValues.size === 1 ? entries[0].bangGongjeMan : null;
   const bangNote = entries.find((e) => e.bangNote)?.bangNote;
+  if (wholeSido === "seoul") {
+    return { region, regulated, bangGongjeMan, label, note: "서울 전역 규제지역 · 방공제 5,500만원" };
+  }
+  if (wholeSido === "gyeonggi") {
+    return {
+      region, regulated, bangGongjeMan, label,
+      note: "경기는 규제 15곳·비규제가 섞여 있어요. 시군구를 고르면 규제·방공제가 확정돼요",
+    };
+  }
+  if (wholeSido === "incheon") {
+    return {
+      region, regulated, bangGongjeMan, label,
+      note: "인천은 비규제지역이에요. 방공제는 강화·옹진 2,500만, 서해·검단 동별 확인, 그 외 구 4,800만이라 시군구를 고르면 확정돼요",
+    };
+  }
   const noteParts = [
     regulated === null
       ? "규제·비규제 지역이 섞여 있어요"
@@ -241,16 +602,43 @@ export function premiseForSelection(sido: Sido, districts: string[]): RegionPrem
         ? "규제지역"
         : "비규제지역",
     bangGongjeMan !== null
-      ? `방공제 ${bangGongjeMan.toLocaleString("ko-KR")}만원`
-      : bangNote ?? "방공제는 지역마다 달라 확인 필요",
+      ? `방공제 ${bangGongjeMan.toLocaleString("ko-KR")}만원` +
+        (bangNote ? ` (${bangNote})` : "")
+      : wholeSido
+        ? "방공제는 시군구마다 달라 시군구를 고르면 확정돼요"
+        : bangNote ?? "방공제는 지역마다 달라 확인 필요",
   ];
   return { region, regulated, bangGongjeMan, label, note: noteParts.join(" · ") };
 }
 
+/**
+ * 선택 지역 → 계산 전제. 전역/혼합 선택은 확정할 수 없는 항목을 null로
+ * 돌려주고, 화면이 "지역을 좁히면 확정돼요"로 안내하게 한다.
+ */
+export function premiseForSelection(sido: Sido, districts: string[]): RegionPremise {
+  const label = regionLabel(sido, districts);
+  const region = premiseRegionForSido(sido);
+  if (districts.length === 0) {
+    return premiseFromEntries(region, label, entriesForSido(sido), sido);
+  }
+  const entries = districts
+    .map((d) => entryByName(d))
+    .filter((e): e is RegionEntry => Boolean(e));
+  if (entries.length === 0) {
+    return { region, regulated: null, bangGongjeMan: null, label, note: "지역 전제를 확정할 수 없어요" };
+  }
+  return premiseFromEntries(region, label, entries);
+}
+
 /** 전제 출처·기준일 문구 (화면 공개용). */
 export const REGION_PREMISE_SOURCE =
-  "규제지역 국토교통부·정책브리핑, 방공제 주택임대차보호법 시행령 제10조, " +
-  "LTV·가격별 상한 금융위원회, 시군구 코드 행정안전부 행정표준코드 · 2026-12-15 확인. " +
-  "토지거래허가구역은 서울 전역+경기 12곳이 2026-12-31 만료·연장 미확정이고 " +
-  "경기 3곳(화성 동탄·용인 기흥·구리)은 2027-12-31까지라 계약 전 확인이 필요해요. " +
+  "규제지역 국토교통부·정책브리핑(서울 전역+경기 15곳만 규제, 인천·지방 비규제), " +
+  "방공제 주택임대차보호법 시행령 제10조, LTV·가격별 상한 금융위원회" +
+  "(가격별 상한은 수도권·규제만, 지방 비규제 없음), " +
+  "시군구 코드 행정안전부 행정표준코드관리시스템 · 2026-12-15 확인. " +
+  "토지거래허가구역은 서울 전역+경기 12곳이 2026-12-31 만료·연장 미확정, " +
+  "경기 3곳(화성 동탄·용인 기흥·구리)은 2027-12-31까지이고 지방 국지 지정도 있어 " +
+  "계약 전 토지이음에서 지번 단위 확인이 필요해요. " +
+  "남양주·시흥·인천 서해/검단 방공제는 동 단위로 갈리고, 전남광주 옛 광주 구 " +
+  "방공제 고시 여부는 확인이 필요해요. " +
   "스트레스 금리는 12월말 은행연합회 고시 후 재확인이 필요해요";

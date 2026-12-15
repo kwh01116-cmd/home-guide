@@ -285,7 +285,7 @@ export interface WolseStatsResult {
   source: string;
   applyUrl: string;
   fetchedAt: string;
-  /** 조회한 구 이름. 서울 전역이면 25개 구 전부 */
+  /** 조회한 시군구 이름. 시도 전역이면 그 시도 전부 */
   districts: string[];
   districtCount: number;
   /** 실제 조회 개월 수 (넓은 지역이면 서버가 줄였을 수 있다) */
@@ -308,9 +308,11 @@ export class WolseError extends Error {
 }
 
 export interface FetchWolseInput {
-  /** 구 이름 목록. 비우거나 생략하면 서울 25개 구 전역 */
+  /** 시도 id. districts가 비면 이 시도 전역(생략하면 서울 전역) */
+  sido?: string;
+  /** 시군구 이름 목록. 비우거나 생략하면 sido 전역 */
   districts?: string[];
-  /** 조회 개월 수. 3개 구 이하는 최대 12, 그보다 넓으면 최대 2로 줄인다 */
+  /** 조회 개월 수. 넓은 지역은 시군구·월 총량 약 50 이내로 서버가 줄인다 */
   months?: number;
 }
 

@@ -224,7 +224,7 @@ test("서울 25개 구 코드와 district/address 파싱", () => {
   assert.equal(resolveLawdCd(undefined, "서울특별시 동작구 사당동 123")?.lawdCd, "11590");
   assert.equal(resolveLawdCd("11620")?.district, "관악구");
   assert.equal(resolveLawdCd(undefined, "동대문구 제기동")?.lawdCd, "11230");
-  assert.equal(resolveLawdCd("부산 해운대구", undefined), null);
+  assert.equal(resolveLawdCd("부산 해운대구", undefined)?.lawdCd, "26350"); // 전국 확장 후 해소
   assert.equal(resolveLawdCd(undefined, undefined), null);
 });
 
@@ -289,7 +289,7 @@ test("입력 검증: 단지명, 구, 개월 수", async () => {
     { address: "관악구" },
     { name: "무" },
     { name: "무학아파트" }, // 구 정보 없음
-    { name: "무학아파트", district: "해운대구" },
+    { name: "무학아파트", district: "동구" }, // 동명 구라 시도 맥락 없이는 확정 불가
     { name: "무학아파트", district: "관악구", months: 25 },
     { name: "무학아파트", district: "관악구", months: 0 },
   ]) {
