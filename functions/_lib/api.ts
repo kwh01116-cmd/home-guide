@@ -3513,7 +3513,7 @@ async function handleComplexInfo(request: Request, env: Env): Promise<Response> 
 // 전국 실시간 파서: APT 일반분양(getAPTLttotPblancDetail) +
 // 무순위·잔여세대(getRemndrLttotPblancDetail, 계약취소 재공급·임의공급 포함) +
 // 오피스텔·도시형 등(getUrbtyOfctlLttotPblancDetail) 세 오퍼레이션을
-// 모집공고일 최근 60일 조건으로 일괄 조회한다(지역 조건 없이 전국).
+// 모집공고일 최근 90일 조건으로 일괄 조회한다(지역 조건 없이 전국).
 // 주택형별 분양정보(*Mdl)로 분양가(최고금액) 범위를 붙인다.
 // 갱신 주기: 서버 캐시 TTL 30분 — TTL이 지나면 다음 요청에서 공공 API를
 // 다시 실제로 검색한다. 업스트림 실패 시 24시간 이내 캐시를 낡은 데이터로
@@ -3569,7 +3569,7 @@ const APPLYHOME_CACHE_TTL_MS = APPLYHOME_REFRESH_MINUTES * 60 * 1000;
 /** 업스트림 실패 시 낡은 캐시를 쓸 수 있는 최대 나이. */
 const APPLYHOME_STALE_TTL_MS = 24 * 60 * 60 * 1000;
 /** 모집공고일 조회 창(일). 접수 일정이 이보다 늦게 잡히는 공고는 드물다. */
-const APPLYHOME_RECRUIT_WINDOW_DAYS = 60;
+const APPLYHOME_RECRUIT_WINDOW_DAYS = 90;
 const APPLYHOME_PAGE_SIZE = 200;
 /** 오퍼레이션당 페이지 상한 — 호출량 예산(갱신 1회 최대 상세 15회). */
 const APPLYHOME_MAX_PAGES = 5;
@@ -3677,6 +3677,14 @@ export function applyhomeNoticeStatus(
   if (!receiptBegin && !receiptEnd) {
     return { status: "unknown", statusLabel: "일정 미확인", receiptDays };
   }
+  // 시작일이 종료일보다 늦은 모순 데이터는 단정하지 않는다.
+  if (receiptBegin && receiptEnd && receiptBegin > receiptEnd) {
+    return { status: "unknown", statusLabel: "일정 확인 필요", receiptDays: null };
+  }
+  // 시작일만 있고 14일이 지났으면 접수 중으로 단정하지 않는다.
+  if (receiptBegin && !receiptEnd && dayDiff(receiptBegin, today) > 14) {
+    return { status: "unknown", statusLabel: "일정 확인 필요", receiptDays };
+  }
   if (receiptBegin && today < receiptBegin) {
     const d = dayDiff(today, receiptBegin);
     return {
@@ -3697,7 +3705,13 @@ export function applyhomeNoticeStatus(
         receiptDays,
       };
     }
-    return { status: "open", statusLabel: `접수 중 · 마감 D-${left}`, receiptDays };
+    return {
+      status: "open",
+      statusLabel: receiptBegin
+        ? `접수 중 · 마감 D-${left}`
+        : `마감 D-${left} · 시작일 미확인`,
+      receiptDays,
+    };
   }
   return { status: "open", statusLabel: "접수 중", receiptDays };
 }
@@ -4102,7 +4116,32 @@ async function fetchApplyhomeOperation(
   return {
     status: sawOk ? "ok" : sawNotRegistered ? "not_registered" : "error",
     items,
-    partial,
+    // 한 지역만 성공한 결과도 불완전하다.
+    partial: partial || (sawOk && sawNotRegistered),
+  };
+}
+
+/** 캐시된 공고의 상태·정렬·건수를 오늘 기준으로 다시 계산한다. */
+function recomputeApplyhomePayload(
+  payload: ApplyhomePayload,
+  kstToday: string,
+): ApplyhomePayload {
+  const notices = filterUpcomingNotices(
+    payload.notices,
+    kstToday,
+    Number.MAX_SAFE_INTEGER,
+  );
+  return {
+    ...payload,
+    notices,
+    counts: {
+      total: Math.max(payload.counts?.total ?? 0, notices.length),
+      closing: notices.filter((n) => n.status === "closing").length,
+      open: notices.filter((n) => n.status === "open").length,
+      upcoming: notices.filter((n) => n.status === "upcoming").length,
+      unknown: notices.filter((n) => n.status === "unknown").length,
+      remndr: notices.filter((n) => n.category === "remndr").length,
+    },
   };
 }
 
@@ -4116,10 +4155,12 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
   // (2026-12-15 실측) 두 지역을 모두 조회해 합친다.
   const nationwide = body.value.scope === "nationwide" || body.value.sido === "all";
   const sido = isSido(body.value.sido) ? body.value.sido : null;
-  const legacyAreaName =
-    typeof body.value.areaName === "string" && body.value.areaName.trim()
-      ? body.value.areaName.trim().slice(0, 20)
-      : null;
+  const knownAreaNames = new Set(Object.values(APPLYHOME_AREA_BY_SIDO).flat());
+  const legacyAreaNameRaw =
+    typeof body.value.areaName === "string" ? body.value.areaName.trim() : "";
+  const legacyAreaName = knownAreaNames.has(legacyAreaNameRaw)
+    ? legacyAreaNameRaw
+    : null;
   const areaNames = nationwide
     ? null
     : sido
@@ -4133,7 +4174,12 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
     (await readApplyhomeEdgeCache(cacheKey, isApplyhomePayload, APPLYHOME_CACHE_TTL_MS)) ??
     readApplyhomeMemoryCache(cacheKey, isApplyhomePayload, APPLYHOME_CACHE_TTL_MS) ??
     (await readPayloadCache(env, cacheKey, isApplyhomePayload, APPLYHOME_CACHE_TTL_MS));
-  if (cached) return jsonResponse(200, { ...cached, stale: false });
+  if (cached) {
+    return jsonResponse(200, {
+      ...recomputeApplyhomePayload(cached, kstToday),
+      stale: false,
+    });
+  }
 
   const statusPayload = (
     status: ApplyhomePayload["status"],
@@ -4162,7 +4208,7 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
       (await readPayloadCache(env, cacheKey, isApplyhomePayload, APPLYHOME_STALE_TTL_MS));
     if (stale) {
       return jsonResponse(200, {
-        ...stale,
+        ...recomputeApplyhomePayload(stale, kstToday),
         stale: true,
         note: "새로 불러오지 못해 이전 조회 결과를 보여줘요. 접수 일정은 공고 원문을 확인하세요.",
       });

@@ -730,3 +730,32 @@ test("청약 시도 조회: 공급지역명이 어긋난 공고는 버린다", a
     },
   );
 });
+
+test("청약 상태 경계 보완: 모순 일정·시작일만 오래됨·종료일만 있음", () => {
+  const today = "2026-12-15";
+  assert.equal(
+    applyhomeNoticeStatus({ receiptBegin: "2026-12-20", receiptEnd: "2026-12-18" }, today).status,
+    "unknown",
+  );
+  assert.equal(
+    applyhomeNoticeStatus({ receiptBegin: "2026-11-20", receiptEnd: null }, today).status,
+    "unknown",
+  );
+  const endOnly = applyhomeNoticeStatus(
+    { receiptBegin: null, receiptEnd: "2026-12-20" },
+    today,
+  );
+  assert.equal(endOnly.status, "open");
+  assert.match(endOnly.statusLabel, /시작일 미확인/);
+});
+
+test("청약 areaName 화이트리스트: 임의 문자열은 전국 캐시를 오염시키지 않는다", async () => {
+  const res = await handleApiRequest(
+    apiRequest("/api/applyhome", { areaName: "nationwide" }),
+    {},
+  );
+  const body = await res.json();
+  // 키 없음 상태에서도 서울 기본값으로 떨어져야 한다.
+  assert.equal(body.areaName, "서울");
+  assert.equal(body.scope, "seoul");
+});
