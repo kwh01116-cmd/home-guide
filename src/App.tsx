@@ -27,6 +27,7 @@ import {
   STORAGE_ERROR_MESSAGE,
   STORAGE_OK_EVENT,
 } from "./storage";
+import { isCoordPrecision, type CoordPrecision } from "./transport";
 const FindPanel = lazy(() =>
   import("./addCandidate").then((m) => ({ default: m.FindPanel })),
 );
@@ -238,6 +239,8 @@ export const CANDIDATE_COORDS_KEY = "home-guide:candidate-coords:v1";
 interface CandidateCoord {
   lat: number;
   lng: number;
+  /** 좌표 정밀도. 과거 저장분에는 없어 등급 미상으로 본다. */
+  precision?: CoordPrecision;
 }
 
 function loadCandidateCoords(): Record<string, CandidateCoord> {
@@ -254,7 +257,11 @@ function loadCandidateCoords(): Record<string, CandidateCoord> {
         typeof v.lat === "number" && Number.isFinite(v.lat) &&
         typeof v.lng === "number" && Number.isFinite(v.lng)
       ) {
-        out[id] = { lat: v.lat, lng: v.lng };
+        out[id] = {
+          lat: v.lat,
+          lng: v.lng,
+          ...(isCoordPrecision(v.precision) ? { precision: v.precision } : {}),
+        };
       }
     }
     return out;
@@ -352,7 +359,13 @@ export default function App() {
       ].map((c) => {
         const coord = candidateCoords[c.id];
         return coord
-          ? { ...c, lat: coord.lat, lng: coord.lng, coordApprox: true }
+          ? {
+              ...c,
+              lat: coord.lat,
+              lng: coord.lng,
+              coordApprox: coord.precision !== "exact",
+              coordPrecision: coord.precision ?? "unknown",
+            }
           : c;
       }),
     [seedTrades, customCandidates, candidateCoords],
@@ -364,10 +377,19 @@ export default function App() {
     safeSetItem(CANDIDATE_COORDS_KEY, JSON.stringify(candidateCoords));
   }, [candidateCoords]);
   /** 지도에서 찾은 좌표를 후보에 붙인다. 시드·내 후보 모두 저장·동기화된다. */
-  const updateCandidateCoords = (id: string, lat: number, lng: number) => {
-    setCandidateCoords((prev) => ({ ...prev, [id]: { lat, lng } }));
+  const updateCandidateCoords = (
+    id: string,
+    lat: number,
+    lng: number,
+    precision: CoordPrecision = "unknown",
+  ) => {
+    setCandidateCoords((prev) => ({ ...prev, [id]: { lat, lng, precision } }));
     setCustomCandidates((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, lat, lng, coordApprox: true } : c)),
+      prev.map((c) =>
+        c.id === id
+          ? { ...c, lat, lng, coordApprox: precision !== "exact", coordPrecision: precision }
+          : c,
+      ),
     );
   };
   const [expandedId, setExpandedId] = useState<string | null>(initialRoute.candidateId);

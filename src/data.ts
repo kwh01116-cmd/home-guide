@@ -2,6 +2,9 @@
 // 실패하면 이 시드로 폴백한다. 금액 단위는 만원.
 
 import type { Trade, TradeMatchInfo } from "./trades";
+import type { CoordPrecision } from "./transport";
+
+export type { CoordPrecision } from "./transport";
 
 export type { Trade } from "./trades";
 
@@ -42,6 +45,12 @@ export interface Candidate {
   lat?: number;
   lng?: number;
   coordApprox?: boolean;
+  /**
+   * 좌표 정밀도 (단지/주소/직접 입력/동 중심점/구 중심점/등급 미상).
+   * 동·구 중심점과 등급 미상 좌표로는 최근접 역 거리를 계산하지 않는다.
+   * 없으면 과거 규칙으로 해석한다 (transport.resolveCoordPrecision).
+   */
+  coordPrecision?: CoordPrecision;
   /** 직접 추가 후보의 확장 필드 (시드 후보는 비어 있을 수 있음) */
   rooms?: number;
   baths?: number;
@@ -89,6 +98,7 @@ export const SEED_CANDIDATES: Candidate[] = [
     lat: 37.484665,
     lng: 126.9484961,
     coordApprox: true,
+    coordPrecision: "unknown",
   },
   {
     id: "muhak",
@@ -119,6 +129,7 @@ export const SEED_CANDIDATES: Candidate[] = [
     checkedAt: "2026-12-13",
     lat: 37.48118676,
     lng: 126.93864759,
+    coordPrecision: "exact",
   },
   {
     id: "sinbong",
@@ -149,6 +160,7 @@ export const SEED_CANDIDATES: Candidate[] = [
     expiresAt: "2026-12-18",
     lat: 37.4850304,
     lng: 126.9497805,
+    coordPrecision: "exact",
   },
   {
     id: "sindonga",
@@ -178,6 +190,7 @@ export const SEED_CANDIDATES: Candidate[] = [
     lat: 37.4642826,
     lng: 126.9401899,
     coordApprox: true,
+    coordPrecision: "unknown",
   },
   {
     id: "namhyeon-centum",

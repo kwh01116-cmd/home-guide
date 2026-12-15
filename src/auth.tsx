@@ -27,6 +27,7 @@ import {
 import { isValidDateString, type Candidate } from "./data";
 import type { CandidateMark } from "./compare";
 import { safeRemoveItem, safeSetItem } from "./storage";
+import { isCoordPrecision } from "./transport";
 
 /* ---------------- 동기화 payload ---------------- */
 
@@ -118,6 +119,7 @@ function sanitizeCandidate(value: unknown): Candidate | null {
   if (!isValidDateString(candidate.expiresAt)) delete candidate.expiresAt;
   if (!isHttpUrl(candidate.sourceUrl)) delete candidate.sourceUrl;
   if (!isHttpUrl(candidate.url)) delete candidate.url;
+  if (!isCoordPrecision(candidate.coordPrecision)) delete candidate.coordPrecision;
   if (!candidate.sourceUrl && candidate.url) candidate.sourceUrl = candidate.url;
   return candidate;
 }

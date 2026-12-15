@@ -36,6 +36,8 @@ import {
 } from "./trades";
 import { Fold } from "./ui";
 import { RentLookup } from "./rentLookup";
+import { coordPrecisionLabel } from "./transport";
+import { TransportLine } from "./transportSection";
 
 async function copyText(text: string): Promise<boolean> {
   try {
@@ -591,17 +593,25 @@ export function DiscoverDetail({
           </button>
         </div>
         {geo.kind === "done" && (
-          <p className="section-note" role="status">
-            근사 위치: {geo.result.displayName} ({geo.result.lat.toFixed(5)},{" "}
-            {geo.result.lng.toFixed(5)}) · 동 단위 근사일 수 있어요.{" "}
-            <a
-              href={`https://www.openstreetmap.org/?mlat=${geo.result.lat}&mlon=${geo.result.lng}#map=16/${geo.result.lat}/${geo.result.lng}`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              지도에서 핀 보기
-            </a>
-          </p>
+          <>
+            <p className="section-note" role="status">
+              위치: {geo.result.displayName} ({geo.result.lat.toFixed(5)},{" "}
+              {geo.result.lng.toFixed(5)}) ·{" "}
+              {coordPrecisionLabel(geo.result.precision)}.{" "}
+              <a
+                href={`https://www.openstreetmap.org/?mlat=${geo.result.lat}&mlon=${geo.result.lng}#map=16/${geo.result.lat}/${geo.result.lng}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                지도에서 핀 보기
+              </a>
+            </p>
+            <TransportLine
+              lat={geo.result.lat}
+              lng={geo.result.lng}
+              precision={geo.result.precision}
+            />
+          </>
         )}
         {geo.kind === "fail" && (
           <p className="section-note" role="status">

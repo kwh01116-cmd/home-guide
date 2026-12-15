@@ -26,6 +26,7 @@ import { Fold } from "./ui";
 import { TradeLookup } from "./tradeLookup";
 import { RentLookup } from "./rentLookup";
 import type { Trade, TradeMatchInfo, TradesResult } from "./trades";
+import type { CoordPrecision } from "./transport";
 
 type Mode = "link" | "text" | "manual";
 
@@ -49,6 +50,8 @@ interface Draft {
   builtYear: number;
   lat: number;
   lng: number;
+  /** 좌표 정밀도. 지오코딩 결과 또는 직접 입력(manual). 비면 미상. */
+  coordPrecision: CoordPrecision | "";
   signals: string[];
   sourceLabel: string;
 }
@@ -57,7 +60,7 @@ const EMPTY: Draft = {
   name: "", priceMan: 0, areaSqm: 0, rooms: 0, baths: 0, floor: "",
   orientation: "", stationName: "", walkMin: 0, address: "", memo: "",
   url: "", lastTradeMan: 0, lastTradeDate: "", maintenanceFeeMan: 0,
-  hill: null, builtYear: 0, lat: 0, lng: 0, signals: [], sourceLabel: "",
+  hill: null, builtYear: 0, lat: 0, lng: 0, coordPrecision: "", signals: [], sourceLabel: "",
 };
 
 export interface FindPanelProps {
@@ -225,7 +228,7 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
     setGeoState("loading");
     const result = await geocodeAddress(query);
     if (result) {
-      setDraft((d) => ({ ...d, lat: result.lat, lng: result.lng }));
+      setDraft((d) => ({ ...d, lat: result.lat, lng: result.lng, coordPrecision: result.precision }));
       setGeoName(result.displayName);
       setGeoState("done");
     } else {
@@ -249,6 +252,7 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
     // 실패하면 좌표 없이 추가하고 지도 위치 미확인 목록에 남는다.
     let lat = draft.lat;
     let lng = draft.lng;
+    let coordPrecision: CoordPrecision | "" = draft.coordPrecision;
     if (!lat || !lng) {
       const query = [draft.address, draft.name].filter(Boolean).join(" ").trim();
       if (query) {
@@ -258,6 +262,7 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
         if (result) {
           lat = result.lat;
           lng = result.lng;
+          coordPrecision = result.precision;
         }
       }
     }
@@ -298,7 +303,8 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
       sourceId: draft.url,
       lat: lat || undefined,
       lng: lng || undefined,
-      coordApprox: lat ? true : undefined,
+      coordApprox: lat ? coordPrecision !== "exact" : undefined,
+      coordPrecision: lat ? coordPrecision || "unknown" : undefined,
       rooms: draft.rooms || undefined,
       baths: draft.baths || undefined,
       memo: draft.memo || undefined,
@@ -648,8 +654,8 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
         </div>
         {geoName && <p className="section-note">{geoName}</p>}
         <div className="find-grid">
-          {numField("위도", draft.lat, (n) => set("lat", n), "", "0.00001")}
-          {numField("경도", draft.lng, (n) => set("lng", n), "", "0.00001")}
+          {numField("위도", draft.lat, (n) => setDraft((d) => ({ ...d, lat: n, coordPrecision: "manual" })), "", "0.00001")}
+          {numField("경도", draft.lng, (n) => setDraft((d) => ({ ...d, lng: n, coordPrecision: "manual" })), "", "0.00001")}
         </div>
       </Fold>
 

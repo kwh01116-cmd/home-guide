@@ -6,6 +6,7 @@ import { evaluateCandidate, formatMan, type Conditions } from "./calc";
 import { isCandidateExpired, type Candidate } from "./data";
 import { geocodeAddress } from "./find";
 import { SIDO_MAP_VIEW, type Sido } from "./regions";
+import type { CoordPrecision } from "./transport";
 
 function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -20,7 +21,7 @@ interface MapProps {
   sido?: Sido;
   onOpen: (id: string) => void;
   /** 위치 미확인 후보의 좌표를 찾았을 때 후보에 저장한다. */
-  onLocate?: (id: string, lat: number, lng: number) => void;
+  onLocate?: (id: string, lat: number, lng: number, precision: CoordPrecision) => void;
 }
 
 type Located = Candidate & { lat: number; lng: number };
@@ -263,7 +264,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
     const result = query ? await geocodeAddress(query).catch(() => null) : null;
     setLocatingId(null);
     if (result && onLocate) {
-      onLocate(c.id, result.lat, result.lng);
+      onLocate(c.id, result.lat, result.lng, result.precision);
       setSelectedId(c.id);
     } else {
       setLocateFailedId(c.id);

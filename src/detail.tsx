@@ -28,6 +28,8 @@ import {
   needsNonApartmentCaution,
   NON_APARTMENT_CAUTION,
 } from "./housingType";
+import { resolveCoordPrecision } from "./transport";
+import { TransportLine } from "./transportSection";
 
 interface DetailTrade {
   date: string;
@@ -553,6 +555,11 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
 
       {/* 3. 동네 */}
       <Fold title="동네" summary={`원격 임장 ${extra.neighborhood.length}건`}>
+        <TransportLine
+          lat={c.lat}
+          lng={c.lng}
+          precision={resolveCoordPrecision(c)}
+        />
         <ul style={listStyle}>
           {extra.neighborhood.map((n) => (
             <li key={n} style={liStyle}>

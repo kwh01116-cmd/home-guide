@@ -19,7 +19,7 @@
     "deploy": "npm run build && wrangler pages deploy",
     "dev": "vite",
     "preview": "vite preview --port 4173",
-    "test": "node --test tests/calc.test.mjs tests/api.test.mjs tests/trades.test.mjs tests/find.test.mjs tests/housing.test.mjs tests/complex.test.mjs tests/supply.test.mjs tests/grouping.test.mjs tests/regions.test.mjs tests/jeonse.test.mjs tests/wolse.test.mjs tests/wolseCalc.test.mjs tests/nationwide.test.mjs"
+    "test": "node --test tests/calc.test.mjs tests/api.test.mjs tests/trades.test.mjs tests/find.test.mjs tests/housing.test.mjs tests/complex.test.mjs tests/supply.test.mjs tests/grouping.test.mjs tests/regions.test.mjs tests/jeonse.test.mjs tests/wolse.test.mjs tests/wolseCalc.test.mjs tests/nationwide.test.mjs tests/transport.test.mjs"
   },
   "type": "module",
   "version": "0.1.0"

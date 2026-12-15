@@ -13,6 +13,7 @@ import {
 } from "./housingType";
 import { Sheet } from "./ui";
 import { groupByComplex } from "./grouping";
+import type { CoordPrecision } from "./transport";
 
 export interface DiscoverSuggestion {
   name: string;
@@ -83,7 +84,7 @@ export function suggestionKey(s: DiscoverSuggestion): string {
 
 export function suggestionToCandidate(
   s: DiscoverSuggestion,
-  coord?: { lat: number; lng: number } | null,
+  coord?: { lat: number; lng: number; precision?: CoordPrecision } | null,
 ): Candidate {
   const today = new Date().toISOString().slice(0, 10);
   return {
@@ -110,7 +111,14 @@ export function suggestionToCandidate(
       risk: "지금 팔리는 매물이 없을 수 있어요. 호가가 실거래보다 높으면 부족액이 커져요.",
       nextAction: "플랫폼에서 이 단지 매물을 찾아 호가를 붙여넣어 다시 분석하세요.",
     },
-    ...(coord ? { lat: coord.lat, lng: coord.lng, coordApprox: true } : {}),
+    ...(coord
+      ? {
+          lat: coord.lat,
+          lng: coord.lng,
+          coordApprox: coord.precision !== "exact",
+          coordPrecision: coord.precision ?? "unknown",
+        }
+      : {}),
     source: "국토교통부 실거래 (공공데이터)",
     sourceId: "",
     checkedAt: today,

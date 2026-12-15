@@ -26,6 +26,9 @@ import {
   SELECTABLE_HOUSING_TYPES,
   type HousingType,
 } from "./housingType.ts";
+import type { CoordPrecision } from "./transport.ts";
+
+export type { CoordPrecision } from "./transport.ts";
 
 export interface SearchPrefs {
   /** 검색 시도. districts가 비면 이 시도 전역이다. */
@@ -892,6 +895,43 @@ export interface GeocodeResult {
   lat: number;
   lng: number;
   displayName: string;
+  /**
+   * 좌표 정밀도. 주소·단지 단위로 잡히면 "address",
+   * 동 중심점 수준이면 "dong", 구 중심점 수준이면 "district".
+   * dong/district 좌표로는 역 거리를 계산하지 않는다.
+   */
+  precision: CoordPrecision;
+}
+
+/** 지오코딩 검색 단계. 단계가 내려갈수록 좌표는 중심점에 가까워진다. */
+export type GeocodeAttemptKind = "address" | "dong" | "district";
+
+/**
+ * 검색 단계와 Nominatim 결과 종류로 정밀도를 정한다.
+ * 주소로 검색했어도 결과가 행정구역(동·구 등)이면 중심점으로 강등한다.
+ */
+export function classifyGeocodePrecision(
+  attemptKind: GeocodeAttemptKind,
+  result: { class?: string; type?: string; addresstype?: string },
+): CoordPrecision {
+  const addressType = (result.addresstype ?? "").toLowerCase();
+  const type = (result.type ?? "").toLowerCase();
+  const cls = (result.class ?? "").toLowerCase();
+  const districtTypes = new Set([
+    "city_district", "borough", "county", "city", "town", "state",
+    "province", "region", "municipality",
+  ]);
+  const dongTypes = new Set([
+    "suburb", "neighbourhood", "neighborhood", "quarter", "village",
+    "hamlet", "isolated_dwelling",
+  ]);
+  if (districtTypes.has(addressType)) return "district";
+  if (dongTypes.has(addressType)) return "dong";
+  if (cls === "boundary" && type === "administrative") {
+    // 행정구역 경계 중심점. 단계가 주소였어도 동 이하로 본다.
+    return attemptKind === "district" ? "district" : "dong";
+  }
+  return attemptKind;
 }
 
 /**
@@ -919,17 +959,26 @@ export async function geocodeAddress(
   const district = entry?.name ?? "";
   const sidoName = entry ? SIDO_LABEL[entry.sido] : "서울";
   const dong = cleaned.match(/([가-힣]{1,6}동)(?=[\s,·]|$)/)?.[1] ?? "";
-  const attempts = [
-    cleaned,
-    cleaned.replace(/\s*\d+(?:-\d+)?(?:번지)?\s*$/, "").trim(),
-    dong && district ? `${dong} ${district} ${sidoName}` : "",
-    district ? `${district} ${sidoName}` : "",
-  ].filter((q, i, arr) => q && arr.indexOf(q) === i);
+  const attemptList: Array<{ query: string; kind: GeocodeAttemptKind }> = [
+    { query: cleaned, kind: "address" },
+    {
+      query: cleaned.replace(/\s*\d+(?:-\d+)?(?:번지)?\s*$/, "").trim(),
+      kind: "address",
+    },
+    {
+      query: dong && district ? `${dong} ${district} ${sidoName}` : "",
+      kind: "dong",
+    },
+    { query: district ? `${district} ${sidoName}` : "", kind: "district" },
+  ];
+  const attempts = attemptList.filter(
+    (a, i, arr) => a.query && arr.findIndex((b) => b.query === a.query) === i,
+  );
 
   for (let i = 0; i < attempts.length; i++) {
     if (i > 0) await new Promise((r) => setTimeout(r, 1_100)); // 정책: 초당 1회 이하
     const params = new URLSearchParams({
-      q: attempts[i],
+      q: attempts[i].query,
       format: "jsonv2",
       limit: "1",
       countrycodes: "kr",
@@ -945,11 +994,23 @@ export async function geocodeAddress(
       if (!res.ok) continue;
       const data: unknown = await res.json();
       if (!Array.isArray(data) || data.length === 0) continue;
-      const first = data[0] as { lat?: string; lon?: string; display_name?: string };
+      const first = data[0] as {
+        lat?: string;
+        lon?: string;
+        display_name?: string;
+        class?: string;
+        type?: string;
+        addresstype?: string;
+      };
       const lat = Number(first.lat);
       const lng = Number(first.lon);
       if (!isKoreaCoord(lat, lng)) continue;
-      return { lat, lng, displayName: first.display_name ?? raw };
+      return {
+        lat,
+        lng,
+        displayName: first.display_name ?? raw,
+        precision: classifyGeocodePrecision(attempts[i].kind, first),
+      };
     } catch {
       continue; // 네트워크 실패·타임아웃이면 다음 형태로
     } finally {
