@@ -11,6 +11,11 @@
 //   포함 기준 값을 새로 추가했다. 등기·채권 등 부대비용은 여전히 제외다.
 // - 매수 상한 예시 16,667만원은 세금 제외 값으로 유지하고, 포함 기준
 //   16,315만원을 추가했다.
+// - 2026-12-15 (교육 1일차 지적 반영): 방공제는 LTV 항에서만 차감
+//   (DSR 병목인 5.5억 예시는 구간 상단에서 5,500만원이 빠짐),
+//   신용대출은 공식 산정(2,000만 → 차감 5,398만에서 5,959만으로),
+//   DTI·서민실수요 60%·지방 생애최초 80%·시가 기준·자격 제한 추가.
+//   예시 조건 점값(상한 16,315만, 5.5억 필요현금 등)은 그대로다.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,11 +26,14 @@ import {
   assumptionText,
   ceilingForConditions,
   ceilingMan,
+  bangGongjeManFor,
+  bangGongjeTotalManFor,
   ceilingRangeForConditions,
   closingCosts,
   diagnose,
   dsrCapBreakdown,
   dsrCapMan,
+  dtiCapMan,
   effectiveDsrCapMan,
   evaluateCandidate,
   evaluatePaths,
@@ -63,21 +71,23 @@ test('C1 기존대출: 종류 미입력 시 잔액 임시 차감 + 환산 구간
   const debt = existingDebtDeduction(cond);
   assert.equal(debt.known, false);
   assert.equal(debt.appliedMan, 2000);
-  // 감사 재계산: 신용대출 5년 환산 약 5,398만 > 잔액 > 장기 주담대 환산 약 1,449만
-  assert.equal(debt.highMan, 5398);
+  // 공식 산정: 연 상환 2,000/5 + 2,000*5% = 500만 → 주담대 원금 환산 약 5,959만
+  // > 잔액 > 장기 주담대 환산 약 1,449만. 구간 상단도 공식값이다.
+  assert.equal(debt.highMan, 5959);
   assert.equal(debt.lowMan, 1449);
-  assert.match(debt.note, /신용대출이면 잔액보다 큼/);
+  assert.match(debt.note, /신용대출이면 공식 산정으로 잔액보다 큼/);
   const ev = evaluateCandidate(55000, cond);
   assert.equal(ev.debtDeductionMan, 2000);
-  assert.equal(ev.debtDeduction.highMan, 5398);
+  assert.equal(ev.debtDeduction.highMan, 5959);
   // 상한을 넘는 기존대출이면 유효 상한은 0 아래로 내려가지 않는다.
   assert.equal(effectiveDsrCapMan({ ...EXAMPLE, existingDebtMan: 99999 }), 0);
 });
 
 test('C1 기존대출: 종류를 알면 원리금 환산으로 차감한다', () => {
   const credit = { ...EXAMPLE, existingDebtMan: 2000, existingDebtType: 'credit' };
-  assert.equal(existingDebtDeduction(credit).appliedMan, 5398);
-  assert.equal(effectiveDsrCapMan(credit), DSR_CAP - 5398);
+  // 신용대출 공식 산정: 2,000/5 + 2,000*5% = 연 500만 → 차감 약 5,959만
+  assert.equal(existingDebtDeduction(credit).appliedMan, 5959);
+  assert.equal(effectiveDsrCapMan(credit), DSR_CAP - 5959);
   const mortgage = { ...EXAMPLE, existingDebtMan: 2000, existingDebtType: 'mortgage' };
   assert.equal(existingDebtDeduction(mortgage).appliedMan, 1449);
   assert.equal(effectiveDsrCapMan(mortgage), DSR_CAP - 1449);
@@ -259,12 +269,18 @@ test('C2 방공제·등기비용: 구간이 현금을 걸치면 경계, 상단�
   const ok = evaluateCandidate(16315, confirmed);
   assert.equal(ok.requiredCashRangeMan.highMan, ok.requiredCashMan + 380);
   assert.equal(ok.verdict, 'affordable');
-  // 면제 불가 확인이면 점값 대출에서 방공제가 차감된다.
+  // 면제 불가 확인이면 방공제를 LTV 한도에서 차감한다. 5.5억은 DSR
+  // 병목(LTV 3.85억-5,500만=3.30억 > DSR 2.538억)이라 대출이 줄지 않는다.
   const deducted = evaluateCandidate(55000, { ...EXAMPLE, bangGongjeExempt: false });
   const exempt = evaluateCandidate(55000, { ...EXAMPLE, bangGongjeExempt: true });
   assert.equal(deducted.bangGongjeAppliedMan, 5500);
-  assert.equal(deducted.loanMan, exempt.loanMan - 5500);
-  assert.equal(deducted.requiredCashMan, exempt.requiredCashMan + 5500);
+  assert.equal(deducted.bangGongjeImpactMan, 0);
+  assert.equal(deducted.loanMan, exempt.loanMan);
+  assert.equal(deducted.requiredCashMan, exempt.requiredCashMan);
+  // LTV 병목 가격에서는 차감이 그대로 대출 감소가 된다.
+  const deductedLtv = evaluateCandidate(16315, { ...EXAMPLE, bangGongjeExempt: false });
+  assert.equal(deductedLtv.bangGongjeImpactMan, 5500);
+  assert.equal(deductedLtv.loanMan, 11421 - 5500);
   // 구간 하단도 못 닿으면 현금 부족.
   assert.equal(evaluateCandidate(55000, EXAMPLE).verdict, 'unaffordable');
   // 점값 여유가 등기비용 상단(380만) 이내면 경계로 강등된다.
@@ -312,6 +328,11 @@ test('H1 DSR 상한: 순수 환산값과 할인 폭 공개', () => {
   assert.equal(b.modelCapMan, 42300);
   assert.equal(b.pureCapMan, 47673);
   assert.equal(b.modelRatioPct, 88.7);
+  // 추정 구간: 약정 4.98% 모델값(하단) ~ 4.5% 모델값(상단)
+  assert.equal(b.estimate, true);
+  assert.equal(b.rangeLowMan, 40385);
+  assert.equal(b.rangeHighMan, 42300);
+  assert.ok(b.rangeLowMan < b.rangeHighMan);
 });
 
 test('H2 전제 문구는 실제 조건을 반영한다', () => {
@@ -323,6 +344,15 @@ test('H2 전제 문구는 실제 조건을 반영한다', () => {
   assert.match(regulatedNotFirst, /LTV 40%/);
   assert.match(regulatedNotFirst, /방공제 면제 미확인/);
   assert.match(regulatedNotFirst, /88\.7%/);
+  const example = assumptionText(EXAMPLE);
+  assert.match(example, /\[추정\] DSR 상한 구간/);
+  assert.match(example, /대출=min\(시가 LTV한도-방공제, DSR, DTI 60%, 시가 가격별 상한\)/);
+  assert.match(example, /세대원 전원 주택 소유 이력 없음/);
+  assert.match(example, /아파트 1방 전제, MCG 보증료 미반영/);
+  assert.match(example, /시가\(담보평가액\) 기준/);
+  assert.match(example, /12월말 은행연합회 고시 후 재확인/);
+  assert.match(example, /2026-12-15 기준/);
+  assert.equal(ASSUMPTIONS.asOf, '2026-12-15');
 });
 
 test('H3 금리 유형별 한도는 가격별 상한과 min이다', () => {
@@ -353,4 +383,148 @@ test('4경로: 경계 후보만 있으면 가능으로 확정하지 않는다', 
   assert.equal(paths.find((p) => p.id === 'now').verdict, '경계 · 확인 필요');
   assert.equal(paths.find((p) => p.id === 'now').ok, false);
   assert.equal(paths.find((p) => p.id === 'save').verdict, '경계 · 확인 필요');
+});
+
+test('지적1 방공제: DSR 병목이면 구간 상단에서 5,500만원이 빠진다', () => {
+  const ev = evaluateCandidate(55000, EXAMPLE);
+  // LTV 3.85억 - 방공제 5,500만 = 3.30억 > DSR 2.538억 → 영향 0.
+  assert.equal(ev.bangGongjeImpactMan, 0);
+  assert.equal(ev.requiredCashRangeMan.highMan, ev.requiredCashMan + 380);
+  assert.match(ev.verdictReasons.join(' '), /DSR 병목이라.*실제 대출 감소 영향 없음/);
+  // loanDeductionMan(구 이름)도 LTV 항 차감으로 재해석된다.
+  assert.equal(
+    requiredCashMan(55000, DSR_CAP, { conditions: EXAMPLE, loanDeductionMan: 5500 }),
+    29620,
+  );
+  assert.equal(
+    requiredCashMan(55000, DSR_CAP, { conditions: EXAMPLE, ltvDeductionMan: 5500 }),
+    29620,
+  );
+});
+
+test('지적1 방공제: LTV 병목이면 실제 영향액만큼 구간이 벌어진다', () => {
+  const ev = evaluateCandidate(16315, EXAMPLE);
+  assert.equal(ev.bangGongjeImpactMan, 5500);
+  assert.equal(ev.requiredCashRangeMan.highMan, ev.requiredCashMan + 5500 + 380);
+  assert.match(ev.verdictReasons.join(' '), /필요현금 \+5,500만원/);
+  // 방 수: 1방 금액은 유지, 실제 차감은 방 수만큼 곱한다.
+  const rooms2 = { ...EXAMPLE, bangGongjeRooms: 2 };
+  assert.equal(bangGongjeManFor(rooms2), 5500);
+  assert.equal(bangGongjeTotalManFor(rooms2), 11000);
+  const ev2 = evaluateCandidate(16315, rooms2);
+  assert.equal(ev2.bangGongjeMan, 11000);
+  assert.equal(ev2.bangGongjeImpactMan, 11000);
+});
+
+test('지적3 DTI: 비율·기타대출 이자·loanFor min 반영', () => {
+  // 생애최초 60%: 소득 6,000만*60%/12를 약정 4.5%·30년으로 환산
+  assert.equal(dtiCapMan(EXAMPLE), 59208);
+  // 규제 일반 40%
+  assert.equal(dtiCapMan({ ...EXAMPLE, firstHome: false }), 39472);
+  // 서민·실수요 60%, 비규제 60%
+  assert.equal(dtiCapMan({ ...EXAMPLE, firstHome: false, seominRealDemand: true }), 59208);
+  assert.equal(dtiCapMan({ ...EXAMPLE, firstHome: false, regulated: false }), 59208);
+  // 기타대출 연이자 차감: 일반 2,400만 - 신용 2억*5%=1,000만 → 1,400만 환산
+  assert.equal(
+    dtiCapMan({ ...EXAMPLE, firstHome: false, existingDebtMan: 20000, existingDebtType: 'credit' }),
+    23025,
+  );
+  // DTI가 LTV보다 먼저 묶이는 경우
+  assert.equal(loanFor(100000, 999999, { ...EXAMPLE, firstHome: false }), 39472);
+  assert.equal(evaluateCandidate(55000, EXAMPLE).dtiCapMan, 59208);
+});
+
+test('지적3 총대출 1억원 이하면 DSR 미적용, DTI는 적용', () => {
+  // DSR 상한 5,000만이어도 총대출 1억까지는 DSR에 막히지 않는다.
+  assert.equal(loanFor(20000, 5000, EXAMPLE), 10000);
+  // 기존대출 6,000만이면 신규 4,000만까지만 면제 구간이라 상한 5,000만이 묶는다.
+  assert.equal(loanFor(20000, 5000, { ...EXAMPLE, existingDebtMan: 6000 }), 5000);
+  assert.equal(effectiveDsrCapMan({ ...EXAMPLE, incomeMan: 1000 }), 10000);
+});
+
+test('지적5 서민·실수요 LTV 60%와 지방 생애최초 80%', () => {
+  const seomin = { ...EXAMPLE, firstHome: false, combinedIncomeMan: 9000 };
+  assert.equal(ltvFor(seomin, 80000), 0.6);
+  assert.equal(ltvFor(seomin, 80001), 0.4); // 가격 8억 초과
+  assert.equal(ltvFor({ ...EXAMPLE, firstHome: false, seominRealDemand: true }, 55000), 0.6);
+  assert.equal(ltvFor({ ...seomin, seominRealDemand: false }, 55000), 0.4);
+  assert.equal(ltvFor({ ...seomin, homeCount: 1 }, 55000), 0.4); // 무주택 요건
+  // 합산소득 미입력 시 입력 소득으로 대신 판정하지 않는다.
+  assert.equal(ltvFor({ ...EXAMPLE, firstHome: false }, 55000), 0.4);
+  assert.equal(loanFor(55000, 999999, { ...EXAMPLE, firstHome: false, seominRealDemand: true }), 33000);
+  // 서민 우대가 상한을 실제로 올린다.
+  assert.ok(
+    ceilingForConditions({ ...EXAMPLE, cashMan: 20000, firstHome: false, combinedIncomeMan: 9000 }) >
+      ceilingForConditions({ ...EXAMPLE, cashMan: 20000, firstHome: false }),
+  );
+  // 지방(그 외 지역) 비규제 생애최초 80%, 비생애최초·수도권 비규제는 70%
+  assert.equal(ltvFor({ ...EXAMPLE, region: 'other', regulated: false }), 0.8);
+  assert.equal(ltvFor({ ...EXAMPLE, region: 'other', regulated: false, firstHome: false }), 0.7);
+  assert.equal(ltvFor({ ...EXAMPLE, region: 'capital', regulated: false }), 0.7);
+  assert.equal(loanFor(55000, 999999, { ...EXAMPLE, region: 'other', regulated: false }), 44000);
+  // 규제지역 2주택 이상 추가구입 LTV 0%
+  assert.equal(ltvFor({ ...EXAMPLE, homeCount: 2 }, 55000), 0);
+  assert.equal(loanFor(55000, 999999, { ...EXAMPLE, homeCount: 2 }), 0);
+});
+
+test('지적6 신용대출 공식 산정: 약정한도·1억 초과 스트레스·분할상환 유지', () => {
+  const credit = { ...EXAMPLE, existingDebtMan: 2000, existingDebtType: 'credit' };
+  assert.equal(existingDebtDeduction(credit).appliedMan, 5959);
+  // 마이너스통장: 잔액 2,000만·약정한도 5,000만 → 연 5,000/5+2,000*5%=1,100만
+  const minus = existingDebtDeduction({ ...credit, existingDebtLimitMan: 5000 });
+  assert.equal(minus.appliedMan, 13110);
+  // 잔액 1.2억: 금리 5%+1.5%p → 연 12,000/5+12,000*6.5%=3,180만
+  const stressed = existingDebtDeduction({ ...credit, existingDebtMan: 12000 });
+  assert.equal(stressed.appliedMan, 37900);
+  assert.match(stressed.note, /\+1\.5%p 스트레스/);
+  // 남은 만기 입력 시 분할상환 환산 유지(구 5년 환산 5,398만)
+  assert.equal(
+    existingDebtDeduction({ ...credit, existingDebtTermYears: 5 }).appliedMan,
+    5398,
+  );
+});
+
+test('지적4 시가 기준: 가격상한 구간과 LTV가 시가로 정해진다', () => {
+  const rich = { ...EXAMPLE, cashMan: 200000, incomeMan: 30000 };
+  // 호가 15.2억(상한 4억) vs 시가 14.8억(상한 6억)
+  assert.equal(loanFor(152000, 999999, rich), 40000);
+  assert.equal(loanFor(152000, 999999, rich, { valuationPriceMan: 148000 }), 60000);
+  const ev = evaluateCandidate(152000, rich, { valuationPriceMan: 148000 });
+  assert.equal(ev.loanMan, 60000);
+  assert.equal(ev.valuationPriceMan, 148000);
+  assert.doesNotMatch(ev.verdictReasons.join(' '), /시가\(담보평가액\) 미입력/);
+  // 시가가 호가보다 낮으면 LTV 한도도 시가 기준
+  assert.equal(loanFor(55000, 999999, EXAMPLE, { valuationPriceMan: 40000 }), 28000);
+  // 시가 미입력 시 호가 기준 경고 사유
+  const noVal = evaluateCandidate(55000, EXAMPLE);
+  assert.equal(noVal.valuationPriceMan, 55000);
+  assert.match(noVal.verdictReasons.join(' '), /시가\(담보평가액\) 미입력 — 호가 기준/);
+});
+
+test('지적7 자격 제한: 돈이 맞아도 경계로 강등, 토허 안내는 강등 없음', () => {
+  const creditRich = {
+    ...EXAMPLE, cashMan: 100000, incomeMan: 20000,
+    existingDebtMan: 12000, existingDebtType: 'credit', bangGongjeExempt: true,
+  };
+  const creditEv = evaluateCandidate(55000, creditRich);
+  assert.equal(creditEv.verdict, 'borderline');
+  assert.equal(creditEv.affordable, false);
+  assert.match(creditEv.eligibilityRestrictions.join(' '), /신용대출 잔액 1억원 초과/);
+
+  const jeonseRich = { ...EXAMPLE, cashMan: 100000, bangGongjeExempt: true, hasJeonseLoan: true };
+  const jeonseEv = evaluateCandidate(55000, jeonseRich);
+  assert.equal(jeonseEv.verdict, 'borderline');
+  assert.match(jeonseEv.eligibilityRestrictions.join(' '), /전세대출 보유자.*3억원 초과/);
+  // 3억 이하면 제한 없음
+  assert.equal(evaluateCandidate(25000, jeonseRich).verdict, 'affordable');
+
+  // 토허 실거주·전입 안내는 restrictions에 있지만 판정은 강등하지 않는다.
+  const ok = evaluateCandidate(16315, { ...EXAMPLE, cashMan: 6000, bangGongjeExempt: true });
+  assert.equal(ok.verdict, 'affordable');
+  assert.match(ok.eligibilityRestrictions.join(' '), /토지거래허가구역.*2년 실거주/);
+
+  // 4경로도 자격 제한 후보를 가능으로 확정하지 않는다.
+  const paths = evaluatePaths(jeonseRich, [55000]);
+  assert.equal(paths.find((p) => p.id === 'now').verdict, '경계 · 확인 필요');
+  assert.match(paths.find((p) => p.id === 'now').detail, /자격 제한/);
 });

@@ -1624,7 +1624,7 @@ function CandidateCard(p: CardProps) {
         </span>
         {p.requiredCashHighMan > p.requiredCashMan && (
           <span className="nowrap">
-            {" "}· 방공제·등기비용 반영 시 최대 {formatMan(p.requiredCashHighMan)}
+            {" "}· 구간 상단(등기비용·방공제 실제 영향 반영) {formatMan(p.requiredCashHighMan)}
           </span>
         )}
         {" · "}
@@ -1763,6 +1763,11 @@ function ConditionsTab(p: ConditionsProps) {
       active: c.firstHome,
       onClick: () => setDraft({ ...c, firstHome: !c.firstHome }),
     },
+    {
+      label: c.seominRealDemand ? "서민·실수요 해당" : "서민·실수요 아님",
+      active: Boolean(c.seominRealDemand),
+      onClick: () => setDraft({ ...c, seominRealDemand: !c.seominRealDemand }),
+    },
   ];
 
   return (
@@ -1853,6 +1858,12 @@ function ConditionsTab(p: ConditionsProps) {
             </button>
           ))}
         </div>
+        <p className="section-note" style={{ marginTop: 8 }}>
+          생애최초는 세대원 전원 주택 소유 이력이 없을 때만 해당해요(배우자
+          소유 이력이 있으면 무효). 서민·실수요는 부부합산 소득 9,000만원
+          이하·주택가격 8억원 이하·무주택세대주일 때 규제지역 LTV 60%가
+          적용돼요.
+        </p>
         <p className="field-label" style={{ marginTop: 12 }}>
           기존대출 종류
           <span className="field-hint">
@@ -1878,6 +1889,36 @@ function ConditionsTab(p: ConditionsProps) {
             </button>
           ))}
         </div>
+        {(c.existingDebtType === "credit" || (c.existingDebtLimitMan ?? 0) > 0) && (
+          <label className="field">
+            <span className="field-label">
+              마이너스통장 약정한도
+              <span className="field-hint">
+                마이너스통장은 잔액이 아니라 약정한도 전액이 DSR에 잡혀요.
+                한도를 넣으면 잔액 대신 한도 기준으로 차감해요
+              </span>
+            </span>
+            <span className="field-input">
+              <input
+                type="number"
+                inputMode="numeric"
+                min={0}
+                value={c.existingDebtLimitMan || ""}
+                placeholder="0"
+                onChange={(e) => {
+                  const value = Number(e.target.value.replace(/[^0-9]/g, ""));
+                  setDraft({
+                    ...c,
+                    existingDebtLimitMan: Number.isFinite(value) && value > 0 ? value : undefined,
+                  });
+                }}
+                aria-label="마이너스통장 약정한도 (만원)"
+              />
+              <span className="field-unit">만원</span>
+              <span className="field-eok">{formatMan(c.existingDebtLimitMan ?? 0)}</span>
+            </span>
+          </label>
+        )}
         <p className="field-label" style={{ marginTop: 12 }}>
           방공제 면제
           <span className="field-hint">
@@ -1898,6 +1939,50 @@ function ConditionsTab(p: ConditionsProps) {
               className={c.bangGongjeExempt === opt.value ? "chip on" : "chip"}
               aria-pressed={c.bangGongjeExempt === opt.value}
               onClick={() => setDraft({ ...c, bangGongjeExempt: opt.value })}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+        <p className="field-label" style={{ marginTop: 12 }}>
+          방공제 방 수
+          <span className="field-hint">
+            아파트는 보통 1개분, 다가구·다세대는 방 수만큼 차감돼요(지역 금액 × 방 수, LTV 한도에서 차감)
+          </span>
+        </p>
+        <div className="chip-row" role="group" aria-label="방공제 방 수">
+          {[1, 2, 3].map((rooms) => (
+            <button
+              key={rooms}
+              type="button"
+              className={(c.bangGongjeRooms ?? 1) === rooms ? "chip on" : "chip"}
+              aria-pressed={(c.bangGongjeRooms ?? 1) === rooms}
+              onClick={() => setDraft({ ...c, bangGongjeRooms: rooms })}
+            >
+              {rooms}개
+            </button>
+          ))}
+        </div>
+        <p className="field-label" style={{ marginTop: 12 }}>
+          전세대출 보유
+          <span className="field-hint">
+            전세대출 보유자는 규제지역 3억원 초과 아파트 취득이 제한돼요. 보유
+            중으로 표시하면 후보 상세에 자격 제한이 떠요
+          </span>
+        </p>
+        <div className="chip-row" role="group" aria-label="전세대출 보유 여부">
+          {(
+            [
+              { label: "전세대출 없음", value: false },
+              { label: "전세대출 보유 중", value: true },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.label}
+              type="button"
+              className={Boolean(c.hasJeonseLoan) === opt.value ? "chip on" : "chip"}
+              aria-pressed={Boolean(c.hasJeonseLoan) === opt.value}
+              onClick={() => setDraft({ ...c, hasJeonseLoan: opt.value })}
             >
               {opt.label}
             </button>

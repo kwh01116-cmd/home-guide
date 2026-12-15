@@ -402,7 +402,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
         </span>
         {ev.requiredCashRangeMan.highMan > ev.requiredCashMan && (
           <span className="nowrap">
-            {" "}· 방공제·등기비용 반영 시 최대 {formatMan(ev.requiredCashRangeMan.highMan)}
+            {" "}· 구간 상단(등기비용·방공제 실제 영향 반영) {formatMan(ev.requiredCashRangeMan.highMan)}
           </span>
         )}
       </p>
@@ -410,6 +410,11 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
         판정: {ev.verdictLabel}
         {ev.verdict !== "affordable" ? ` — ${ev.verdictReasons.join(" · ")}` : ""}
       </p>
+      {ev.eligibilityRestrictions && ev.eligibilityRestrictions.length > 0 && (
+        <p style={{ ...mutedStyle, color: "var(--warn)", fontWeight: 700 }} role="note">
+          자격 제한: {ev.eligibilityRestrictions.join(" · ")}
+        </p>
+      )}
       {isExample && <p style={mutedStyle}>예시 프로필 기준</p>}
       {needsNonApartmentCaution(classifyHousingType(c.name, c.areaSqm)) && (
         <p style={mutedStyle} role="note">

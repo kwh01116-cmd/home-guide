@@ -199,6 +199,28 @@ export function sanitizePayload(value: unknown): UserStatePayload | null {
       jeonseDepositMan: optNum(rawConditions.jeonseDepositMan),
       jeonseHomePriceMan: optNum(rawConditions.jeonseHomePriceMan),
       jeonseSeniorDebtMan: optNum(rawConditions.jeonseSeniorDebtMan),
+      seominRealDemand:
+        typeof rawConditions.seominRealDemand === "boolean"
+          ? rawConditions.seominRealDemand
+          : undefined,
+      existingDebtLimitMan: optNum(rawConditions.existingDebtLimitMan),
+      hasJeonseLoan:
+        typeof rawConditions.hasJeonseLoan === "boolean"
+          ? rawConditions.hasJeonseLoan
+          : undefined,
+      bangGongjeRooms: optNum(rawConditions.bangGongjeRooms),
+      // 기존에 빠져 있던 영속 필드도 함께 보존한다(지역 전제·기존대출 환산).
+      districtName:
+        typeof rawConditions.districtName === "string" && rawConditions.districtName.trim()
+          ? rawConditions.districtName.trim()
+          : undefined,
+      existingDebtRatePct: optNum(rawConditions.existingDebtRatePct),
+      existingDebtTermYears:
+        typeof rawConditions.existingDebtTermYears === "number" &&
+        Number.isFinite(rawConditions.existingDebtTermYears) &&
+        rawConditions.existingDebtTermYears > 0
+          ? rawConditions.existingDebtTermYears
+          : undefined,
     },
     conditionsSource:
       value.conditionsSource === "user" || value.conditionsSource === "example"

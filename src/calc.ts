@@ -2,15 +2,27 @@
 //
 // 모델 전제 (ASSUMPTIONS로도 export해 화면에서 그대로 공개한다):
 // - 서울·규제지역·생애최초가 기본 전제다. 조건(Conditions)으로 바꿀 수 있다.
-// - LTV: 규제지역 생애최초 70%, 규제지역 비생애최초 40%, 비규제 70%.
+// - LTV: 규제지역 생애최초 70%(세대원 전원 소유 이력 없음 전제),
+//   서민·실수요 60%(합산소득 9,000만 이하 또는 해당 확인, 가격 8억 이하,
+//   무주택), 규제지역 일반 40%, 규제지역 2주택 이상 추가구입 0%,
+//   비규제 70%, 지방(그 외 지역) 비규제 생애최초 80%.
+// - 대출 = min(시가 LTV한도 - 방공제, DSR, DTI, 시가 가격별 상한).
+//   방공제는 LTV 항에서만 차감한다(DSR·DTI·가격상한이 병목이면 영향 없음).
+//   LTV·가격상한 기준은 호가가 아닌 시가(담보평가액)이며, 시가 미입력 시
+//   호가로 대체하고 그 경고를 판정 사유에 남긴다.
+// - DTI: 생애최초·서민 60%, 규제 일반 40%, 비규제 60%.
+//   (주담대 연원리금 + 기타대출 연이자)/소득, 약정 4.5%·30년 환산.
+//   총대출(기존+신규) 1억원 이하면 차주단위 DSR 미적용(DTI는 적용).
 // - DSR 상한: 소득 비례 환산값(기준소득 1억 → 42,300만원)을 기준금리 유형(변동, 스트레스 가산 +3.00%p) 값으로 고정하고,
 //   다른 금리 유형은 원리금균등 환산 비율로 조정한다. 순수 원리금 환산
 //   (연소득 1억·약정 4.5%+스트레스 3.0%p·30년·DSR 40%)은 약 4.77억으로,
 //   모델값 4.23억은 그 약 88.7%다(할인 약 -11.3%). 할인 근거는 은행 심사·
 //   소득 인정 변수이며, 계수·순수값을 dsrCapBreakdown으로 공개한다.
 //   약정금리 4.5%는 공시 평균이 아닌 모델 가정이다(유형별 실제 금리와 다름).
-// - 기존대출: 종류를 알면 연 원리금을 주담대 원금으로 환산해 차감한다
-//   (신용대출 5년 환산은 잔액보다 크고, 장기 주담대 환산은 잔액보다 작다).
+// - 기존대출: 종류를 알면 연 원리금을 주담대 원금으로 환산해 차감한다.
+//   신용대출 일시상환은 공식 산정 max(잔액, 약정한도)/5 + 잔액×금리
+//   (잔액 1억 초과 시 금리 +1.5%p 스트레스), 남은 만기 입력 시 분할상환
+//   환산을 유지한다. 장기 주담대 환산은 잔액보다 작다.
 //   종류 미입력 시 점값은 잔액 전액 차감을 임시로 쓰되, 이는 보수적이라고
 //   주장하지 않는다 — 환산 구간(장기 주담대~신용대출 5년)을 함께 반환하고
 //   구간이 판정을 걸치면 경계로 강등한다.
@@ -19,9 +31,11 @@
 //   중개보수(부가세 포함) 추정을 포함한다. 등기·채권할인·인지 등
 //   부대비용(약 250~380만원대)은 점값에 넣지 않지만, 필요현금 구간 상단에
 //   380만원을 더해 판정한다(구간이 현금을 걸치면 경계·확인 필요).
-// - 방공제(서울 5,500만원): 면제(MCI·MCG 가입 등)가 확인된 경우에만
-//   면제로 확정한다. 미확인이면 구간 상단에 차감을 반영해 경계로 강등하고,
-//   면제 불가가 확인되면 점값 대출에서 차감한다.
+// - 방공제(서울 1방 5,500만원): 면제(MCI·MCG 가입 등)가 확인된 경우에만
+//   면제로 확정한다. 미확인이면 구간 상단에 LTV 항 차감을 반영하고
+//   실제 대출 감소액이 있을 때만 경계 사유가 된다(DSR 병목이면 영향 0).
+//   면제 불가가 확인되면 점값 LTV 한도에서 차감한다. 아파트 1방 전제가
+//   기본이며 bangGongjeRooms로 방 수를 곱한다. MCG 보증료는 미반영.
 // - 주택가격별 대출상한(수도권·규제지역 전체): 15억 이하 6억 /
 //   15억 초과~25억 4억 / 25억 초과 2억. 경기 비규제에도 적용된다.
 // - 지역 전제(규제·방공제)는 src/regions.ts 표를 따르고, 선택 지역이
@@ -57,6 +71,23 @@ export const ASSUMPTIONS = {
   ltvRegulated: 0.4,
   /** 비규제지역 LTV */
   ltvNonRegulated: 0.7,
+  /** 규제지역 서민·실수요자 LTV */
+  ltvSeominRegulated: 0.6,
+  /** 지방(그 외 지역) 비규제 생애최초 LTV */
+  ltvFirstHomeOtherNonRegulated: 0.8,
+  /** 서민·실수요 요건: 부부합산 소득 상한·주택가격 상한(만원) */
+  seominCombinedIncomeLimitMan: 9_000,
+  seominPriceCapMan: 80_000,
+  /** DTI 비율: 생애최초·서민 / 규제 일반 / 비규제 */
+  dtiRatioFirstOrSeomin: 0.6,
+  dtiRatioRegulated: 0.4,
+  dtiRatioNonRegulated: 0.6,
+  /** 총대출 이 금액(만원) 이하면 차주단위 DSR 미적용 */
+  dsrExemptTotalMan: 10_000,
+  /** 신용대출 잔액 1억 초과 시 DSR 산정 스트레스 가산(%p) */
+  existingCreditStressAddonPp: 1.5,
+  /** DSR 추정 구간 하단 약정금리(한국은행 2026-10 신규취급 평균, %) */
+  dsrRangeLowContractRatePct: 4.98,
   /** 서울 방공제(만원). 면제는 MCI·MCG 등 확인 시에만 확정. */
   bangGongjeSeoulMan: 5_500,
   /** 등기·채권할인·인지 등 부대비용 추정 구간(만원). 점값 제외, 판정 구간에 반영. */
@@ -71,7 +102,7 @@ export const ASSUMPTIONS = {
   firstHomeTaxReliefMan: 200,
   firstHomeTaxReliefPriceCapMan: 120_000,
   /** 기준일 */
-  asOf: "2026-12-14",
+  asOf: "2026-12-15",
 } as const;
 
 /**
@@ -91,33 +122,54 @@ export function assumptionText(conditions?: Conditions): string {
         marriageStatus: undefined, marriageYears: undefined, ageYears: undefined,
         netAssetsMan: undefined, homeCount: undefined, jeonseDepositMan: undefined,
         jeonseHomePriceMan: undefined, jeonseSeniorDebtMan: undefined,
+        seominRealDemand: undefined, existingDebtLimitMan: undefined,
+        hasJeonseLoan: undefined, bangGongjeRooms: undefined,
       };
   const region =
     c.districtName ||
     (c.region === "seoul" ? "서울" : c.region === "capital" ? "수도권(경기)" : "그 외 지역");
-  const bangMan = bangGongjeManFor(c);
+  const rooms = c.bangGongjeRooms ?? 1;
+  const bangPerRoomMan = bangGongjeManFor(c);
+  const bangMan = bangPerRoomMan !== null ? bangPerRoomMan * rooms : null;
   const debt =
     c.existingDebtMan <= 0
       ? "기존대출 없음"
       : c.existingDebtType === "credit"
-        ? "기존대출은 신용대출 원리금 환산으로 차감(잔액보다 클 수 있음)"
+        ? "기존대출은 신용대출 공식 산정(max(잔액, 약정한도)/5+잔액×금리, 잔액 1억 초과 시 금리 +1.5%p)으로 차감(잔액보다 클 수 있음)"
         : c.existingDebtType === "mortgage"
           ? "기존대출은 장기 주담대 원리금 환산으로 차감(잔액보다 작을 수 있음)"
-          : "기존대출 종류 미입력 — 점값은 잔액 차감 임시값, 신용대출이면 실제 차감이 더 크고 장기 주담대면 더 작음(구간 표시)";
+          : "기존대출 종류 미입력 — 점값은 잔액 차감 임시값, 신용대출이면 공식 산정으로 실제 차감이 더 크고 장기 주담대면 더 작음(구간 표시)";
   const bang =
     c.bangGongjeExempt === true
       ? "방공제 면제 확인됨(MCI·MCG 등)"
       : c.bangGongjeExempt === false
-        ? `방공제 차감 반영(${bangMan !== null ? formatMan(bangMan) : "지역별 금액 확인 필요"})`
-        : `방공제 면제 미확인 — MCI·MCG 가입 등으로 면제되지 않으면 대출이 ${bangMan !== null ? formatMan(bangMan) : "지역별 방공제만큼"} 줄 수 있어 경계 판정`;
+        ? `방공제 LTV 한도에서 차감 반영(${bangMan !== null ? formatMan(bangMan) : "지역별 금액 확인 필요"})`
+        : `방공제 면제 미확인 — MCI·MCG 가입 등으로 면제되지 않으면 LTV 한도에서 ${bangMan !== null ? formatMan(bangMan) : "지역별 방공제만큼"} 차감(DSR·DTI가 병목이면 실제 대출 영향 없음)`;
+  const dsr = dsrCapBreakdown(c.incomeMan);
+  const dsrRange =
+    c.incomeMan > 0
+      ? `[추정] DSR 상한 구간 ${formatMan(dsr.rangeLowMan)}~${formatMan(dsr.rangeHighMan)}` +
+        `(약정 ${ASSUMPTIONS.dsrRangeLowContractRatePct}%~${ASSUMPTIONS.contractRatePct}% 모델값, ` +
+        `스트레스 ${ASSUMPTIONS.stressAddonPp.toFixed(2)}%p·${ASSUMPTIONS.termYears}년, 순수 원리금 환산의 약 88.7%로 할인)`
+      : `[추정] DSR ${ASSUMPTIONS.dsrRatio * 100}% (약정 ${ASSUMPTIONS.contractRatePct}%는 공시 평균이 아닌 모델 가정+스트레스 ` +
+        `${ASSUMPTIONS.stressAddonPp.toFixed(2)}%p, ${ASSUMPTIONS.termYears}년, 순수 원리금 환산의 약 88.7%로 할인, ` +
+        `약정 ${ASSUMPTIONS.dsrRangeLowContractRatePct}% 기준 구간 하단 병기)`;
+  const firstHomeLabel = c.firstHome
+    ? "생애최초(세대원 전원 주택 소유 이력 없음 전제)"
+    : isSeominRealDemand(c)
+      ? "생애최초 아님·서민·실수요(가격 8억 이하·무주택 전제)"
+      : "생애최초 아님";
   return (
-    `${region}·${c.regulated ? "규제지역" : "비규제지역"}·${c.firstHome ? "생애최초" : "생애최초 아님"} 전제 · ` +
+    `${region}·${c.regulated ? "규제지역" : "비규제지역"}·${firstHomeLabel} 전제 · ` +
     `LTV ${Math.round(ltvFor(c) * 100)}% · 입력 소득 1인 기준 · ` +
-    `DSR ${ASSUMPTIONS.dsrRatio * 100}% (약정 ${ASSUMPTIONS.contractRatePct}%는 공시 평균이 아닌 모델 가정+스트레스 ` +
-    `${ASSUMPTIONS.stressAddonPp.toFixed(2)}%p, ${ASSUMPTIONS.termYears}년, 순수 원리금 환산의 약 88.7%로 할인) · ` +
+    `대출=min(시가 LTV한도-방공제, DSR, DTI ${Math.round(dtiRatioFor(c) * 100)}%, 시가 가격별 상한) · ` +
+    `${dsrRange} · 총대출 1억원 이하면 DSR 미적용(DTI 적용) · ` +
+    `스트레스 금리는 2026년 12월말 은행연합회 고시 후 재확인 필요 · ` +
     `${debt} · 필요현금에 취득세·중개 추정 포함, 등기·채권 등 부대비용 약 ` +
     `${ASSUMPTIONS.registrationCostsLowMan}~${ASSUMPTIONS.registrationCostsHighMan}만원은 구간 상단에 반영 · ` +
-    `${bang} · 담보가치=호가 전제 · ${ASSUMPTIONS.asOf} 기준 · 지역 전제 출처: ${REGION_PREMISE_SOURCE}`
+    `${bang} · 방공제는 ${rooms === 1 ? "아파트 1방" : `${rooms}방`} 전제, MCG 보증료 미반영 · ` +
+    `LTV·가격상한은 시가(담보평가액) 기준이며 시가 미입력 시 호가로 대체(시가 낮으면 한도 축소) · ` +
+    `${ASSUMPTIONS.asOf} 기준 · 지역 전제 출처: ${REGION_PREMISE_SOURCE}`
   );
 }
 
@@ -190,6 +242,19 @@ export interface Conditions {
   jeonseHomePriceMan?: number;
   /** 선순위채권(만원). 반환보증 90% 규칙용. */
   jeonseSeniorDebtMan?: number;
+  /**
+   * 서민·실수요자 해당 여부. true면 합산소득 미입력이어도 LTV 60%·DTI 60%
+   * 요건으로 본다(가격 8억 이하·무주택 요건은 별도 확인). false면
+   * 합산소득이 낮아도 서민 우대를 적용하지 않는다. 미입력 시 합산소득
+   * 9,000만원 이하로 자동 판정한다.
+   */
+  seominRealDemand?: boolean;
+  /** 기존 신용대출 약정한도(만원). 마이너스통장 등 잔액보다 크면 DSR 산정에 쓴다. */
+  existingDebtLimitMan?: number;
+  /** 전세대출 보유 여부. 규제지역 3억 초과 아파트 취득 제한 판정용. */
+  hasJeonseLoan?: boolean;
+  /** 방공제 방 수. 기본 1(아파트). 다가구·다세대는 방 수만큼 곱한다. */
+  bangGongjeRooms?: number;
 }
 
 export interface ResolvedConditions {
@@ -216,6 +281,10 @@ export interface ResolvedConditions {
   jeonseDepositMan: number | undefined;
   jeonseHomePriceMan: number | undefined;
   jeonseSeniorDebtMan: number | undefined;
+  seominRealDemand?: boolean;
+  existingDebtLimitMan?: number;
+  hasJeonseLoan?: boolean;
+  bangGongjeRooms?: number;
 }
 
 // 공개용 예시값이다. 실제 사용자는 내 조건 탭에서 본인 값으로 바꾼다.
@@ -243,6 +312,10 @@ export const DEFAULT_CONDITIONS: ResolvedConditions = {
   jeonseDepositMan: undefined,
   jeonseHomePriceMan: undefined,
   jeonseSeniorDebtMan: undefined,
+  seominRealDemand: undefined,
+  existingDebtLimitMan: undefined,
+  hasJeonseLoan: undefined,
+  bangGongjeRooms: undefined,
 };
 
 const nonNeg = (v: number | undefined, fallback: number): number =>
@@ -300,19 +373,109 @@ export function resolveConditions(c: Conditions): ResolvedConditions {
     jeonseDepositMan: optNonNeg(c.jeonseDepositMan),
     jeonseHomePriceMan: optNonNeg(c.jeonseHomePriceMan),
     jeonseSeniorDebtMan: optNonNeg(c.jeonseSeniorDebtMan),
+    seominRealDemand:
+      typeof c.seominRealDemand === "boolean" ? c.seominRealDemand : undefined,
+    existingDebtLimitMan: optNonNeg(c.existingDebtLimitMan),
+    hasJeonseLoan: typeof c.hasJeonseLoan === "boolean" ? c.hasJeonseLoan : undefined,
+    bangGongjeRooms:
+      typeof c.bangGongjeRooms === "number" &&
+      Number.isFinite(c.bangGongjeRooms) &&
+      c.bangGongjeRooms >= 0
+        ? Math.floor(c.bangGongjeRooms)
+        : undefined,
   };
 }
 
 /** 기본 전제 문구(호환용). 화면에서는 assumptionText(조건)를 쓴다. */
 export const ASSUMPTION_TEXT = assumptionText();
 
-/** 조건 전제에 따른 LTV. */
-export function ltvFor(conditions: Conditions): number {
+/**
+ * 서민·실수요자 해당 여부(규제지역 LTV 60%·DTI 60% 요건).
+ * - seominRealDemand가 명시되면 그 값을 따르되, 가격 8억 이하·무주택
+ *   (homeCount 0 또는 미입력) 요건은 함께 확인한다.
+ * - 미명시면 부부합산 소득 9,000만원 이하일 때만 해당으로 본다.
+ *   합산소득 미입력 시 입력 소득(1인)으로 대신 판정하지 않는다.
+ * - priceMan 미입력 시 가격 요건은 충족 가능한 것으로 본다(잠재 LTV).
+ *   실제 후보 대출에서는 시가(없으면 호가)를 넘겨 확정한다.
+ */
+export function isSeominRealDemand(
+  conditions: Conditions,
+  priceMan?: number,
+): boolean {
   const c = resolveConditions(conditions);
-  if (!c.regulated) return ASSUMPTIONS.ltvNonRegulated;
-  return c.firstHome
-    ? ASSUMPTIONS.ltvFirstHomeRegulated
+  if (!c.regulated) return false;
+  if (c.homeCount !== undefined && c.homeCount > 0) return false;
+  if (
+    priceMan !== undefined &&
+    Number.isFinite(priceMan) &&
+    priceMan > ASSUMPTIONS.seominPriceCapMan
+  ) {
+    return false;
+  }
+  if (c.seominRealDemand !== undefined) return c.seominRealDemand;
+  return (
+    c.combinedIncomeMan !== undefined &&
+    c.combinedIncomeMan <= ASSUMPTIONS.seominCombinedIncomeLimitMan
+  );
+}
+
+/**
+ * 조건 전제에 따른 LTV. priceMan은 시가(없으면 호가) 기준 가격으로,
+ * 서민·실수요 가격 요건(8억 이하) 판정에 쓴다.
+ * - 규제지역 2주택 이상 추가구입: 0%
+ * - 규제지역 생애최초 70% / 서민·실수요 60% / 일반 40%
+ * - 비규제 70%, 지방(그 외 지역) 비규제 생애최초 80%
+ */
+export function ltvFor(conditions: Conditions, priceMan?: number): number {
+  const c = resolveConditions(conditions);
+  if (c.regulated && c.homeCount !== undefined && c.homeCount >= 2) return 0;
+  if (!c.regulated) {
+    return c.region === "other" && c.firstHome
+      ? ASSUMPTIONS.ltvFirstHomeOtherNonRegulated
+      : ASSUMPTIONS.ltvNonRegulated;
+  }
+  if (c.firstHome) return ASSUMPTIONS.ltvFirstHomeRegulated;
+  return isSeominRealDemand(c, priceMan)
+    ? ASSUMPTIONS.ltvSeominRegulated
     : ASSUMPTIONS.ltvRegulated;
+}
+
+/** DTI 비율: 생애최초·서민 60%, 규제 일반 40%, 비규제 60%. */
+export function dtiRatioFor(conditions: Conditions): number {
+  const c = resolveConditions(conditions);
+  if (!c.regulated) return ASSUMPTIONS.dtiRatioNonRegulated;
+  return c.firstHome || isSeominRealDemand(c)
+    ? ASSUMPTIONS.dtiRatioFirstOrSeomin
+    : ASSUMPTIONS.dtiRatioRegulated;
+}
+
+/**
+ * DTI 기준 대출상한(만원, 기존대출 이자 차감 후).
+ * DTI = (주담대 연원리금 + 기타대출 연이자) / 연소득.
+ * 주담대는 약정금리 4.5%·30년 원리금균등으로 환산하고(스트레스·모델
+ * 할인 없음), 기타대출 연이자는 기존대출 잔액×금리(신용 5%·주담대
+ * 4.5%, 입력 금리 우선, 종류 미입력 시 5%로 보수 계산)다.
+ */
+export function dtiCapMan(conditions: Conditions): number {
+  const c = resolveConditions(conditions);
+  if (c.incomeMan <= 0) return 0;
+  const otherRatePct =
+    c.existingDebtRatePct ??
+    (c.existingDebtType === "mortgage"
+      ? ASSUMPTIONS.existingMortgageRatePct
+      : ASSUMPTIONS.existingCreditRatePct);
+  const otherAnnualInterestMan = (c.existingDebtMan * otherRatePct) / 100;
+  const annualBudgetMan = c.incomeMan * dtiRatioFor(c) - otherAnnualInterestMan;
+  if (annualBudgetMan <= 0) return 0;
+  return Math.round(
+    (annualBudgetMan / 12) * annuityFactor(ASSUMPTIONS.contractRatePct),
+  );
+}
+
+/** 총대출 1억원 이하 DSR 미적용으로 보장되는 신규 대출 하한(만원). */
+export function dsrExemptFloorMan(conditions?: Conditions): number {
+  const existing = conditions ? resolveConditions(conditions).existingDebtMan : 0;
+  return Math.max(0, ASSUMPTIONS.dsrExemptTotalMan - existing);
 }
 
 /**
@@ -358,6 +521,12 @@ export function dsrCapMan(
 }
 
 export interface DsrCapBreakdown {
+  /** 모델값은 규정이 아닌 추정이다. */
+  estimate: true;
+  /** 추정 구간 하단(만원): 약정 4.98%(2026-10 신규취급 평균) 모델값 */
+  rangeLowMan: number;
+  /** 추정 구간 상단(만원): 약정 4.5%(모델 가정) 모델값 */
+  rangeHighMan: number;
   /** 모델 상한(만원) */
   modelCapMan: number;
   /** 순수 원리금 환산 상한(만원): 소득×DSR 40%를 약정+스트레스·30년으로 환산 */
@@ -381,6 +550,13 @@ export function dsrCapBreakdown(
     monthlyBudgetMan * annuityFactor(contractRatePct + stressAddonPp),
   );
   return {
+    estimate: true,
+    rangeLowMan: dsrCapMan(
+      incomeMan,
+      stressAddonPp,
+      ASSUMPTIONS.dsrRangeLowContractRatePct,
+    ),
+    rangeHighMan: dsrCapMan(incomeMan, stressAddonPp, ASSUMPTIONS.contractRatePct),
     modelCapMan,
     pureCapMan,
     modelRatioPct: pureCapMan > 0 ? Math.round((modelCapMan / pureCapMan) * 1000) / 10 : 0,
@@ -409,7 +585,7 @@ export interface DebtDeduction {
   appliedMan: number;
   /** 환산 구간 하단(장기 주담대 환산) */
   lowMan: number;
-  /** 환산 구간 상단(신용대출 5년 환산) */
+  /** 환산 구간 상단(신용대출 공식 산정) */
   highMan: number;
   /** 종류를 알아 구간이 한 점으로 좁혀졌는가 */
   known: boolean;
@@ -418,7 +594,8 @@ export interface DebtDeduction {
 
 /**
  * 기존대출의 DSR 상한 차감액.
- * - 신용대출: 5년 분할 원리금 환산 → 잔액보다 크다.
+ * - 신용대출: 공식 산정 max(잔액, 약정한도)/5 + 잔액×금리
+ *   (잔액 1억 초과 시 +1.5%p), 만기 입력 시 분할상환 환산.
  * - 장기 주담대: 30년 원리금 환산 → 잔액보다 작다.
  * - 종류 미입력: 점값은 잔액 전액(임시값, 보수적 주장 없음), 구간을 병기.
  */
@@ -431,16 +608,32 @@ export function existingDebtDeduction(
   if (balance <= 0) {
     return { appliedMan: 0, lowMan: 0, highMan: 0, known: true, note: "기존대출 없음" };
   }
-  const creditMan = convertedDebtDeductionMan(
-    balance,
-    c.existingDebtType === "credit"
-      ? (c.existingDebtRatePct ?? ASSUMPTIONS.existingCreditRatePct)
-      : ASSUMPTIONS.existingCreditRatePct,
-    c.existingDebtType === "credit"
-      ? (c.existingDebtTermYears ?? ASSUMPTIONS.existingCreditTermYears)
-      : ASSUMPTIONS.existingCreditTermYears,
-    stressAddonPp,
+  const creditRatePct = c.existingDebtRatePct ?? ASSUMPTIONS.existingCreditRatePct;
+  // 신용대출 공식 산정(일시상환·마이너스통장): 연 상환액 =
+  // max(잔액, 약정한도)/5 + 잔액×금리. 잔액 1억 초과 시 금리에
+  // 스트레스 +1.5%p를 더한다. 남은 만기를 입력한 분할상환은 기존
+  // 원리금균등 환산을 유지한다.
+  const creditStressPp =
+    balance > ASSUMPTIONS.dsrExemptTotalMan
+      ? ASSUMPTIONS.existingCreditStressAddonPp
+      : 0;
+  const creditOfficialAnnualMan =
+    Math.max(balance, c.existingDebtLimitMan ?? 0) / 5 +
+    (balance * (creditRatePct + creditStressPp)) / 100;
+  const creditOfficialMan = Math.round(
+    (creditOfficialAnnualMan / 12) *
+      annuityFactor(ASSUMPTIONS.contractRatePct + stressAddonPp),
   );
+  const creditAmortizingMan =
+    c.existingDebtType === "credit" && c.existingDebtTermYears !== undefined
+      ? convertedDebtDeductionMan(
+          balance,
+          creditRatePct,
+          c.existingDebtTermYears,
+          stressAddonPp,
+        )
+      : null;
+  const creditMan = creditAmortizingMan ?? creditOfficialMan;
   const mortgageMan = convertedDebtDeductionMan(
     balance,
     c.existingDebtType === "mortgage"
@@ -452,9 +645,14 @@ export function existingDebtDeduction(
     stressAddonPp,
   );
   if (c.existingDebtType === "credit") {
+    const basis =
+      creditAmortizingMan !== null
+        ? `신용대출 분할상환 환산(남은 만기 ${c.existingDebtTermYears}년 입력)`
+        : `신용대출 공식 산정(max(잔액, 약정한도)/5+잔액×금리` +
+          `${creditStressPp > 0 ? ", 잔액 1억 초과로 금리 +1.5%p 스트레스" : ""})`;
     return {
       appliedMan: creditMan, lowMan: creditMan, highMan: creditMan, known: true,
-      note: `신용대출 원리금 환산 차감 ${formatMan(creditMan)} (잔액 ${formatMan(balance)}보다 큼)`,
+      note: `${basis} 차감 ${formatMan(creditMan)} (잔액 ${formatMan(balance)}보다 큼)`,
     };
   }
   if (c.existingDebtType === "mortgage") {
@@ -470,7 +668,7 @@ export function existingDebtDeduction(
     known: false,
     note:
       `기존대출 종류 미입력 — 차감 환산 구간 ${formatMan(Math.min(mortgageMan, creditMan))}~${formatMan(Math.max(mortgageMan, creditMan))}` +
-      ` (장기 주담대면 잔액보다 작고, 신용대출이면 잔액보다 큼). 점값은 잔액 ${formatMan(balance)} 임시 차감`,
+      ` (장기 주담대면 잔액보다 작고, 신용대출이면 공식 산정으로 잔액보다 큼). 점값은 잔액 ${formatMan(balance)} 임시 차감`,
   };
 }
 
@@ -489,6 +687,16 @@ export function bangGongjeManFor(conditions: Conditions): number | null {
     if (c.districtName === "경기 전역") return null;
   }
   return c.region === "seoul" ? ASSUMPTIONS.bangGongjeSeoulMan : null;
+}
+
+/**
+ * 실제 방공제 차감 총액(만원) = 1방 금액 × 방 수(기본 1, 아파트 전제).
+ * 지역 금액 미확정이면 null. MCG 보증료는 포함하지 않는다.
+ */
+export function bangGongjeTotalManFor(conditions: Conditions): number | null {
+  const c = resolveConditions(conditions);
+  const perRoom = bangGongjeManFor(c);
+  return perRoom === null ? null : perRoom * (c.bangGongjeRooms ?? 1);
 }
 
 /**
@@ -520,27 +728,56 @@ export function effectiveDsrCapMan(
   stressAddonPp: number = ASSUMPTIONS.stressAddonPp,
 ): number {
   const c = resolveConditions(conditions);
+  // 총대출(기존+신규) 1억원 이하면 DSR 미적용이므로, 신규 대출은
+  // 최소 (1억 - 기존대출 잔액)까지 DSR에 막히지 않는다.
   return Math.max(
     0,
     dsrCapMan(c.incomeMan, stressAddonPp) -
       existingDebtDeduction(c, stressAddonPp).appliedMan,
+    dsrExemptFloorMan(c),
   );
 }
 
-/** 가격 대비 대출 가능액: LTV·DSR 상한·가격별 상한 중 가장 작은 쪽. */
+export interface LoanOptions {
+  /** LTV 한도에서 차감할 방공제 총액(만원). DSR·DTI·가격상한에서는 빼지 않는다. */
+  ltvDeductionMan?: number;
+  /** 시가(담보평가액, 만원). LTV·가격별 상한·서민 가격 요건의 기준. 없으면 호가. */
+  valuationPriceMan?: number;
+}
+
+/**
+ * 가격 대비 대출 가능액.
+ * 대출 = min(시가 LTV한도 - 방공제, DSR 상한, DTI 상한, 시가 가격별 상한).
+ * capMan은 기존대출 차감 후 DSR 상한이다. 총대출(기존+신규) 1억원
+ * 이하 구간은 DSR 미적용이라 DSR 항은 최소 (1억-기존잔액)을 보장한다.
+ * DTI는 조건이 있을 때만 적용한다(소득 미입력 호출 호환).
+ */
 export function loanFor(
   priceMan: number,
   capMan: number = DSR_CAP_AT_INCOME_1EOK_MAN,
   conditions?: Conditions,
+  options: LoanOptions = {},
 ): number {
   if (!Number.isFinite(priceMan) || priceMan <= 0) return 0;
-  const ltv = conditions ? ltvFor(conditions) : LTV;
   const resolved = conditions ? resolveConditions(conditions) : null;
-  const regulated = resolved ? resolved.regulated : true;
+  const valuationPriceMan =
+    options.valuationPriceMan !== undefined &&
+    Number.isFinite(options.valuationPriceMan) &&
+    options.valuationPriceMan > 0
+      ? options.valuationPriceMan
+      : priceMan;
+  const ltv = resolved ? ltvFor(resolved, valuationPriceMan) : LTV;
+  const ltvCapMan = Math.max(
+    0,
+    Math.round(valuationPriceMan * ltv) - Math.max(0, options.ltvDeductionMan ?? 0),
+  );
+  const dsrCap = Math.max(0, capMan, dsrExemptFloorMan(resolved ?? undefined));
+  const dtiCap = resolved ? dtiCapMan(resolved) : Infinity;
   return Math.min(
-    Math.round(priceMan * ltv),
-    Math.max(0, capMan),
-    priceLoanCapMan(priceMan, regulated, resolved?.region ?? "seoul"),
+    ltvCapMan,
+    dsrCap,
+    dtiCap,
+    priceLoanCapMan(valuationPriceMan, resolved?.regulated ?? true, resolved?.region ?? "seoul"),
   );
 }
 
@@ -612,8 +849,15 @@ export interface CashOptions {
   /** true면 취득세·중개 추정을 필요현금에 포함한다. 기본 false(기존 호출 호환). */
   includeClosingCosts?: boolean;
   conditions?: Conditions;
-  /** 대출에서 추가로 차감할 금액(만원). 방공제 차감 시나리오용. */
+  /**
+   * LTV 한도에서 차감할 방공제 총액(만원). 대출 결과에서 빼는 게 아니다 —
+   * DSR·DTI·가격상한이 병목이면 필요현금에 영향이 없다.
+   */
+  ltvDeductionMan?: number;
+  /** ltvDeductionMan의 구 이름(같은 의미로 재해석). */
   loanDeductionMan?: number;
+  /** 시가(담보평가액, 만원). 없으면 호가 기준. */
+  valuationPriceMan?: number;
   /** 필요현금에 추가로 더할 금액(만원). 등기비용 상단 시나리오용. */
   extraCostsMan?: number;
 }
@@ -625,10 +869,10 @@ export function requiredCashMan(
   options: CashOptions = {},
 ): number {
   if (!Number.isFinite(priceMan) || priceMan <= 0) return 0;
-  const loan = Math.max(
-    0,
-    loanFor(priceMan, capMan, options.conditions) - (options.loanDeductionMan ?? 0),
-  );
+  const loan = loanFor(priceMan, capMan, options.conditions, {
+    ltvDeductionMan: options.ltvDeductionMan ?? options.loanDeductionMan ?? 0,
+    valuationPriceMan: options.valuationPriceMan,
+  });
   const equity = priceMan - loan + (options.extraCostsMan ?? 0);
   return options.includeClosingCosts
     ? equity + closingCostsMan(priceMan, options.conditions)
@@ -654,8 +898,9 @@ export interface CeilingOptions extends CashOptions {
 
 /**
  * 매수 상한(만원).
- * 세금·수수료 제외 시: 현금 + min(현금/(1-LTV)*LTV, DSR 상한).
- * 포함 시: 필요현금(세금·중개 포함)이 현금과 같아지는 가격을 이분탐색한다.
+ * 조건이 있으면 필요현금(방공제 LTV 차감·DTI·시가 기준·선택 시
+ * 세금·중개 포함)이 현금과 같아지는 가격을 이분탐색한다. 조건 없는
+ * 저수준 호출만 닫힌 식을 쓴다.
  * 예시(현금 5,000만, 소득 6,000만): 제외 16,667만 / 포함 16,315만.
  */
 export function ceilingMan(
@@ -666,8 +911,14 @@ export function ceilingMan(
   const cash = Math.max(0, cashMan);
   if (cash === 0) return 0;
   const ltv = options.ltv ?? (options.conditions ? ltvFor(options.conditions) : LTV);
-  if (!options.includeClosingCosts) {
-    return Math.round(cash + Math.min((cash / (1 - ltv)) * ltv, Math.max(0, capMan)));
+  if (!options.includeClosingCosts && !options.conditions && options.ltv === undefined) {
+    // 조건 없는 저수준 호출: DSR 1억 이하 미적용 하한만 반영한 닫힌 식.
+    const dsrCap = Math.max(0, capMan, dsrExemptFloorMan());
+    return Math.round(cash + Math.min((cash / (1 - ltv)) * ltv, dsrCap));
+  }
+  if (!options.includeClosingCosts && options.ltv !== undefined && !options.conditions) {
+    const dsrCap = Math.max(0, capMan, dsrExemptFloorMan());
+    return Math.round(cash + Math.min((cash / (1 - ltv)) * ltv, dsrCap));
   }
   // 필요현금은 가격에 단조증가하므로 이분탐색이 성립한다.
   let lo = 0;
@@ -690,11 +941,11 @@ export function ceilingMan(
  */
 export function ceilingForConditions(conditions: Conditions): number {
   const c = resolveConditions(conditions);
-  const bang = bangGongjeManFor(c);
+  const bang = bangGongjeTotalManFor(c);
   return ceilingMan(c.cashMan, effectiveDsrCapMan(c), {
     includeClosingCosts: true,
     conditions: c,
-    loanDeductionMan: c.bangGongjeExempt === false && bang !== null ? bang : 0,
+    ltvDeductionMan: c.bangGongjeExempt === false && bang !== null ? bang : 0,
   });
 }
 
@@ -713,27 +964,35 @@ export function ceilingRangeForConditions(conditions: Conditions): CeilingRange 
   const c = resolveConditions(conditions);
   const cap = dsrCapMan(c.incomeMan);
   const debt = existingDebtDeduction(c);
-  const bang = bangGongjeManFor(c);
+  const bang = bangGongjeTotalManFor(c);
   const bangWorst =
     c.bangGongjeExempt === true ? 0 : (bang ?? 0);
   const pointMan = ceilingForConditions(c);
-  const lowMan = ceilingMan(c.cashMan, Math.max(0, cap - debt.highMan), {
-    includeClosingCosts: true,
-    conditions: c,
-    loanDeductionMan: bangWorst,
-    extraCostsMan: ASSUMPTIONS.registrationCostsHighMan,
-  });
-  const highMan = ceilingMan(c.cashMan, Math.max(0, cap - debt.lowMan), {
-    includeClosingCosts: true,
-    conditions: c,
-    loanDeductionMan: c.bangGongjeExempt === false && bang !== null ? bang : 0,
-  });
+  const lowMan = ceilingMan(
+    c.cashMan,
+    Math.max(0, cap - debt.highMan, dsrExemptFloorMan(c)),
+    {
+      includeClosingCosts: true,
+      conditions: c,
+      ltvDeductionMan: bangWorst,
+      extraCostsMan: ASSUMPTIONS.registrationCostsHighMan,
+    },
+  );
+  const highMan = ceilingMan(
+    c.cashMan,
+    Math.max(0, cap - debt.lowMan, dsrExemptFloorMan(c)),
+    {
+      includeClosingCosts: true,
+      conditions: c,
+      ltvDeductionMan: c.bangGongjeExempt === false && bang !== null ? bang : 0,
+    },
+  );
   const parts: string[] = [];
   if (!debt.known && c.existingDebtMan > 0) parts.push("기존대출 종류");
   if (c.bangGongjeExempt === undefined) {
     parts.push(
       bang !== null
-        ? `방공제 면제 여부(차감 시 ${formatMan(bang)})`
+        ? `방공제 면제 여부(LTV 한도에서 ${formatMan(bang)} 차감, DSR·DTI 병목이면 상한 영향 없음)`
         : "방공제 면제 여부·지역별 금액",
     );
   }
@@ -766,10 +1025,27 @@ export interface CandidateEval {
   includesClosingCosts: true;
   /** 등기·채권 등 부대비용 추정 구간(만원) */
   registrationCostsRangeMan: { lowMan: number; highMan: number };
-  /** 방공제 금액(만원). 지역 금액 미확정이면 null */
+  /** 방공제 차감 총액(만원, 1방 금액×방 수). 지역 금액 미확정이면 null */
   bangGongjeMan: number | null;
   /** 점값에 반영된 방공제 차감(면제 불가 확인 시에만 >0) */
   bangGongjeAppliedMan: number;
+  /**
+   * 방공제로 실제 줄어드는 대출액(만원, 점값 상한 기준).
+   * 면제 확인 시 0, 미확인 시 차감될 경우의 영향, 면제 불가 시 반영된 영향.
+   * DSR·DTI·가격상한이 병목이면 방공제 총액보다 작거나 0이다.
+   * 지역 금액 미확정이면 0(미확인 여부는 bangGongjeMan null로 구분).
+   */
+  bangGongjeImpactMan: number;
+  /** DTI 기준 대출상한(만원) */
+  dtiCapMan: number;
+  /** LTV·가격상한 기준 시가(만원). 미입력 시 호가와 같다. */
+  valuationPriceMan: number;
+  /**
+   * 자격 제한·의무 안내. 신용대출 1억 초과·전세대출 보유 제한은
+   * affordable 판정을 borderline으로 강등하고, 토허 실거주·전입 안내는
+   * 의무 안내라 강등하지 않는다.
+   */
+  eligibilityRestrictions: string[];
   /** 부족액 점값(세금·중개 포함 기준) */
   shortfallMan: number;
   /** 부족액 구간(필요현금 구간 기준) */
@@ -797,37 +1073,76 @@ export interface CandidateEval {
   ltv: number;
 }
 
-export function evaluateCandidate(priceMan: number, conditions: Conditions): CandidateEval {
+export interface EvaluateCandidateOptions {
+  /** 시가(담보평가액, 만원). 없으면 호가 기준 + 경고 사유. */
+  valuationPriceMan?: number;
+}
+
+export function evaluateCandidate(
+  priceMan: number,
+  conditions: Conditions,
+  options: EvaluateCandidateOptions = {},
+): CandidateEval {
   const c = resolveConditions(conditions);
   const cap = dsrCapMan(c.incomeMan);
   const debt = existingDebtDeduction(c);
-  const effectiveCap = Math.max(0, cap - debt.appliedMan);
+  const effectiveCap = Math.max(0, cap - debt.appliedMan, dsrExemptFloorMan(c));
+  const dtiCap = dtiCapMan(c);
   const costs = closingCostsMan(priceMan, c);
-  const bang = bangGongjeManFor(c);
+  const bang = bangGongjeTotalManFor(c);
   const bangApplied = c.bangGongjeExempt === false && bang !== null ? bang : 0;
+  const valuationGiven =
+    options.valuationPriceMan !== undefined &&
+    Number.isFinite(options.valuationPriceMan) &&
+    options.valuationPriceMan > 0;
+  const valuationPriceMan = valuationGiven ? options.valuationPriceMan! : priceMan;
+  const cashOpts = { conditions: c, valuationPriceMan };
   const requiredExcl = requiredCashMan(priceMan, effectiveCap, {
-    conditions: c,
-    loanDeductionMan: bangApplied,
+    ...cashOpts,
+    ltvDeductionMan: bangApplied,
   });
   const required = requiredExcl + costs;
   const shortfall = Math.max(0, required - c.cashMan);
   const shortfallExcl = Math.max(0, requiredExcl - c.cashMan);
 
+  // 방공제 실제 영향: 면제 확인 시 0. 그 외에는 점값 상한에서
+  // 차감 전후 대출 차이로 잰다(LTV 항에서만 차감하므로 DSR·DTI·
+  // 가격상한 병목이면 0까지 줄어든다).
+  const loanNoBang = loanFor(priceMan, effectiveCap, c, { valuationPriceMan });
+  const bangImpactMan =
+    c.bangGongjeExempt === true || bang === null
+      ? 0
+      : Math.max(
+          0,
+          loanNoBang -
+            loanFor(priceMan, effectiveCap, c, {
+              valuationPriceMan,
+              ltvDeductionMan: bang,
+            }),
+        );
+  const bottleneckCapLabel =
+    effectiveCap <= dtiCap &&
+    effectiveCap <= priceLoanCapMan(valuationPriceMan, c.regulated, c.region)
+      ? "DSR"
+      : dtiCap <= priceLoanCapMan(valuationPriceMan, c.regulated, c.region)
+        ? "DTI"
+        : "가격별 상한";
+
   // 구간 하단: 유리한 쪽(기존대출 환산 하단·방공제 면제·등기비용 제외).
   // 단, 면제 불가가 확인됐으면 하단에도 방공제를 반영한다.
   const rangeLow = requiredCashMan(
     priceMan,
-    Math.max(0, cap - debt.lowMan),
-    { conditions: c, loanDeductionMan: bangApplied, includeClosingCosts: true },
+    Math.max(0, cap - debt.lowMan, dsrExemptFloorMan(c)),
+    { ...cashOpts, ltvDeductionMan: bangApplied, includeClosingCosts: true },
   );
-  // 구간 상단: 불리한 쪽(기존대출 환산 상단·방공제 차감·등기비용 상단).
+  // 구간 상단: 불리한 쪽(기존대출 환산 상단·방공제 LTV 차감·등기비용 상단).
   const bangWorst = c.bangGongjeExempt === true ? 0 : (bang ?? 0);
   const rangeHigh = requiredCashMan(
     priceMan,
-    Math.max(0, cap - debt.highMan),
+    Math.max(0, cap - debt.highMan, dsrExemptFloorMan(c)),
     {
-      conditions: c,
-      loanDeductionMan: bangWorst,
+      ...cashOpts,
+      ltvDeductionMan: bangWorst,
       extraCostsMan: ASSUMPTIONS.registrationCostsHighMan,
       includeClosingCosts: true,
     },
@@ -835,16 +1150,53 @@ export function evaluateCandidate(priceMan: number, conditions: Conditions): Can
   const lowMan = Math.min(rangeLow, required);
   const highMan = Math.max(rangeHigh, required);
 
+  // 자격 제한(돈이 맞아도 살 수 없는 경우)과 토허 의무 안내.
+  const hardRestrictions: string[] = [];
+  if (
+    c.regulated &&
+    c.existingDebtType === "credit" &&
+    c.existingDebtMan > ASSUMPTIONS.dsrExemptTotalMan
+  ) {
+    hardRestrictions.push(
+      "신용대출 잔액 1억원 초과 보유 — 대출 후 1년 안에는 규제지역 주택 구입이 제한돼요. 상환·구입 시점 확인 필요",
+    );
+  }
+  if (c.regulated && c.hasJeonseLoan === true && priceMan > 30_000) {
+    hardRestrictions.push(
+      "전세대출 보유자는 규제지역 3억원 초과 아파트 취득이 제한돼요. 상환·반환 시점 확인 필요",
+    );
+  }
+  const eligibilityRestrictions = [...hardRestrictions];
+  if (priceMan > 0 && (c.region === "seoul" || (c.region === "capital" && c.regulated))) {
+    eligibilityRestrictions.push(
+      "토지거래허가구역 해당 시 허가 후 4개월 내 취득·취득일부터 2년 실거주 의무가 있어요(토허 매입 대출은 6개월 전입의무 미적용 예외, 일반 수도권·규제 주담대는 6개월 내 전입 의무 확인 필요)",
+    );
+  }
+
   const reasons: string[] = [];
   if (priceMan > 0) {
+    reasons.push(...hardRestrictions);
+    if (!valuationGiven) {
+      reasons.push(
+        "시가(담보평가액) 미입력 — 호가 기준 LTV·가격상한이라 시가가 호가보다 낮으면 대출 한도가 줄어요",
+      );
+    }
     if (c.bangGongjeExempt === undefined) {
       reasons.push(
-        bang !== null
-          ? `방공제 면제 미확인 — MCI·MCG 등으로 면제되지 않으면 필요현금 +${formatMan(Math.min(bang, loanFor(priceMan, effectiveCap, c)))}`
-          : "방공제 면제 여부·지역별 금액 미확인 — 면제되지 않으면 필요현금이 늘어요",
+        bang === null
+          ? "방공제 면제 여부·지역별 금액 미확인 — 면제되지 않으면 LTV 한도에서 차감돼 필요현금이 늘 수 있어요"
+          : bangImpactMan > 0
+            ? `방공제 면제 미확인 — MCI·MCG 등으로 면제되지 않으면 필요현금 +${formatMan(bangImpactMan)} (방공제 ${formatMan(bang)}을 LTV 한도에서 차감한 실제 영향)`
+            : `방공제 면제 미확인 — 다만 ${bottleneckCapLabel} 병목이라 방공제 ${formatMan(bang)}을 LTV 한도에서 차감해도 실제 대출 감소 영향 없음`,
       );
     } else if (c.bangGongjeExempt === false && bang === null) {
       reasons.push("방공제 차감이 확정됐지만 지역별 금액 미확인 — 점값에 반영 못 했어요");
+    } else if (c.bangGongjeExempt === false && bang !== null && bangImpactMan < bang) {
+      reasons.push(
+        bangImpactMan > 0
+          ? `방공제 ${formatMan(bang)} 차감 반영 — ${bottleneckCapLabel} 병목이라 실제 대출 감소는 ${formatMan(bangImpactMan)}`
+          : `방공제 ${formatMan(bang)} 차감 반영 — 다만 ${bottleneckCapLabel} 병목이라 실제 대출 감소 영향 없음`,
+      );
     }
     reasons.push(
       `등기·채권 등 부대비용 약 ${ASSUMPTIONS.registrationCostsLowMan}~${ASSUMPTIONS.registrationCostsHighMan}만원 미반영(구간 상단에 ${ASSUMPTIONS.registrationCostsHighMan}만원 반영)`,
@@ -852,7 +1204,7 @@ export function evaluateCandidate(priceMan: number, conditions: Conditions): Can
     if (!debt.known && c.existingDebtMan > 0) reasons.push(debt.note);
   }
 
-  const verdict: AffordabilityVerdict =
+  let verdict: AffordabilityVerdict =
     priceMan <= 0
       ? "unaffordable"
       : c.cashMan >= highMan
@@ -860,9 +1212,16 @@ export function evaluateCandidate(priceMan: number, conditions: Conditions): Can
         : c.cashMan >= lowMan
           ? "borderline"
           : "unaffordable";
+  // 자격 제한이 있으면 돈이 맞아도 확정 가능으로 내지 않는다.
+  if (verdict === "affordable" && hardRestrictions.length > 0) {
+    verdict = "borderline";
+  }
 
   return {
-    loanMan: Math.max(0, loanFor(priceMan, effectiveCap, c) - bangApplied),
+    loanMan: loanFor(priceMan, effectiveCap, c, {
+      valuationPriceMan,
+      ltvDeductionMan: bangApplied,
+    }),
     requiredCashMan: required,
     requiredCashExclCostsMan: requiredExcl,
     requiredCashRangeMan: { lowMan, highMan },
@@ -874,6 +1233,10 @@ export function evaluateCandidate(priceMan: number, conditions: Conditions): Can
     },
     bangGongjeMan: bang,
     bangGongjeAppliedMan: bangApplied,
+    bangGongjeImpactMan: bangImpactMan,
+    dtiCapMan: dtiCap,
+    valuationPriceMan,
+    eligibilityRestrictions,
     shortfallMan: shortfall,
     shortfallRangeMan: {
       lowMan: Math.max(0, lowMan - c.cashMan),
@@ -895,7 +1258,7 @@ export function evaluateCandidate(priceMan: number, conditions: Conditions): Can
     effectiveCapMan: effectiveCap,
     debtDeductionMan: Math.min(cap, debt.appliedMan),
     debtDeduction: debt,
-    ltv: ltvFor(c),
+    ltv: ltvFor(c, valuationPriceMan),
   };
 }
 
@@ -908,7 +1271,10 @@ export interface Diagnosis {
   /** 미확인 항목(방공제·등기비용·기존대출 종류) 반영 상한 구간 */
   ceilingRange: CeilingRange;
   dsrCapMan: number;
+  /** 기존대출 차감 후 유효 DSR 상한(총대출 1억 이하 미적용 하한 포함) */
   effectiveCapMan: number;
+  /** DTI 기준 대출상한 */
+  dtiCapMan: number;
   debtDeductionMan: number;
   debtDeduction: DebtDeduction;
   /** 현금만으로 LTV 한도까지 빌릴 때의 대출 여력(만원) */
@@ -929,7 +1295,10 @@ export function diagnose(conditions: Conditions): Diagnosis {
   const c = resolveConditions(conditions);
   const cap = dsrCapMan(c.incomeMan);
   const debt = existingDebtDeduction(c);
-  const effectiveCap = Math.max(0, cap - debt.appliedMan);
+  const effectiveCap = Math.max(0, cap - debt.appliedMan, dsrExemptFloorMan(c));
+  const dtiCap = dtiCapMan(c);
+  const incomeCap = Math.min(effectiveCap, dtiCap);
+  const incomeCapLabel = dtiCap < effectiveCap ? "DTI" : "DSR";
   const ltv = ltvFor(c);
   const ltvLoanRoomMan = Math.round((c.cashMan / (1 - ltv)) * ltv);
 
@@ -938,19 +1307,19 @@ export function diagnose(conditions: Conditions): Diagnosis {
   if (c.cashMan <= 0) {
     bottleneck = "cash";
     explanation = "현금이 없어 대출만으로는 살 수 없어요. 자기자본이 먼저예요.";
-  } else if (effectiveCap < ltvLoanRoomMan && c.existingDebtMan > 0 && cap >= ltvLoanRoomMan) {
+  } else if (incomeCap < ltvLoanRoomMan && c.existingDebtMan > 0 && cap >= ltvLoanRoomMan && dtiCap >= ltvLoanRoomMan) {
     bottleneck = "existingDebt";
     explanation =
       `기존대출 ${formatMan(c.existingDebtMan)} 차감(${debt.note})이 대출상한을 ` +
       `${formatMan(cap)}에서 ${formatMan(effectiveCap)}로 줄여 병목이에요.`;
-  } else if (effectiveCap < ltvLoanRoomMan) {
+  } else if (incomeCap < ltvLoanRoomMan) {
     bottleneck = "dsr";
     explanation =
-      `소득 기준 대출상한 ${formatMan(effectiveCap)}` +
-      (c.existingDebtMan > 0
-        ? `(기존대출 차감 ${formatMan(debt.appliedMan)} 반영 후) `
-        : " ") +
-      "이 현금 기준 대출 여력보다 작아 병목이에요. 현금을 늘려도 대출은 고정이에요.";
+      `소득 기준 대출상한 ${formatMan(incomeCap)}(${incomeCapLabel} 기준` +
+      (c.existingDebtMan > 0 && incomeCapLabel === "DSR"
+        ? `, 기존대출 차감 ${formatMan(debt.appliedMan)} 반영 후`
+        : "") +
+      ")이 현금 기준 대출 여력보다 작아 병목이에요. 현금을 늘려도 대출은 고정이에요.";
   } else {
     bottleneck = "cash";
     explanation =
@@ -962,12 +1331,13 @@ export function diagnose(conditions: Conditions): Diagnosis {
     ceilingRange: ceilingRangeForConditions(c),
     dsrCapMan: cap,
     effectiveCapMan: effectiveCap,
+    dtiCapMan: dtiCap,
     debtDeductionMan: Math.min(cap, debt.appliedMan),
     debtDeduction: debt,
     ltvLoanRoomMan,
     bottleneck,
     bottleneckLabel:
-      bottleneck === "cash" ? "현금" : bottleneck === "dsr" ? "소득 대출상한(DSR)" : "기존대출",
+      bottleneck === "cash" ? "현금" : bottleneck === "dsr" ? "소득 대출상한(DSR·DTI)" : "기존대출",
     explanation,
   };
 }
@@ -1034,6 +1404,9 @@ export function evaluatePaths(
   const borderlineCount = evals.filter((e) => e.verdict === "borderline").length;
   const cheapestShortfall =
     evals.length > 0 ? Math.min(...evals.map((e) => e.shortfallMan)) : null;
+  const hasHardRestriction = evals.some((e) =>
+    e.verdictReasons.some((r) => r.includes("신용대출 잔액 1억원 초과") || r.includes("전세대출 보유자")),
+  );
 
   const now: PathVerdict =
     evals.length === 0
@@ -1063,7 +1436,9 @@ export function evaluatePaths(
             affordableCount > 0
               ? "등기비용 상단·방공제 차감까지 반영해도 지금 살 수 있는 후보가 있어요."
               : borderlineCount > 0
-                ? "점값으로는 닿지만 방공제 면제·등기비용·기존대출 종류 확인 전에는 확정할 수 없어요."
+                ? hasHardRestriction
+                  ? "돈은 닿지만 신용대출·전세대출 자격 제한 확인 전에는 확정할 수 없어요."
+                  : "점값으로는 닿지만 방공제 실제 영향·등기비용·기존대출 종류 확인 전에는 확정할 수 없어요."
                 : "필요현금 구간 하단 기준으로도 모든 후보가 현금 부족이에요.",
         };
 
@@ -1096,8 +1471,9 @@ export function evaluatePaths(
       ok: false,
       numberMan: 0,
       numberLabel: "점값 부족 없음 · 구간 확인 필요",
-      detail:
-        "점값으로는 닿지만 방공제 면제(MCI·MCG)·등기비용·기존대출 종류 확인 전에는 확정할 수 없어요.",
+      detail: hasHardRestriction
+        ? "돈은 닿지만 신용대출·전세대출 자격 제한 확인 전에는 확정할 수 없어요."
+        : "점값으로는 닿지만 방공제 실제 영향(MCI·MCG 면제 여부)·등기비용·기존대출 종류 확인 전에는 확정할 수 없어요.",
     };
   } else if (c.monthlySavingMan <= 0) {
     save = {
@@ -1375,7 +1751,7 @@ export function rateTypeLimits(conditions: Conditions): RateTypeLimit[] {
   return RATE_TYPES.map((r) => {
     const gross = dsrCapMan(c.incomeMan, r.stressAddonPp);
     const debt = existingDebtDeduction(c, r.stressAddonPp);
-    const effectiveCapMan = Math.max(0, gross - debt.appliedMan);
+    const effectiveCapMan = Math.max(0, gross - debt.appliedMan, dsrExemptFloorMan(c));
     const loanCapMan =
       priceCapMaxMan === null
         ? effectiveCapMan
@@ -1402,6 +1778,7 @@ export function rateTypeLimits(conditions: Conditions): RateTypeLimit[] {
               0,
               dsrCapMan(c.incomeMan, r.stressAddonPp, r.referenceContractRatePct) -
                 debt.appliedMan,
+              dsrExemptFloorMan(c),
             ),
     };
   });

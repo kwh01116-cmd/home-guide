@@ -129,6 +129,9 @@ export function Simulator({
             <p className="stat-note">
               대출 {formatMan(loan)} · 세금·중개 추정 {formatMan(ev.closingCostsMan)} 포함
               (제외 시 {formatMan(ev.requiredCashExclCostsMan)})
+              {ev.requiredCashRangeMan.highMan > required
+                ? ` · 구간 상단(등기비용·방공제 실제 영향 반영) ${formatMan(ev.requiredCashRangeMan.highMan)}`
+                : ""}
             </p>
           </div>
           <div>
@@ -140,7 +143,7 @@ export function Simulator({
               <p className="stat-note">
                 {ev.affordable
                   ? "목표가 매수 가능"
-                  : "경계 · 방공제 면제·등기비용 확인 필요"}
+                  : "경계 · 구간 상단(등기비용·방공제 실제 영향) 확인 필요"}
               </p>
             )}
           </div>

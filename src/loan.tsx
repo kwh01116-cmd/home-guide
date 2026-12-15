@@ -73,7 +73,7 @@ const PRODUCTS: {
   name: string; rate: string; limit: string; income: string; price: string;
   verdict?: string; policyId?: string;
 }[] = [
-  { name: "은행 주택담보대출", rate: "공시 4.3~6.9%대", limit: "min(DSR, LTV, 가격상한)", income: "요건 없음", price: "상한표 적용", verdict: "주력" },
+  { name: "은행 주택담보대출", rate: "공시 4.3~6.9%대", limit: "min(DSR, DTI, LTV−방공제, 가격상한)", income: "요건 없음", price: "상한표 적용", verdict: "주력" },
   { name: "보금자리론", rate: "아낌e 5.00~5.30% 고정 (2026-12 동결)", limit: "일반 3.6억 · 생애최초 4.2억", income: "합산 기본 7,000만 · 신혼 8,500만 · 2자녀 이상 1억 이하", price: "6억 이하", policyId: "bogeumjari" },
   { name: "디딤돌대출", rate: "2.85~4.15%", limit: "일반 2억 · 생애최초 2.4억", income: "생애최초 합산 7,000만 · 신혼 8,500만 이하", price: "5억 이하", policyId: "didimdol" },
   { name: "신생아 특례 디딤돌", rate: "1.8~4.5% (가이드 카드 기준)", limit: "4억", income: "합산 1.3억 · 맞벌이 2억 이하", price: "9억 이하 (가이드 카드 기준)", policyId: "newborn" },
@@ -89,8 +89,8 @@ const LIMIT_CHECKLIST = [
   "소득 인정(원천징수 전액, 인센티브·이직 변수)",
   "기존 부채 종류·만기·상환방식 (한도를 0.3~0.9억 좌우)",
   "신용점수",
-  "담보평가(KB시세 vs 감정가 낮은 쪽)",
-  "방공제 지역별(서울 5,500만·경기 과밀권 등 4,800만·안산/광주/파주/이천/평택 2,800만·그 밖 경기 2,500만) / MCI·MCG 가입 여부",
+  "담보평가(시가 기준 — KB시세 vs 감정가 낮은 쪽, 호가 아님)",
+  "방공제 지역별(서울 5,500만·경기 과밀권 등 4,800만·안산/광주/파주/이천/평택 2,800만·그 밖 경기 2,500만, 방 수만큼) — LTV 한도에서 차감 / MCI·MCG 가입 여부",
   "근속(단기 재직 연환산 방식 은행 확인)",
   "만기 30년 이내",
   "전입 의무 실행 후 6개월",
@@ -130,7 +130,7 @@ const COSTS = [
 ];
 
 const TRAPS = [
-  "방공제(서울 5,500만·경기 지역별 2,500만~4,800만): MCI/MCG 미가입·소진 시 한도 증발",
+  "방공제(서울 5,500만·경기 지역별 2,500만~4,800만, 방 수만큼): 대출 총액이 아니라 LTV 한도에서 차감돼요. LTV 병목일 때만 대출이 줄고 DSR 병목이면 영향 없어요. MCI/MCG 가입 시 면제",
   "계약~실행 사이 금리·스트레스 DSR로 한도 축소 (금리는 실행일 기준, 상담 3.9%→실행 4.3% 후기)",
   "실행 전 할부·신규부채·이직·연체로 본심사 부결",
   "신용대출 1억 초과 시 규제지역 구입 1년 제한 (약정액 기준)",
@@ -218,7 +218,7 @@ export function LoanDashboard() {
 
       <Section summary={`${rateTypeLimits(cond).length}종`}
         title="금리 유형별 한도 (DSR·가격상한 중 작은 쪽)"
-        source={`스트레스 DSR 가산 공식(금융위 3단계, 수도권·규제지역) · DSR 상한은 순수 원리금 환산의 약 88.7% 할인값 · ${AS_OF}`}
+        source={`스트레스 DSR 가산 공식(금융위 3단계, 수도권·규제지역) · DSR 상한은 규정값이 아닌 추정(모델 가정: 순수 원리금 환산의 약 88.7% 할인값, 구간 병기) · ${AS_OF}`}
       >
         {rateTypeLimits(cond).map((r) => {
           const breakdown = dsrCapBreakdown(cond.incomeMan, r.stressAddonPp);
@@ -234,7 +234,14 @@ export function LoanDashboard() {
                     : ""}
                 </p>
                 <p style={s.rowSub}>
-                  DSR 상한 {formatMan(r.effectiveCapMan)} (순수 환산 {formatMan(breakdown.pureCapMan)}의 약 {breakdown.modelRatioPct}%)
+                  DSR 상한 {formatMan(r.effectiveCapMan)}{" "}
+                  {breakdown.estimate ? (
+                    <span style={{ ...s.chip, padding: "2px 8px", fontSize: 12 }}>추정</span>
+                  ) : null}{" "}
+                  {breakdown.rangeLowMan != null && breakdown.rangeHighMan != null
+                    ? `구간 ${formatMan(breakdown.rangeLowMan)}~${formatMan(breakdown.rangeHighMan)} · `
+                    : ""}
+                  (순수 환산 {formatMan(breakdown.pureCapMan)}의 약 {breakdown.modelRatioPct}%)
                   {r.priceCapMaxMan !== null
                     ? ` · 가격별 상한 최대 ${formatMan(r.priceCapMaxMan)}`
                     : " · 비규제지역이라 가격별 상한 없음"}
@@ -255,9 +262,13 @@ export function LoanDashboard() {
           );
         })}
         <p style={{ ...s.rowSub, marginTop: 12 }}>
-          실제 대출은 여기에 LTV {Math.round(ltvFor(cond) * 100)}%(집값 기준)와 방공제
-          차감 여부(MCI·MCG 면제 확인 필요)까지 겹쳐요. 기존대출 실제 차감은 종류에
-          따라 잔액보다 클 수도(신용대출), 작을 수도(장기 주담대) 있어요.
+          실제 대출은 min(DSR, DTI, LTV−방공제, 가격상한) 중 가장 작은 값이에요.
+          위 표는 그중 DSR·가격상한까지만 반영했어요. LTV{" "}
+          {Math.round(ltvFor(cond) * 100)}%는 호가가 아닌 시가(담보평가액) 기준이고,
+          방공제는 대출 총액이 아니라 LTV 한도에서 차감돼요(MCI·MCG 면제 시 차감
+          없음). 그래서 DSR이 병목이면 방공제 차감은 대출을 줄이지 않아요.
+          기존대출 실제 차감은 종류에 따라 잔액보다 클 수도(신용대출), 작을
+          수도(장기 주담대) 있어요.
         </p>
       </Section>
 
