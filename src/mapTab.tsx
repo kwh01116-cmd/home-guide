@@ -6,7 +6,15 @@ import { evaluateCandidate, formatMan, type Conditions } from "./calc";
 import { isCandidateExpired, type Candidate } from "./data";
 import { geocodeAddress } from "./find";
 import { SIDO_MAP_VIEW, type Sido } from "./regions";
-import type { CoordPrecision } from "./transport";
+import {
+  canComputeStationDistance,
+  resolveCoordPrecision,
+  stationDisplayName,
+  type CoordPrecision,
+  type StationTuple,
+} from "./transport";
+import { schoolsInBounds, stationsInBounds } from "./mapLayers";
+import { loadSchools } from "./schoolSection";
 
 function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -22,9 +30,33 @@ interface MapProps {
   onOpen: (id: string) => void;
   /** 위치 미확인 후보의 좌표를 찾았을 때 후보에 저장한다. */
   onLocate?: (id: string, lat: number, lng: number, precision: CoordPrecision) => void;
+  /** 핀이 0개일 때 다음 행동(실거래 단지 제안 받기 등) */
+  onEmptyAction?: () => void;
+  regionLabel?: string;
 }
 
 type Located = Candidate & { lat: number; lng: number };
+
+type LayerKey = "transport" | "commerce" | "school";
+
+interface CommerceResult {
+  status: "ok" | "not_registered" | "key_not_set" | "error";
+  radiusM?: number;
+  counts?: { mart: number; hospital: number; academy: number; total: number };
+  items?: { name: string; category: string; lat: number; lng: number }[];
+  note?: string;
+  applyUrl?: string;
+}
+
+let stationsPromise: Promise<StationTuple[]> | null = null;
+function loadStations(): Promise<StationTuple[]> {
+  if (!stationsPromise) {
+    stationsPromise = import("./stations-data.json").then(
+      (mod) => (mod.default as unknown as { stations: StationTuple[] }).stations,
+    );
+  }
+  return stationsPromise;
+}
 
 function formatEok(priceMan: number): string {
   const eok = priceMan / 10_000;
@@ -37,7 +69,7 @@ function escapeHtml(value: string): string {
   );
 }
 
-export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocate }: MapProps) {
+export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocate, onEmptyAction, regionLabel }: MapProps) {
   const located = useMemo(
     () =>
       candidates.filter(
@@ -54,6 +86,14 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
   const [tileRetry, setTileRetry] = useState(0);
   // 줌·이동 후 핀 겹침(클러스터)을 다시 계산하기 위한 틱
   const [viewTick, setViewTick] = useState(0);
+  const [layers, setLayers] = useState<Record<LayerKey, boolean>>({
+    transport: false,
+    commerce: false,
+    school: false,
+  });
+  const [commerce, setCommerce] = useState<CommerceResult | null>(null);
+  const [commerceLoading, setCommerceLoading] = useState(false);
+  const layerGroupRef = useRef<L.LayerGroup | null>(null);
   const mapElRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const markersRef = useRef<Map<string, L.Marker>>(new Map());
@@ -232,6 +272,115 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
     });
   }, [located, selectedId, viewTick]);
 
+  // 레이어 마커 동기화: 교통(역)·학교는 파일데이터를 화면 범위만 찍고,
+  // 상권은 선택 후보 반경 조회 결과만 찍는다. 후보 핀보다 아래에 둔다.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    void viewTick;
+    let cancelled = false;
+    if (!layerGroupRef.current) {
+      layerGroupRef.current = L.layerGroup().addTo(map);
+    }
+    const group = layerGroupRef.current;
+    group.clearLayers();
+    const bounds = map.getBounds();
+    const box = {
+      south: bounds.getSouth(),
+      west: bounds.getWest(),
+      north: bounds.getNorth(),
+      east: bounds.getEast(),
+    };
+    const dot = (
+      lat: number,
+      lng: number,
+      label: string,
+      className: string,
+      text: string,
+    ) => {
+      L.marker([lat, lng], {
+        icon: L.divIcon({
+          className: "layer-pin-wrap",
+          html: `<div class="layer-pin ${className}" aria-label="${escapeHtml(label)}">${escapeHtml(text)}</div>`,
+          iconSize: [22, 22],
+          iconAnchor: [11, 11],
+        }),
+        title: label,
+        zIndexOffset: -100,
+        keyboard: false,
+      })
+        .bindTooltip(label, { direction: "top", offset: [0, -14] })
+        .addTo(group);
+    };
+    if (layers.transport) {
+      loadStations()
+        .then((stations) => {
+          if (cancelled) return;
+          for (const s of stationsInBounds(stations, box, map.getZoom() >= 15 ? 80 : 40)) {
+            dot(
+              s.lat,
+              s.lng,
+              `${stationDisplayName(s.name)} (${s.lines.join("·")})`,
+              "station",
+              "역",
+            );
+          }
+        })
+        .catch(() => undefined);
+    }
+    if (layers.school) {
+      loadSchools()
+        .then((schools) => {
+          if (cancelled) return;
+          for (const s of schoolsInBounds(schools, box, map.getZoom() >= 15 ? 60 : 24)) {
+            dot(s.lat, s.lng, `${s.name} (${s.level}학교)`, "school", s.level);
+          }
+        })
+        .catch(() => undefined);
+    }
+    if (layers.commerce && commerce?.status === "ok" && commerce.items) {
+      for (const item of commerce.items.slice(0, 60)) {
+        dot(item.lat, item.lng, `${item.name} (${item.category})`, "commerce", "상");
+      }
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [layers, viewTick, commerce]);
+
+  // 상권: 선택 후보 좌표가 정확할 때만 반경 1km 조회. 동·구 중심점으로는
+  // 반경 개수가 틀어지므로 조회하지 않는다.
+  const selectedCandidate = located.find((c) => c.id === selectedId) ?? located[0];
+  useEffect(() => {
+    if (!layers.commerce) return;
+    const c = selectedCandidate;
+    if (!c || !canComputeStationDistance(resolveCoordPrecision(c))) {
+      setCommerce(null);
+      return;
+    }
+    let cancelled = false;
+    setCommerceLoading(true);
+    fetch("/api/commerce", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ lat: c.lat, lng: c.lng, radiusM: 1000 }),
+    })
+      .then(async (res) => (await res.json()) as CommerceResult)
+      .then((data) => {
+        if (!cancelled) setCommerce(data);
+      })
+      .catch(() => {
+        if (!cancelled) setCommerce({ status: "error" });
+      })
+      .finally(() => {
+        if (!cancelled) setCommerceLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layers.commerce, selectedCandidate?.id, selectedCandidate?.lat, selectedCandidate?.lng]);
+
   // 후보 집합이 바뀌면(조건 변경·새 후보·좌표 확보) 선택과 화면 범위를 다시 맞춘다.
   // 핀만 추가되고 화면 밖에 있으면 "지도에 안 나온다"로 보이므로 전체 보기로 동기화한다.
   const locatedKey = located
@@ -281,6 +430,25 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
     <section aria-label="후보 지도" className="map-section">
       <div className="map-box">
         <div ref={mapElRef} className="leaflet-map" role="application" aria-label="후보 위치 지도" />
+        <div className="map-layers" role="group" aria-label="지도 레이어">
+          {(
+            [
+              ["transport", "교통"],
+              ["commerce", "상권"],
+              ["school", "학교"],
+            ] as [LayerKey, string][]
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              className={`map-layer${layers[key] ? " on" : ""}`}
+              aria-pressed={layers[key]}
+              onClick={() => setLayers((prev) => ({ ...prev, [key]: !prev[key] }))}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <button type="button" className="map-fit-btn" onClick={fitAll}>
           전체 보기
         </button>
@@ -305,6 +473,58 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
         {unlocated.length > 0 ? ` · 위치 미확인 ${unlocated.length}곳` : ""}
         {candidates.length === 0 ? " · 표시할 후보가 없어요" : ""}
       </p>
+      {(layers.transport || layers.school || layers.commerce) && (
+        <div className="card" style={{ margin: "12px 16px" }} role="status">
+          {layers.transport && (
+            <p className="card-meta">교통: 화면 안 도시철도역이에요. 핀을 누르면 역명이 보여요.</p>
+          )}
+          {layers.school && (
+            <p className="card-meta">
+              학교: 화면 안 학교 위치예요. <strong>배정 학교가 아니에요.</strong>{" "}
+              배정은 주소 기준 학구도를 따로 확인해야 해요.
+            </p>
+          )}
+          {layers.commerce && (
+            <p className="card-meta">
+              {commerceLoading
+                ? "상권: 선택한 후보 반경 1km를 조회 중이에요…"
+                : !selectedCandidate ||
+                    !canComputeStationDistance(resolveCoordPrecision(selectedCandidate))
+                  ? "상권: 후보 좌표가 정확해야 반경 개수를 셀 수 있어요."
+                  : commerce?.status === "ok" && commerce.counts
+                    ? `상권: ${selectedCandidate.name} 반경 1km 마트 ${commerce.counts.mart}곳 · 병원 ${commerce.counts.hospital}곳 · 학원 ${commerce.counts.academy}곳 (상가정보 기준)`
+                    : commerce?.status === "not_registered"
+                      ? "상권: 상가정보 API 활용신청이 아직 안 돼 있어요."
+                      : "상권: 지금은 조회할 수 없어요. 잠시 뒤 다시 켜 보세요."}
+              {commerce?.status === "not_registered" && commerce.applyUrl && (
+                <>
+                  {" "}
+                  <a href={commerce.applyUrl} target="_blank" rel="noreferrer">
+                    활용신청하기
+                  </a>
+                </>
+              )}
+            </p>
+          )}
+        </div>
+      )}
+      {located.length === 0 && (
+        <div className="card" role="status" style={{ margin: "12px 16px" }}>
+          <h3>지도에 찍을 집이 아직 없어요</h3>
+          <p className="card-meta">
+            {candidates.length === 0
+              ? `${regionLabel ?? "이 지역"}에서 비교할 집을 먼저 모아 보세요. 최근 실거래가 예산권인 단지를 제안해 드려요.`
+              : "후보에 좌표가 없어 핀을 못 찍었어요. 아래 위치 미확인 목록에서 좌표를 찾아 보세요."}
+          </p>
+          {candidates.length === 0 && onEmptyAction && (
+            <div className="card-actions">
+              <button type="button" className="btn primary" onClick={onEmptyAction}>
+                {regionLabel ?? "이 지역"} 실거래 단지 제안 받기
+              </button>
+            </div>
+          )}
+        </div>
+      )}
       {(() => {
         const selected = located.find((c) => c.id === selectedId) ?? located[0];
         const rest = located.filter((c) => c.id !== selected?.id);

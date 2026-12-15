@@ -156,9 +156,9 @@ export function prefsFromChips(chips: string[]): SearchPrefs {
         ? Number(budgetManWon[1].replace(/,/g, ""))
         : budget
           ? Math.round(Number(budget[1]) * 10_000)
-          : 70_000,
-    rooms: /방\s*무관/.test(text) ? 0 : rooms ? Number(rooms[1]) : 3,
-    walkMin: /도보\s*무관/.test(text) ? 0 : walk ? Number(walk[1]) : 10,
+          : 0,
+    rooms: /방\s*무관/.test(text) ? 0 : rooms ? Number(rooms[1]) : 0,
+    walkMin: /도보\s*무관/.test(text) ? 0 : walk ? Number(walk[1]) : 0,
     avoids: [
       ...new Set([
         ...AVOID_CHIPS.filter((a) => text.includes(a)),

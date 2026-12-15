@@ -38,6 +38,11 @@
  */
 
 import {
+  aggregateCommerce,
+  commerceResultCode,
+  extractCommerceItems,
+} from "../../src/commerce.ts";
+import {
   aggregateWolseByDistrict,
   type WolseDistrictStat,
   type WolseRentInput,
@@ -4353,6 +4358,151 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
   return jsonResponse(200, payload);
 }
 
+// ── 상권 반경 조회 (POST /api/commerce) ────────────────────────────────────
+// 소상공인시장진흥공단 상가(상권)정보 API(15012005) storeListInRadius.
+// 같은 일반 인증키를 재사용하되 활용신청은 API별로 따로라, 미신청이면
+// status="not_registered" + 신청 링크만 돌려준다. 실패는 캐시하지 않는다.
+
+const COMMERCE_APPLY_URL = "https://www.data.go.kr/data/15012005/openapi.do";
+const COMMERCE_ENDPOINT =
+  "https://apis.data.go.kr/B553077/api/open/sdsc2/storeListInRadius";
+const COMMERCE_MAX_RADIUS_M = 2_000;
+const COMMERCE_PAGE_ROWS = 1_000;
+const COMMERCE_MAX_PAGES = 5;
+
+interface CommercePayload {
+  ok: true;
+  status: "ok" | "not_registered" | "key_not_set" | "error";
+  radiusM: number;
+  counts?: { mart: number; hospital: number; academy: number; total: number };
+  items?: { name: string; category: string; lat: number; lng: number }[];
+  /** 반경 안 전체 점포가 조회 상한을 넘어 일부만 센 경우 true */
+  truncated?: boolean;
+  source: string;
+  applyUrl: string;
+  fetchedAt: string;
+  note?: string;
+}
+
+function isCommercePayload(value: unknown): value is CommercePayload {
+  if (!isPlainObject(value)) return false;
+  return value.ok === true && value.status === "ok" && typeof value.fetchedAt === "string";
+}
+
+async function handleCommerce(request: Request, env: Env): Promise<Response> {
+  const body = await readJsonObjectBody(request, TRADE_BODY_MAX_BYTES);
+  if (!body.ok) return body.response;
+  const lat = typeof body.value.lat === "number" ? body.value.lat : Number.NaN;
+  const lng = typeof body.value.lng === "number" ? body.value.lng : Number.NaN;
+  const radiusRaw = body.value.radiusM;
+  const radiusM =
+    typeof radiusRaw === "number" && Number.isFinite(radiusRaw)
+      ? Math.round(radiusRaw)
+      : 1_000;
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    lat < 33 ||
+    lat > 39 ||
+    lng < 124 ||
+    lng > 132 ||
+    radiusM < 100 ||
+    radiusM > COMMERCE_MAX_RADIUS_M
+  ) {
+    return errorResponse(
+      400,
+      "VALIDATION_ERROR",
+      "좌표와 반경(100~2000m)을 확인해 주세요.",
+    );
+  }
+  const base = {
+    ok: true as const,
+    radiusM,
+    source: "소상공인시장진흥공단 상가(상권)정보",
+    applyUrl: COMMERCE_APPLY_URL,
+    fetchedAt: new Date().toISOString(),
+  };
+  // 좌표 소수 4자리(약 11m) 단위 캐시. 상권은 자주 안 바뀌어 24시간.
+  const cacheKey = `commerce:v1:${lat.toFixed(4)},${lng.toFixed(4)}:${radiusM}`;
+  const cached = await readPayloadCache(env, cacheKey, isCommercePayload);
+  if (cached) return jsonResponse(200, cached);
+
+  const serviceKey = env.MOLIT_SERVICE_KEY?.trim();
+  if (!serviceKey) {
+    return jsonResponse(200, { ...base, status: "key_not_set" });
+  }
+  const normalizedKey = normalizeServiceKey(serviceKey);
+  const rows: Record<string, unknown>[] = [];
+  let truncated = false;
+  for (let page = 1; page <= COMMERCE_MAX_PAGES; page++) {
+    const url = new URL(COMMERCE_ENDPOINT);
+    url.searchParams.set("serviceKey", normalizedKey);
+    url.searchParams.set("radius", String(radiusM));
+    url.searchParams.set("cx", String(lng));
+    url.searchParams.set("cy", String(lat));
+    url.searchParams.set("pageNo", String(page));
+    url.searchParams.set("numOfRows", String(COMMERCE_PAGE_ROWS));
+    url.searchParams.set("type", "json");
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), APPLYHOME_FETCH_TIMEOUT_MS);
+    let res: Response;
+    let text: string;
+    try {
+      res = await fetch(url, {
+        headers: { Accept: "application/json" },
+        signal: controller.signal,
+      });
+      text = await res.text();
+    } catch {
+      return jsonResponse(200, { ...base, status: "error" });
+    } finally {
+      clearTimeout(timer);
+    }
+    let parsed: unknown = null;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = null;
+    }
+    const code = commerceResultCode(parsed);
+    const notRegistered =
+      res.status === 401 ||
+      res.status === 403 ||
+      code === "30" ||
+      /SERVICE_KEY_IS_NOT_REGISTERED|등록되지 않은 인증키|인증키가 유효하지|활용신청/.test(
+        text.slice(0, 500),
+      );
+    if (notRegistered) {
+      return jsonResponse(200, {
+        ...base,
+        status: "not_registered",
+        note: "상가(상권)정보 API 활용신청이 필요해요. 신청하면 같은 인증키로 바로 조회돼요.",
+      });
+    }
+    const items = extractCommerceItems(parsed);
+    if (!res.ok || items === null) {
+      console.error("commerce upstream", { httpStatus: res.status, resultCode: code });
+      return jsonResponse(200, { ...base, status: "error" });
+    }
+    rows.push(...items);
+    if (items.length < COMMERCE_PAGE_ROWS) break;
+    if (page === COMMERCE_MAX_PAGES) truncated = true;
+  }
+  const { counts, items } = aggregateCommerce(rows);
+  const payload: CommercePayload = {
+    ...base,
+    status: "ok",
+    counts,
+    items: items.slice(0, 120),
+    truncated,
+    note: truncated
+      ? "반경 안 점포가 많아 일부만 셌어요. 개수는 최소값이에요."
+      : undefined,
+  };
+  await writePayloadCache(env, cacheKey, payload);
+  return jsonResponse(200, payload);
+}
+
 // ── 라우터 ──────────────────────────────────────────────────────────────────
 
 type Handler = (request: Request, env: Env) => Promise<Response>;
@@ -4374,6 +4524,7 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   "/api/rents": { POST: handleRents },
   "/api/wolse": { POST: handleWolse },
   "/api/applyhome": { POST: handleApplyhome },
+  "/api/commerce": { POST: handleCommerce },
 };
 
 export async function handleApiRequest(request: Request, env: Env): Promise<Response> {

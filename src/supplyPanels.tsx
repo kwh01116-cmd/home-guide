@@ -13,6 +13,7 @@ import { Fold, Sheet } from "./ui";
 import { districtLabel, parsePriceMan, type SearchPrefs } from "./find";
 import { addressMatchesEntry, entriesForSido, entryByName, SIDO_LABEL } from "./regions";
 import { groupByComplex } from "./grouping";
+import { formatHouseType } from "./plainWords";
 import { classifyHousingType, housingTypeChipText } from "./housingType";
 import {
   fetchApplyhome,
@@ -386,8 +387,8 @@ export function ApplyhomePanel({
 }) {
   const cond = resolveConditions(conditions);
   const mySido = prefs.sido ?? "seoul";
-  // 기본은 전국 실시간. 내 지역으로 좁히는 건 명시적 선택이다.
-  const [scope, setScope] = useState<string>("nationwide");
+  // 지역을 골랐으면 그 지역 공고가 기본이다. 전국은 명시적 선택.
+  const [scope, setScope] = useState<string>(mySido);
   const [state, setState] = useState<LoadState<ApplyhomeResult>>({ kind: "idle" });
   const [statusFilter, setStatusFilter] = useState<ApplyhomeStatusFilter>("all");
   const [areaFilter, setAreaFilter] = useState<string>("");
@@ -710,14 +711,14 @@ export function ApplyhomePanel({
                     <div className="chip-row" style={{ margin: "8px 0 0" }}>
                       <span className="signal-chip">
                         {n.category === "remndr" && n.houseTypeName
-                          ? n.houseTypeName
+                          ? formatHouseType(n.houseTypeName)
                           : n.categoryLabel}
                       </span>
                       {shortReceipt && (
                         <span className="signal-chip">접수 {n.receiptDays}일뿐</span>
                       )}
                       {n.houseTypeName && n.category !== "remndr" && (
-                        <span className="signal-chip">{n.houseTypeName}</span>
+                        <span className="signal-chip">{formatHouseType(n.houseTypeName)}</span>
                       )}
                     </div>
                     <div className="stat-3col">
@@ -733,7 +734,7 @@ export function ApplyhomePanel({
                         <p className="stat-num compact">{noticePriceLabel(n)}</p>
                         <p className="stat-note">
                           {n.houseTypes.length > 0
-                            ? `주택형 ${n.houseTypes.slice(0, 3).join(", ")}`
+                            ? `주택형 ${n.houseTypes.slice(0, 3).map(formatHouseType).join(", ")}`
                             : "주택형별 금액 미조회"}
                         </p>
                       </div>
@@ -817,7 +818,7 @@ export function ApplyhomePanel({
           <div className="chip-row" style={{ margin: "10px 0 0" }}>
             <span className="signal-chip">{selected.categoryLabel}</span>
             {selected.houseTypeName && (
-              <span className="signal-chip">{selected.houseTypeName}</span>
+              <span className="signal-chip">{formatHouseType(selected.houseTypeName)}</span>
             )}
             <span className="signal-chip">{noticeReceiptLabel(selected, today)}</span>
           </div>
@@ -847,7 +848,7 @@ export function ApplyhomePanel({
               <dd>
                 {noticePriceLabel(selected)}
                 {selected.houseTypes.length > 0
-                  ? ` · 주택형 ${selected.houseTypes.join(", ")}`
+                  ? ` · 주택형 ${selected.houseTypes.map(formatHouseType).join(", ")}`
                   : " · 주택형별 금액은 원문 확인"}
               </dd>
             </div>
