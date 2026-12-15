@@ -903,47 +903,30 @@ export const ALL_LAWD_CODES: Record<string, string> = Object.fromEntries(
   REGION_ENTRIES.map((e) => [e.name, e.code]),
 );
 
-/** 화성 신설 구 코드 → 신설 전 코드. 실거래 API 미수용 시 폴백. */
-export const HWASEONG_LEGACY_CODE = "41590";
-
 /**
- * 신설 코드 → 신설 전 코드 폴백. 실거래 API가 신설 코드를 아직 받지
- * 못하거나 과거 거래가 옛 코드에만 있으면 옛 코드로 한 번 더 조회한다.
- * - 화성 4개 구(2026-02-01) → 화성시 41590 (구 구분 없음)
- * - 인천 제물포/영종구(2026-07-01) → 옛 중구 28110 (제물포는 옛 동구분
- *   누락 가능), 서해/검단구 → 옛 서구 28260
- * - 전남광주통합특별시(2026-07-01, 12xxx) → 옛 광주(29xxx)·전남(46xxx)
- *   코드. 옛 코드는 행정표준코드관리시스템 시도 목록에서 확인했다.
+ * 신설 코드 수용 실측(2026-12-15, 운영 /api/discover): 강원 51xxx·
+ * 전북 52xxx·화성 4구·인천 신설 구·전남광주 12xxx 전부 실거래 API가
+ * 직접 수용하고 응답 sggCd도 신설 코드였다. 옛 코드(41590·29200·
+ * 46110 등) 직접 조회는 0건이라, 신설 코드가 비면 옛 코드로 폴백하는
+ * 조회는 구제 효과 없이 호출만 늘리고 상위 단위(화성시·옛 서구) 결과를
+ * 구 단지로 오표시할 위험만 있어 두지 않는다.
+ *
+ * 대신 1:1로 대응하는 전남광주 옛 코드(광주 29xxx·전남 46xxx) 직접
+ * 입력만 현행 12xxx 코드로 해소한다. 화성 41590·인천 28110/28260·
+ * 강원 42xxx·전북 45xxx는 현행 시군구와 1:1이 아니거나 폐지 코드라
+ * 해소하지 않는다(null → 지역 확인 안내).
  */
-export const LEGACY_FALLBACK_CODES: Record<string, string> = {
-  "41591": HWASEONG_LEGACY_CODE,
-  "41593": HWASEONG_LEGACY_CODE,
-  "41595": HWASEONG_LEGACY_CODE,
-  "41597": HWASEONG_LEGACY_CODE,
-  "28125": "28110",
-  "28155": "28110",
-  "28275": "28260",
-  "28290": "28260",
-  // 옛 광주 5개 자치구
-  "12210": "29110", "12240": "29140", "12270": "29155",
-  "12300": "29170", "12330": "29200",
-  // 옛 전남 시군
-  "12110": "46110", "12130": "46130", "12150": "46150", "12170": "46170",
-  "12190": "46230", "12710": "46710", "12720": "46720", "12730": "46730",
-  "12740": "46770", "12750": "46780", "12760": "46790", "12770": "46800",
-  "12780": "46810", "12790": "46820", "12800": "46830", "12810": "46840",
-  "12820": "46860", "12830": "46870", "12840": "46880", "12850": "46890",
-  "12860": "46900", "12870": "46910",
-};
-
-/** 폐지 코드 직접 입력 → 표시이름. 조회 코드는 입력값을 그대로 쓴다. */
-const LEGACY_CODE_DISTRICT: Record<string, string> = {
-  [HWASEONG_LEGACY_CODE]: "화성시",
-  ...Object.fromEntries(
-    Object.entries(LEGACY_FALLBACK_CODES)
-      .filter(([code]) => code.startsWith("12"))
-      .map(([code, legacy]) => [legacy, entryByCode(code)?.name ?? legacy]),
-  ),
+export const LEGACY_TO_CURRENT_CODES: Record<string, string> = {
+  // 옛 광주 5개 자치구 → 전남광주통합특별시
+  "29110": "12210", "29140": "12240", "29155": "12270",
+  "29170": "12300", "29200": "12330",
+  // 옛 전남 시군 → 전남광주통합특별시
+  "46110": "12110", "46130": "12130", "46150": "12150", "46170": "12170",
+  "46230": "12190", "46710": "12710", "46720": "12720", "46730": "12730",
+  "46770": "12740", "46780": "12750", "46790": "12760", "46800": "12770",
+  "46810": "12780", "46820": "12790", "46830": "12800", "46840": "12810",
+  "46860": "12820", "46870": "12830", "46880": "12840", "46890": "12850",
+  "46900": "12860", "46910": "12870",
 };
 
 /**
@@ -960,14 +943,16 @@ export function resolveLawdCd(
     if (typeof raw !== "string") continue;
     const text = raw.trim();
     if (!text) continue;
-    // 전국 코드 대역 직접 입력(폐지 코드 포함).
+    // 전국 코드 대역 직접 입력. 전남광주 옛 코드는 현행 코드로 해소한다.
     const codeMatch = text.match(/\b(\d{5})\b/);
     if (codeMatch) {
       const code = codeMatch[1] as string;
       const entry = entryByCode(code);
       if (entry) return { lawdCd: code, district: entry.name };
-      if (LEGACY_CODE_DISTRICT[code]) {
-        return { lawdCd: code, district: LEGACY_CODE_DISTRICT[code] };
+      const current = LEGACY_TO_CURRENT_CODES[code];
+      const currentEntry = current ? entryByCode(current) : undefined;
+      if (current && currentEntry) {
+        return { lawdCd: current, district: currentEntry.name };
       }
     }
     const exact = entryByName(text);
@@ -1457,36 +1442,6 @@ async function fetchMolitMonth<T = MolitTrade>(
   return [...first.trades, ...rest.flatMap((page) => page.trades)];
 }
 
-/**
- * 신설 구·통합 시도 코드 조회. 실거래 API가 신설 코드를 받지 못해
- * 오류거나 빈 결과면 신설 전 코드(LEGACY_FALLBACK_CODES)로 한 번
- * 폴백한다. 폴백 결과는 구 구분이 없을 수 있으므로 district 이름은
- * 그대로 두고 코드만 바꾼다.
- */
-async function fetchMolitMonthWithFallback<T = MolitTrade>(
-  serviceKey: string,
-  lawdCd: string,
-  dealYmd: string,
-  endpoint: string = MOLIT_ENDPOINT,
-  parse?: (xml: string) => MolitXmlResult<T>,
-): Promise<T[]> {
-  const run = (code: string) =>
-    parse
-      ? fetchMolitMonth(serviceKey, code, dealYmd, endpoint, parse)
-      : fetchMolitMonth<T>(serviceKey, code, dealYmd, endpoint);
-  const legacyCode = LEGACY_FALLBACK_CODES[lawdCd];
-  if (!legacyCode) return run(lawdCd);
-  try {
-    const rows = await run(lawdCd);
-    if (rows.length > 0) return rows;
-    return await run(legacyCode);
-  } catch (err) {
-    // 키 거부(auth)는 폴백해도 같으므로 그대로 던진다.
-    if (err instanceof TradeUpstreamError && err.diagnostic.stage === "auth") throw err;
-    return run(legacyCode);
-  }
-}
-
 interface TradesPayload {
   ok: true;
   trades: MolitTrade[];
@@ -1638,7 +1593,7 @@ async function handleTrades(request: Request, env: Env): Promise<Response> {
     const settled = await Promise.allSettled(
       dealYmds
         .slice(i, i + 4)
-        .map((dealYmd) => fetchMolitMonthWithFallback(normalizedKey, resolved.lawdCd, dealYmd)),
+        .map((dealYmd) => fetchMolitMonth(normalizedKey, resolved.lawdCd, dealYmd)),
     );
     for (const result of settled) {
       if (result.status === "fulfilled") {
@@ -2092,7 +2047,7 @@ async function handleRents(request: Request, env: Env): Promise<Response> {
       cursor += 1;
       if (!task) return;
       try {
-        const rents = await fetchMolitMonthWithFallback(
+        const rents = await fetchMolitMonth(
           normalizedKey,
           task.district.lawdCd,
           task.dealYmd,
@@ -2389,7 +2344,7 @@ async function handleWolse(request: Request, env: Env): Promise<Response> {
           continue;
         }
         try {
-          const rents = await fetchMolitMonthWithFallback(
+          const rents = await fetchMolitMonth(
             normalizedKey,
             task.district.lawdCd,
             task.dealYmd,
@@ -2736,7 +2691,7 @@ async function handleDiscover(request: Request, env: Env): Promise<Response> {
         continue;
       }
       try {
-        const trades = await fetchMolitMonthWithFallback(
+        const trades = await fetchMolitMonth(
           normalizedKey,
           task.district.lawdCd,
           task.dealYmd,
@@ -2775,7 +2730,7 @@ async function handleDiscover(request: Request, env: Env): Promise<Response> {
         cursor += 1;
         if (!task) return;
         try {
-          const trades = await fetchMolitMonthWithFallback(
+          const trades = await fetchMolitMonth(
             normalizedKey,
             task.district.lawdCd,
             task.dealYmd,
@@ -3808,36 +3763,24 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
   const body = await readJsonObjectBody(request, TRADE_BODY_MAX_BYTES);
   if (!body.ok) return body.response;
 
-  // 공급지역: body.sido(id)를 청약홈 공급지역명으로 바꾼다. 옛 클라이언트의
-  // areaName 문자열도 받는다. 전남광주통합특별시는 통합 후 공급지역명이
-  // 확인되지 않아 임의 매핑하지 않고 확인 필요로 돌려준다.
+  // 공급지역: body.sido(id)를 청약홈 공급지역명 목록으로 바꾼다. 옛
+  // 클라이언트의 areaName 문자열도 받는다. 전남광주통합특별시는 청약홈이
+  // "광주"·"전남"으로 분리 유지해(2026-12-15 실측) 두 지역을 모두
+  // 조회해 합친다 — src/regions.ts APPLYHOME_AREA_BY_SIDO 참조.
   const sido = isSido(body.value.sido) ? body.value.sido : null;
   const legacyAreaName =
     typeof body.value.areaName === "string" && body.value.areaName.trim()
       ? body.value.areaName.trim().slice(0, 20)
       : null;
-  const areaName = sido
+  const areaNames = sido
     ? APPLYHOME_AREA_BY_SIDO[sido]
-    : legacyAreaName ?? "서울";
-  if (areaName === null) {
-    return jsonResponse(200, {
-      ok: true,
-      status: "error",
-      notices: [],
-      source: APPLYHOME_SOURCE,
-      applyUrl: APPLYHOME_APPLY_URL,
-      fetchedAt: new Date().toISOString(),
-      areaName: SIDO_LABEL[sido as Sido],
-      note:
-        "전남광주통합특별시는 통합 후 청약홈 공급지역명이 아직 확인되지 않아 " +
-        "공고를 자동으로 불러오지 않았어요. 청약홈에서 지역을 골라 확인해 주세요.",
-    } satisfies ApplyhomePayload);
-  }
+    : [legacyAreaName ?? "서울"];
+  const areaName = areaNames.join("·");
   const kstToday = new Date(Date.now() + 9 * 60 * 60 * 1000)
     .toISOString()
     .slice(0, 10);
   // 접수 일정이 날짜 단위로 바뀌므로 캐시 키에 날짜를 넣어 하루 단위로 갱신한다.
-  const cacheKey = `applyhome:${areaName}:${kstToday}`;
+  const cacheKey = `applyhome:${areaNames.join("+")}:${kstToday}`;
   const cached = await readPayloadCache(env, cacheKey, isApplyhomePayload);
   if (cached) return jsonResponse(200, cached);
 
@@ -3863,12 +3806,16 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
     );
   }
   const normalizedKey = normalizeServiceKey(serviceKey);
-  const detail = await fetchOdcloud(APPLYHOME_DETAIL_ENDPOINT, normalizedKey, {
-    page: "1",
-    perPage: "200",
-    "cond[SUBSCRPT_AREA_CODE_NM::EQ]": areaName,
-  });
-  if (detail.status === "not_registered") {
+  const details = await Promise.all(
+    areaNames.map((name) =>
+      fetchOdcloud(APPLYHOME_DETAIL_ENDPOINT, normalizedKey, {
+        page: "1",
+        perPage: "200",
+        "cond[SUBSCRPT_AREA_CODE_NM::EQ]": name,
+      }),
+    ),
+  );
+  if (details.every((d) => d.status === "not_registered")) {
     return jsonResponse(
       200,
       statusPayload(
@@ -3877,17 +3824,26 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
       ),
     );
   }
-  if (detail.status !== "ok") {
+  const okDetails = details.filter((d) => d.status === "ok");
+  if (okDetails.length === 0) {
     return jsonResponse(
       200,
       statusPayload("error", "분양정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요."),
     );
   }
-
-  const notices = filterUpcomingNotices(
-    applyhomeNoticesFromItems(detail.items),
-    kstToday,
-  );
+  // 복수 지역(광주·전남) 합치기: 같은 공고가 양쪽에 걸리면 한 번만 남긴다.
+  const seen = new Set<string>();
+  const merged = applyhomeNoticesFromItems(
+    okDetails.flatMap((d) => d.items),
+  ).filter((notice) => {
+    const key = notice.houseManageNo
+      ? `${notice.houseManageNo}:${notice.pblancNo}`
+      : `${notice.name}:${notice.address}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  const notices = filterUpcomingNotices(merged, kstToday);
   // 분양가는 앞쪽 공고만 붙인다(공고당 1회 호출). 실패해도 목록은 유지한다.
   await Promise.all(
     notices.slice(0, APPLYHOME_PRICE_LIMIT).map(async (notice) => {
@@ -3905,6 +3861,7 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
     }),
   );
 
+  const partial = okDetails.length < details.length;
   const payload: ApplyhomePayload = {
     ok: true,
     status: "ok",
@@ -3913,9 +3870,12 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
     applyUrl: APPLYHOME_APPLY_URL,
     fetchedAt: new Date().toISOString(),
     areaName,
-    note: "접수 일정·자격은 청약홈 공고 원문이 기준이에요. 분양가는 주택형별 분양최고금액 범위예요.",
+    note:
+      "접수 일정·자격은 청약홈 공고 원문이 기준이에요. 분양가는 주택형별 분양최고금액 범위예요." +
+      (partial ? " 일부 지역 조회가 실패해 빠진 공고가 있을 수 있어요." : ""),
   };
-  await writePayloadCache(env, cacheKey, payload);
+  // 부분 실패 결과는 캐시하지 않는다. 다음 조회에서 다시 시도한다.
+  if (!partial) await writePayloadCache(env, cacheKey, payload);
   return jsonResponse(200, payload);
 }
 

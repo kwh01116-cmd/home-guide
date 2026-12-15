@@ -137,15 +137,20 @@ export const SIDO_MAP_VIEW: Record<Sido, { center: [number, number]; zoom: numbe
 };
 
 /**
- * 청약홈 공급지역명(SUBSCRPT_AREA_CODE_NM) 매핑.
- * 전남광주통합특별시는 통합 후 공급지역명이 확인되지 않아 null이다 —
- * 임의로 "광주"/"전남"으로 단정하지 않고 확인 필요로 표시한다.
+ * 청약홈 공급지역명(SUBSCRPT_AREA_CODE_NM) 매핑. 시도당 복수일 수 있다.
+ * 전남광주통합특별시는 통합(2026-07-01) 후에도 청약홈이 옛 광주 권역을
+ * "광주", 옛 전남 권역을 "전남"으로 분리 유지한다 — 2026-12-15 운영 API
+ * 실측: 주소가 "전남광주통합특별시 북구…"인 공고의 areaName 원문이
+ * "광주"였고, "전남광주"·"전남광주통합특별시" 등 통합 명칭은 0건이었다.
+ * 그래서 두 지역명을 모두 조회해 합친다(하나만 고르면 반대 권역 공고가
+ * 통째로 빠진다). 공고 카드의 지역 표시는 원문(광주/전남)을 그대로 쓴다.
  */
-export const APPLYHOME_AREA_BY_SIDO: Record<Sido, string | null> = {
-  seoul: "서울", incheon: "인천", gyeonggi: "경기", busan: "부산",
-  daegu: "대구", daejeon: "대전", ulsan: "울산", sejong: "세종",
-  gangwon: "강원", chungbuk: "충북", chungnam: "충남", jeonbuk: "전북",
-  jeonnamgwangju: null, gyeongbuk: "경북", gyeongnam: "경남", jeju: "제주",
+export const APPLYHOME_AREA_BY_SIDO: Record<Sido, string[]> = {
+  seoul: ["서울"], incheon: ["인천"], gyeonggi: ["경기"], busan: ["부산"],
+  daegu: ["대구"], daejeon: ["대전"], ulsan: ["울산"], sejong: ["세종"],
+  gangwon: ["강원"], chungbuk: ["충북"], chungnam: ["충남"], jeonbuk: ["전북"],
+  jeonnamgwangju: ["광주", "전남"], gyeongbuk: ["경북"], gyeongnam: ["경남"],
+  jeju: ["제주"],
 };
 
 export interface RegionEntry {
@@ -219,7 +224,8 @@ const GYEONGGI_ROWS: GyeonggiRow[] = [
   ["이천시", "이천시", null, "41500", false, 2800],
   ["안성시", "안성시", null, "41550", false, 2500],
   ["김포시", "김포시", null, "41570", false, 4800],
-  // 화성 구 신설(2026-02-01). 구 코드 41590은 실거래 API 폴백용으로 백엔드가 안다.
+  // 화성 구 신설(2026-02-01). 옛 화성시 코드 41590은 폐지됐고 실거래
+  // API도 신설 구 코드를 직접 받는다(2026-12-15 운영 실측, 옛 코드는 0건).
   ["화성 만세구", "화성시", "만세구", "41591", false, 4800],
   ["화성 효행구", "화성시", "효행구", "41593", false, 4800],
   ["화성 병점구", "화성시", "병점구", "41595", false, 4800],

@@ -34,7 +34,7 @@ import { regionFromConsultText } from "../src/find.ts";
 import {
   ALL_LAWD_CODES,
   handleApiRequest,
-  LEGACY_FALLBACK_CODES,
+  LEGACY_TO_CURRENT_CODES,
   resolveLawdCd,
 } from "../functions/_lib/api.ts";
 
@@ -74,11 +74,14 @@ test("신설 구·통합 시도 코드와 폐지 코드 제외", () => {
   for (const code of ["28110", "28140", "28260", "43710", "41110", "41590"]) {
     assert.ok(!REGION_ENTRIES.some((e) => e.code === code), code);
   }
-  // 신설 코드 폴백: 실거래 API 미수용 시 옛 코드로 조회한다.
-  assert.equal(LEGACY_FALLBACK_CODES["41597"], "41590");
-  assert.equal(LEGACY_FALLBACK_CODES["28290"], "28260");
-  assert.equal(LEGACY_FALLBACK_CODES["12210"], "29110");
-  assert.equal(LEGACY_FALLBACK_CODES["12110"], "46110");
+  // 신설 코드는 실거래 API가 직접 수용한다(2026-12-15 운영 실측:
+  // 강원 51·전북 52·화성 4구·인천 신설 구·전남광주 12 전부 sggCd 일치,
+  // 옛 코드 직접 조회는 0건). 폴백 조회는 두지 않고, 1:1 대응하는
+  // 전남광주 옛 코드 입력만 현행 코드로 해소한다.
+  assert.equal(LEGACY_TO_CURRENT_CODES["29110"], "12210");
+  assert.equal(LEGACY_TO_CURRENT_CODES["46110"], "12110");
+  assert.equal(LEGACY_TO_CURRENT_CODES["41590"], undefined);
+  assert.equal(LEGACY_TO_CURRENT_CODES["42110"], undefined);
 });
 
 test("규제지역은 서울 전역+경기 15곳뿐, 인천·지방 비규제", () => {
@@ -250,7 +253,9 @@ test("백엔드 resolveLawdCd: 전국 이름·행정주소·코드·동명", () 
   assert.deepEqual(resolveLawdCd("26350"), { lawdCd: "26350", district: "부산 해운대구" });
   assert.deepEqual(resolveLawdCd("36110"), { lawdCd: "36110", district: "세종시" });
   assert.deepEqual(resolveLawdCd("목포시"), { lawdCd: "12110", district: "목포시" });
-  assert.deepEqual(resolveLawdCd("29140"), { lawdCd: "29140", district: "광주 서구" }); // 폐지 코드
+  assert.deepEqual(resolveLawdCd("29140"), { lawdCd: "12240", district: "광주 서구" }); // 옛 광주 코드 → 현행 코드로 해소
+  assert.equal(resolveLawdCd("41590"), null); // 옛 화성시, 구와 1:1 아님
+  assert.equal(resolveLawdCd("42110"), null); // 옛 강원 코드, 폐지
   assert.equal(resolveLawdCd("고성"), null); // 경남·강원 동명
   assert.deepEqual(resolveLawdCd("경남 고성군"), { lawdCd: "48820", district: "경남 고성군" });
   assert.equal(resolveLawdCd("없는구"), null);
@@ -313,7 +318,7 @@ test("백엔드 전국 조회: discover/wolse 타 시도 전역, 잘못된 지�
   assert.deepEqual((await wolseCity.json()).districts, ["과천시"]);
 });
 
-test("청약홈: 시도 매핑, 전남광주 미확인 지역은 단정하지 않음", async () => {
+test("청약홈: 시도 매핑, 전남광주는 광주·전남 합쳐 조회", async () => {
   const busan = await handleApiRequest(
     apiRequest("/api/applyhome", { sido: "busan" }), {},
   );
@@ -321,11 +326,63 @@ test("청약홈: 시도 매핑, 전남광주 미확인 지역은 단정하지 �
   assert.equal(busanBody.areaName, "부산");
   assert.equal(busanBody.status, "key_not_set");
 
+  // 청약홈은 통합 후에도 "광주"·"전남"을 분리 유지한다(2026-12-15 실측).
+  // 키가 없으면 다른 시도와 같은 key_not_set이고, 지역 표시는 광주·전남이다.
   const jeonnam = await handleApiRequest(
     apiRequest("/api/applyhome", { sido: "jeonnamgwangju" }), {},
   );
   const jeonnamBody = await jeonnam.json();
-  assert.equal(jeonnamBody.status, "error");
-  assert.match(jeonnamBody.note, /확인되지 않아/);
+  assert.equal(jeonnamBody.status, "key_not_set");
+  assert.equal(jeonnamBody.areaName, "광주·전남");
   assert.deepEqual(jeonnamBody.notices, []);
+});
+
+test("청약홈 전남광주: 광주·전남 두 지역을 조회해 합치고 중복을 지운다", async () => {
+  const day = (offset) =>
+    new Date(Date.now() + offset * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10)
+      .replaceAll("-", "");
+  const item = (no, name, area, address) => ({
+    HOUSE_MANAGE_NO: no,
+    PBLANC_NO: no,
+    HOUSE_NM: name,
+    SUBSCRPT_AREA_CODE_NM: area,
+    HSSPLY_ADRES: address,
+    RCRIT_PBLANC_DE: day(-1),
+    SPSPLY_RCEPT_BGNDE: day(7),
+    SPSPLY_RCEPT_ENDDE: day(9),
+    TOT_SUPLY_HSHLDCO: "100",
+  });
+  const gwangju = item("2026000001", "광주예시", "광주", "전남광주통합특별시 북구 용두동 1");
+  const jeonnam = item("2026000002", "광양예시", "전남", "전남광주통합특별시 광양시 중동 1");
+  const original = globalThis.fetch;
+  const queried = [];
+  globalThis.fetch = async (url) => {
+    const text = decodeURIComponent(String(url));
+    if (text.includes("getAPTLttotPblancMdl")) {
+      return Response.json({ data: [], totalCount: 0 });
+    }
+    const area = text.match(/SUBSCRPT_AREA_CODE_NM::EQ\]=([^&]+)/)?.[1];
+    queried.push(area);
+    // 광주 공고가 양쪽에 걸리는 경우까지 흉내 내 중복 제거를 검증한다.
+    const data = area === "광주" ? [gwangju] : [jeonnam, gwangju];
+    return Response.json({ data, totalCount: data.length });
+  };
+  try {
+    const res = await handleApiRequest(
+      apiRequest("/api/applyhome", { sido: "jeonnamgwangju" }),
+      { MOLIT_SERVICE_KEY: "test-key" },
+    );
+    const body = await res.json();
+    assert.equal(body.status, "ok");
+    assert.equal(body.areaName, "광주·전남");
+    assert.deepEqual([...queried].sort(), ["광주", "전남"]);
+    assert.deepEqual(
+      body.notices.map((n) => `${n.name}:${n.areaName}`).sort(),
+      ["광주예시:광주", "광양예시:전남"].sort(),
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
 });
