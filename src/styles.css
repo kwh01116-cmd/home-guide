@@ -23,8 +23,8 @@
   --warn-soft: rgb(245 176 76 / 0.16);
   --ok: #3ecf8e;
   --ok-soft: rgb(62 207 142 / 0.15);
-  --bar-bg: rgb(12 16 22 / 0.92);
-  --tabbar-bg: rgb(13 18 25 / 0.96);
+  --bar-bg: #0c1016;
+  --tabbar-bg: #0d1219;
   --primary-bg: #fff;
   --primary-ink: #0c1016;
   --map-bg: #16202b;
@@ -52,8 +52,8 @@
   --warn-soft: rgb(138 82 0 / 0.12);
   --ok: #0f6e42;
   --ok-soft: rgb(15 110 66 / 0.12);
-  --bar-bg: rgb(244 246 249 / 0.92);
-  --tabbar-bg: rgb(255 255 255 / 0.96);
+  --bar-bg: #f4f6f9;
+  --tabbar-bg: #ffffff;
   --primary-bg: #14202e;
   --primary-ink: #fff;
   --map-bg: #e8edf2;
@@ -69,6 +69,8 @@ body {
   color: var(--ink);
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
   font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+  overflow-wrap: break-word;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -279,7 +281,8 @@ button.path-card { text-align: left; color: inherit; min-height: 96px; display: 
 .stat-3col { margin: 16px 0 12px; gap: 12px; }
 .stat-num { font-size: 21px; }
 .stat-label { font-size: 12px; }
-.cash-line { margin: 0 0 12px; font-size: 14px; color: var(--muted); }
+.cash-line { margin: 0 0 12px; font-size: 14px; line-height: 1.6; color: var(--muted); word-break: keep-all; }
+.cash-line .nowrap { white-space: normal; }
 .cash-line strong { color: var(--warn); }
 .strength, .weakness { font-size: 14px; margin-bottom: 4px; word-break: keep-all; }
 .expand-btn { min-height: 44px; font-size: 14px; }
@@ -399,7 +402,7 @@ img, svg { max-width: 100%; }
 .sheet-head {
   position: sticky; top: -8px; z-index: 5;
   display: flex; align-items: flex-start; gap: 12px;
-  background: var(--tabbar-bg); backdrop-filter: blur(12px);
+  background: var(--bg);
   padding: 16px 0 12px; margin-bottom: 4px;
   border-bottom: 1px solid var(--line);
 }
@@ -470,9 +473,11 @@ img, svg { max-width: 100%; }
 .applied-banner ul { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.6; word-break: keep-all; }
 .applied-banner .card-actions { margin-top: 12px; }
 .apply-bar {
-  position: sticky; bottom: calc(var(--tabbar-h) + 10px); z-index: 40;
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 10px); z-index: 900;
+  width: min(728px, calc(100% - 32px));
   display: flex; align-items: center; gap: 10px;
-  margin-top: 16px; padding: 12px 14px;
+  padding: 12px 14px;
   border: 1px solid var(--blue); border-radius: var(--radius);
   background: var(--surface); box-shadow: 0 8px 28px rgb(0 0 0 / 0.35);
 }
@@ -487,14 +492,14 @@ img, svg { max-width: 100%; }
   min-height: 44px; padding: 0; border: none; background: none;
   font: inherit; color: inherit; text-align: left; cursor: pointer;
 }
-.detail-table { border-collapse: collapse; width: 100%; min-width: 380px; }
+.detail-table { border-collapse: collapse; width: 100%; min-width: 320px; }
 .detail-table th {
   text-align: left; font-size: 12px; color: var(--muted); font-weight: 600;
   padding: 8px 8px 8px 0; border-bottom: 1px solid var(--line); white-space: nowrap;
 }
 .detail-table td {
   font-size: 14px; padding: 10px 8px 10px 0;
-  border-bottom: 1px solid var(--line); vertical-align: top; white-space: nowrap;
+  border-bottom: 1px solid var(--line); vertical-align: top; white-space: normal; word-break: keep-all;
 }
 .trend-bars {
   display: flex; align-items: flex-end; gap: 10px;
@@ -514,4 +519,40 @@ img, svg { max-width: 100%; }
 .check-list li {
   margin: 0 0 6px; font-size: 14px; line-height: 1.6;
   word-break: keep-all; color: var(--ink-soft);
+}
+
+/* ---------- 실기기 검증 결함 수정 ---------- */
+/* 표 가로 스크롤: 힌트 + 오른쪽 페이드로 더 있음을 알린다 */
+.table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; position: relative; }
+.scroll-hint { margin: 0 0 6px; font-size: 12px; font-weight: 700; color: var(--blue); text-align: right; }
+.jeonse-table th:first-child, .jeonse-table td:first-child {
+  position: sticky; left: 0; z-index: 1; background: var(--surface);
+  box-shadow: 8px 0 8px -8px rgb(0 0 0 / 0.45);
+}
+/* 면적형 칩: 카드 전체 폭에서 가로로 흐른다 */
+.variant-row { flex-wrap: wrap; margin: 10px 0 0; }
+.variant-chip { min-height: 40px; padding: 6px 12px; font-size: 13px; white-space: nowrap; }
+/* 게이트 구 칩: 오른쪽 페이드 + 힌트 */
+.chip-scroll-wrap { position: relative; }
+.chip-scroll-wrap::after {
+  content: ""; position: absolute; top: 0; right: 0; bottom: 12px; width: 36px;
+  pointer-events: none;
+  background: linear-gradient(to right, transparent, var(--surface));
+}
+.chip-scroll { padding-right: 36px; }
+.chip-scroll-hint { margin: -6px 0 10px; font-size: 12px; font-weight: 700; color: var(--blue); text-align: right; }
+/* 위치 미확인 행: 이름 줄과 버튼 줄 분리 */
+.pin-row { flex-wrap: wrap; }
+.pin-main { flex: 1 1 200px; }
+.unlocated-row .pin-main { flex: 1 1 100%; }
+.unlocated-row .pin-detail { flex: 1 1 0; min-height: 46px; white-space: nowrap; }
+.unlocated-row .pin-approx { display: block; overflow-wrap: anywhere; }
+.pin-name { overflow-wrap: anywhere; }
+/* 적용 바가 본문 끝을 가리지 않게 */
+.main:has(.apply-bar) { padding-bottom: calc(var(--tabbar-h) + 150px); }
+.apply-bar .btn { min-height: 48px; white-space: nowrap; }
+@media (max-width: 420px) {
+  .apply-bar { flex-wrap: wrap; }
+  .apply-bar p { flex: 1 1 100%; }
+  .apply-bar .chip-btn, .apply-bar .btn { flex: 1 1 0; }
 }

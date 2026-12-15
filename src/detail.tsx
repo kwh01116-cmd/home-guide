@@ -429,8 +429,10 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
       <Fold title="가격 근거" summary={c.lastTradeMan > 0 ? `괴리 ${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "실거래 미입력"}>
         <p style={bodyStyle}>{c.detail.priceBasis}</p>
         {extra.trades.length > 0 && (
-        <div style={{ overflowX: "auto" }}>
-          <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 420 }}>
+        <>
+        <p className="scroll-hint">표는 옆으로 밀어 볼 수 있어요 →</p>
+        <div className="table-scroll">
+          <table className="detail-table">
             <thead>
               <tr>
                 <th style={thStyle}>계약일</th>
@@ -479,6 +481,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
             </tbody>
           </table>
         </div>
+        </>
         )}
         <ul style={{ ...listStyle, marginTop: 12 }}>
           {extra.priceNotes.map((n) => (

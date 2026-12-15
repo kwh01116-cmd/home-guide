@@ -219,24 +219,6 @@ export function DiscoverPanel({
                     <div className="chip-row" style={{ margin: "8px 0 0" }}>
                       <span className="signal-chip">{housingTypeChipText(cls)}</span>
                     </div>
-                    {group.variants.length > 1 && (
-                      <div className="chip-row" style={{ margin: "8px 0 0" }} role="group" aria-label={`${s.name} 면적형 선택`}>
-                        {group.variants.map((v) => (
-                          <button
-                            key={suggestionKey(v)}
-                            type="button"
-                            className={suggestionKey(v) === suggestionKey(s) ? "chip on" : "chip"}
-                            aria-pressed={suggestionKey(v) === suggestionKey(s)}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedByGroup((prev) => ({ ...prev, [group.key]: suggestionKey(v) }));
-                            }}
-                          >
-                            전용 {v.areaSqm}㎡ · {formatMan(v.latestPriceMan)}
-                          </button>
-                        ))}
-                      </div>
-                    )}
                   </div>
                   <span className={ev.affordable ? "verdict ok" : "verdict"}>
                     {ev.affordable
@@ -246,6 +228,24 @@ export function DiscoverPanel({
                         : "현금 부족"}
                   </span>
                 </div>
+                  {group.variants.length > 1 && (
+                    <div className="chip-row variant-row" role="group" aria-label={`${s.name} 면적형 선택`}>
+                      {group.variants.map((v) => (
+                        <button
+                          key={suggestionKey(v)}
+                          type="button"
+                          className={suggestionKey(v) === suggestionKey(s) ? "chip variant-chip on" : "chip variant-chip"}
+                          aria-pressed={suggestionKey(v) === suggestionKey(s)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedByGroup((prev) => ({ ...prev, [group.key]: suggestionKey(v) }));
+                          }}
+                        >
+                          전용 {v.areaSqm}㎡ · {formatMan(v.latestPriceMan)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 <div className="stat-3col">
                   <div>
                     <p className="stat-label">최근 실거래</p>

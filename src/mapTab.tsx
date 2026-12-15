@@ -71,7 +71,14 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
   // 지도 초기화 (탭 진입 시 1회)
   useEffect(() => {
     if (!mapElRef.current || mapRef.current) return;
-    const map = L.map(mapElRef.current, { scrollWheelZoom: true, zoomControl: false });
+    // 모바일 한 손가락은 페이지 스크롤, 두 손가락 핀치는 지도 줌.
+    // 휠도 페이지 스크롤이 우선이다(줌은 +/- 버튼·핀치·핀 탭).
+    const coarsePointer = window.matchMedia("(pointer: coarse)").matches;
+    const map = L.map(mapElRef.current, {
+      scrollWheelZoom: false,
+      dragging: !coarsePointer,
+      zoomControl: false,
+    });
     L.control.zoom({ position: "bottomright" }).addTo(map);
     mapRef.current = map;
     // 핀 클러스터 계산(latLngToContainerPoint) 전에 중심·줌이 있어야 한다.
@@ -126,21 +133,49 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
     void viewTick; // 줌·이동 시 재계산
     // 화면 픽셀 거리로 묶기: 핀 폭(132px)보다 가까우면 한 클러스터.
     // 선택된 후보는 항상 단독 핀으로 보여준다.
+    // 핀 실제 크기(132×48, 선택 144×54)보다 가까우면 선택 핀까지 포함해
+    // 하나로 묶는다. 선택 핀만 따로 두면 묶음 핀 글자를 가린다.
+    // 충분히 확대하면(16+) 묶지 않고 전부 보여준다.
     const clusters: Located[][] = [];
+    const clusterEnabled = map.getZoom() < 16;
     for (const c of located) {
-      if (c.id === selectedId) {
+      if (!clusterEnabled) {
         clusters.push([c]);
         continue;
       }
       const pt = map.latLngToContainerPoint([c.lat, c.lng]);
-      const hit = clusters.find((group) => {
-        if (group.length === 1 && group[0].id === selectedId) return false;
-        const g = group[0];
-        const gp = map.latLngToContainerPoint([g.lat, g.lng]);
-        return Math.abs(gp.x - pt.x) < 120 && Math.abs(gp.y - pt.y) < 56;
-      });
+      const hit = clusters.find((group) =>
+        group.some((g) => {
+          const gp = map.latLngToContainerPoint([g.lat, g.lng]);
+          return Math.abs(gp.x - pt.x) < 140 && Math.abs(gp.y - pt.y) < 62;
+        }),
+      );
       if (hit) hit.push(c);
       else clusters.push([c]);
+    }
+    // 중심점 이동으로 클러스터끼리 다시 겹치면 병합을 반복한다.
+    if (clusterEnabled) {
+      const centerOf = (group: Located[]) =>
+        map.latLngToContainerPoint([
+          group.reduce((a, c) => a + c.lat, 0) / group.length,
+          group.reduce((a, c) => a + c.lng, 0) / group.length,
+        ]);
+      let merged = true;
+      while (merged) {
+        merged = false;
+        outer: for (let i = 0; i < clusters.length; i++) {
+          for (let j = i + 1; j < clusters.length; j++) {
+            const a = centerOf(clusters[i]);
+            const b = centerOf(clusters[j]);
+            if (Math.abs(a.x - b.x) < 140 && Math.abs(a.y - b.y) < 62) {
+              clusters[i].push(...clusters[j]);
+              clusters.splice(j, 1);
+              merged = true;
+              break outer;
+            }
+          }
+        }
+      }
     }
     const seen = new Set<string>();
     for (const group of clusters) {
@@ -157,7 +192,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
       const icon = L.divIcon({
         className: "price-pin-wrap",
         html: isCluster
-          ? `<div class="price-pin cluster" aria-label="후보 ${group.length}곳 묶음, 최저 ${formatEok(minPrice)}"><span class="price-pin-price">${group.length}곳</span><span class="price-pin-meta">최저 ${formatEok(minPrice)} · 눌러서 펼치기</span></div>`
+          ? `<div class="price-pin cluster${group.some((g) => g.id === selectedId) ? " selected" : ""}" aria-label="후보 ${group.length}곳 묶음, 최저 ${formatEok(minPrice)}, 눌러서 펼치기"><span class="price-pin-price">${group.length}곳</span><span class="price-pin-meta">최저 ${formatEok(minPrice)}</span></div>`
           : `<div class="price-pin${selected ? " selected" : ""}" aria-label="${escapeHtml(c.name)} ${formatEok(c.priceMan)}"><span class="price-pin-price">${formatEok(c.priceMan)}</span><span class="price-pin-meta">${c.lastTradeMan > 0 ? `괴리 ${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "괴리 미입력"} · 역 ${c.stationWalkMin > 0 ? `${c.stationWalkMin}분` : "도보 미입력"}${c.coordApprox ? " (대략)" : ""}</span></div>`,
         iconSize: selected ? [144, 54] : [132, 48],
         iconAnchor: selected ? [72, 27] : [66, 24],
@@ -341,7 +376,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
                 <ul className="pin-list">
                   {unlocated.map((c) => (
                     <li key={c.id}>
-                      <div className="pin-row">
+                      <div className="pin-row unlocated-row">
                         <button type="button" className="pin-main" onClick={() => onOpen(c.id)}>
                           <span className="pin-badge muted">?</span>
                           <span className="pin-name">
@@ -361,9 +396,6 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
                           onClick={() => void locateCandidate(c)}
                         >
                           {locatingId === c.id ? "찾는 중…" : "좌표 찾기"}
-                        </button>
-                        <button type="button" className="pin-detail" onClick={() => onOpen(c.id)}>
-                          상세
                         </button>
                       </div>
                     </li>

@@ -52,6 +52,7 @@ export function SearchPrefsEditor({ prefs, onChange, ceilingMan, regionOnly }: S
           </button>
         ))}
       </div>
+      <div className="chip-scroll-wrap">
       <div className="chip-row chip-scroll" aria-label="지역">
         <button
           type="button"
@@ -77,6 +78,8 @@ export function SearchPrefsEditor({ prefs, onChange, ceilingMan, regionOnly }: S
           );
         })}
       </div>
+      </div>
+      <p className="chip-scroll-hint">옆으로 밀어 더 보기 →</p>
       <p className="section-note" role="status">
         {premiseForSelection(prefs.sido ?? "seoul", prefs.districts).label} 전제:{" "}
         {premiseForSelection(prefs.sido ?? "seoul", prefs.districts).note}

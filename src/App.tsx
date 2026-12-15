@@ -440,6 +440,11 @@ export default function App() {
     safeSetItem("home-guide:show-examples", showExamples ? "1" : "0");
   }, [showExamples]);
   const [guidePath, setGuidePath] = useState<GuidePath | null>(null);
+  // 조건 초안은 App이 들고 있어 탭을 다녀와도 사라지지 않는다.
+  const [condDraft, setCondDraft] = useState<{
+    conditions: Conditions;
+    prefs: SearchPrefs;
+  } | null>(null);
   const [marks, setMarks] = useState<Record<string, CandidateMark>>(() => loadMarks());
   const visibleCandidates = useMemo(
     () => candidates.filter((c) => marks[c.id] !== "excluded"),
@@ -563,6 +568,7 @@ export default function App() {
 
   // 라우팅: 탭·상세를 hash에 반영한다. 뒤로가기/새로고침/딥링크가 동작한다.
   const navigate = (nextTab: Tab, candidateId: string | null = null) => {
+    if (nextTab !== tab) window.scrollTo({ top: 0 });
     setTab(nextTab);
     setExpandedId(candidateId);
     const hash = routeHash(nextTab, candidateId);
@@ -577,7 +583,10 @@ export default function App() {
   useEffect(() => {
     const onHash = () => {
       const route = parseRoute();
-      setTab(route.tab);
+      setTab((prev) => {
+        if (prev !== route.tab) window.scrollTo({ top: 0 });
+        return route.tab;
+      });
       setExpandedId(route.candidateId);
     };
     window.addEventListener("hashchange", onHash);
@@ -703,6 +712,7 @@ export default function App() {
     const after = statsFor(nextConditions, nextPrefs);
     updateConditions(nextConditions);
     setPrefs(nextPrefs);
+    setCondDraft(null);
     // 조건을 명시적으로 적용했으면 지역도 고른 것으로 본다.
     markRegionChosen();
     const lines = [
@@ -1299,6 +1309,8 @@ export default function App() {
             borderlineCount={borderlineCount}
             candidateCount={focusCandidates.length}
             candidateKind={focusKind}
+            draft={condDraft}
+            onDraftChange={setCondDraft}
             onApply={(nextConditions, nextPrefs) =>
               applySettings(nextConditions, nextPrefs)
             }
@@ -1680,7 +1692,7 @@ function CandidateGroupCard({
   const selector =
     variants.length > 1 ? (
       <div
-        className="chip-row"
+        className="chip-row variant-row"
         role="group"
         aria-label={`${selected.candidate.name} 면적형 선택`}
       >
@@ -1688,7 +1700,7 @@ function CandidateGroupCard({
           <button
             key={e.candidate.id}
             type="button"
-            className={e.candidate.id === selected.candidate.id ? "chip on" : "chip"}
+            className={e.candidate.id === selected.candidate.id ? "chip variant-chip on" : "chip variant-chip"}
             aria-pressed={e.candidate.id === selected.candidate.id}
             onClick={() => setSelectedId(e.candidate.id)}
           >
@@ -1711,6 +1723,10 @@ interface ConditionsProps {
   borderlineCount: number;
   candidateCount: number;
   candidateKind: string;
+  draft: { conditions: Conditions; prefs: SearchPrefs } | null;
+  onDraftChange: (
+    next: { conditions: Conditions; prefs: SearchPrefs } | null,
+  ) => void;
   onApply: (nextConditions: Conditions, nextPrefs: SearchPrefs) => void;
 }
 
@@ -1719,8 +1735,17 @@ interface ConditionsProps {
  * 홈 결론·후보·지도·가이드에 반영되고, 적용 요약이 뜬다.
  */
 function ConditionsTab(p: ConditionsProps) {
-  const [draft, setDraft] = useState<Conditions>(() => resolveConditions(p.conditions));
-  const [draftPrefs, setDraftPrefs] = useState<SearchPrefs>(p.prefs);
+  const draft = p.draft?.conditions ?? resolveConditions(p.conditions);
+  const draftPrefs = p.draft?.prefs ?? p.prefs;
+  const setDraft = (
+    next: Conditions | ((prev: Conditions) => Conditions),
+  ) => {
+    const value =
+      typeof next === "function"
+        ? (next as (prev: Conditions) => Conditions)(resolveConditions(draft))
+        : next;
+    p.onDraftChange({ conditions: value, prefs: draftPrefs });
+  };
   const c = resolveConditions(draft);
   const isExample = p.conditionsSource === "example";
   const dirty =
@@ -1803,12 +1828,17 @@ function ConditionsTab(p: ConditionsProps) {
         <SearchPrefsEditor
           prefs={draftPrefs}
           onChange={(next) => {
-            setDraftPrefs(next);
             // 지역을 바꾸면 규제·방공제 전제가 자동으로 따라온다.
             // 아래 전제 칩으로 다시 바꾸면 그 수동값이 override로 남는다.
-            setDraft((prev) =>
-              conditionsForRegionSelection(prev, next.sido ?? "seoul", next.districts),
-            );
+            // 초안은 한 번에 갱신해야 prefs와 conditions가 서로 덮지 않는다.
+            p.onDraftChange({
+              conditions: conditionsForRegionSelection(
+                c,
+                next.sido ?? "seoul",
+                next.districts,
+              ),
+              prefs: next,
+            });
           }}
           ceilingMan={draftDiagnosis.ceilingMan}
         />
@@ -2007,10 +2037,7 @@ function ConditionsTab(p: ConditionsProps) {
           <button
             type="button"
             className="chip-btn"
-            onClick={() => {
-              setDraft(resolveConditions(p.conditions));
-              setDraftPrefs(p.prefs);
-            }}
+            onClick={() => p.onDraftChange(null)}
           >
             되돌리기
           </button>

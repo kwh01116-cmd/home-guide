@@ -231,9 +231,11 @@ export function JeonseLoanSection({
         seniorDebtMan={c.jeonseSeniorDebtMan}
       />
 
-      <div style={{ overflowX: "auto" }}>
+      <p className="scroll-hint">표는 옆으로 밀어 볼 수 있어요 →</p>
+      <div className="table-scroll">
         <table
-          style={{ borderCollapse: "collapse", width: "100%", minWidth: 660 }}
+          className="jeonse-table"
+          style={{ borderCollapse: "collapse", width: "100%", minWidth: 620 }}
           aria-label="전세대출 상품별 판정"
         >
           <thead>
