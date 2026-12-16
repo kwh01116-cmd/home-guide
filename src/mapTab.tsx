@@ -319,7 +319,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
       const singleHtml =
         item.kind === "candidate"
           ? `<div class="price-pin${selected ? " selected" : ""}" aria-label="${escapeHtml(item.candidate.name)} ${formatEok(item.priceMan)}"><span class="price-pin-price">${formatEok(item.priceMan)}</span><span class="price-pin-meta">${item.candidate.lastTradeMan > 0 ? `괴리 ${item.candidate.gapPct >= 0 ? "+" : ""}${item.candidate.gapPct}%` : "괴리 미입력"} · 역 ${item.candidate.stationWalkMin > 0 ? `${item.candidate.stationWalkMin}분` : "도보 미입력"}${item.candidate.coordApprox ? " (대략)" : ""}</span></div>`
-          : `<div class="price-pin suggestion${selected ? " selected" : ""}" aria-label="제안 단지 ${escapeHtml(item.item.name)} 최근 실거래 ${formatEok(item.priceMan)}"><span class="price-pin-price">${formatEok(item.priceMan)}</span><span class="price-pin-meta">제안 · ${escapeHtml(item.item.name)}</span></div>`;
+          : `<div class="price-pin suggestion${selected ? " selected" : ""}" aria-label="제안 단지 ${escapeHtml(item.item.name)} 최근 실거래 ${formatEok(item.priceMan)}${item.item.coord.status === "located" && item.item.coord.precision === "dong" ? ", 동 중심 대략 위치" : ""}"><span class="price-pin-price">${formatEok(item.priceMan)}</span><span class="price-pin-meta">제안${item.item.coord.status === "located" && item.item.coord.precision === "dong" ? "(대략)" : ""} · ${escapeHtml(item.item.name)}</span></div>`;
       const icon = L.divIcon({
         className: "price-pin-wrap",
         html: isCluster
@@ -389,13 +389,19 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
     ...located
       .filter((c) => canComputeStationDistance(resolveCoordPrecision(c)))
       .map((c) => ({ name: c.name, lat: c.lat, lng: c.lng })),
-    ...locatedSuggestions.map((item) => {
-      const coord = item.coord as Extract<
-        SuggestionCoordState,
-        { status: "located" }
-      >;
-      return { name: item.name, lat: coord.lat, lng: coord.lng };
-    }),
+    ...locatedSuggestions
+      .filter(
+        (item) =>
+          item.coord.status === "located" &&
+          canComputeStationDistance(item.coord.precision),
+      )
+      .map((item) => {
+        const coord = item.coord as Extract<
+          SuggestionCoordState,
+          { status: "located" }
+        >;
+        return { name: item.name, lat: coord.lat, lng: coord.lng };
+      }),
   ];
   const stationPointsKey = stationPoints
     .map((point) => `${point.name}:${point.lat},${point.lng}`)
@@ -630,7 +636,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
       <p className="section-note" style={{ margin: "8px 16px 0" }} role="status">
         후보 핀 {located.length}곳
         {suggestions.length > 0
-          ? ` · 제안 핀 ${locatedSuggestions.length}곳`
+          ? ` · 제안 핀 ${locatedSuggestions.length}곳${locatedSuggestions.some((item) => item.coord.status === "located" && item.coord.precision === "dong") ? ` (동 중심 대략 ${locatedSuggestions.filter((item) => item.coord.status === "located" && item.coord.precision === "dong").length}곳 포함)` : ""}`
           : ""}
         {unlocated.length > 0 ? ` · 위치 미확인 후보 ${unlocated.length}곳` : ""}
         {unlocatedSuggestions.some((item) => item.coord.status === "pending")
@@ -732,7 +738,9 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
                   <span className="signal-chip">실거래 단지 제안</span>
                   <span className="signal-chip">
                     {item.coord.status === "located"
-                      ? "지도 핀 표시됨"
+                      ? item.coord.precision === "dong"
+                        ? "동 중심 대략 핀"
+                        : "지도 핀 표시됨"
                       : item.coord.status === "pending"
                         ? "위치 확인 중…"
                         : "위치 미확인"}
@@ -777,6 +785,10 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
             )}
             <p className="card-meta">
               최근 실거래 기준이에요. 지금 매물이 있다는 뜻은 아니에요.
+              {item.coord.status === "located" &&
+              item.coord.precision === "dong"
+                ? " 핀은 동 중심점이라 실제 단지 위치와 다를 수 있어요."
+                : ""}
               {item.coord.status === "unlocated"
                 ? ` ${item.coord.reason}.`
                 : ""}

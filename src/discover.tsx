@@ -100,7 +100,9 @@ export interface SuggestionMapItem {
 }
 
 export function suggestionGeocodeQuery(s: DiscoverSuggestion): string {
-  return [s.district, s.dong, s.jibun, s.name].filter(Boolean).join(" ");
+  // 실측(2026-12-16): "구 동 지번 단지명" 질의는 Nominatim에서 거의
+  // 잡히지 않고, "단지명 동 구"가 단지·인근 POI로 잡힌다.
+  return [s.name, s.dong, s.district].filter(Boolean).join(" ");
 }
 
 /**
@@ -303,7 +305,9 @@ export function DiscoverPanel({
                                 onShowOnMap?.(group.key);
                               }}
                             >
-                              지도 핀 표시됨 · 지도에서 보기
+                              {coord.precision === "dong"
+                                ? "동 중심 대략 핀 · 지도에서 보기"
+                                : "지도 핀 표시됨 · 지도에서 보기"}
                             </button>
                           );
                         return (

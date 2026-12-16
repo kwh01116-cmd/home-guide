@@ -907,8 +907,11 @@ export default function App() {
   const lastDiscoverResultRef = useRef<DiscoverResult | null>(null);
   // 제안이 나오면 단지 좌표를 순차로 찾는다. Nominatim 정책(초당 1회 이하)을
   // 지키려 1.1초 간격으로 한 곳씩 묻고, 찾은 좌표는 로컬에 캐시해
-  // 같은 단지를 다시 묻지 않는다. 동·구 중심점 수준이면 핀을 찍지 않고
-  // 위치 미확인으로 명시한다 (가짜 위치 금지).
+  // 같은 단지를 다시 묻지 않는다.
+  // 실측(2026-12-16, 서울 전역 제안 24곳): 단지명 질의로 단지 좌표가
+  // 잡히는 건 일부뿐이라, 못 찾으면 동 중심점 핀으로 대신 찍되
+  // "동 중심 대략"으로 명시한다 (기존 후보 근사 좌표 규칙과 동일).
+  // 구 중심점 수준이면 핀을 찍지 않고 위치 미확인으로 남긴다.
   useEffect(() => {
     if (!discoverGrouping || !discover.result) return;
     let cancelled = false;
@@ -959,7 +962,8 @@ export default function App() {
           hit &&
           Number.isFinite(hit.lat) &&
           Number.isFinite(hit.lng) &&
-          canComputeStationDistance(hit.precision)
+          (canComputeStationDistance(hit.precision) ||
+            hit.precision === "dong")
         ) {
           setCoord(group.key, { status: "located", ...hit });
           continue;
@@ -968,11 +972,31 @@ export default function App() {
         if (asked) await new Promise((r) => setTimeout(r, 1_100));
         if (cancelled) return;
         asked = true;
-        const found = await geocodeAddress(query, {
+        let found = await geocodeAddress(query, {
           addressOnly: true,
         }).catch(() => null);
         if (cancelled) return;
-        if (found && canComputeStationDistance(found.precision)) {
+        if (!found || !canComputeStationDistance(found.precision)) {
+          // 단지 좌표를 못 찾으면 동 중심점이라도 대략 핀으로 보여준다.
+          await new Promise((r) => setTimeout(r, 1_100));
+          if (cancelled) return;
+          const dongFound = await geocodeAddress(
+            `${rep.district} ${rep.dong}`,
+            { addressOnly: true },
+          ).catch(() => null);
+          if (cancelled) return;
+          if (
+            dongFound &&
+            (dongFound.precision === "dong" ||
+              canComputeStationDistance(dongFound.precision))
+          )
+            found = dongFound;
+        }
+        if (
+          found &&
+          (canComputeStationDistance(found.precision) ||
+            found.precision === "dong")
+        ) {
           cache[query] = {
             lat: found.lat,
             lng: found.lng,
@@ -988,9 +1012,7 @@ export default function App() {
         } else {
           setCoord(group.key, {
             status: "unlocated",
-            reason: found
-              ? "동·구 중심점 수준 좌표라 핀을 찍지 않았어요"
-              : "좌표를 찾지 못했어요",
+            reason: "단지·동 좌표를 찾지 못했어요",
           });
         }
       }
