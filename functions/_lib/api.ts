@@ -1474,6 +1474,30 @@ function isTradesPayload(value: unknown): value is TradesPayload {
   );
 }
 
+// trade_cache 테이블이 없으면(마이그레이션 0004 미적용) 코드가 직접 만든다.
+// 전에는 조회·저장이 조용히 실패해 캐시가 아예 돌지 않았고, 상권 조회가
+// 매번 업스트림 전수 수신으로 17초씩 걸렸다. isolate당 한 번만 시도한다.
+let tradeCacheTableReady: Promise<void> | null = null;
+function ensureTradeCacheTable(env: Env): Promise<void> {
+  if (!env.DB) return Promise.resolve();
+  tradeCacheTableReady ??= (async () => {
+    try {
+      await env.DB!.prepare(
+        "CREATE TABLE IF NOT EXISTS trade_cache (" +
+          "cache_key TEXT PRIMARY KEY, payload_json TEXT NOT NULL, " +
+          "fetched_at TEXT NOT NULL)",
+      ).run();
+      await env.DB!.prepare(
+        "CREATE INDEX IF NOT EXISTS idx_trade_cache_fetched_at " +
+          "ON trade_cache (fetched_at)",
+      ).run();
+    } catch {
+      // 만들 수 없으면 캐시 없이 동작한다.
+    }
+  })();
+  return tradeCacheTableReady;
+}
+
 /** 캐시 조회. 테이블이 없거나(마이그레이션 미적용) 깨졌으면 조용히 null. */
 async function readPayloadCache<T extends { fetchedAt: string }>(
   env: Env,
@@ -1482,6 +1506,7 @@ async function readPayloadCache<T extends { fetchedAt: string }>(
   ttlMs: number = TRADE_CACHE_TTL_MS,
 ): Promise<T | null> {
   if (!env.DB) return null;
+  await ensureTradeCacheTable(env);
   try {
     const row = await env.DB
       .prepare("SELECT payload_json, fetched_at FROM trade_cache WHERE cache_key = ?")
@@ -1505,6 +1530,7 @@ async function writePayloadCache(
   payload: { fetchedAt: string },
 ): Promise<void> {
   if (!env.DB) return;
+  await ensureTradeCacheTable(env);
   try {
     await env.DB
       .prepare(
