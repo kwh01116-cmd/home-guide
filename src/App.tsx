@@ -34,7 +34,11 @@ import {
   STORAGE_ERROR_MESSAGE,
   STORAGE_OK_EVENT,
 } from "./storage";
-import { isCoordPrecision, type CoordPrecision } from "./transport";
+import {
+  canComputeStationDistance,
+  isCoordPrecision,
+  type CoordPrecision,
+} from "./transport";
 const FindPanel = lazy(() =>
   import("./addCandidate").then((m) => ({ default: m.FindPanel })),
 );
@@ -42,6 +46,7 @@ import {
   candidateMatchesPrefs,
   chipsFromPrefs,
   districtLabel,
+  geocodeAddress,
   prefsFromChips,
   type SearchPrefs,
 } from "./find";
@@ -117,8 +122,14 @@ import {
 import {
   DiscoverPanel,
   fetchDiscover,
+  suggestionGeocodeQuery,
+  suggestionGroups,
   suggestionKey,
+  suggestionToCandidate,
   type DiscoverResult,
+  type DiscoverSuggestion,
+  type SuggestionCoordState,
+  type SuggestionMapItem,
 } from "./discover";
 import { groupByComplex } from "./grouping";
 import {
@@ -526,6 +537,14 @@ export default function App() {
     error?: string;
     forKey?: string;
   }>({ status: "idle" });
+  /** 제안 단지 그룹 키 → 좌표 상태. 후보 탭 카드와 지도 핀이 공유한다. */
+  const [suggestionCoords, setSuggestionCoords] = useState<
+    Record<string, SuggestionCoordState>
+  >({});
+  const suggestionCoordsRef = useRef(suggestionCoords);
+  const [focusSuggestionKey, setFocusSuggestionKey] = useState<string | null>(
+    null,
+  );
   const [showExamples, setShowExamples] = useState<boolean>(() => {
     try {
       return localStorage.getItem("home-guide:show-examples") !== "0";
@@ -875,6 +894,135 @@ export default function App() {
     }),
   );
 
+  // 제안 목록과 지도 핀은 같은 그룹핑을 본다.
+  const discoverGrouping = useMemo(
+    () =>
+      discover.status === "done" && discover.result && !discoverStale
+        ? suggestionGroups(discover.result, prefs, conditions)
+        : null,
+    [discover, discoverStale, prefs, conditions],
+  );
+  const discoverGroupKeys =
+    discoverGrouping?.groups.map((g) => g.key).join("|") ?? "";
+  const lastDiscoverResultRef = useRef<DiscoverResult | null>(null);
+  // 제안이 나오면 단지 좌표를 순차로 찾는다. Nominatim 정책(초당 1회 이하)을
+  // 지키려 1.1초 간격으로 한 곳씩 묻고, 찾은 좌표는 로컬에 캐시해
+  // 같은 단지를 다시 묻지 않는다. 동·구 중심점 수준이면 핀을 찍지 않고
+  // 위치 미확인으로 명시한다 (가짜 위치 금지).
+  useEffect(() => {
+    if (!discoverGrouping || !discover.result) return;
+    let cancelled = false;
+    if (lastDiscoverResultRef.current !== discover.result) {
+      lastDiscoverResultRef.current = discover.result;
+      suggestionCoordsRef.current = {};
+      setSuggestionCoords({});
+    }
+    const setCoord = (key: string, state: SuggestionCoordState) => {
+      suggestionCoordsRef.current = {
+        ...suggestionCoordsRef.current,
+        [key]: state,
+      };
+      setSuggestionCoords(suggestionCoordsRef.current);
+    };
+    type CachedCoord = { lat: number; lng: number; precision: CoordPrecision };
+    let cache: Record<string, CachedCoord> = {};
+    try {
+      cache = JSON.parse(
+        localStorage.getItem("home-guide:suggestion-geocode-cache") ?? "{}",
+      ) as Record<string, CachedCoord>;
+    } catch {
+      cache = {};
+    }
+    const saveCache = () => {
+      try {
+        const entries = Object.entries(cache).slice(-500);
+        localStorage.setItem(
+          "home-guide:suggestion-geocode-cache",
+          JSON.stringify(Object.fromEntries(entries)),
+        );
+      } catch {
+        // 캐시 실패는 무시한다. 다음에 다시 물으면 된다.
+      }
+    };
+    void (async () => {
+      let asked = false;
+      for (const group of discoverGrouping.groups) {
+        if (cancelled) return;
+        const existing = suggestionCoordsRef.current[group.key];
+        if (existing && existing.status !== "pending") continue;
+        const rep =
+          group.variants.find((v) => v.jibun) ??
+          discoverGrouping.representativeOf(group);
+        const query = suggestionGeocodeQuery(rep);
+        const hit = cache[query];
+        if (
+          hit &&
+          Number.isFinite(hit.lat) &&
+          Number.isFinite(hit.lng) &&
+          canComputeStationDistance(hit.precision)
+        ) {
+          setCoord(group.key, { status: "located", ...hit });
+          continue;
+        }
+        setCoord(group.key, { status: "pending" });
+        if (asked) await new Promise((r) => setTimeout(r, 1_100));
+        if (cancelled) return;
+        asked = true;
+        const found = await geocodeAddress(query, {
+          addressOnly: true,
+        }).catch(() => null);
+        if (cancelled) return;
+        if (found && canComputeStationDistance(found.precision)) {
+          cache[query] = {
+            lat: found.lat,
+            lng: found.lng,
+            precision: found.precision,
+          };
+          saveCache();
+          setCoord(group.key, {
+            status: "located",
+            lat: found.lat,
+            lng: found.lng,
+            precision: found.precision,
+          });
+        } else {
+          setCoord(group.key, {
+            status: "unlocated",
+            reason: found
+              ? "동·구 중심점 수준 좌표라 핀을 찍지 않았어요"
+              : "좌표를 찾지 못했어요",
+          });
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // 그룹 집합이 바뀔 때만 다시 돈다. 이미 찾은 단지는 건너뛴다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [discoverGroupKeys, discover.result]);
+  // 이미 내 후보로 추가한 단지는 제안 핀에서 빼고 후보 핀으로만 보여준다.
+  const suggestionMapItems: SuggestionMapItem[] = (
+    discoverGrouping?.groups ?? []
+  )
+    .filter(
+      (group) =>
+        !group.variants.some((v) =>
+          existingSuggestionKeys.has(suggestionKey(v)),
+        ),
+    )
+    .map((group) => {
+      const rep = discoverGrouping!.representativeOf(group);
+      return {
+        key: group.key,
+        name: rep.name,
+        district: rep.district,
+        dong: rep.dong,
+        variants: group.variants,
+        coord: suggestionCoords[group.key] ?? { status: "pending" as const },
+      };
+    });
+
   const renderCandidateCard = (
     candidate: Candidate,
     ev: ReturnType<typeof evaluateCandidate>,
@@ -1163,6 +1311,20 @@ export default function App() {
                 onOpen={openCandidate}
                 onLocate={updateCandidateCoords}
                 regionLabel={districtLabel(prefs.districts, prefs.sido ?? "seoul")}
+                suggestions={suggestionMapItems}
+                focusSuggestionKey={focusSuggestionKey}
+                onAddSuggestion={(
+                  suggestion: DiscoverSuggestion,
+                  coord: SuggestionCoordState,
+                ) => {
+                  const candidate = suggestionToCandidate(
+                    suggestion,
+                    coord.status === "located" ? coord : null,
+                  );
+                  setCustomCandidates((prev) => [...prev, candidate]);
+                  openCandidate(candidate.id);
+                }}
+                onShowSuggestions={() => navigate("candidates")}
                 onEmptyAction={() => {
                   navigate("candidates");
                   void runDiscover();
@@ -1236,6 +1398,11 @@ export default function App() {
                 conditions={conditions}
                 prefs={prefs}
                 existingKeys={existingSuggestionKeys}
+                coordStates={suggestionCoords}
+                onShowOnMap={(groupKey) => {
+                  setFocusSuggestionKey(groupKey);
+                  navigate("map");
+                }}
                 onAdd={(c) => {
                   setCustomCandidates((prev) => [...prev, c]);
                   openCandidate(c.id);

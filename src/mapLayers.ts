@@ -1,7 +1,11 @@
-// 지도 레이어 순수 로직: 화면 범위 안 역 추리기, 학교 최근접.
+// 지도 레이어 순수 로직: 후보·제안 단지 기준 최근접 역, 학교 최근접.
 // 데이터 파일은 여기서 import하지 않는다 (Node 테스트 호환 + 동적 import 분리).
 
-import { haversineM, type StationTuple } from "./transport.ts";
+import {
+  haversineM,
+  nearestStation,
+  type StationTuple,
+} from "./transport.ts";
 
 export interface MapBounds {
   south: number;
@@ -15,39 +19,48 @@ export interface StationMarker {
   lines: string[];
   lat: number;
   lng: number;
+  /** 이 역이 가장 가까운 단지 이름 (첫 단지) */
+  forName: string;
+  /** forName 단지에서 역까지 직선거리(m) */
+  distanceM: number;
+  /** 같은 역을 최근접으로 공유하는 나머지 단지 수 */
+  extraCount: number;
 }
 
 /**
- * 화면 범위 안의 역을 마커로 추린다.
- * 환승역(노선별 행)은 같은 역명·400m 이내면 하나로 합치고,
- * 너무 많으면 지도 중심에 가까운 순으로 cap개만 남긴다.
+ * 교통 레이어는 화면 안 역을 전부 찍지 않는다(Kim 피드백: 의미 없음).
+ * 후보·제안 단지마다 가장 가까운 역 하나만, 같은 역은 하나로 합쳐 보여준다.
+ * 좌표 정밀도가 낮은 단지(동·구 중심점)는 호출 쪽에서 points에서 빼야 한다.
  */
-export function stationsInBounds(
+export function nearestStationMarkers(
   stations: readonly StationTuple[],
-  bounds: MapBounds,
-  cap = 80,
+  points: readonly { name: string; lat: number; lng: number }[],
 ): StationMarker[] {
-  const centerLat = (bounds.south + bounds.north) / 2;
-  const centerLng = (bounds.west + bounds.east) / 2;
   const markers: StationMarker[] = [];
-  for (const [name, line, lat, lng] of stations) {
-    if (lat < bounds.south || lat > bounds.north) continue;
-    if (lng < bounds.west || lng > bounds.east) continue;
+  for (const point of points) {
+    const near = nearestStation(stations, point.lat, point.lng);
+    if (!near) continue;
     const existing = markers.find(
-      (m) => m.name === name && haversineM(m.lat, m.lng, lat, lng) <= 400,
+      (m) => m.name === near.name && haversineM(m.lat, m.lng, near.lat, near.lng) <= 400,
     );
     if (existing) {
-      if (!existing.lines.includes(line)) existing.lines.push(line);
+      existing.extraCount += 1;
+      for (const line of near.lines) {
+        if (!existing.lines.includes(line)) existing.lines.push(line);
+      }
     } else {
-      markers.push({ name, lines: [line], lat, lng });
+      markers.push({
+        name: near.name,
+        lines: [...near.lines],
+        lat: near.lat,
+        lng: near.lng,
+        forName: point.name,
+        distanceM: near.distanceM,
+        extraCount: 0,
+      });
     }
   }
-  markers.sort(
-    (a, b) =>
-      haversineM(centerLat, centerLng, a.lat, a.lng) -
-      haversineM(centerLat, centerLng, b.lat, b.lng),
-  );
-  return markers.slice(0, Math.max(0, cap));
+  return markers;
 }
 
 /** schools-data.json 행 형식: [학교명, 학교급(초/중/고/특수 등), 위도, 경도] */

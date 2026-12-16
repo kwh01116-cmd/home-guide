@@ -937,13 +937,15 @@ export function classifyGeocodePrecision(
 /**
  * 주소를 좌표로 바꾼다. 실패·타임아웃·범위 밖 좌표면 null.
  *
- * 호출 규칙: 반드시 사용자가 버튼을 눌렀을 때만 1회 호출한다.
- * 입력 중 자동완성·일괄 변환·주기 호출 금지 (Nominatim 이용 정책: 초당 1회 이하).
+ * 호출 규칙: 반드시 사용자가 버튼을 눌렀을 때만 호출한다.
+ * 입력 중 자동완성·주기 호출 금지 (Nominatim 이용 정책: 초당 1회 이하).
+ * 제안 단지 지도 핀처럼 여러 건을 찾을 때도 순차 호출 + 1.1초 간격 +
+ * 로컬 캐시로 같은 주소는 다시 묻지 않는다 (App의 제안 좌표 조회).
  * 매물 페이지를 읽어오는 스크래핑과는 무관하며, 주소 문자열만 질의한다.
  */
 export async function geocodeAddress(
   address: string,
-  options?: { timeoutMs?: number },
+  options?: { timeoutMs?: number; addressOnly?: boolean },
 ): Promise<GeocodeResult | null> {
   const raw = (address ?? "").replace(/\s+/g, " ").trim();
   if (!raw) return null;
@@ -972,7 +974,12 @@ export async function geocodeAddress(
     { query: district ? `${district} ${sidoName}` : "", kind: "district" },
   ];
   const attempts = attemptList.filter(
-    (a, i, arr) => a.query && arr.findIndex((b) => b.query === a.query) === i,
+    (a, i, arr) =>
+      a.query &&
+      // addressOnly: 동·구 중심점 폴백 없이 주소 단위만 (지도 핀용).
+      // 중심점 좌표로 핀을 찍으면 단지 위치인 것처럼 보인다.
+      (!options?.addressOnly || a.kind === "address") &&
+      arr.findIndex((b) => b.query === a.query) === i,
   );
 
   for (let i = 0; i < attempts.length; i++) {

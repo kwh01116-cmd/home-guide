@@ -77,6 +77,79 @@ export async function fetchDiscover(
   return body;
 }
 
+/** 제안 단지 좌표 상태. 지도 핀과 후보 탭 카드가 같은 값을 본다. */
+export type SuggestionCoordState =
+  | { status: "pending" }
+  | {
+      status: "located";
+      lat: number;
+      lng: number;
+      precision: CoordPrecision;
+    }
+  | { status: "unlocated"; reason: string };
+
+/** 지도에 넘기는 제안 단지 한 곳 (면적형 변형 포함). */
+export interface SuggestionMapItem {
+  /** groupByComplex 키 */
+  key: string;
+  name: string;
+  district: string;
+  dong: string;
+  variants: DiscoverSuggestion[];
+  coord: SuggestionCoordState;
+}
+
+export function suggestionGeocodeQuery(s: DiscoverSuggestion): string {
+  return [s.district, s.dong, s.jibun, s.name].filter(Boolean).join(" ");
+}
+
+/**
+ * 후보 탭 제안 목록과 지도 핀이 같은 단지를 보도록 그룹핑을 한 곳에서 한다.
+ * 주거 유형 필터 → 부족액순 정렬 → 같은 단지 면적형 묶기.
+ */
+export function suggestionGroups(
+  result: DiscoverResult,
+  prefs: SearchPrefs,
+  conditions: Conditions,
+) {
+  const typeFiltered = result.suggestions.filter((s) =>
+    housingTypeMatches(
+      classifyHousingType(s.name, s.areaSqm),
+      prefs.housingTypes,
+    ),
+  );
+  const byShortfall = (a: DiscoverSuggestion, b: DiscoverSuggestion) =>
+    evaluateCandidate(a.latestPriceMan, conditions).shortfallMan -
+    evaluateCandidate(b.latestPriceMan, conditions).shortfallMan;
+  const sorted = [...typeFiltered].sort(byShortfall);
+  const groups = groupByComplex(sorted, {
+    name: (s) => s.name,
+    district: (s) => s.district,
+    dong: (s) => s.dong,
+    areaSqm: (s) => s.areaSqm,
+  }).sort(
+    (a, b) =>
+      Math.min(
+        ...a.variants.map(
+          (s) => evaluateCandidate(s.latestPriceMan, conditions).shortfallMan,
+        ),
+      ) -
+      Math.min(
+        ...b.variants.map(
+          (s) => evaluateCandidate(s.latestPriceMan, conditions).shortfallMan,
+        ),
+      ),
+  );
+  return {
+    groups,
+    sorted,
+    hiddenByType: result.suggestions.length - typeFiltered.length,
+    /** 그룹 대표 면적형: 부족액이 가장 적은 변형 (카드 기본 선택과 동일) */
+    representativeOf: (group: (typeof groups)[number]) =>
+      [...group.variants].sort(byShortfall)[0]!,
+  };
+}
+
 export function suggestionKey(s: DiscoverSuggestion): string {
   const name = s.name.replace(/[\s·\-_]/g, "").replace(/아파트$/, "");
   return `${s.district}|${s.dong}|${name}|${Math.round(s.areaSqm)}`;
@@ -133,57 +206,48 @@ export function DiscoverPanel({
   prefs,
   existingKeys,
   onAdd,
+  coordStates,
+  onShowOnMap,
 }: {
   result: DiscoverResult;
   conditions: Conditions;
   prefs: SearchPrefs;
   existingKeys: Set<string>;
   onAdd: (candidate: Candidate) => void;
+  /** 그룹 키 → 좌표 상태 (지도 핀과 동기화) */
+  coordStates?: Record<string, SuggestionCoordState>;
+  onShowOnMap?: (groupKey: string) => void;
 }) {
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [selectedByGroup, setSelectedByGroup] = useState<Record<string, string>>({});
   const [addingKey, setAddingKey] = useState<string | null>(null);
-  // 추가 버튼을 누른 시점에 한 번만 지오코딩해 지도 핀에 바로 반영한다.
-  // 실패하면 좌표 없이 추가되고 지도 위치 미확인 목록에 남는다.
-  const addSuggestion = async (s: DiscoverSuggestion) => {
+  // 지도 핀용으로 이미 찾은 좌표가 있으면 재사용하고, 없을 때만
+  // 추가 시점에 한 번 지오코딩한다. 실패하면 좌표 없이 추가되고
+  // 지도 위치 미확인 목록에 남는다.
+  const addSuggestion = async (s: DiscoverSuggestion, groupKey?: string) => {
     const key = suggestionKey(s);
     if (addingKey) return;
+    const known = groupKey ? coordStates?.[groupKey] : undefined;
+    if (known?.status === "located") {
+      onAdd(suggestionToCandidate(s, known));
+      return;
+    }
     setAddingKey(key);
-    const query = [s.district, s.dong, s.jibun, s.name].filter(Boolean).join(" ");
-    const coord = await geocodeAddress(query).catch(() => null);
+    const coord = await geocodeAddress(suggestionGeocodeQuery(s)).catch(
+      () => null,
+    );
     setAddingKey(null);
     onAdd(suggestionToCandidate(s, coord));
   };
-  const typeFiltered = result.suggestions.filter((s) =>
-    housingTypeMatches(
-      classifyHousingType(s.name, s.areaSqm),
-      prefs.housingTypes,
-    ),
-  );
-  const hiddenByType = result.suggestions.length - typeFiltered.length;
-  const sorted = [...typeFiltered].sort(
-    (a, b) =>
-      evaluateCandidate(a.latestPriceMan, conditions).shortfallMan -
-      evaluateCandidate(b.latestPriceMan, conditions).shortfallMan,
-  );
-  // 같은 단지의 면적형은 카드 하나로 묶고, 카드 안에서 면적형을 고른다.
-  const groups = groupByComplex(sorted, {
-    name: (s) => s.name,
-    district: (s) => s.district,
-    dong: (s) => s.dong,
-    areaSqm: (s) => s.areaSqm,
-  }).sort(
-    (a, b) =>
-      Math.min(...a.variants.map((s) => evaluateCandidate(s.latestPriceMan, conditions).shortfallMan)) -
-      Math.min(...b.variants.map((s) => evaluateCandidate(s.latestPriceMan, conditions).shortfallMan)),
+  // 지도 핀과 같은 그룹핑(suggestionGroups)을 쓴다.
+  const { groups, sorted, hiddenByType, representativeOf } = suggestionGroups(
+    result,
+    prefs,
+    conditions,
   );
   const selectedOf = (group: (typeof groups)[number]) =>
     group.variants.find((s) => suggestionKey(s) === selectedByGroup[group.key]) ??
-    [...group.variants].sort(
-      (a, b) =>
-        evaluateCandidate(a.latestPriceMan, conditions).shortfallMan -
-        evaluateCandidate(b.latestPriceMan, conditions).shortfallMan,
-    )[0]!;
+    representativeOf(group);
   const isUnknownGroup = (group: (typeof groups)[number]) =>
     group.variants.every(
       (s) => classifyHousingType(s.name, s.areaSqm).type === "unknown",
@@ -226,6 +290,30 @@ export function DiscoverPanel({
                     </p>
                     <div className="chip-row" style={{ margin: "8px 0 0" }}>
                       <span className="signal-chip">{housingTypeChipText(cls)}</span>
+                      {(() => {
+                        const coord = coordStates?.[group.key];
+                        if (!coord) return null;
+                        if (coord.status === "located")
+                          return (
+                            <button
+                              type="button"
+                              className="signal-chip chip-btn"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onShowOnMap?.(group.key);
+                              }}
+                            >
+                              지도 핀 표시됨 · 지도에서 보기
+                            </button>
+                          );
+                        return (
+                          <span className="signal-chip">
+                            {coord.status === "pending"
+                              ? "위치 확인 중…"
+                              : "위치 미확인"}
+                          </span>
+                        );
+                      })()}
                     </div>
                   </div>
                   <span className={ev.affordable ? "verdict ok" : "verdict"}>
@@ -288,7 +376,7 @@ export function DiscoverPanel({
                     disabled={added || addingKey !== null}
                     onClick={(e) => {
                       e.stopPropagation();
-                      void addSuggestion(s);
+                      void addSuggestion(s, group.key);
                     }}
                   >
                     {added
@@ -311,6 +399,17 @@ export function DiscoverPanel({
         {result.warnings ? ` · 일부 기간 조회 실패 ${result.warnings.failedMonths}건` : ""}
       </p>
       <p className="section-note">{result.note}</p>
+      <p className="section-note" role="status">
+        {(() => {
+          const states = groups.map((g) => coordStates?.[g.key]);
+          const located = states.filter((c) => c?.status === "located").length;
+          const pending = states.filter((c) => c?.status === "pending").length;
+          const unlocated = states.filter(
+            (c) => c?.status === "unlocated",
+          ).length;
+          return `지도 탭 핀 ${located}곳${pending ? ` · 위치 확인 중 ${pending}곳` : ""}${unlocated ? ` · 위치 미확인 ${unlocated}곳 (핀 없음)` : ""}`;
+        })()}
+      </p>
       {hiddenByType > 0 && (
         <p className="section-note" role="status">
           주거 유형 조건으로 면적형 {hiddenByType}개를 숨겼어요. 유형 미확인 단지는
@@ -352,7 +451,14 @@ export function DiscoverPanel({
             alreadyAdded={existingKeys.has(suggestionKey(openSuggestion))}
             onAdd={() => {
               setOpenKey(null);
-              void addSuggestion(openSuggestion);
+              void addSuggestion(
+                openSuggestion,
+                groups.find((g) =>
+                  g.variants.some(
+                    (v) => suggestionKey(v) === suggestionKey(openSuggestion),
+                  ),
+                )?.key,
+              );
             }}
             onClose={() => setOpenKey(null)}
           />

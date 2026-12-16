@@ -8,12 +8,18 @@ import { geocodeAddress } from "./find";
 import { SIDO_MAP_VIEW, type Sido } from "./regions";
 import {
   canComputeStationDistance,
+  formatDistanceM,
   resolveCoordPrecision,
   stationDisplayName,
   type CoordPrecision,
   type StationTuple,
 } from "./transport";
-import { schoolsInBounds, stationsInBounds } from "./mapLayers";
+import { nearestStationMarkers, schoolsInBounds } from "./mapLayers";
+import type {
+  DiscoverSuggestion,
+  SuggestionCoordState,
+  SuggestionMapItem,
+} from "./discover";
 import { loadSchools } from "./schoolSection";
 
 function prefersReducedMotion(): boolean {
@@ -33,7 +39,35 @@ interface MapProps {
   /** 핀이 0개일 때 다음 행동(실거래 단지 제안 받기 등) */
   onEmptyAction?: () => void;
   regionLabel?: string;
+  /** 실거래 단지 제안 (후보 탭 제안 목록과 같은 그룹) */
+  suggestions?: SuggestionMapItem[];
+  /** 후보 탭에서 "지도에서 보기"로 고른 제안 그룹 키 */
+  focusSuggestionKey?: string | null;
+  onAddSuggestion?: (
+    suggestion: DiscoverSuggestion,
+    coord: SuggestionCoordState,
+  ) => void;
+  onShowSuggestions?: () => void;
 }
+
+type PinItem =
+  | {
+      kind: "candidate";
+      key: string;
+      lat: number;
+      lng: number;
+      priceMan: number;
+      candidate: Located;
+    }
+  | {
+      kind: "suggestion";
+      key: string;
+      lat: number;
+      lng: number;
+      priceMan: number;
+      item: SuggestionMapItem;
+      representative: DiscoverSuggestion;
+    };
 
 type Located = Candidate & { lat: number; lng: number };
 
@@ -71,7 +105,7 @@ function escapeHtml(value: string): string {
   );
 }
 
-export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocate, onEmptyAction, regionLabel }: MapProps) {
+export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocate, onEmptyAction, regionLabel, suggestions = [], focusSuggestionKey, onAddSuggestion, onShowSuggestions }: MapProps) {
   const located = useMemo(
     () =>
       candidates.filter(
@@ -80,7 +114,56 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
     [candidates],
   );
   const unlocated = candidates.filter((c) => c.lat === undefined || c.lng === undefined);
+  const locatedSuggestions = suggestions.filter(
+    (item) => item.coord.status === "located",
+  );
+  const unlocatedSuggestions = suggestions.filter(
+    (item) => item.coord.status !== "located",
+  );
+  const representativeOf = (item: SuggestionMapItem) =>
+    [...item.variants].sort(
+      (a, b) =>
+        evaluateCandidate(a.latestPriceMan, conditions).shortfallMan -
+        evaluateCandidate(b.latestPriceMan, conditions).shortfallMan,
+    )[0]!;
+  const pinItems: PinItem[] = [
+    ...located.map((c) => ({
+      kind: "candidate" as const,
+      key: `candidate:${c.id}`,
+      lat: c.lat,
+      lng: c.lng,
+      priceMan: c.priceMan,
+      candidate: c,
+    })),
+    ...locatedSuggestions.map((item) => {
+      const coord = item.coord as Extract<
+        SuggestionCoordState,
+        { status: "located" }
+      >;
+      const representative = representativeOf(item);
+      return {
+        kind: "suggestion" as const,
+        key: `suggestion:${item.key}`,
+        lat: coord.lat,
+        lng: coord.lng,
+        priceMan: representative.latestPriceMan,
+        item,
+        representative,
+      };
+    }),
+  ];
   const [selectedId, setSelectedId] = useState<string | null>(located[0]?.id ?? null);
+  const [selectedSuggestionKey, setSelectedSuggestionKey] = useState<
+    string | null
+  >(null);
+  const selectCandidate = (id: string | null) => {
+    setSelectedId(id);
+    if (id) setSelectedSuggestionKey(null);
+  };
+  const selectSuggestion = (key: string | null) => {
+    setSelectedSuggestionKey(key);
+    if (key) setSelectedId(null);
+  };
   const [locatingId, setLocatingId] = useState<string | null>(null);
   const [locateFailedId, setLocateFailedId] = useState<string | null>(null);
   const [showRest, setShowRest] = useState(false);
@@ -105,8 +188,8 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
 
   const fitAll = () => {
     const map = mapRef.current;
-    if (!map || located.length === 0) return;
-    const bounds = L.latLngBounds(located.map((c) => [c.lat, c.lng] as [number, number]));
+    if (!map || pinItems.length === 0) return;
+    const bounds = L.latLngBounds(pinItems.map((c) => [c.lat, c.lng] as [number, number]));
     // 이전 앱처럼 동네 전체가 보이는 축소 줌으로 시작 (선택 시에만 확대)
     map.fitBounds(bounds, { paddingTopLeft: [90, 110], paddingBottomRight: [90, 90], maxZoom: 13 });
   };
@@ -125,9 +208,9 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
     L.control.zoom({ position: "bottomright" }).addTo(map);
     mapRef.current = map;
     // 핀 클러스터 계산(latLngToContainerPoint) 전에 중심·줌이 있어야 한다.
-    if (located.length > 0) {
+    if (pinItems.length > 0) {
       map.fitBounds(
-        L.latLngBounds(located.map((c) => [c.lat, c.lng] as [number, number])),
+        L.latLngBounds(pinItems.map((c) => [c.lat, c.lng] as [number, number])),
         { paddingTopLeft: [90, 110], paddingBottomRight: [90, 90], maxZoom: 13 },
       );
     } else {
@@ -169,36 +252,37 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
     };
   }, [tileRetry]);
 
-  // 핀 동기화 (겹치는 핀은 클러스터로 묶는다)
+  // 핀 동기화: 후보 핀과 제안 핀을 함께 찍고, 겹치는 핀은 클러스터로 묶는다.
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     void viewTick; // 줌·이동 시 재계산
+    const isSelected = (item: PinItem) =>
+      item.kind === "candidate"
+        ? item.candidate.id === selectedId
+        : item.item.key === selectedSuggestionKey;
     // 화면 픽셀 거리로 묶기: 핀 폭(132px)보다 가까우면 한 클러스터.
-    // 선택된 후보는 항상 단독 핀으로 보여준다.
-    // 핀 실제 크기(132×48, 선택 144×54)보다 가까우면 선택 핀까지 포함해
-    // 하나로 묶는다. 선택 핀만 따로 두면 묶음 핀 글자를 가린다.
     // 충분히 확대하면(16+) 묶지 않고 전부 보여준다.
-    const clusters: Located[][] = [];
+    const clusters: PinItem[][] = [];
     const clusterEnabled = map.getZoom() < 16;
-    for (const c of located) {
+    for (const item of pinItems) {
       if (!clusterEnabled) {
-        clusters.push([c]);
+        clusters.push([item]);
         continue;
       }
-      const pt = map.latLngToContainerPoint([c.lat, c.lng]);
+      const pt = map.latLngToContainerPoint([item.lat, item.lng]);
       const hit = clusters.find((group) =>
         group.some((g) => {
           const gp = map.latLngToContainerPoint([g.lat, g.lng]);
           return Math.abs(gp.x - pt.x) < 140 && Math.abs(gp.y - pt.y) < 62;
         }),
       );
-      if (hit) hit.push(c);
-      else clusters.push([c]);
+      if (hit) hit.push(item);
+      else clusters.push([item]);
     }
     // 중심점 이동으로 클러스터끼리 다시 겹치면 병합을 반복한다.
     if (clusterEnabled) {
-      const centerOf = (group: Located[]) =>
+      const centerOf = (group: PinItem[]) =>
         map.latLngToContainerPoint([
           group.reduce((a, c) => a + c.lat, 0) / group.length,
           group.reduce((a, c) => a + c.lng, 0) / group.length,
@@ -222,21 +306,25 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
     }
     const seen = new Set<string>();
     for (const group of clusters) {
-      const key = group.map((c) => c.id).sort().join("+");
+      const key = group.map((c) => c.key).sort().join("+");
       seen.add(key);
       const center: [number, number] = [
         group.reduce((a, c) => a + c.lat, 0) / group.length,
         group.reduce((a, c) => a + c.lng, 0) / group.length,
       ];
       const isCluster = group.length > 1;
-      const c = group[0];
-      const selected = !isCluster && c.id === selectedId;
+      const item = group[0];
+      const selected = !isCluster && isSelected(item);
       const minPrice = Math.min(...group.map((g) => g.priceMan));
+      const singleHtml =
+        item.kind === "candidate"
+          ? `<div class="price-pin${selected ? " selected" : ""}" aria-label="${escapeHtml(item.candidate.name)} ${formatEok(item.priceMan)}"><span class="price-pin-price">${formatEok(item.priceMan)}</span><span class="price-pin-meta">${item.candidate.lastTradeMan > 0 ? `괴리 ${item.candidate.gapPct >= 0 ? "+" : ""}${item.candidate.gapPct}%` : "괴리 미입력"} · 역 ${item.candidate.stationWalkMin > 0 ? `${item.candidate.stationWalkMin}분` : "도보 미입력"}${item.candidate.coordApprox ? " (대략)" : ""}</span></div>`
+          : `<div class="price-pin suggestion${selected ? " selected" : ""}" aria-label="제안 단지 ${escapeHtml(item.item.name)} 최근 실거래 ${formatEok(item.priceMan)}"><span class="price-pin-price">${formatEok(item.priceMan)}</span><span class="price-pin-meta">제안 · ${escapeHtml(item.item.name)}</span></div>`;
       const icon = L.divIcon({
         className: "price-pin-wrap",
         html: isCluster
-          ? `<div class="price-pin cluster${group.some((g) => g.id === selectedId) ? " selected" : ""}" aria-label="후보 ${group.length}곳 묶음, 최저 ${formatEok(minPrice)}, 눌러서 펼치기"><span class="price-pin-price">${group.length}곳</span><span class="price-pin-meta">최저 ${formatEok(minPrice)}</span></div>`
-          : `<div class="price-pin${selected ? " selected" : ""}" aria-label="${escapeHtml(c.name)} ${formatEok(c.priceMan)}"><span class="price-pin-price">${formatEok(c.priceMan)}</span><span class="price-pin-meta">${c.lastTradeMan > 0 ? `괴리 ${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "괴리 미입력"} · 역 ${c.stationWalkMin > 0 ? `${c.stationWalkMin}분` : "도보 미입력"}${c.coordApprox ? " (대략)" : ""}</span></div>`,
+          ? `<div class="price-pin cluster${group.some(isSelected) ? " selected" : ""}" aria-label="${group.length}곳 묶음, 최저 ${formatEok(minPrice)}, 눌러서 펼치기"><span class="price-pin-price">${group.length}곳</span><span class="price-pin-meta">최저 ${formatEok(minPrice)}</span></div>`
+          : singleHtml,
         iconSize: selected ? [144, 54] : [132, 48],
         iconAnchor: selected ? [72, 27] : [66, 24],
       });
@@ -251,7 +339,11 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
           key,
           L.marker(center, {
             icon,
-            title: isCluster ? `후보 ${group.length}곳` : c.name,
+            title: isCluster
+              ? `${group.length}곳`
+              : item.kind === "candidate"
+                ? item.candidate.name
+                : `제안 · ${item.item.name}`,
             zIndexOffset: selected ? 1000 : isCluster ? 500 : 0,
           }).addTo(map),
         );
@@ -259,10 +351,25 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
       markersRef.current.get(key)?.on("click", () => {
         if (isCluster) {
           const bounds = L.latLngBounds(group.map((g) => [g.lat, g.lng] as [number, number]));
-          map.fitBounds(bounds, { padding: [70, 70], maxZoom: 17, animate: !prefersReducedMotion() });
+          // 가까운 단지끼리는 fitBounds 줌이 그대로라 다시 묶인다.
+          // 그럴 땐 최소 두 단계 확대해 펼침이 진행되게 한다.
+          const fitZoom = Math.min(
+            17,
+            map.getBoundsZoom(bounds, false, L.point(70, 70)),
+          );
+          if (fitZoom > map.getZoom()) {
+            map.fitBounds(bounds, { padding: [70, 70], maxZoom: 17, animate: !prefersReducedMotion() });
+          } else {
+            map.setView(center, Math.min(17, map.getZoom() + 2), {
+              animate: !prefersReducedMotion(),
+            });
+          }
+        } else if (item.kind === "candidate") {
+          selectCandidate(item.candidate.id);
+          map.setView([item.lat, item.lng], Math.max(map.getZoom(), 15), { animate: !prefersReducedMotion() });
         } else {
-          setSelectedId(c.id);
-          map.setView([c.lat, c.lng], Math.max(map.getZoom(), 15), { animate: !prefersReducedMotion() });
+          selectSuggestion(item.item.key);
+          map.setView([item.lat, item.lng], Math.max(map.getZoom(), 15), { animate: !prefersReducedMotion() });
         }
       });
     }
@@ -272,10 +379,31 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
         markersRef.current.delete(key);
       }
     });
-  }, [located, selectedId, viewTick]);
+    // pinItems는 매 렌더 새로 만들어지므로 키 문자열로 변화를 잡는다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pinItems.map((i) => `${i.key}:${i.lat},${i.lng}:${i.priceMan}`).join("|"), selectedId, selectedSuggestionKey, viewTick]);
 
-  // 레이어 마커 동기화: 교통(역)·학교는 파일데이터를 화면 범위만 찍고,
-  // 상권은 선택 후보 반경 조회 결과만 찍는다. 후보 핀보다 아래에 둔다.
+  // 교통 레이어 대상: 좌표가 정확한 후보·제안 단지만. 동·구 중심점
+  // 좌표로는 최근접 역 거리를 계산하지 않는다.
+  const stationPoints = [
+    ...located
+      .filter((c) => canComputeStationDistance(resolveCoordPrecision(c)))
+      .map((c) => ({ name: c.name, lat: c.lat, lng: c.lng })),
+    ...locatedSuggestions.map((item) => {
+      const coord = item.coord as Extract<
+        SuggestionCoordState,
+        { status: "located" }
+      >;
+      return { name: item.name, lat: coord.lat, lng: coord.lng };
+    }),
+  ];
+  const stationPointsKey = stationPoints
+    .map((point) => `${point.name}:${point.lat},${point.lng}`)
+    .join("|");
+
+  // 레이어 마커 동기화: 교통은 후보·제안 단지의 최근접 역만 찍고,
+  // 학교는 화면 범위만, 상권은 선택 후보 반경 조회 결과만 찍는다.
+  // 후보·제안 핀보다 아래에 둔다.
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -318,11 +446,11 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
       loadStations()
         .then((stations) => {
           if (cancelled) return;
-          for (const s of stationsInBounds(stations, box, map.getZoom() >= 15 ? 80 : 40)) {
+          for (const s of nearestStationMarkers(stations, stationPoints)) {
             dot(
               s.lat,
               s.lng,
-              `${stationDisplayName(s.name)} (${s.lines.join("·")})`,
+              `${stationDisplayName(s.name)} (${s.lines.join("·")}) · ${s.forName}에서 직선 ${formatDistanceM(s.distanceM)}${s.extraCount ? ` · 외 ${s.extraCount}곳의 최근접 역` : ""}`,
               "station",
               "역",
             );
@@ -348,7 +476,9 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
     return () => {
       cancelled = true;
     };
-  }, [layers, viewTick, commerce]);
+    // stationPoints는 stationPointsKey로 변화를 잡는다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layers, viewTick, commerce, stationPointsKey]);
 
   // 상권: 선택 후보 좌표가 정확할 때만 반경 1km 조회. 동·구 중심점으로는
   // 반경 개수가 틀어지므로 조회하지 않는다.
@@ -383,23 +513,50 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layers.commerce, selectedCandidate?.id, selectedCandidate?.lat, selectedCandidate?.lng]);
 
-  // 후보 집합이 바뀌면(조건 변경·새 후보·좌표 확보) 선택과 화면 범위를 다시 맞춘다.
-  // 핀만 추가되고 화면 밖에 있으면 "지도에 안 나온다"로 보이므로 전체 보기로 동기화한다.
+  // 핀 집합이 바뀌면(조건 변경·새 후보·제안 좌표 확보) 선택과 화면 범위를
+  // 다시 맞춘다. 제안 핀이 하나씩 도착할 때는 화면 밖 핀이 생길 때만
+  // 전체 보기로 넓혀, 보고 있던 화면을 매번 빼앗지 않는다.
   const locatedKey = located
     .map((c) => `${c.id}:${c.lat.toFixed(5)},${c.lng.toFixed(5)}`)
     .join("|");
+  const pinKey = pinItems
+    .map((i) => `${i.key}:${i.lat.toFixed(5)},${i.lng.toFixed(5)}`)
+    .join("|");
   const fittedKeyRef = useRef<string | null>(null);
+  const fittedCandidateKeyRef = useRef<string | null>(null);
   useEffect(() => {
+    if (selectedSuggestionKey && !suggestions.some((item) => item.key === selectedSuggestionKey)) {
+      setSelectedSuggestionKey(null);
+    }
     if (selectedId && !located.some((c) => c.id === selectedId)) {
-      setSelectedId(located[0]?.id ?? null);
-    } else if (!selectedId && located.length > 0) {
+      setSelectedId(selectedSuggestionKey ? null : (located[0]?.id ?? null));
+    } else if (!selectedId && !selectedSuggestionKey && located.length > 0) {
       setSelectedId(located[0].id);
     }
-    if (located.length === 0 || fittedKeyRef.current === locatedKey) return;
-    fittedKeyRef.current = locatedKey;
-    fitAll();
+    if (pinItems.length === 0 || fittedKeyRef.current === pinKey) return;
+    const candidateChanged = fittedCandidateKeyRef.current !== locatedKey;
+    fittedKeyRef.current = pinKey;
+    fittedCandidateKeyRef.current = locatedKey;
+    const map = mapRef.current;
+    const allInside =
+      map !== null &&
+      pinItems.every((item) => map.getBounds().contains([item.lat, item.lng]));
+    if (candidateChanged || !allInside) fitAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [locatedKey]);
+  }, [pinKey]);
+
+  // 후보 탭에서 "지도에서 보기"를 누른 제안으로 이동해 선택한다.
+  useEffect(() => {
+    if (!focusSuggestionKey) return;
+    const item = suggestions.find((entry) => entry.key === focusSuggestionKey);
+    if (!item || item.coord.status !== "located") return;
+    selectSuggestion(item.key);
+    mapRef.current?.setView([item.coord.lat, item.coord.lng], 15, {
+      animate: !prefersReducedMotion(),
+    });
+    // 지도 진입 시 한 번만. suggestions는 매 렌더 새로 만들어진다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusSuggestionKey]);
 
   // 선택 시 하단 목록으로 스크롤
   useEffect(() => {
@@ -416,14 +573,14 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
     setLocatingId(null);
     if (result && onLocate) {
       onLocate(c.id, result.lat, result.lng, result.precision);
-      setSelectedId(c.id);
+      selectCandidate(c.id);
     } else {
       setLocateFailedId(c.id);
     }
   };
 
   const selectAndPan = (c: Located) => {
-    setSelectedId(c.id);
+    selectCandidate(c.id);
     const map = mapRef.current;
     if (map) map.setView([c.lat, c.lng], Math.max(map.getZoom(), 15), { animate: !prefersReducedMotion() });
   };
@@ -471,14 +628,29 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
         )}
       </div>
       <p className="section-note" style={{ margin: "8px 16px 0" }} role="status">
-        지도 핀 {located.length}곳
-        {unlocated.length > 0 ? ` · 위치 미확인 ${unlocated.length}곳` : ""}
-        {candidates.length === 0 ? " · 표시할 후보가 없어요" : ""}
+        후보 핀 {located.length}곳
+        {suggestions.length > 0
+          ? ` · 제안 핀 ${locatedSuggestions.length}곳`
+          : ""}
+        {unlocated.length > 0 ? ` · 위치 미확인 후보 ${unlocated.length}곳` : ""}
+        {unlocatedSuggestions.some((item) => item.coord.status === "pending")
+          ? ` · 제안 위치 확인 중 ${unlocatedSuggestions.filter((item) => item.coord.status === "pending").length}곳`
+          : ""}
+        {unlocatedSuggestions.some((item) => item.coord.status === "unlocated")
+          ? ` · 위치 미확인 제안 ${unlocatedSuggestions.filter((item) => item.coord.status === "unlocated").length}곳`
+          : ""}
+        {candidates.length === 0 && suggestions.length === 0
+          ? " · 표시할 후보가 없어요"
+          : ""}
       </p>
       {(layers.transport || layers.school || layers.commerce) && (
         <div className="card" style={{ margin: "12px 16px" }} role="status">
           {layers.transport && (
-            <p className="card-meta">교통: 화면 안 도시철도역이에요. 핀을 누르면 역명이 보여요.</p>
+            <p className="card-meta">
+              {stationPoints.length > 0
+                ? `교통: 후보·제안 단지 ${stationPoints.length}곳의 가장 가까운 역만 보여줘요. 역 핀을 누르면 역명과 직선거리가 보여요.`
+                : "교통: 좌표가 정확한 후보·제안 단지가 없어 최근접 역을 표시할 수 없어요. 동·구 중심점 좌표로는 거리를 계산하지 않아요."}
+            </p>
           )}
           {layers.school && (
             <p className="card-meta">
@@ -516,15 +688,17 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
           )}
         </div>
       )}
-      {located.length === 0 && (
+      {pinItems.length === 0 && (
         <div className="card" role="status" style={{ margin: "12px 16px" }}>
           <h3>지도에 찍을 집이 아직 없어요</h3>
           <p className="card-meta">
-            {candidates.length === 0
-              ? `${regionLabel ?? "이 지역"}에서 비교할 집을 먼저 모아 보세요. 최근 실거래가 예산권인 단지를 제안해 드려요.`
-              : "후보에 좌표가 없어 핀을 못 찍었어요. 아래 위치 미확인 목록에서 좌표를 찾아 보세요."}
+            {suggestions.length > 0
+              ? "제안 단지는 있지만 위치를 확인 중이거나 찾지 못해 핀을 못 찍었어요. 아래 위치 미확인 목록을 보세요."
+              : candidates.length === 0
+                ? `${regionLabel ?? "이 지역"}에서 비교할 집을 먼저 모아 보세요. 최근 실거래가 예산권인 단지를 제안해 드려요.`
+                : "후보에 좌표가 없어 핀을 못 찍었어요. 아래 위치 미확인 목록에서 좌표를 찾아 보세요."}
           </p>
-          {candidates.length === 0 && onEmptyAction && (
+          {candidates.length === 0 && suggestions.length === 0 && onEmptyAction && (
             <div className="card-actions">
               <button type="button" className="btn primary" onClick={onEmptyAction}>
                 {regionLabel ?? "이 지역"} 실거래 단지 제안 받기
@@ -534,7 +708,106 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
         </div>
       )}
       {(() => {
-        const selected = located.find((c) => c.id === selectedId) ?? located[0];
+        const item = suggestions.find(
+          (entry) => entry.key === selectedSuggestionKey,
+        );
+        if (!item) return null;
+        const rep = representativeOf(item);
+        const ev = evaluateCandidate(rep.latestPriceMan, conditions);
+        return (
+          <article
+            className="card"
+            style={{ margin: "12px 16px" }}
+            aria-label={`제안 단지 ${item.name} 정보`}
+          >
+            <div className="card-head">
+              <div>
+                <h3>{item.name}</h3>
+                <p className="card-meta">
+                  {item.district} {item.dong}
+                  {rep.areaSqm > 0 ? ` · 전용 ${rep.areaSqm}㎡` : ""}
+                  {rep.buildYear ? ` · ${rep.buildYear}년` : ""}
+                </p>
+                <div className="chip-row" style={{ margin: "8px 0 0" }}>
+                  <span className="signal-chip">실거래 단지 제안</span>
+                  <span className="signal-chip">
+                    {item.coord.status === "located"
+                      ? "지도 핀 표시됨"
+                      : item.coord.status === "pending"
+                        ? "위치 확인 중…"
+                        : "위치 미확인"}
+                  </span>
+                </div>
+              </div>
+              <span className={ev.affordable ? "verdict ok" : "verdict"}>
+                {ev.affordable
+                  ? "실거래가면 가능"
+                  : ev.verdict === "borderline"
+                    ? "경계 · 확인 필요"
+                    : "현금 부족"}
+              </span>
+            </div>
+            <div className="stat-3col">
+              <div>
+                <p className="stat-label">최근 실거래</p>
+                <p className="stat-num">{formatMan(rep.latestPriceMan)}</p>
+                <p className="stat-note">{rep.latestDate}</p>
+              </div>
+              <div>
+                <p className="stat-label">부족액</p>
+                <p className="stat-num">{formatMan(ev.shortfallMan)}</p>
+                <p className="stat-note">필요현금 {formatMan(ev.requiredCashMan)}</p>
+              </div>
+              <div>
+                <p className="stat-label">거래 건수</p>
+                <p className="stat-num">{rep.tradeCount}건</p>
+                <p className="stat-note">중앙값 {formatMan(rep.medianPriceMan)}</p>
+              </div>
+            </div>
+            {item.variants.length > 1 && (
+              <p className="card-meta">
+                면적형{" "}
+                {item.variants
+                  .map(
+                    (v) =>
+                      `전용 ${v.areaSqm}㎡ ${formatMan(v.latestPriceMan)} (${v.latestDate})`,
+                  )
+                  .join(" · ")}
+              </p>
+            )}
+            <p className="card-meta">
+              최근 실거래 기준이에요. 지금 매물이 있다는 뜻은 아니에요.
+              {item.coord.status === "unlocated"
+                ? ` ${item.coord.reason}.`
+                : ""}
+            </p>
+            <div className="card-actions">
+              {onShowSuggestions && (
+                <button
+                  type="button"
+                  className="btn card-open"
+                  onClick={onShowSuggestions}
+                >
+                  제안 목록에서 보기
+                </button>
+              )}
+              {onAddSuggestion && (
+                <button
+                  type="button"
+                  className="btn primary card-open"
+                  onClick={() => onAddSuggestion(rep, item.coord)}
+                >
+                  내 후보로 추가
+                </button>
+              )}
+            </div>
+          </article>
+        );
+      })()}
+      {(() => {
+        const selected =
+          located.find((c) => c.id === selectedId) ??
+          (selectedSuggestionKey ? undefined : located[0]);
         const rest = located.filter((c) => c.id !== selected?.id);
         const renderRow = (c: Located, i: number) => {
           const ev = evaluateCandidate(c.priceMan, conditions);
@@ -629,6 +902,49 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
                       </div>
                     </li>
                   ))}
+                </ul>
+              </>
+            )}
+            {unlocatedSuggestions.length > 0 && (
+              <>
+                <p className="unlocated-note">
+                  <span className="unverified-badge">위치 미확인 제안</span>{" "}
+                  좌표가 없어 핀을 못 찍은 제안 단지 {unlocatedSuggestions.length}곳
+                </p>
+                <ul className="pin-list">
+                  {unlocatedSuggestions.map((item) => {
+                    const rep = representativeOf(item);
+                    const isSel = item.key === selectedSuggestionKey;
+                    return (
+                      <li key={item.key}>
+                        <div className={`pin-row unlocated-row${isSel ? " selected" : ""}`}>
+                          <button
+                            type="button"
+                            className="pin-main"
+                            aria-pressed={isSel}
+                            onClick={() => selectSuggestion(item.key)}
+                          >
+                            <span className="pin-badge muted">?</span>
+                            <span className="pin-name">
+                              {item.name}
+                              <span className="pin-approx">
+                                {" "}
+                                {item.district} {item.dong} ·{" "}
+                                {item.coord.status === "pending"
+                                  ? "위치 확인 중…"
+                                  : item.coord.status === "unlocated"
+                                    ? item.coord.reason
+                                    : ""}
+                              </span>
+                            </span>
+                            <span className="pin-price">
+                              {formatMan(rep.latestPriceMan)}
+                            </span>
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               </>
             )}
