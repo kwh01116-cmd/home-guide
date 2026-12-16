@@ -54,7 +54,7 @@ function commerceReq(body) {
 test("commerce API: 좌표 검증과 키 없음 상태", async () => {
   const bad = await handleApiRequest(commerceReq({ lat: 0, lng: 0 }), {});
   assert.equal(bad.status, 400);
-  const noKey = await handleApiRequest(commerceReq({ lat: 37.48, lng: 126.94 }), {});
+  const noKey = await handleApiRequest(commerceReq({ lat: 37.4801, lng: 126.9401 }), {});
   assert.equal(noKey.status, 200);
   assert.equal((await noKey.json()).status, "key_not_set");
 });
@@ -67,7 +67,7 @@ test("commerce API: 미신청이면 not_registered + 신청 링크, 키 노출 �
       { status: 200, headers: { "Content-Type": "application/json" } },
     );
   try {
-    const res = await handleApiRequest(commerceReq({ lat: 37.48, lng: 126.94 }), {
+    const res = await handleApiRequest(commerceReq({ lat: 37.4802, lng: 126.9402 }), {
       MOLIT_SERVICE_KEY: "test-key-value",
     });
     const payload = await res.json();
@@ -95,7 +95,7 @@ test("commerce API: 정상 응답 집계", async () => {
       { status: 200, headers: { "Content-Type": "application/json" } },
     );
   try {
-    const res = await handleApiRequest(commerceReq({ lat: 37.48, lng: 126.94, radiusM: 1000 }), {
+    const res = await handleApiRequest(commerceReq({ lat: 37.4803, lng: 126.9403, radiusM: 1000 }), {
       MOLIT_SERVICE_KEY: "test-key-value",
     });
     const payload = await res.json();
@@ -107,49 +107,58 @@ test("commerce API: 정상 응답 집계", async () => {
   }
 });
 
-test("commerce API: totalCount만큼 페이지를 받아 정확히 센다", async () => {
+test("commerce API: 업종 필터로 코드별 totalCount를 정확히 센다", async () => {
   const original = globalThis.fetch;
-  const pages = [];
-  const row = (code) => ({ bizesNm: "점포", indsMclsCd: code, indsSclsCd: `${code}01`, lat: "37.48", lon: "126.94" });
+  const asked = [];
+  const totals = { G204: 218, Q101: 10, Q102: 173, P105: 200, P106: 161 };
   globalThis.fetch = async (url) => {
-    const page = Number(new URL(url).searchParams.get("pageNo"));
-    pages.push(page);
-    const items =
-      page === 1
-        ? Array.from({ length: 1000 }, () => row("G204"))
-        : page === 2
-          ? Array.from({ length: 1000 }, () => row("Q102"))
-          : Array.from({ length: 500 }, () => row("P105"));
+    const u = new URL(url);
+    const code = u.searchParams.get("indsMclsCd");
+    asked.push(code);
+    const total = totals[code] ?? 0;
     return new Response(
-      JSON.stringify({ header: { resultCode: "00" }, body: { items, totalCount: 2500 } }),
+      JSON.stringify({
+        header: { resultCode: "00" },
+        body: {
+          items: Array.from({ length: Math.min(total, 3) }, () => ({
+            bizesNm: "점포", indsMclsCd: code, indsSclsCd: `${code}01`,
+            lat: "37.48", lon: "126.94",
+          })),
+          totalCount: total,
+        },
+      }),
       { status: 200, headers: { "Content-Type": "application/json" } },
     );
   };
   try {
-    const res = await handleApiRequest(commerceReq({ lat: 37.48, lng: 126.94, radiusM: 1000 }), {
+    const res = await handleApiRequest(commerceReq({ lat: 37.4804, lng: 126.9404, radiusM: 1000 }), {
       MOLIT_SERVICE_KEY: "test-key-value",
     });
     const payload = await res.json();
     assert.equal(payload.status, "ok");
-    assert.deepEqual(payload.counts, { mart: 1000, hospital: 1000, academy: 500, total: 2500 });
+    assert.deepEqual(payload.counts, { mart: 218, hospital: 183, academy: 361, total: 762 });
     assert.equal(payload.truncated, false);
-    assert.deepEqual([...pages].sort((a, b) => a - b), [1, 2, 3]);
+    assert.deepEqual([...asked].sort(), ["G204", "P105", "P106", "Q101", "Q102"]);
   } finally {
     globalThis.fetch = original;
   }
 });
 
-test("commerce API: 상한을 넘으면 truncated로 최소값임을 알린다", async () => {
+test("commerce API: 필터가 무시되면 전 업종 전수 조회로 폴백한다", async () => {
   const original = globalThis.fetch;
   let calls = 0;
-  globalThis.fetch = async () => {
+  globalThis.fetch = async (url) => {
     calls += 1;
+    const filtered = new URL(url).searchParams.has("indsMclsCd");
     return new Response(
       JSON.stringify({
         header: { resultCode: "00" },
         body: {
           items: Array.from({ length: 1000 }, () => ({
-            bizesNm: "점포", indsMclsCd: "G204", indsSclsCd: "G20404", lat: "37.48", lon: "126.94",
+            bizesNm: "점포",
+            indsMclsCd: filtered ? "I201" : "G204",
+            indsSclsCd: filtered ? "I20101" : "G20404",
+            lat: "37.48", lon: "126.94",
           })),
           totalCount: "12000",
         },
@@ -158,14 +167,41 @@ test("commerce API: 상한을 넘으면 truncated로 최소값임을 알린다",
     );
   };
   try {
-    const res = await handleApiRequest(commerceReq({ lat: 37.48, lng: 126.94, radiusM: 1000 }), {
+    const res = await handleApiRequest(commerceReq({ lat: 37.4805, lng: 126.9405, radiusM: 1000 }), {
       MOLIT_SERVICE_KEY: "test-key-value",
     });
     const payload = await res.json();
     assert.equal(payload.status, "ok");
     assert.equal(payload.truncated, true);
     assert.equal(payload.counts.total, 10000);
-    assert.equal(calls, 10);
+    assert.equal(calls, 15); // 필터 5회 + 전수 10페이지
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("commerce API: 실패한 페이지는 한 번 재시도한다", async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async (url) => {
+    calls += 1;
+    if (calls === 1) return new Response("upstream error", { status: 500 });
+    const code = new URL(url).searchParams.get("indsMclsCd");
+    return new Response(
+      JSON.stringify({
+        header: { resultCode: "00" },
+        body: { items: [], totalCount: 0 },
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  };
+  try {
+    const res = await handleApiRequest(commerceReq({ lat: 37.4806, lng: 126.9406, radiusM: 1000 }), {
+      MOLIT_SERVICE_KEY: "test-key-value",
+    });
+    const payload = await res.json();
+    assert.equal(payload.status, "ok");
+    assert.equal(calls, 6); // 5개 코드 + 실패 1회 재시도
   } finally {
     globalThis.fetch = original;
   }

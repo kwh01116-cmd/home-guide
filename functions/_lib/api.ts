@@ -4431,8 +4431,13 @@ async function handleCommerce(request: Request, env: Env): Promise<Response> {
     fetchedAt: new Date().toISOString(),
   };
   // 좌표 소수 4자리(약 11m) 단위 캐시. 상권은 자주 안 바뀌어 24시간.
-  const cacheKey = `commerce:v2:${lat.toFixed(4)},${lng.toFixed(4)}:${radiusM}`;
-  const cached = await readPayloadCache(env, cacheKey, isCommercePayload);
+  // D1 trade_cache 테이블이 없는 환경(마이그레이션 미적용)에서도 캐시가
+  // 돌도록 메모리·엣지 캐시를 함께 쓴다 (청약과 같은 방식).
+  const cacheKey = `commerce:v3:${lat.toFixed(4)},${lng.toFixed(4)}:${radiusM}`;
+  const cached =
+    readApplyhomeMemoryCache(cacheKey, isCommercePayload, TRADE_CACHE_TTL_MS) ??
+    (await readApplyhomeEdgeCache(cacheKey, isCommercePayload, TRADE_CACHE_TTL_MS)) ??
+    (await readPayloadCache(env, cacheKey, isCommercePayload));
   if (cached) return jsonResponse(200, cached);
 
   const serviceKey = env.MOLIT_SERVICE_KEY?.trim();
@@ -4446,12 +4451,16 @@ async function handleCommerce(request: Request, env: Env): Promise<Response> {
     | { kind: "not_registered" }
     | { kind: "error" };
 
-  const fetchPage = async (page: number): Promise<CommercePage> => {
+  const fetchPageOnce = async (
+    page: number,
+    indsMclsCd?: string,
+  ): Promise<CommercePage> => {
     const url = new URL(COMMERCE_ENDPOINT);
     url.searchParams.set("serviceKey", normalizedKey);
     url.searchParams.set("radius", String(radiusM));
     url.searchParams.set("cx", String(lng));
     url.searchParams.set("cy", String(lat));
+    if (indsMclsCd) url.searchParams.set("indsMclsCd", indsMclsCd);
     url.searchParams.set("pageNo", String(page));
     url.searchParams.set("numOfRows", String(COMMERCE_PAGE_ROWS));
     url.searchParams.set("type", "json");
@@ -4493,6 +4502,17 @@ async function handleCommerce(request: Request, env: Env): Promise<Response> {
     return { kind: "ok", items, totalCount: commerceTotalCount(parsed) };
   };
 
+  // 상류가 간헐적으로 실패해(실측: 8.8초 뒤 error) 실패한 페이지만 한 번
+  // 더 묻는다. 성공·미신청은 재시도하지 않는다.
+  const fetchPage = async (
+    page: number,
+    indsMclsCd?: string,
+  ): Promise<CommercePage> => {
+    const firstTry = await fetchPageOnce(page, indsMclsCd);
+    if (firstTry.kind !== "error") return firstTry;
+    return fetchPageOnce(page, indsMclsCd);
+  };
+
   const notRegisteredResponse = () =>
     jsonResponse(200, {
       ...base,
@@ -4500,59 +4520,126 @@ async function handleCommerce(request: Request, env: Env): Promise<Response> {
       note: "상가(상권)정보 API 활용신청이 필요해요. 신청하면 같은 인증키로 바로 조회돼요.",
     });
 
-  // 1페이지로 전체 점포 수를 알아낸 뒤 나머지를 한 번에 받는다.
-  // 순차로 받으면 도심 반경에서 14초까지 걸렸다.
-  const first = await fetchPage(1);
-  if (first.kind === "not_registered") return notRegisteredResponse();
-  if (first.kind === "error") return jsonResponse(200, { ...base, status: "error" });
-
-  const totalPages =
-    first.totalCount !== null
-      ? Math.max(1, Math.ceil(first.totalCount / COMMERCE_PAGE_ROWS))
-      : first.items.length >= COMMERCE_PAGE_ROWS
-        ? COMMERCE_MAX_PAGES
-        : 1;
-  const pagesToFetch = Math.min(totalPages, COMMERCE_MAX_PAGES);
-  let truncated = totalPages > COMMERCE_MAX_PAGES;
-
-  const rest =
-    pagesToFetch > 1
-      ? await Promise.all(
-          Array.from({ length: pagesToFetch - 1 }, (_, i) => fetchPage(i + 2)),
-        )
-      : [];
-  if (rest.some((page) => page.kind === "not_registered")) {
+  // 세는 업종은 마트·병원·학원뿐이라, 전 업종 점포를 전수 수신하면
+  // 도심 반경에서 5,866곳 중 762곳만 쓰고 나머지를 버렸다(17초).
+  // 업종 필터(indsMclsCd)로 필요한 5개 중분류만 한 번에 병렬 조회한다.
+  // 개수는 코드별 totalCount가 정확값이라, 행은 마커용 1페이지만 받으면
+  // 된다. totalCount가 없을 때만 페이지를 더 받아 직접 센다.
+  const COMMERCE_MCLS = ["G204", "Q101", "Q102", "P105", "P106"] as const;
+  const firstPages = await Promise.all(
+    COMMERCE_MCLS.map((code) => fetchPage(1, code)),
+  );
+  if (firstPages.some((page) => page.kind === "not_registered")) {
     return notRegisteredResponse();
   }
-  // 일부 페이지만 실패하면 개수가 조용히 틀어지므로 전체를 실패로 돌린다.
-  if (rest.some((page) => page.kind === "error")) {
+  if (firstPages.some((page) => page.kind === "error")) {
     return jsonResponse(200, { ...base, status: "error" });
   }
-  const rows: Record<string, unknown>[] = [...first.items];
-  for (const page of rest) {
-    if (page.kind === "ok") rows.push(...page.items);
+  const okFirst = firstPages.filter(
+    (page): page is Extract<CommercePage, { kind: "ok" }> => page.kind === "ok",
+  );
+  // 필터가 무시된 응답(다른 중분류 행이 섞임)이면 개수가 틀어지므로
+  // 전 업종 전수 조회로 폴백한다.
+  const filterIgnored = okFirst.some((page, i) =>
+    page.items.some((row) => {
+      const mcls = typeof row.indsMclsCd === "string" ? row.indsMclsCd.trim() : "";
+      return mcls !== "" && mcls !== COMMERCE_MCLS[i];
+    }),
+  );
+
+  let rows: Record<string, unknown>[] = [];
+  let truncated = false;
+  let exactCounts: { mart: number; hospital: number; academy: number } | null =
+    null;
+
+  if (!filterIgnored && okFirst.every((page) => page.totalCount !== null)) {
+    // totalCount가 코드별 정확 개수. 행은 마커용으로 이미 받았다.
+    const byCode = Object.fromEntries(
+      COMMERCE_MCLS.map((code, i) => [code, okFirst[i]?.totalCount ?? 0]),
+    );
+    exactCounts = {
+      mart: byCode.G204 ?? 0,
+      hospital: (byCode.Q101 ?? 0) + (byCode.Q102 ?? 0),
+      academy: (byCode.P105 ?? 0) + (byCode.P106 ?? 0),
+    };
+    rows = okFirst.flatMap((page) => page.items);
+  } else if (!filterIgnored) {
+    // totalCount가 없으면 코드별로 필요한 페이지를 병렬로 더 받는다.
+    const extraJobs: Promise<CommercePage>[] = [];
+    okFirst.forEach((page, i) => {
+      if (page.items.length >= COMMERCE_PAGE_ROWS) {
+        for (let p = 2; p <= COMMERCE_MAX_PAGES; p += 1) {
+          extraJobs.push(fetchPage(p, COMMERCE_MCLS[i]));
+        }
+      }
+    });
+    const extra = await Promise.all(extraJobs);
+    if (extra.some((page) => page.kind === "not_registered")) {
+      return notRegisteredResponse();
+    }
+    if (extra.some((page) => page.kind === "error")) {
+      return jsonResponse(200, { ...base, status: "error" });
+    }
+    rows = [
+      ...okFirst.flatMap((page) => page.items),
+      ...extra.flatMap((page) => (page.kind === "ok" ? page.items : [])),
+    ];
+    // 상한까지 받았는데도 코드별 마지막 페이지가 꽉 찼으면 최소값이다.
+    truncated = okFirst.some(
+      (page) =>
+        page.items.length >= COMMERCE_PAGE_ROWS &&
+        extra.filter((e) => e.kind === "ok").length >= COMMERCE_MAX_PAGES - 1,
+    );
+  } else {
+    // 폴백: 전 업종 전수 조회 (기존 방식).
+    const first = await fetchPage(1);
+    if (first.kind === "not_registered") return notRegisteredResponse();
+    if (first.kind === "error") return jsonResponse(200, { ...base, status: "error" });
+    const totalPages =
+      first.totalCount !== null
+        ? Math.max(1, Math.ceil(first.totalCount / COMMERCE_PAGE_ROWS))
+        : first.items.length >= COMMERCE_PAGE_ROWS
+          ? COMMERCE_MAX_PAGES
+          : 1;
+    const pagesToFetch = Math.min(totalPages, COMMERCE_MAX_PAGES);
+    truncated = totalPages > COMMERCE_MAX_PAGES;
+    const rest =
+      pagesToFetch > 1
+        ? await Promise.all(
+            Array.from({ length: pagesToFetch - 1 }, (_, i) => fetchPage(i + 2)),
+          )
+        : [];
+    if (rest.some((page) => page.kind === "not_registered")) {
+      return notRegisteredResponse();
+    }
+    if (rest.some((page) => page.kind === "error")) {
+      return jsonResponse(200, { ...base, status: "error" });
+    }
+    rows = [
+      ...first.items,
+      ...rest.flatMap((page) => (page.kind === "ok" ? page.items : [])),
+    ];
   }
-  // totalCount가 없어 상한까지 받았는데 마지막 페이지도 꽉 찼으면 잘린 것이다.
-  const lastPage = rest.length > 0 ? rest[rest.length - 1] : first;
-  if (
-    first.totalCount === null &&
-    pagesToFetch >= COMMERCE_MAX_PAGES &&
-    lastPage?.kind === "ok" &&
-    lastPage.items.length >= COMMERCE_PAGE_ROWS
-  ) {
-    truncated = true;
-  }
-  const { counts, items } = aggregateCommerce(rows);
+
+  const aggregated = aggregateCommerce(rows);
+  const counts = exactCounts
+    ? {
+        ...exactCounts,
+        total: exactCounts.mart + exactCounts.hospital + exactCounts.academy,
+      }
+    : aggregated.counts;
   const payload: CommercePayload = {
     ...base,
     status: "ok",
     counts,
-    items: items.slice(0, 120),
+    items: aggregated.items.slice(0, 120),
     truncated,
     note: truncated
       ? "반경 안 점포가 많아 일부만 셌어요. 개수는 최소값이에요."
       : undefined,
   };
+  writeApplyhomeMemoryCache(cacheKey, payload);
+  await writeApplyhomeEdgeCache(cacheKey, payload);
   await writePayloadCache(env, cacheKey, payload);
   return jsonResponse(200, payload);
 }
