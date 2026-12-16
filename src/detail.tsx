@@ -378,12 +378,44 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
         <div style={{ flex: 1, minWidth: 0 }}>
           <h2 className="sheet-title">{c.name}</h2>
           <p className="card-meta">
-            {c.address}
-            {c.areaSqm > 0 ? ` · 전용 ${c.areaSqm}㎡` : " · 면적 미입력"}
-            {c.rooms ? ` · 방${c.rooms}${c.baths ? `/욕실${c.baths}` : ""}` : ""}
-            {c.floor ? ` · ${c.floor}` : ""}{c.orientation ? ` · ${c.orientation}` : ""}
-            {c.builtYear > 0 ? ` · ${c.builtYear}년` : ""}
-            {c.households ? ` · ${c.households}세대` : ""}
+            {/* 항목 단위 줄바꿈: 구분자(·)가 줄 끝에 홀로 남지 않게 */}
+            <span className="nowrap">{c.address}</span>{" "}
+            <span className="nowrap">
+              {c.areaSqm > 0 ? `· 전용 ${c.areaSqm}㎡` : "· 면적 미입력"}
+            </span>
+            {c.rooms ? (
+              <>
+                {" "}
+                <span className="nowrap">
+                  · 방{c.rooms}
+                  {c.baths ? `/욕실${c.baths}` : ""}
+                </span>
+              </>
+            ) : null}
+            {c.floor ? (
+              <>
+                {" "}
+                <span className="nowrap">· {c.floor}</span>
+              </>
+            ) : null}
+            {c.orientation ? (
+              <>
+                {" "}
+                <span className="nowrap">· {c.orientation}</span>
+              </>
+            ) : null}
+            {c.builtYear > 0 ? (
+              <>
+                {" "}
+                <span className="nowrap">· {c.builtYear}년</span>
+              </>
+            ) : null}
+            {c.households ? (
+              <>
+                {" "}
+                <span className="nowrap">· {c.households}세대</span>
+              </>
+            ) : null}
           </p>
         </div>
         <SaveIconButton candidateId={c.id} candidateName={c.name} onChange={onMarkChange} />

@@ -31,7 +31,9 @@ export function CandidateCard(p: CandidateCardProps) {
   const expired = isCandidateExpired(c);
   const soon = expiringSoon(c);
   const typeLabel = HOUSING_TYPE_LABELS[classifyHousingType(c.name, c.areaSqm).type];
-  const meta = [
+  // 항목 단위로 끊기지 않게: 구분자(·)가 줄 끝/줄 머리에 홀로 남거나
+  // "역 도보 / 10분"처럼 숫자·단위가 갈라지지 않는다.
+  const metaParts = [
     formatMan(c.priceMan),
     c.areaSqm > 0 ? `${c.areaSqm}㎡` : "면적 미입력",
     c.builtYear > 0 ? `${c.builtYear}년` : null,
@@ -39,9 +41,7 @@ export function CandidateCard(p: CandidateCardProps) {
       ? `${c.stationName ?? "역"} 도보 ${c.stationWalkMin}분`
       : "역 도보 미입력",
     typeLabel,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  ].filter(Boolean) as string[];
   return (
     <article className="card cand-card" id={`candidate-${c.id}`}>
       <div className="cand-top">
@@ -52,12 +52,24 @@ export function CandidateCard(p: CandidateCardProps) {
           aria-label={`${c.name} 상세 보기`}
         >
           <span className="cand-name">{c.name}</span>
-          <span className="cand-meta">{meta}</span>
+          <span className="cand-meta">
+            {metaParts.map((part, i) => (
+              <span key={i}>
+                {i > 0 ? " " : ""}
+                <span className="nowrap">
+                  {i > 0 ? "· " : ""}
+                  {part}
+                </span>
+              </span>
+            ))}
+          </span>
           <span className="cand-line">
-            {c.lastTradeMan > 0
-              ? `실거래보다 ${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%`
-              : "실거래 미입력"}
-            {` · 필요현금 ${formatMan(p.requiredCashMan)}`}
+            <span className="nowrap">
+              {c.lastTradeMan > 0
+                ? `실거래보다 ${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%`
+                : "실거래 미입력"}
+            </span>{" "}
+            <span className="nowrap">· 필요현금 {formatMan(p.requiredCashMan)}</span>
           </span>
           <span className="cand-pros">
             <span className="cand-plus" aria-hidden="true">＋</span> {c.strength}

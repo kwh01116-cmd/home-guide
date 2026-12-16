@@ -566,7 +566,18 @@ export function GuideCards({
               <span className="signal-chip" style={{ marginLeft: 6 }}>서울 전용</span>
             )}
           </span>
-          <span className="guide-card-key">{c.key}</span>
+          <span className="guide-card-key">
+            {/* 항목 단위 줄바꿈: 구분자(·)가 줄 끝에 홀로 남지 않게 */}
+            {c.key.split(" · ").map((part, i) => (
+              <span key={i}>
+                {i > 0 ? " " : ""}
+                <span className="nowrap">
+                  {i > 0 ? "· " : ""}
+                  {part}
+                </span>
+              </span>
+            ))}
+          </span>
           <span className="fold-chevron" aria-hidden="true">{isOpen ? "접기" : "열기"}</span>
         </button>
         {isOpen && (

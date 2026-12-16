@@ -2029,7 +2029,7 @@ export function LoanWaterfall({
           style={{
             display: "grid",
             gridTemplateColumns: "104px 1fr 76px",
-            alignItems: "center",
+            alignItems: "start",
             gap: 8,
             margin: "8px 0",
             fontSize: 14,
@@ -2043,6 +2043,7 @@ export function LoanWaterfall({
             aria-hidden="true"
             style={{
               height: 14,
+              marginTop: 4,
               borderRadius: 7,
               background: "var(--surface-2)",
               overflow: "hidden",
@@ -2819,7 +2820,7 @@ function ConditionsTab(p: ConditionsProps) {
             : ""}
         </p>
 
-        <p className="field-label" style={{ marginTop: 12 }}>
+        <p className="field-label" style={{ marginTop: 0 }}>
           소득
           <span className="field-hint">매수 상한은 본인 기준 · 정책·전세대출은 합산 기준</span>
         </p>
@@ -2854,7 +2855,7 @@ function ConditionsTab(p: ConditionsProps) {
           ))}
         </div>
         {c.incomeType === "business" && (
-          <p className="section-note" style={{ marginTop: -8 }}>
+          <p className="section-note" style={{ marginTop: -8, marginBottom: 8 }}>
             사업소득은 종합소득세 신고 소득금액으로 넣으세요. 매출로 넣으면
             대출상한이 과대평가돼요. 배우자 소득도 같은 기준이에요.
           </p>
@@ -2880,7 +2881,7 @@ function ConditionsTab(p: ConditionsProps) {
         summary="전제·기존대출 종류·방공제 면제 — 몰라도 계산은 돼요"
       >
         <div className="card" style={{ margin: 0 }}>
-        <p className="field-label" style={{ marginTop: 12 }}>
+        <p className="field-label" style={{ marginTop: 0 }}>
           전제
           <span className="field-hint">지역에서 자동 연동 · 직접 바꾸면 유지</span>
         </p>
@@ -2899,13 +2900,13 @@ function ConditionsTab(p: ConditionsProps) {
             </button>
           ))}
         </div>
-        <p className="section-note" style={{ marginTop: 8 }}>
+        <p className="section-note">
           ✓ 켜짐은 지금 계산에 들어간 전제예요. 규제지역은 대출 한도가 더
           빡빡한 지역, 생애최초는 처음 집 사는 사람 우대(배우자 포함 세대원
           전원 무소유 이력일 때만), 서민·실수요는 합산소득 9,000만·가격 8억
           이하 무주택 우대예요. 지역을 고르면 규제 여부는 자동으로 맞춰져요.
         </p>
-        <p className="field-label" style={{ marginTop: 12 }}>
+        <p className="field-label" style={{ marginTop: 0 }}>
           기존대출 종류
           <span className="field-hint">
             이미 있는 대출이 새 대출 한도를 얼마나 줄이는지 정해요.{" "}
@@ -2984,7 +2985,7 @@ function ConditionsTab(p: ConditionsProps) {
             </button>
           ))}
         </div>
-        <p className="field-label" style={{ marginTop: 12 }}>
+        <p className="field-label" style={{ marginTop: 0 }}>
           방공제 방 수
           <span className="field-hint">아파트 1개 · 다가구·다세대는 방 수만큼</span>
         </p>
@@ -3001,7 +3002,7 @@ function ConditionsTab(p: ConditionsProps) {
             </button>
           ))}
         </div>
-        <p className="field-label" style={{ marginTop: 12 }}>
+        <p className="field-label" style={{ marginTop: 0 }}>
           전세대출 보유
           <span className="field-hint">보유 중이면 규제지역 3억 초과 아파트 취득 제한</span>
         </p>

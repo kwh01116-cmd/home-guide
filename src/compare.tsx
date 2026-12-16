@@ -210,6 +210,8 @@ export function CompareTable({ candidates, conditions }: CompareTableProps) {
   ];
 
   const renderTable = (rows: Row[], headLabel: string) => (
+    <>
+    <p className="scroll-hint">표는 옆으로 밀어 볼 수 있어요 →</p>
     <div
       style={{
         background: "var(--surface)",
@@ -258,6 +260,7 @@ export function CompareTable({ candidates, conditions }: CompareTableProps) {
         </tbody>
       </table>
     </div>
+    </>
   );
 
   return (
@@ -537,7 +540,7 @@ export function JourneyChecklist({ candidateId, candidateName, onChange }: Journ
         background: "var(--surface)",
         border: "1px solid var(--line)",
         borderRadius: "var(--radius)",
-        padding: 20,
+        padding: 16,
       }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>

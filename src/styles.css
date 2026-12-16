@@ -820,3 +820,88 @@ img, svg { max-width: 100%; }
   .fit-verdict { font-size: 26px; }
   .fit-axis-name { width: 48px; }
 }
+
+/* ---------- 간격·줄바꿈 폴리시 (2026-12-16) ----------
+   Kim 지적: 내 돈 시트 근로소득·사업소득 칩이 구분선에 바로 걸침.
+   원인 패턴: .field(border-bottom + padding 12px) 바로 뒤 .chip-row에
+   margin-top이 없어 칩이 선에 붙고, 반대로 칩 뒤 필드는 chip margin 16 +
+   field padding 12가 겹쳐 28px로 벌어졌다. 개별 땜질 대신 인접 패턴으로
+   리듬을 통일한다: 구분선 아래 콘텐츠 12, 그룹 사이 16 안팎. */
+
+/* 줄바꿈: 마지막 줄 한 단어 고아(기준이에요./늘어요.) 완화.
+   제목류는 balance로 줄 길이 균형. 미지원 브라우저는 무시된다. */
+body { text-wrap: pretty; }
+.fold-title, .sheet-verdict, .conclusion-big, .way-number, .fit-verdict,
+.next-step-title, .guide-card-key { text-wrap: balance; }
+.example-banner { line-height: 1.5; }
+.fold-title { line-height: 1.4; }
+.sheet-verdict { line-height: 1.45; }
+
+/* 행간 없던 메타 텍스트 */
+.section-note { line-height: 1.55; }
+.stat-note { line-height: 1.45; word-break: keep-all; }
+.field-hint { line-height: 1.45; }
+.chip { line-height: 1.4; }
+.btn { line-height: 1.4; word-break: keep-all; padding: 0 16px; }
+.card-head h3 { line-height: 1.35; }
+.me-row-title { line-height: 1.4; }
+.stat-num { line-height: 1.2; }
+.path-number { line-height: 1.3; }
+.detail-table td { line-height: 1.5; }
+
+/* 구분선(.field) 바로 아래 칩/노트: 선에 걸치지 않게 12/10 띄우고,
+   아래쪽은 다음 필드 padding이 만들므로 margin-bottom은 0. */
+.field + .chip-row { margin-top: 12px; }
+.field + .section-note { margin-top: 10px; }
+/* 칩/노트 뒤 필드는 이미 margin이 있어 padding-top을 겹치지 않는다 */
+.chip-row + .field { padding-top: 0; }
+.section-note + .field { padding-top: 4px; }
+/* 칩 행 뒤 노트: chip margin 16 - 4 = 12 */
+.chip-row + .section-note { margin-top: -4px; }
+
+/* 카드/시트/접힘 안 노트·제목은 페이지용 4px 들여쓰기를 빼고
+   카드 콘텐츠 가장자리와 맞춘다 (좌우 가장자리 정렬) */
+.card .section-note, .sheet .section-note, .fold-body .section-note {
+  margin-left: 0; margin-right: 0;
+}
+.sheet .section-title { margin-left: 0; margin-right: 0; }
+/* 카드 마지막 요소의 아래 margin은 카드 padding과 겹치지 않게 제거 */
+.card > .section-note:last-child, .card > .chip-row:last-child,
+.fold-body > .section-note:last-child { margin-bottom: 0; }
+
+/* 상세 탭 아래 정의 목록: 탭 밑줄과 겹치는 이중 구분선 제거 */
+.detail-tabs + div > .detail { margin-top: 4px; border-top: none; }
+
+/* 모드 칩 3개(로그인/가입/비밀번호 찾기)가 한 줄씩 들어가게 */
+.mode-row .chip { padding: 8px 6px; font-size: 14px; }
+
+/* find-grid에 자식이 하나면 반쪽 폭으로 남지 않고 전체 폭 */
+.find-grid > :only-child { grid-column: 1 / -1; }
+
+/* select도 다른 입력과 같은 모양 (전세 시군구 선택이 기본 위젯으로 작게 뜨던 것) */
+.field-input select {
+  flex: 1; min-width: 0; width: 100%; min-height: 52px;
+  font: inherit; font-size: 16px; font-weight: 600;
+  border: 1px solid var(--line); border-radius: 14px; padding: 8px 14px;
+  color: var(--ink); background: var(--surface-2);
+}
+.field-input select:focus { outline: 2px solid var(--blue); outline-offset: 1px; border-color: var(--blue); }
+
+/* 버튼+설명 2열 행: 설명 노트 margin 제거·세로 중앙, 버튼 글자 꺾임 방지 */
+.find-links { align-items: center; }
+.find-links .btn { font-size: 14px; padding: 0 10px; }
+.find-links .section-note { margin: 0; }
+
+/* 지도 후보 핀 메타가 핀 폭을 넘어 양쪽으로 잘리던 것: 제안 핀과 같은 말줄임 */
+.price-pin-meta { max-width: 116px; overflow: hidden; text-overflow: ellipsis; }
+
+/* 상황 판정 축의 액션 칩이 다음 줄로 내려갈 때 위 텍스트와 붙지 않게 */
+.fit-action-chip { margin: 4px 0 2px 8px; }
+
+/* 가이드 카드 키 숫자: 긴 문구가 오른쪽 좁은 칸에서 3줄로 꺾이던 것 완화 */
+.guide-card-head { align-items: flex-start; }
+.guide-card-key { flex: 1 1 auto; line-height: 1.45; padding-top: 2px; }
+
+/* 첫 방문 하단 바: 본문이 바 아래로 지나가는 게 읽히게 그림자, 여백 확보 */
+.main.flow-main { padding-bottom: calc(168px + env(safe-area-inset-bottom)); }
+.flow-bottom { box-shadow: 0 -8px 24px rgb(0 0 0 / 0.08); }
