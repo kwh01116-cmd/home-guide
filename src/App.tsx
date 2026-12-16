@@ -948,69 +948,108 @@ export default function App() {
       }
     };
     void (async () => {
+      // Nominatim 정책(초당 1회 이하) 때문에 병렬화는 못 한다. 대신
+      // 순서를 바꾼다: 1단계에서 동 중심 대략 핀을 먼저 찍고(같은 동은
+      // 한 번만 묻고 캐시), 2단계에서 단지 좌표로 업그레이드한다.
+      // 전에는 단지마다 단지 질의+동 질의를 순차로 해서 핀이 1~2분
+      // 걸려 다 찍혔다.
       let asked = false;
+      const ask = async (query: string) => {
+        if (asked) await new Promise((r) => setTimeout(r, 1_100));
+        asked = true;
+        return geocodeAddress(query, { addressOnly: true }).catch(() => null);
+      };
+      const usable = (c: CachedCoord | null | undefined): c is CachedCoord =>
+        !!c &&
+        Number.isFinite(c.lat) &&
+        Number.isFinite(c.lng) &&
+        (canComputeStationDistance(c.precision) || c.precision === "dong");
+
+      type Job = {
+        key: string;
+        query: string;
+        dongKey: string;
+        dongQuery: string;
+      };
+      const jobs: Job[] = [];
       for (const group of discoverGrouping.groups) {
-        if (cancelled) return;
         const existing = suggestionCoordsRef.current[group.key];
-        if (existing && existing.status !== "pending") continue;
+        if (existing && existing.status === "located" &&
+            canComputeStationDistance(existing.precision)) continue;
         const rep =
           group.variants.find((v) => v.jibun) ??
           discoverGrouping.representativeOf(group);
         const query = suggestionGeocodeQuery(rep);
         const hit = cache[query];
-        if (
-          hit &&
-          Number.isFinite(hit.lat) &&
-          Number.isFinite(hit.lng) &&
-          (canComputeStationDistance(hit.precision) ||
-            hit.precision === "dong")
-        ) {
+        if (usable(hit) && canComputeStationDistance(hit.precision)) {
           setCoord(group.key, { status: "located", ...hit });
           continue;
         }
-        setCoord(group.key, { status: "pending" });
-        if (asked) await new Promise((r) => setTimeout(r, 1_100));
+        jobs.push({
+          key: group.key,
+          query,
+          dongKey: `dong:${rep.district} ${rep.dong}`,
+          dongQuery: `${rep.district} ${rep.dong}`,
+        });
+        if (!existing) setCoord(group.key, { status: "pending" });
+      }
+
+      // 1단계: 동 중심 대략 핀. 같은 동 단지는 한 번의 질의로 함께 찍힌다.
+      const dongJobs = new Map<string, Job[]>();
+      for (const job of jobs) {
+        const list = dongJobs.get(job.dongKey) ?? [];
+        list.push(job);
+        dongJobs.set(job.dongKey, list);
+      }
+      for (const [dongKey, list] of dongJobs) {
         if (cancelled) return;
-        asked = true;
-        let found = await geocodeAddress(query, {
-          addressOnly: true,
-        }).catch(() => null);
-        if (cancelled) return;
-        if (!found || !canComputeStationDistance(found.precision)) {
-          // 단지 좌표를 못 찾으면 동 중심점이라도 대략 핀으로 보여준다.
-          await new Promise((r) => setTimeout(r, 1_100));
+        let dongCoord = usable(cache[dongKey]) ? cache[dongKey] : null;
+        if (!dongCoord) {
+          const found = await ask(list[0]!.dongQuery);
           if (cancelled) return;
-          const dongFound = await geocodeAddress(
-            `${rep.district} ${rep.dong}`,
-            { addressOnly: true },
-          ).catch(() => null);
-          if (cancelled) return;
-          if (
-            dongFound &&
-            (dongFound.precision === "dong" ||
-              canComputeStationDistance(dongFound.precision))
-          )
-            found = dongFound;
+          if (found && usable(found)) {
+            dongCoord = {
+              lat: found.lat,
+              lng: found.lng,
+              precision: canComputeStationDistance(found.precision)
+                ? "dong"
+                : found.precision,
+            };
+            cache[dongKey] = dongCoord;
+            saveCache();
+          }
         }
-        if (
-          found &&
-          (canComputeStationDistance(found.precision) ||
-            found.precision === "dong")
-        ) {
-          cache[query] = {
+        if (dongCoord) {
+          for (const job of list) {
+            const existing = suggestionCoordsRef.current[job.key];
+            if (existing?.status === "located" &&
+                canComputeStationDistance(existing.precision)) continue;
+            setCoord(job.key, { status: "located", ...dongCoord });
+          }
+        }
+      }
+
+      // 2단계: 단지 좌표로 업그레이드. 못 찾으면 동 핀을 그대로 둔다.
+      for (const job of jobs) {
+        if (cancelled) return;
+        const cachedExact = cache[job.query];
+        if (usable(cachedExact) && canComputeStationDistance(cachedExact.precision)) {
+          setCoord(job.key, { status: "located", ...cachedExact });
+          continue;
+        }
+        const found = await ask(job.query);
+        if (cancelled) return;
+        if (found && canComputeStationDistance(found.precision)) {
+          const exact: CachedCoord = {
             lat: found.lat,
             lng: found.lng,
             precision: found.precision,
           };
+          cache[job.query] = exact;
           saveCache();
-          setCoord(group.key, {
-            status: "located",
-            lat: found.lat,
-            lng: found.lng,
-            precision: found.precision,
-          });
-        } else {
-          setCoord(group.key, {
+          setCoord(job.key, { status: "located", ...exact });
+        } else if (suggestionCoordsRef.current[job.key]?.status !== "located") {
+          setCoord(job.key, {
             status: "unlocated",
             reason: "단지·동 좌표를 찾지 못했어요",
           });

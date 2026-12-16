@@ -178,6 +178,9 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
   });
   const [commerce, setCommerce] = useState<CommerceResult | null>(null);
   const [commerceLoading, setCommerceLoading] = useState(false);
+  // 후보 좌표별 상권 결과 캐시. 레이어를 껐다 켜거나 후보를 오가도
+  // 다시 조회하지 않는다.
+  const commerceCacheRef = useRef<Map<string, CommerceResult>>(new Map());
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
   const mapElRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -487,13 +490,21 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
   }, [layers, viewTick, commerce, stationPointsKey]);
 
   // 상권: 선택 후보 좌표가 정확할 때만 반경 1km 조회. 동·구 중심점으로는
-  // 반경 개수가 틀어지므로 조회하지 않는다.
+  // 반경 개수가 틀어지므로 조회하지 않는다. 지도 탭에 들어오면 레이어를
+  // 켜기 전에 미리 받아 두고, 결과는 좌표별로 캐시한다.
   const selectedCandidate = located.find((c) => c.id === selectedId) ?? located[0];
   useEffect(() => {
-    if (!layers.commerce) return;
     const c = selectedCandidate;
     if (!c || !canComputeStationDistance(resolveCoordPrecision(c))) {
       setCommerce(null);
+      return;
+    }
+    // 레이어를 켜기 전에도 미리 받아 둔다. 켜는 순간 바로 보이게.
+    const cacheKey = `${c.lat.toFixed(4)},${c.lng.toFixed(4)}`;
+    const hit = commerceCacheRef.current.get(cacheKey);
+    if (hit) {
+      setCommerce(hit);
+      setCommerceLoading(false);
       return;
     }
     let cancelled = false;
@@ -505,6 +516,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
     })
       .then(async (res) => (await res.json()) as CommerceResult)
       .then((data) => {
+        if (data.status === "ok") commerceCacheRef.current.set(cacheKey, data);
         if (!cancelled) setCommerce(data);
       })
       .catch(() => {
@@ -517,7 +529,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layers.commerce, selectedCandidate?.id, selectedCandidate?.lat, selectedCandidate?.lng]);
+  }, [selectedCandidate?.id, selectedCandidate?.lat, selectedCandidate?.lng]);
 
   // 핀 집합이 바뀌면(조건 변경·새 후보·제안 좌표 확보) 선택과 화면 범위를
   // 다시 맞춘다. 제안 핀이 하나씩 도착할 때는 화면 밖 핀이 생길 때만
