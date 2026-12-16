@@ -50,9 +50,6 @@ export function AxesList({
     <ul className="fit-axes">
       {axes.map((axis) => (
         <li key={axis.id}>
-          <span className={`fit-mark ${axis.mark}`} aria-hidden="true">
-            {MARK_TEXT[axis.mark]}
-          </span>
           <span className="fit-axis-name">{axis.name}</span>
           <span className="fit-axis-line">
             {axis.line}
@@ -65,6 +62,9 @@ export function AxesList({
                 {axis.actionLabel}
               </button>
             )}
+          </span>
+          <span className={`fit-mark ${axis.mark}`} aria-hidden="true">
+            {MARK_TEXT[axis.mark]}
           </span>
         </li>
       ))}
