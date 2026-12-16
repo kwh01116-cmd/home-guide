@@ -222,9 +222,11 @@ const THEME_KEY = "home-guide:theme";
 function loadThemePref(): ThemePref {
   try {
     const v = localStorage.getItem(THEME_KEY);
-    return v === "light" || v === "dark" ? v : "system";
+    // 저장된 설정(시스템/라이트/다크)은 그대로 존중하고, 처음 온 경우만
+    // 판정서형 기본인 라이트로 시작한다. 키는 바꾸지 않는다.
+    return v === "light" || v === "dark" || v === "system" ? v : "light";
   } catch {
-    return "system";
+    return "light";
   }
 }
 function applyTheme(pref: ThemePref) {
@@ -234,7 +236,7 @@ function applyTheme(pref: ThemePref) {
   document.documentElement.dataset.theme = dark ? "dark" : "light";
   document
     .querySelector('meta[name="theme-color"]')
-    ?.setAttribute("content", dark ? "#0c1016" : "#f4f6f9");
+    ?.setAttribute("content", dark ? "#16140f" : "#f6f1e7");
 }
 const THEME_LABELS: Record<ThemePref, string> = {
   system: "시스템",
@@ -1296,7 +1298,7 @@ export default function App() {
       {!flowOpen && (
         <header className="topbar">
           <div className="topbar-inner">
-            <h1>우리살집</h1>
+            <h1>우리살집<span className="brand-dot" aria-hidden="true">.</span></h1>
             {conditionsSource === "example" && (
               <button
                 type="button"
@@ -2243,12 +2245,26 @@ function TodayTab(p: TodayProps) {
               onClick: p.onSeeWays,
             };
 
+  // 결론 문장에서 핵심 구절만 그린 + 하이라이트 밑줄 (표시 전용, 판정 문구는 그대로)
+  const headlineMark =
+    guide.headlinePath === "now"
+      ? "지금 사도"
+      : guide.headlinePath === "save"
+        ? "저축 후 사기"
+        : guide.headlinePath === "jeonse"
+          ? "전세 먼저"
+          : guide.headlinePath === "cheongyak"
+            ? "청약을 병행"
+            : null;
+  const markAt = headlineMark ? guide.headline.indexOf(headlineMark) : -1;
+
   return (
-    <section aria-label="홈 결론">
+    <section aria-label="홈 결론" className="verdict-home">
       <div className="conclusion-chips">
         <button type="button" className="conclusion-chip" onClick={p.onChangeRegion}>
           {p.regionLabel} ▾
         </button>
+        <span aria-hidden="true" className="premise-sep">·</span>
         <button type="button" className="conclusion-chip" onClick={p.onChangeSituation}>
           {c.userType ? userTypeLabel(c.userType) : "상황 미정"} ▾
         </button>
@@ -2260,13 +2276,27 @@ function TodayTab(p: TodayProps) {
           {exampleBannerText(c.cashMan, c.incomeMan)}
         </p>
       )}
-      <p className="conclusion-basis" style={{ margin: "0 0 12px", fontSize: 13.5 }}>
+      <p className="conclusion-basis premise-basis">
         현금 합산 {formatMan(cash.totalMan)} · {workText} · {marriageText}
       </p>
 
-      <div className="hero conclusion-card">
+      <div className="verdict-head">
         <p className="hero-label">{isExample ? "예시 숫자 기준, 두 분 상황에선" : "두 분 상황에선"}</p>
-        <p className="fit-verdict">{guide.headline}</p>
+        <p className="fit-verdict">
+          {markAt >= 0 && headlineMark ? (
+            <>
+              {guide.headline.slice(0, markAt)}
+              <mark className="verdict-mark">{headlineMark}</mark>
+              {guide.headline.slice(markAt + headlineMark.length)}
+            </>
+          ) : (
+            guide.headline
+          )}
+        </p>
+        <div className="ceiling-row">
+          <span className="ceiling-label">살 수 있는 상한</span>
+          <span className="ceiling-num">{formatMan(p.ceiling)}</span>
+        </div>
         <p className="fit-decisive">
           {guide.decisive}
           {p.ceilingRangeLow < p.ceiling
@@ -2274,31 +2304,9 @@ function TodayTab(p: TodayProps) {
             : ""}
         </p>
         <p className="conclusion-basis">{sub}</p>
-        <div className="fit-paths" role="group" aria-label="경로 판정">
-          {guide.paths.map((path) => {
-            const recommended = guide.recommendation.pathId === path.id;
-            const off = ["불가", "현금 없음", "후보 없음"].includes(path.verdict);
-            return (
-              <button
-                key={path.id}
-                type="button"
-                className={`fit-path${recommended ? " on" : ""}${off ? " off" : ""}${
-                  p.activePath === path.id ? " active" : ""
-                }`}
-                aria-expanded={path.id === "cheongyak" ? undefined : p.activePath === path.id}
-                onClick={() => p.onPath(path.id)}
-              >
-                {path.name}
-                {recommended ? " ✓" : off ? " ✕" : ""}
-              </button>
-            );
-          })}
-        </div>
       </div>
 
-      <div className="card fit-axes-card">
-        <AxesList axes={guide.axes} onAction={p.onEditConditions} />
-      </div>
+      <AxesList axes={guide.axes} onAction={p.onEditConditions} />
 
       {guide.triggers.map((trigger) => (
         <p key={trigger.id} className="fit-trigger" role="note">
@@ -2307,16 +2315,36 @@ function TodayTab(p: TodayProps) {
       ))}
 
       <div className="next-step-card">
-        <p className="next-step-title">지금 할 일</p>
-        <p className="next-step-body">{primary.hint}</p>
         <button
           type="button"
           className="btn primary conclusion-primary"
-          style={{ marginTop: 0 }}
           onClick={primary.onClick}
         >
           {primary.label}
         </button>
+        <p className="next-step-body">{primary.hint}</p>
+      </div>
+
+      <div className="fit-paths" role="group" aria-label="경로 판정">
+        <span className="fit-paths-label">경로 판정</span>
+        {guide.paths.map((path) => {
+          const recommended = guide.recommendation.pathId === path.id;
+          const off = ["불가", "현금 없음", "후보 없음"].includes(path.verdict);
+          return (
+            <button
+              key={path.id}
+              type="button"
+              className={`fit-path${recommended ? " on" : ""}${off ? " off" : ""}${
+                p.activePath === path.id ? " active" : ""
+              }`}
+              aria-expanded={path.id === "cheongyak" ? undefined : p.activePath === path.id}
+              onClick={() => p.onPath(path.id)}
+            >
+              {path.name}
+              {recommended ? " ✓" : off ? " ✕" : ""}
+            </button>
+          );
+        })}
       </div>
 
       {p.compare && (

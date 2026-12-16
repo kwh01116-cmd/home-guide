@@ -30,7 +30,7 @@ if (import.meta.env.PROD && "serviceWorker" in navigator) {
             const bar = document.createElement("div");
             bar.setAttribute("role", "status");
             bar.style.cssText =
-              "position:fixed;left:16px;right:16px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:2000;display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:14px;background:var(--surface,#161d27);color:var(--ink,#f2f5f9);border:1px solid var(--line,rgb(255 255 255/.09));font-size:14px;font-weight:600;box-shadow:0 8px 28px rgb(0 0 0/.35)";
+              "position:fixed;left:16px;right:16px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:2000;display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:14px;background:var(--surface,#201d16);color:var(--ink,#f3ecdd);border:1px solid var(--line,rgb(255 255 255/.09));font-size:14px;font-weight:600;box-shadow:0 8px 28px rgb(0 0 0/.35)";
             const text = document.createElement("span");
             text.textContent = "새 버전이 있어요.";
             text.style.flex = "1";
@@ -38,7 +38,7 @@ if (import.meta.env.PROD && "serviceWorker" in navigator) {
             btn.type = "button";
             btn.textContent = "새로고침";
             btn.style.cssText =
-              "min-height:44px;padding:0 16px;border-radius:999px;border:none;background:var(--primary-bg,#fff);color:var(--primary-ink,#0c1016);font-weight:700";
+              "min-height:44px;padding:0 16px;border-radius:999px;border:none;background:var(--primary-bg,#14532d);color:var(--primary-ink,#fdfaf3);font-weight:700";
             btn.onclick = () => {
               navigator.serviceWorker.addEventListener(
                 "controllerchange",
