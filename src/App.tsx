@@ -18,7 +18,6 @@ import {
   type AffordabilityVerdict,
   type Conditions,
   type ConditionsSource,
-  type UserType,
 } from "./calc";
 import {
   candidateSourceLine,
@@ -47,6 +46,14 @@ import {
   type SearchPrefs,
 } from "./find";
 import { SearchPrefsEditor } from "./searchPrefs";
+import { FirstFlow, type FirstFlowResult } from "./firstFlow.tsx";
+import {
+  conclusionWhyLine,
+  exampleBannerText,
+  moneySourceAfterFlow,
+  shouldShowFirstFlow,
+  type FirstFlowStep,
+} from "./firstFlow";
 import { candidateInChosenRegion, selectHomeFocus } from "./homeFocus";
 import { BUYING_STEPS, plainPathText } from "./plainWords";
 import { loanWaterfall } from "./waterfall";
@@ -445,22 +452,60 @@ export default function App() {
   // 검색 조건은 칩 문자열로 저장·동기화하고, 화면에서는 구조화된 값으로 편집한다.
   const prefs = useMemo(() => prefsFromChips(chips), [chips]);
   const setPrefs = (next: SearchPrefs) => setChips(chipsFromPrefs(next));
-  // 지역을 명시적으로 고른 기록이 없으면 게이트가 먼저 온다. 저장값이
-  // 있거나 예시 조건이거나 로그인 상태여도 마찬가지다(기본값이 저장된
-  // 것만으로는 고른 게 아니다). 한 번 고르면 기록이 남아 다시 안 뜬다.
-  const [regionGateOpen, setRegionGateOpen] = useState(() => !loadRegionChosen());
+  // 첫 화면 A(상황→지역→돈 3문항). 지역을 고른 기록이 있거나 자기 숫자를
+  // 저장한 재방문자는 건너뛰고 바로 결론(B)으로 간다. 예시 기본값만
+  // 저장된 상태는 처음 온 것으로 본다(기본값 저장은 고른 게 아니다).
+  const [flowOpen, setFlowOpen] = useState(() =>
+    shouldShowFirstFlow({
+      regionChosen: loadRegionChosen(),
+      hasSavedUserConditions: saved?.conditionsSource === "user",
+    }),
+  );
+  const [flowStep, setFlowStep] = useState<FirstFlowStep>(1);
+  // 다시 열 때마다 문항 상태를 지금 값으로 새로 채운다.
+  const [flowSession, setFlowSession] = useState(0);
+  const [flowRedo, setFlowRedo] = useState(false);
   const markRegionChosen = () => {
     safeSetItem(REGION_CHOSEN_KEY, "1");
-    setRegionGateOpen(false);
+    setFlowOpen(false);
     window.scrollTo({ top: 0 });
   };
-  const [gatePrefs, setGatePrefs] = useState<SearchPrefs>(() =>
-    prefsFromChips(saved?.chips ?? [...CONDITION_CHIPS]),
-  );
-  // 첫 진입 유형 선택(선택 사항). 기존 사용자는 게이트 없이 내 조건에서 바꾼다.
-  const [gateUserType, setGateUserType] = useState<UserType | null>(null);
-  const applyGateUserType = (prev: Conditions): Conditions =>
-    gateUserType ? applyUserTypeDefaults(prev, gateUserType) : prev;
+  const openFlow = (step: FirstFlowStep) => {
+    setFlowStep(step);
+    setFlowRedo(true);
+    setFlowSession((v) => v + 1);
+    setFlowOpen(true);
+    window.scrollTo({ top: 0 });
+  };
+  /** 3문항 완료(또는 예시로 먼저 보기): 고른 것만 적용하고 결론으로 착지. */
+  const finishFlow = (result: FirstFlowResult) => {
+    setPrefs(result.prefs);
+    setConditions((prev) => {
+      const withMoney = result.moneyTouched
+        ? { ...prev, cashMan: result.cashMan, incomeMan: result.incomeMan }
+        : prev;
+      const withSituation =
+        result.situation === "undecided"
+          ? { ...withMoney, userType: undefined }
+          : applyUserTypeDefaults(withMoney, result.situation);
+      return conditionsForRegionSelection(
+        withSituation,
+        result.prefs.sido ?? "seoul",
+        result.prefs.districts,
+      );
+    });
+    setConditionsSource(
+      moneySourceAfterFlow({
+        moneyTouched: result.moneyTouched,
+        wasExample: conditionsSource === "example",
+      }),
+    );
+    setTab("today");
+    if (window.location.hash !== routeHash("today")) {
+      window.location.hash = routeHash("today");
+    }
+    markRegionChosen();
+  };
   /** 검색 지역 변경을 계산 전제(규제·방공제)에 자동 연동한다. */
   const setPrefsWithPremise = (next: SearchPrefs) => {
     setPrefs(next);
@@ -536,12 +581,12 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (regionGateOpen) return; // 지역 선택 전에는 예시 기본값을 저장하지 않는다
+    if (flowOpen && !flowRedo) return; // 첫 3문항 전에는 예시 기본값을 저장하지 않는다
     safeSetItem(
       STORAGE_KEY,
       JSON.stringify({ conditions, conditionsSource, chips, customCandidates }),
     );
-  }, [conditions, conditionsSource, chips, customCandidates, regionGateOpen]);
+  }, [conditions, conditionsSource, chips, customCandidates, flowOpen, flowRedo]);
 
   // 로그인·동기화. 게스트면 localStorage만으로 동작한다.
   const auth = useAuthSync({
@@ -555,21 +600,23 @@ export default function App() {
       extra: collectExtra(),
     }),
     applyPayload: (payload) => {
-      // 동기화 payload가 왔다는 이유만으로 게이트를 닫지 않는다. 다른
-      // 기기에서 지역을 골라 그 기록이 extra로 함께 왔을 때만 닫는다.
+      // 동기화 payload가 왔다는 이유만으로 3문항을 닫지 않는다. 다른
+      // 기기에서 지역을 골랐거나 자기 숫자가 함께 왔을 때만 닫는다.
       setConditions(payload.conditions);
       // 구버전 payload에는 source가 없어 값으로 추론한다(예시값과 같으면 예시).
-      setConditionsSource(payload.conditionsSource ?? inferSource(payload.conditions));
+      const payloadSource =
+        payload.conditionsSource ?? inferSource(payload.conditions);
+      setConditionsSource(payloadSource);
       setChips(payload.chips);
       setCustomCandidates(payload.customCandidates);
       setMarks(payload.marks);
       safeSetItem("home-guide:marks", JSON.stringify(payload.marks));
       applyExtra(payload.extra);
-      if (loadRegionChosen()) {
-        setRegionGateOpen(false);
+      if (loadRegionChosen() || payloadSource === "user") {
+        setFlowOpen(false);
       } else {
-        // 게이트가 열려 있으면 동기화된 지역을 미리 채워 둔다.
-        setGatePrefs(prefsFromChips(payload.chips));
+        // 3문항이 열려 있으면 동기화된 값으로 다시 채운다.
+        setFlowSession((v) => v + 1);
       }
       setSeedTrades(loadSeedTrades());
       setCandidateCoords(loadCandidateCoords());
@@ -930,7 +977,7 @@ export default function App() {
 
   return (
     <div className="app">
-      {tab !== "map" && (
+      {!flowOpen && tab !== "map" && (
         <header className="topbar">
           <div className="topbar-inner">
             <h1>집 가이드</h1>
@@ -1021,70 +1068,22 @@ export default function App() {
         </div>
       )}
 
-      <main className={tab === "map" && !regionGateOpen ? "main map-main" : "main"}>
-        {regionGateOpen && (
-          <section aria-label="지역 선택" className="card" style={{ marginTop: 16 }}>
-            <h2 style={{ marginTop: 0 }}>어디에서 집을 찾으세요?</h2>
-            <p className="section-note">
-              고른 지역 기준으로 계산해요.
-              {conditionsSource === "example" ? " 숫자는 예시 조건이에요." : ""}
-            </p>
-            <p className="field-label">
-              지금 상황은요? <span className="field-hint">선택하면 경로 순서·기본값이 맞춰져요 · 나중에 내 조건에서 바꿀 수 있어요</span>
-            </p>
-            <div className="chip-row" role="group" aria-label="사용자 유형">
-              {USER_TYPES.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  className={gateUserType === t.id ? "chip on" : "chip"}
-                  aria-pressed={gateUserType === t.id}
-                  onClick={() =>
-                    setGateUserType((prev) => (prev === t.id ? null : t.id))
-                  }
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-            {gateUserType && (
-              <p className="section-note" style={{ marginTop: -8 }}>
-                {USER_TYPES.find((t) => t.id === gateUserType)?.hint}
-              </p>
-            )}
-            <SearchPrefsEditor prefs={gatePrefs} onChange={setGatePrefs} regionOnly />
-            <button
-              type="button"
-              className="btn primary"
-              style={{ width: "100%" }}
-              onClick={() => {
-                setPrefs(gatePrefs);
-                setConditions((prev) =>
-                  conditionsForRegionSelection(
-                    applyGateUserType(prev),
-                    gatePrefs.sido ?? "seoul",
-                    gatePrefs.districts,
-                  ),
-                );
-                markRegionChosen();
-              }}
-            >
-              {districtLabel(gatePrefs.districts, gatePrefs.sido ?? "seoul")}으로 시작하기
-            </button>
-            <button
-              type="button"
-              className="btn"
-              style={{ width: "100%", marginTop: 8 }}
-              onClick={() => {
-                if (gateUserType) setConditions((prev) => applyGateUserType(prev));
-                markRegionChosen();
-              }}
-            >
-              지금 지역({districtLabel(prefs.districts, prefs.sido ?? "seoul")}) 그대로 쓰기
-            </button>
-          </section>
+      <main className={flowOpen ? "main flow-main" : tab === "map" ? "main map-main" : "main"}>
+        {flowOpen && (
+          <FirstFlow
+            key={flowSession}
+            initialStep={flowStep}
+            initialSituation={resolveConditions(conditions).userType}
+            initialPrefs={prefs}
+            initialCashMan={resolveConditions(conditions).cashMan}
+            initialIncomeMan={resolveConditions(conditions).incomeMan}
+            isExample={conditionsSource === "example"}
+            isRedo={flowRedo}
+            onFinish={finishFlow}
+            onCancel={() => setFlowOpen(false)}
+          />
         )}
-        {!regionGateOpen && tab === "today" && (
+        {!flowOpen && tab === "today" && (
           <TodayTab
             affordableCount={affordableCount}
             borderlineCount={borderlineCount}
@@ -1104,6 +1103,9 @@ export default function App() {
             expiredCount={expiredCandidates.length}
             onSeeCandidates={() => navigate("candidates")}
             onEditConditions={() => navigate("conditions")}
+            onChangeSituation={() => openFlow(1)}
+            onChangeRegion={() => openFlow(2)}
+            onRestart={() => openFlow(1)}
             onPath={(path) =>
               path === "cheongyak"
                 ? navigate("cheongyak")
@@ -1112,7 +1114,7 @@ export default function App() {
             activePath={guidePath}
           />
         )}
-        {!regionGateOpen && tab === "today" && guidePath === "jeonse" && (
+        {!flowOpen && tab === "today" && guidePath === "jeonse" && (
           <div ref={guidePanelRef}>
           <Suspense fallback={<LazyFallback />}>
             <JeonseSupplyPanel
@@ -1123,7 +1125,7 @@ export default function App() {
           </Suspense>
           </div>
         )}
-        {!regionGateOpen && tab === "cheongyak" && (
+        {!flowOpen && tab === "cheongyak" && (
           <Suspense fallback={<LazyFallback />}>
             <ApplyhomePanel
               key={currentSettingKey}
@@ -1132,7 +1134,7 @@ export default function App() {
             />
           </Suspense>
         )}
-        {!regionGateOpen && tab === "today" && guidePath && (
+        {!flowOpen && tab === "today" && guidePath && (
           <div ref={guidePath === "jeonse" ? undefined : guidePanelRef}>
           <Suspense fallback={<LazyFallback />}>
           <GuideCards
@@ -1144,7 +1146,7 @@ export default function App() {
           </Suspense>
           </div>
         )}
-        {!regionGateOpen && tab === "map" && (
+        {!flowOpen && tab === "map" && (
           <>
             <p className="section-note" style={{ margin: "8px 16px" }} role="status">
               {districtLabel(prefs.districts, prefs.sido ?? "seoul")} · 목록과 같은 필터 적용 중 ·{" "}
@@ -1170,7 +1172,7 @@ export default function App() {
           </>
         )}
 
-        {!regionGateOpen && tab === "candidates" && (
+        {!flowOpen && tab === "candidates" && (
           <section aria-label="후보 목록">
             <div className="card setting-summary">
               <p className="field-label" style={{ marginTop: 0 }}>
@@ -1443,7 +1445,7 @@ export default function App() {
           </section>
         )}
 
-        {!regionGateOpen && tab === "conditions" && (
+        {!flowOpen && tab === "conditions" && (
           <>
           <ConditionsTab
             key={currentSettingKey + conditionsSource}
@@ -1548,6 +1550,7 @@ export default function App() {
         </Sheet>
       )}
 
+      {!flowOpen && (
       <nav className="tabbar" aria-label="주요 탭">
         {TABS.map((t) => (
           <button
@@ -1569,6 +1572,7 @@ export default function App() {
           </button>
         ))}
       </nav>
+      )}
     </div>
   );
 }
@@ -1594,6 +1598,9 @@ interface TodayProps {
   expiredCount: number;
   onSeeCandidates: () => void;
   onEditConditions: () => void;
+  onChangeSituation: () => void;
+  onChangeRegion: () => void;
+  onRestart: () => void;
   onPath: (path: GuidePath) => void;
   activePath: GuidePath | null;
 }
@@ -1730,8 +1737,8 @@ function TodayTab(p: TodayProps) {
   const nextStep = isExample
     ? {
         title: "지금 할 일: 내 현금·소득 넣기",
-        body: "아래 숫자는 예시로 계산한 거예요. 내 숫자를 넣으면 내가 살 수 있는 집 값이 나와요.",
-        button: "내 숫자로 바꾸기",
+        body: "넣으면 이 화면이 내 숫자로 바로 바뀌어요.",
+        button: "내 현금·소득 넣기",
         onClick: p.onEditConditions,
       }
     : p.candidateCount === 0
@@ -1748,81 +1755,83 @@ function TodayTab(p: TodayProps) {
           onClick: p.onSeeCandidates,
         };
 
+  const nowStep = isExample ? 1 : 3;
+
   return (
     <section aria-label="오늘의 결론">
-      <div className="next-step-card">
-        <p className="next-step-title">{nextStep.title}</p>
-        <p className="next-step-body">{nextStep.body}</p>
-        <button
-          type="button"
-          className="btn primary"
-          style={{ width: "100%" }}
-          onClick={nextStep.onClick}
-        >
-          {nextStep.button}
+      <div className="conclusion-chips">
+        <button type="button" className="conclusion-chip" onClick={p.onChangeRegion}>
+          {p.regionLabel} ▾
         </button>
-        {/* distill: 단계 칩 5개(4+1 줄바꿈) 대신 한 줄. 예시 경고는
-            위 본문과 아래 상한 라벨에 이미 있어 배너를 중복으로 두지 않는다. */}
-        <p className="buying-steps" aria-label="집 사기 순서">
-          {BUYING_STEPS.join(" → ")}
-        </p>
+        <button type="button" className="conclusion-chip" onClick={p.onChangeSituation}>
+          {c.userType ? userTypeLabel(c.userType) : "상황 미정"} ▾
+        </button>
+        <span className="conclusion-chips-hint">눌러서 바꿔요</span>
       </div>
-      <div className="hero">
-        <p className="conclusion" style={{ margin: "0 0 14px" }}>
-          {conclusion}
+
+      {isExample && (
+        <p className="example-banner" role="status">
+          {exampleBannerText(c.cashMan, c.incomeMan)}
         </p>
-        {p.candidateCount === 0 && (
-          <button
-            type="button"
-            className="btn primary"
-            style={{ width: "100%", marginBottom: 14 }}
-            onClick={p.onSeeCandidates}
-          >
-            {p.regionLabel} 후보 찾기
-          </button>
-        )}
-        <p className="hero-label">
-          내가 살 수 있는 집 값은 최대 · {isExample ? "예시 숫자 기준" : "내 숫자 기준"}
+      )}
+
+      <div className="hero conclusion-card">
+        <p className="hero-label">{isExample ? "예시로는 최대" : "최대"}</p>
+        <p className="conclusion-big">
+          <strong>{formatMan(p.ceiling)}</strong>까지
+          <br />
+          살 수 있어요
         </p>
-        <p className="hero-big">{formatMan(p.ceiling)}</p>
-        <p className="hero-bottleneck">
-          막히는 건 <strong>{p.bottleneckLabel}</strong>이에요
+        <p className="conclusion-why">{conclusionWhyLine(p.bottleneckLabel)}</p>
+        <p className="conclusion-basis">
+          {isExample ? "예시 " : ""}현금 합산 {formatMan(cash.totalMan)} · 연소득{" "}
+          {formatMan(c.incomeMan)} 기준
           {p.ceilingRangeLow < p.ceiling
             ? ` · 확인이 끝나기 전에는 ${formatMan(p.ceilingRangeLow)}까지만 확실해요`
             : ""}
-          {c.userType ? ` · ${userTypeLabel(c.userType)}` : ""}
         </p>
-        {(cash.jeonseReturnIncludedMan > 0 || cash.homeSaleNetIncludedMan > 0) && (
-          <p className="hero-bottleneck">
-            현금 합산 {formatMan(cash.totalMan)} = 보유 {formatMan(cash.heldMan)}
-            {cash.jeonseReturnIncludedMan > 0
-              ? ` + 보증금 반환 ${formatMan(cash.jeonseReturnIncludedMan)}`
-              : ""}
-            {cash.homeSaleNetIncludedMan > 0
-              ? ` + 매도 순현금 ${formatMan(cash.homeSaleNetIncludedMan)}`
-              : ""}{" "}
-            · 상한에 포함 중
-          </p>
-        )}
-        {cash.excludedMan > 0 && (
-          <p className="hero-bottleneck">
-            반환·매도 {formatMan(cash.excludedMan)}은 상한 계산에서 제외 중이에요
-          </p>
-        )}
-        {recommended ? (
-          <>
-            <div style={{ marginTop: 16 }}>{pathCard(recommended, "large")}</div>
-            <p className="section-note" style={{ margin: "10px 0 0" }}>
-              {recommendation.reason}
-              {recommendation.uncertain ? " · 확정 아님" : ""}
-            </p>
-          </>
-        ) : (
-          <p className="section-note" style={{ margin: "16px 0 0" }}>
-            추천 경로를 하나로 정하지 않았어요. {recommendation.reason}
-          </p>
-        )}
+        <p className="conclusion-basis">{conclusion}</p>
       </div>
+
+      <button
+        type="button"
+        className="btn primary conclusion-primary"
+        onClick={nextStep.onClick}
+      >
+        {nextStep.button}
+      </button>
+      <p className="conclusion-primary-hint">{nextStep.body}</p>
+
+      <ol className="buying-steps" aria-label="집 사기 순서">
+        {BUYING_STEPS.map((label, i) => (
+          <li key={label} className={i + 1 === nowStep ? "now" : undefined}>
+            <span className="buying-step-num" aria-hidden="true">
+              {i + 1}
+            </span>
+            {label}
+          </li>
+        ))}
+      </ol>
+      <p className="restart-row">
+        <button type="button" className="flow-text-btn" onClick={p.onRestart}>
+          처음부터 다시 하기
+        </button>
+      </p>
+
+      {recommended ? (
+        <>
+          <h2 className="section-title">추천 경로</h2>
+          {pathCard(recommended, "large")}
+          <p className="section-note" style={{ margin: "10px 0 0" }}>
+            {recommendation.reason}
+            {recommendation.uncertain ? " · 확정 아님" : ""}
+          </p>
+        </>
+      ) : (
+        <p className="section-note" style={{ margin: "16px 0 0" }}>
+          추천 경로를 하나로 정하지 않았어요. {recommendation.reason}
+        </p>
+      )}
 
       <Fold
         title="왜 이 상한인가요"
