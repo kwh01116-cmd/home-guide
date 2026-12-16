@@ -32,6 +32,7 @@ import {
 } from "./housingType";
 import { resolveCoordPrecision } from "./transport";
 import { TransportLine } from "./transportSection";
+import { Fold } from "./ui";
 import { SchoolLine } from "./schoolSection";
 
 interface DetailTrade {
@@ -378,42 +379,16 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
         <div style={{ flex: 1, minWidth: 0 }}>
           <h2 className="sheet-title">{c.name}</h2>
           <p className="card-meta">
-            {/* 항목 단위 줄바꿈: 구분자(·)가 줄 끝에 홀로 남지 않게 */}
-            <span className="nowrap">{c.address}</span>{" "}
+            {/* 항목 단위 줄바꿈: 구분자(·)가 줄 끝에 홀로 남지 않게.
+                방·층·향·세대는 아래 접힘 안 메타 줄로 옮겼다(삭제 아님). */}
+            <span className="nowrap">{c.address.split(/\s+/).slice(0, 2).join(" ")}</span>{" "}
             <span className="nowrap">
               {c.areaSqm > 0 ? `· 전용 ${c.areaSqm}㎡` : "· 면적 미입력"}
             </span>
-            {c.rooms ? (
-              <>
-                {" "}
-                <span className="nowrap">
-                  · 방{c.rooms}
-                  {c.baths ? `/욕실${c.baths}` : ""}
-                </span>
-              </>
-            ) : null}
-            {c.floor ? (
-              <>
-                {" "}
-                <span className="nowrap">· {c.floor}</span>
-              </>
-            ) : null}
-            {c.orientation ? (
-              <>
-                {" "}
-                <span className="nowrap">· {c.orientation}</span>
-              </>
-            ) : null}
             {c.builtYear > 0 ? (
               <>
                 {" "}
                 <span className="nowrap">· {c.builtYear}년</span>
-              </>
-            ) : null}
-            {c.households ? (
-              <>
-                {" "}
-                <span className="nowrap">· {c.households}세대</span>
               </>
             ) : null}
           </p>
@@ -446,6 +421,75 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
           <p className="stat-num warn nowrap">{formatMan(ev.shortfallMan)}</p>
         </div>
       </div>
+      {/* 핵심 경고는 접지 않는다 */}
+      {nonApartmentCaution && (
+        <p style={{ ...mutedStyle, color: "var(--warn)", fontWeight: 700 }} role="note">
+          주의: 비아파트({housingTypeChipText(housingCls)})라 아파트 전제 숫자와
+          다를 수 있어요
+        </p>
+      )}
+      {hardRestrictions.length > 0 && (
+        <p style={{ ...mutedStyle, color: "var(--warn)", fontWeight: 700 }} role="note">
+          자격 제한: {hardRestrictions.join(" · ")}
+        </p>
+      )}
+
+      <button
+        type="button"
+        className="btn primary conclusion-primary detail-cta"
+        onClick={async () => {
+          setCopied((await copyText(questionText)) ? "done" : "fail");
+        }}
+      >
+        {copied === "done"
+          ? "복사됨"
+          : copied === "fail"
+            ? "복사 실패 — 길게 눌러 직접 복사"
+            : "중개사 질문 복사"}
+      </button>
+      <p className="detail-exclude-row">
+        <ExcludeButton candidateId={c.id} onChange={onMarkChange} variant="text" />
+      </p>
+
+      {/* 상황적합 5축: 돈·두 직장·시기·경로·지역 */}
+      <Fold
+        title="상황 판정"
+        summary={`돈·두 직장·시기·경로·지역${isExample ? " · 예시 프로필 기준" : ""}`}
+      >
+        <AxesList
+          axes={candidateFitAxes({
+            conditions: cond,
+            candidate: c,
+            fit: fitInput ?? {},
+            stations,
+            recommendedPathId: recommendedPathId ?? null,
+            inChosenRegion: inChosenRegion ?? true,
+            regionLabel: regionLabel ?? "고른 지역",
+          })}
+          onAction={onFitAction}
+        />
+      </Fold>
+
+      <Fold
+        title="돈 · 근거 · 동네 · 진행"
+        summary={`대출 ${formatMan(ev.loanMan)} · 괴리 ${c.lastTradeMan > 0 ? `${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "미입력"} · 계약 전 확인 ${checkItems.length}개`}
+      >
+      <p className="card-meta">
+        {[
+          c.address || null,
+          c.rooms ? `방${c.rooms}${c.baths ? `/욕실${c.baths}` : ""}` : null,
+          c.floor || null,
+          c.orientation || null,
+          c.households ? `${c.households}세대` : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </p>
+      <p className="cand-pros detail-pros">
+        <span className="cand-plus" aria-hidden="true">＋</span> {c.strength}
+        {"  "}
+        <span className="cand-minus" aria-hidden="true">－</span> {c.weakness}
+      </p>
       <p className="cash-line">
         대출 {formatMan(ev.loanMan)} · 실거래 괴리{" "}
         {c.lastTradeMan > 0 ? `${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "미입력"} ·
@@ -473,35 +517,6 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
 
       {detailTab === "summary" && (
         <div>
-          {nonApartmentCaution && (
-            <p style={{ ...mutedStyle, color: "var(--warn)", fontWeight: 700 }} role="note">
-              주의: 비아파트({housingTypeChipText(housingCls)})라 아파트 전제 숫자와
-              다를 수 있어요
-            </p>
-          )}
-          {/* 상황적합 5축: 돈·두 직장·시기·경로·지역 */}
-          <div className="card fit-axes-card" style={{ margin: "0 0 16px" }}>
-            <p style={{ ...mutedStyle, margin: "0 0 8px" }}>
-              상황 판정{isExample ? " · 예시 프로필 기준" : ""}
-            </p>
-            <AxesList
-              axes={candidateFitAxes({
-                conditions: cond,
-                candidate: c,
-                fit: fitInput ?? {},
-                stations,
-                recommendedPathId: recommendedPathId ?? null,
-                inChosenRegion: inChosenRegion ?? true,
-                regionLabel: regionLabel ?? "고른 지역",
-              })}
-              onAction={onFitAction}
-            />
-          </div>
-          {hardRestrictions.length > 0 && (
-            <p style={{ ...mutedStyle, color: "var(--warn)", fontWeight: 700 }} role="note">
-              자격 제한: {hardRestrictions.join(" · ")}
-            </p>
-          )}
           <h3 className="find-title">계약 전 확인할 것</h3>
           <ul className="check-list">
             {checkItems.map((item) => (
@@ -685,22 +700,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
         </div>
       )}
 
-      <div className="detail-bottom-bar">
-        <ExcludeButton candidateId={c.id} onChange={onMarkChange} />
-        <button
-          type="button"
-          className="btn primary"
-          onClick={async () => {
-            setCopied((await copyText(questionText)) ? "done" : "fail");
-          }}
-        >
-          {copied === "done"
-            ? "복사됨"
-            : copied === "fail"
-              ? "복사 실패 — 길게 눌러 직접 복사"
-              : "중개사 질문 복사"}
-        </button>
-      </div>
+      </Fold>
     </section>
   );
 }

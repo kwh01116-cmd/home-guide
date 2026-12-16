@@ -23,6 +23,7 @@ import type {
 import { loadSchools } from "./schoolSection";
 import { CandidateCard } from "./candidateCard";
 import { workLegs, type FitInput } from "./fit";
+import { Fold } from "./ui";
 
 function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -52,6 +53,9 @@ interface MapProps {
   onShowSuggestions?: () => void;
   /** 두 직장역. 있으면 직장 핀과 선택 후보 직선거리를 보여준다. */
   fitInput?: FitInput;
+  /** 비교표 열기 (지도 정보 접힘 안) */
+  onCompare?: () => void;
+  compareCount?: number;
 }
 
 type PinItem =
@@ -109,7 +113,7 @@ function escapeHtml(value: string): string {
   );
 }
 
-export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocate, onEmptyAction, regionLabel, suggestions = [], focusSuggestionKey, onAddSuggestion, onShowSuggestions, fitInput }: MapProps) {
+export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocate, onEmptyAction, regionLabel, suggestions = [], focusSuggestionKey, onAddSuggestion, onShowSuggestions, fitInput, onCompare, compareCount }: MapProps) {
   const located = useMemo(
     () =>
       candidates.filter(
@@ -156,7 +160,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
       };
     }),
   ];
-  const [selectedId, setSelectedId] = useState<string | null>(located[0]?.id ?? null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedSuggestionKey, setSelectedSuggestionKey] = useState<
     string | null
   >(null);
@@ -606,9 +610,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
       setSelectedSuggestionKey(null);
     }
     if (selectedId && !located.some((c) => c.id === selectedId)) {
-      setSelectedId(selectedSuggestionKey ? null : (located[0]?.id ?? null));
-    } else if (!selectedId && !selectedSuggestionKey && located.length > 0) {
-      setSelectedId(located[0].id);
+      setSelectedId(null);
     }
     if (pinItems.length === 0 || fittedKeyRef.current === pinKey) return;
     const candidateChanged = fittedCandidateKeyRef.current !== locatedKey;
@@ -666,25 +668,6 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
     <section aria-label="후보 지도" className="map-section">
       <div className="map-box">
         <div ref={mapElRef} className="leaflet-map" role="application" aria-label="후보 위치 지도" />
-        <div className="map-layers" role="group" aria-label="지도 레이어">
-          {(
-            [
-              ["transport", "교통"],
-              ["commerce", "상권"],
-              ["school", "학교"],
-            ] as [LayerKey, string][]
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              className={`map-layer${layers[key] ? " on" : ""}`}
-              aria-pressed={layers[key]}
-              onClick={() => setLayers((prev) => ({ ...prev, [key]: !prev[key] }))}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
         <button type="button" className="map-fit-btn" onClick={fitAll}>
           전체 보기
         </button>
@@ -704,7 +687,36 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
           </div>
         )}
       </div>
-      <p className="section-note" style={{ margin: "8px 16px 0" }} role="status">
+      <div style={{ margin: "12px 16px 0" }}>
+      <Fold
+        title="지도 정보"
+        summary={`후보 핀 ${located.length}곳 · 교통·상권·학교${layers.transport || layers.commerce || layers.school ? " 켜짐" : ""}`}
+      >
+        <div className="chip-row" role="group" aria-label="지도 레이어">
+          {(
+            [
+              ["transport", "교통"],
+              ["commerce", "상권"],
+              ["school", "학교"],
+            ] as [LayerKey, string][]
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              className={`chip${layers[key] ? " on" : ""}`}
+              aria-pressed={layers[key]}
+              onClick={() => setLayers((prev) => ({ ...prev, [key]: !prev[key] }))}
+            >
+              {label}
+            </button>
+          ))}
+          {onCompare && (compareCount ?? 0) > 0 && (
+            <button type="button" className="chip" onClick={onCompare}>
+              {compareCount}곳 비교표
+            </button>
+          )}
+        </div>
+      <p className="section-note" style={{ margin: 0 }} role="status">
         후보 핀 {located.length}곳
         {suggestions.length > 0
           ? ` · 제안 핀 ${locatedSuggestions.length}곳${locatedSuggestions.some((item) => item.coord.status === "located" && item.coord.precision === "dong") ? ` (동 중심 대략 ${locatedSuggestions.filter((item) => item.coord.status === "located" && item.coord.precision === "dong").length}곳 포함)` : ""}`
@@ -735,7 +747,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
           : ""}
       </p>
       {(layers.transport || layers.school || layers.commerce) && (
-        <div className="card" style={{ margin: "12px 16px" }} role="status">
+        <div role="status">
           {layers.transport && (
             <p className="card-meta">
               {stationPoints.length > 0
@@ -779,6 +791,8 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
           )}
         </div>
       )}
+      </Fold>
+      </div>
       {pinItems.length === 0 && (
         <div className="card" role="status" style={{ margin: "12px 16px" }}>
           <h3>지도에 찍을 집이 아직 없어요</h3>
@@ -902,9 +916,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
         );
       })()}
       {(() => {
-        const selected =
-          located.find((c) => c.id === selectedId) ??
-          (selectedSuggestionKey ? undefined : located[0]);
+        const selected = located.find((c) => c.id === selectedId);
         const rest = located.filter((c) => c.id !== selected?.id);
         const renderRow = (c: Located, i: number) => {
           const ev = evaluateCandidate(c.priceMan, conditions);
@@ -964,7 +976,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
                 aria-expanded={showRest}
                 onClick={() => setShowRest((v) => !v)}
               >
-                {showRest ? "접기" : `나머지 핀 ${rest.length}곳 보기`}
+                {showRest ? "접기" : selected ? `나머지 핀 ${rest.length}곳 보기` : `핀 목록 ${rest.length}곳 보기`}
               </button>
             )}
             {showRest && rest.length > 0 && (

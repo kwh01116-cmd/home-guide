@@ -1,8 +1,9 @@
 // 후보 카드: 목록과 지도 하단 미니 카드가 같은 모양을 쓴다.
+// 카드에는 이름·가격·면적·역·부족만 둔다(정보 축소 목업). 연식·유형·괴리·
+// 필요현금·장단점은 상세 시트에서 본다.
 // 배지는 최대 2개(부족액/살 수 있음 + 만료 임박). 출처·조건 근거는 상세에서 본다.
 import { formatMan, type AffordabilityVerdict } from "./calc";
 import { isCandidateExpired, type Candidate } from "./data";
-import { classifyHousingType, HOUSING_TYPE_LABELS } from "./housingType";
 import { SaveIconButton } from "./compare";
 
 export interface CandidateCardProps {
@@ -30,18 +31,15 @@ export function CandidateCard(p: CandidateCardProps) {
   const c = p.candidate;
   const expired = isCandidateExpired(c);
   const soon = expiringSoon(c);
-  const typeLabel = HOUSING_TYPE_LABELS[classifyHousingType(c.name, c.areaSqm).type];
   // 항목 단위로 끊기지 않게: 구분자(·)가 줄 끝/줄 머리에 홀로 남거나
   // "역 도보 / 10분"처럼 숫자·단위가 갈라지지 않는다.
   const metaParts = [
     formatMan(c.priceMan),
     c.areaSqm > 0 ? `${c.areaSqm}㎡` : "면적 미입력",
-    c.builtYear > 0 ? `${c.builtYear}년` : null,
     c.stationWalkMin > 0
       ? `${c.stationName ?? "역"} 도보 ${c.stationWalkMin}분`
       : "역 도보 미입력",
-    typeLabel,
-  ].filter(Boolean) as string[];
+  ];
   return (
     <article className="card cand-card" id={`candidate-${c.id}`}>
       <div className="cand-top">
@@ -62,19 +60,6 @@ export function CandidateCard(p: CandidateCardProps) {
                 </span>
               </span>
             ))}
-          </span>
-          <span className="cand-line">
-            <span className="nowrap">
-              {c.lastTradeMan > 0
-                ? `실거래보다 ${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%`
-                : "실거래 미입력"}
-            </span>{" "}
-            <span className="nowrap">· 필요현금 {formatMan(p.requiredCashMan)}</span>
-          </span>
-          <span className="cand-pros">
-            <span className="cand-plus" aria-hidden="true">＋</span> {c.strength}
-            {"  "}
-            <span className="cand-minus" aria-hidden="true">－</span> {c.weakness}
           </span>
           {p.matchFailures && p.matchFailures.length > 0 && (
             <span className="cand-outside">조건 밖: {p.matchFailures.join("·")}</span>

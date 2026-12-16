@@ -8,14 +8,25 @@ export function Fold({
   title,
   summary,
   defaultOpen = false,
+  open: openProp,
+  onOpenChange,
   children,
 }: {
   title: string;
   summary?: string;
   defaultOpen?: boolean;
+  /** 바깥에서 여닫을 때(예: 다른 화면에서 제안 결과를 바로 보여줄 때) */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
+  const [openState, setOpenState] = useState(defaultOpen);
+  const open = openProp ?? openState;
+  const setOpen = (next: boolean | ((v: boolean) => boolean)) => {
+    const value = typeof next === "function" ? next(open) : next;
+    setOpenState(value);
+    onOpenChange?.(value);
+  };
   const bodyId = useId();
   return (
     <section className="fold">

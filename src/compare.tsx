@@ -382,13 +382,15 @@ export function SaveIconButton({
   );
 }
 
-/** 상세 하단 고정 제외 토글. */
+/** 상세 제외 토글. variant="text"면 작은 텍스트 버튼(정보 축소 목업). */
 export function ExcludeButton({
   candidateId,
   onChange,
+  variant,
 }: {
   candidateId: string;
   onChange?: (mark: CandidateMark) => void;
+  variant?: "text";
 }) {
   const [mark, setMark] = useState<CandidateMark>(null);
   useEffect(() => {
@@ -398,7 +400,11 @@ export function ExcludeButton({
   return (
     <button
       type="button"
-      className={`btn${excluded ? "" : " danger-outline"}`}
+      className={
+        variant === "text"
+          ? "exclude-text-btn"
+          : `btn${excluded ? "" : " danger-outline"}`
+      }
       aria-pressed={excluded}
       onClick={() => {
         const value: CandidateMark = excluded ? null : "excluded";
