@@ -18,6 +18,7 @@ import {
 } from "./calc";
 import { evaluateJeonseLoans } from "./jeonse";
 import { Fold } from "./ui";
+import { guideSourceUrl } from "./guideSources";
 import { WolsePanel } from "./wolsePanel";
 
 export type GuidePath = "now" | "save" | "jeonse" | "cheongyak";
@@ -434,6 +435,7 @@ const VALID_UNTIL: Record<string, string> = {
 export const GUIDE_CARDS: GuideCard[] = RAW.map(
   ([id, title, verdict, key, paths, stage, source, ...detail]) => ({
     id, title, verdict, key, paths, stage, source, detail,
+    sourceUrl: guideSourceUrl(source) ?? undefined,
     validUntil: VALID_UNTIL[id],
   }),
 );
@@ -586,7 +588,7 @@ export function GuideCards({
               {c.sourceUrl ? (
                 <a href={c.sourceUrl} target="_blank" rel="noreferrer">{c.source}</a>
               ) : (
-                c.source
+                <>{c.source} · 원문 링크 확인 필요</>
               )}
               {c.validUntil ? ` · 유효기간 ${c.validUntil}까지` : ""}
             </p>

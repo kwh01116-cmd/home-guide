@@ -49,6 +49,7 @@ import {
 import { SearchPrefsEditor } from "./searchPrefs";
 import { candidateInChosenRegion, selectHomeFocus } from "./homeFocus";
 import { BUYING_STEPS, plainPathText } from "./plainWords";
+import { loanWaterfall } from "./waterfall";
 import { entriesForSido, queryMonthsCap, SIDO_LABEL } from "./regions";
 import type { GuidePath } from "./guide";
 const GuideCards = lazy(() =>
@@ -1597,6 +1598,78 @@ interface TodayProps {
   activePath: GuidePath | null;
 }
 
+/** 대출 waterfall: 각 항이 허용하는 대출액, 가장 작은 항(병목)만 강조.
+ *  숫자는 도식에서 한 번만 보여준다(diagram_design). */
+function LoanWaterfall({
+  conditions,
+  isExample,
+}: {
+  conditions: Conditions;
+  isExample: boolean;
+}) {
+  const wf = loanWaterfall(conditions);
+  const max = Math.max(1, ...wf.rows.map((r) => r.man ?? 0));
+  return (
+    <div
+      role="img"
+      aria-label={`대출 한도 비교. 병목은 ${wf.bottleneckLabel}. ${wf.rows
+        .map((r) => `${r.label} ${r.man === null ? "확인 필요" : formatMan(r.man)}`)
+        .join(", ")}`}
+      style={{ marginTop: 12 }}
+    >
+      {wf.rows.map((r) => (
+        <div
+          key={r.id}
+          style={{
+            display: "grid",
+            gridTemplateColumns: "104px 1fr 76px",
+            alignItems: "center",
+            gap: 8,
+            margin: "8px 0",
+            fontSize: 14,
+          }}
+        >
+          <span style={{ color: "var(--muted)", wordBreak: "keep-all" }}>
+            {r.label}
+            {r.binding ? " · 병목" : ""}
+          </span>
+          <span
+            aria-hidden="true"
+            style={{
+              height: 14,
+              borderRadius: 7,
+              background: "var(--surface-2)",
+              overflow: "hidden",
+              display: "block",
+            }}
+          >
+            {r.man !== null && (
+              <span
+                style={{
+                  display: "block",
+                  height: "100%",
+                  width: `${Math.max(2, (r.man / max) * 100)}%`,
+                  borderRadius: 7,
+                  background: r.binding ? "var(--warn)" : "var(--blue)",
+                  opacity: r.binding ? 1 : 0.55,
+                }}
+              />
+            )}
+          </span>
+          <span style={{ textAlign: "right", fontWeight: 700 }}>
+            {r.man === null ? "확인 필요" : formatMan(r.man)}
+          </span>
+        </div>
+      ))}
+      <p className="card-meta" style={{ marginTop: 8 }}>
+        대출은 가장 작은 항으로 정해져요. 방공제는 LTV 항에서만 빠져요
+        {wf.bangUnconfirmed ? " — 면제(MCI·MCG) 확인 전이라 차감 가정이에요" : ""}.
+        {isExample ? " 예시 숫자예요." : ""}
+      </p>
+    </div>
+  );
+}
+
 function TodayTab(p: TodayProps) {
   const c = resolveConditions(p.conditions);
   const isExample = p.conditionsSource === "example";
@@ -1688,20 +1761,12 @@ function TodayTab(p: TodayProps) {
         >
           {nextStep.button}
         </button>
-        <ol className="buying-steps" aria-label="집 사기 순서">
-          {BUYING_STEPS.map((step, i) => (
-            <li key={step}>
-              <span className="buying-step-num">{i + 1}</span>
-              {step}
-            </li>
-          ))}
-        </ol>
-      </div>
-      {isExample && (
-        <p className="example-banner" role="status">
-          예시 숫자로 계산했어요. 내 숫자가 아니에요.
+        {/* distill: 단계 칩 5개(4+1 줄바꿈) 대신 한 줄. 예시 경고는
+            위 본문과 아래 상한 라벨에 이미 있어 배너를 중복으로 두지 않는다. */}
+        <p className="buying-steps" aria-label="집 사기 순서">
+          {BUYING_STEPS.join(" → ")}
         </p>
-      )}
+      </div>
       <div className="hero">
         <p className="conclusion" style={{ margin: "0 0 14px" }}>
           {conclusion}
@@ -1772,19 +1837,23 @@ function TodayTab(p: TodayProps) {
           · 기존대출 {formatMan(c.existingDebtMan)} · 월저축{" "}
           {formatMan(c.monthlySavingMan)}
         </p>
-        <p className="card-meta">
-          상한 현금 = 보유 {formatMan(cash.heldMan)}
-          {cash.jeonseReturnIncludedMan > 0
-            ? ` + 보증금 반환 ${formatMan(cash.jeonseReturnIncludedMan)}(포함)`
-            : ""}
-          {cash.homeSaleNetIncludedMan > 0
-            ? ` + 매도 순현금 ${formatMan(cash.homeSaleNetIncludedMan)}(포함)`
-            : ""}
-          {cash.excludedMan > 0
-            ? ` · 반환·매도 ${formatMan(cash.excludedMan)} 제외 중`
-            : ""}
-        </p>
-        <p className="card-meta">병목: {p.bottleneckExplanation}</p>
+        {(cash.jeonseReturnIncludedMan > 0 ||
+          cash.homeSaleNetIncludedMan > 0 ||
+          cash.excludedMan > 0) && (
+          <p className="card-meta">
+            현금 합산 = 보유 {formatMan(cash.heldMan)}
+            {cash.jeonseReturnIncludedMan > 0
+              ? ` + 보증금 반환 ${formatMan(cash.jeonseReturnIncludedMan)}(포함)`
+              : ""}
+            {cash.homeSaleNetIncludedMan > 0
+              ? ` + 매도 순현금 ${formatMan(cash.homeSaleNetIncludedMan)}(포함)`
+              : ""}
+            {cash.excludedMan > 0
+              ? ` · 반환·매도 ${formatMan(cash.excludedMan)} 제외 중`
+              : ""}
+          </p>
+        )}
+        <LoanWaterfall conditions={p.conditions} isExample={isExample} />
         {p.ceilingRangeLow < p.ceiling && (
           <p className="card-meta">구간 사유: {p.ceilingRangeNote}</p>
         )}

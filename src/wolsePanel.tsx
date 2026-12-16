@@ -361,6 +361,9 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
                       <td style={td}>
                         {s.wolseCount}건
                         <div style={small}>신규 {s.wolseNewCount}건 · 갱신 포함</div>
+                        {s.dataStatus === "partial" && (
+                          <div style={small}>일부 달 조회 실패 · 최소값</div>
+                        )}
                       </td>
                       <td style={td}>
                         {s.medianDepositMan !== null ? formatMan(s.medianDepositMan) : "-"}
@@ -381,6 +384,22 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
               </tbody>
             </table>
           </div>
+          {(() => {
+            // 0건 구를 표에서 지우면 결측인지 실제 0인지 알 수 없다.
+            const zero = stats.result.stats.filter((s) => s.wolseCount === 0);
+            if (zero.length === 0) return null;
+            const label = (s: (typeof zero)[number]) =>
+              s.dataStatus === "missing"
+                ? `${s.district} 조회 결측`
+                : s.dataStatus === "partial"
+                  ? `${s.district} 일부 결측·0건`
+                  : `${s.district} 0건(신고 없음)`;
+            return (
+              <p className="section-note" role="status" style={{ marginTop: 10 }}>
+                월세 0건인 구: {zero.map(label).join(" · ")}
+              </p>
+            );
+          })()}
           <div style={{ marginTop: 12 }}>
             <Fold
               title="통계 기준"
