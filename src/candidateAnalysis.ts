@@ -200,7 +200,12 @@ export function analyzeDraft(
   const avoidsHill = avoids.some((a) => a.includes("언덕"));
 
   // --- 돈 ---
-  const ev = priceMan === null ? null : evaluateCandidate(priceMan, conditions);
+  const ev =
+    priceMan === null
+      ? null
+      : evaluateCandidate(priceMan, conditions, {
+          exclusiveAreaSqm: areaSqm ?? undefined,
+        });
   const loanMan = ev?.loanMan ?? null;
   const requiredCashMan = ev?.requiredCashMan ?? null;
   const shortfallMan = ev?.shortfallMan ?? null;
@@ -310,7 +315,9 @@ export function analyzeDraft(
       existing.map((c) =>
         positive(c.priceMan) === null
           ? null
-          : evaluateCandidate(Math.round(c.priceMan), conditions).shortfallMan,
+          : evaluateCandidate(Math.round(c.priceMan), conditions, {
+              exclusiveAreaSqm: c.areaSqm ?? undefined,
+            }).shortfallMan,
       ),
       "부족액 적은 순",
     ),

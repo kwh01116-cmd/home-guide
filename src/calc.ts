@@ -127,6 +127,7 @@ export function assumptionText(conditions?: Conditions): string {
         userType: undefined, spouseIncomeMan: undefined, incomeType: undefined,
         jeonseReturnMan: undefined, homeSaleNetMan: undefined,
         includeJeonseReturn: undefined, includeHomeSaleNet: undefined,
+        childCount: undefined, newlywed: undefined, temporaryTwoHome: undefined,
       };
   const region =
     c.districtName ||
@@ -218,6 +219,15 @@ export interface Conditions {
   newlywedOrMultiChild?: boolean;
   /** 맞벌이 여부(신생아 특례 상향 요건). */
   dualIncome?: boolean;
+  /** 자녀 수. 보금자리 상향(1자녀 9,000만·2자녀 이상 1억)과 디딤돌 신혼·2자녀 한도 판정용. */
+  childCount?: number;
+  /**
+   * 신혼 여부(혼인 7년 이내·결혼 예정). 미입력 시 marriageStatus·marriageYears로
+   * 추정한다. 신혼 1인 소득특례(디딤돌·보금자리)와 상향 판정에 쓴다.
+   */
+  newlywed?: boolean;
+  /** 일시적 2주택(종전 주택 처분 조건) 여부. true면 취득세 중과에서 제외한다. */
+  temporaryTwoHome?: boolean;
   /* --- 전세대출 개인별 판정 입력(미입력이면 확인 필요) --- */
   /** 혼인 상태. 결혼 예정 포함. */
   marriageStatus?: MarriageStatus;
@@ -284,6 +294,9 @@ export interface ResolvedConditions {
   combinedIncomeMan: number | undefined;
   newlywedOrMultiChild: boolean | undefined;
   dualIncome: boolean | undefined;
+  childCount: number | undefined;
+  newlywed: boolean | undefined;
+  temporaryTwoHome: boolean | undefined;
   marriageStatus: MarriageStatus | undefined;
   marriageYears: number | undefined;
   ageYears: number | undefined;
@@ -322,6 +335,9 @@ export const DEFAULT_CONDITIONS: ResolvedConditions = {
   combinedIncomeMan: undefined,
   newlywedOrMultiChild: undefined,
   dualIncome: undefined,
+  childCount: undefined,
+  newlywed: undefined,
+  temporaryTwoHome: undefined,
   marriageStatus: undefined,
   marriageYears: undefined,
   ageYears: undefined,
@@ -385,6 +401,13 @@ export function resolveConditions(c: Conditions): ResolvedConditions {
     newlywedOrMultiChild:
       typeof c.newlywedOrMultiChild === "boolean" ? c.newlywedOrMultiChild : undefined,
     dualIncome: typeof c.dualIncome === "boolean" ? c.dualIncome : undefined,
+    childCount:
+      typeof c.childCount === "number" && Number.isFinite(c.childCount) && c.childCount >= 0
+        ? Math.floor(c.childCount)
+        : undefined,
+    newlywed: typeof c.newlywed === "boolean" ? c.newlywed : undefined,
+    temporaryTwoHome:
+      typeof c.temporaryTwoHome === "boolean" ? c.temporaryTwoHome : undefined,
     marriageStatus:
       c.marriageStatus === "married" ||
       c.marriageStatus === "planned" ||
@@ -509,6 +532,9 @@ export function applyUserTypeDefaults(
   }
   if (userType === "newlywed-buy" && next.newlywedOrMultiChild === undefined) {
     next.newlywedOrMultiChild = true;
+  }
+  if (userType === "newlywed-buy" && next.newlywed === undefined) {
+    next.newlywed = true;
   }
   return next;
 }
@@ -904,11 +930,34 @@ export function loanFor(
   );
 }
 
-/** 취득세율(1주택 유상거래, 지방교육세 별도). */
+/** 취득세율(1주택 유상거래 표준세율, 지방교육세·농특세 별도). */
 export function acquisitionTaxRate(priceMan: number): number {
   if (priceMan <= 60_000) return 0.01;
   if (priceMan <= 90_000) return (priceMan / 10_000) * (2 / 3) / 100 - 0.03;
   return 0.03;
+}
+
+/**
+ * 다주택 취득세 중과세율(지방세법 제13조의2). 중과가 아니면 null.
+ * - 조정대상지역 2주택 8%, 조정 외 3주택 8%
+ * - 조정 3주택 이상·조정 외 4주택 이상 12%
+ * - 일시적 2주택(종전 주택 처분 조건)은 중과 제외
+ * homeCountAfter는 이번 취득 후 주택 수다.
+ */
+export function heavyAcquisitionTaxRate(
+  homeCountAfter: number,
+  regulated: boolean,
+  temporaryTwoHome?: boolean,
+): number | null {
+  if (temporaryTwoHome === true && homeCountAfter === 2) return null;
+  if (regulated) {
+    if (homeCountAfter >= 3) return 0.12;
+    if (homeCountAfter === 2) return 0.08;
+    return null;
+  }
+  if (homeCountAfter >= 4) return 0.12;
+  if (homeCountAfter === 3) return 0.08;
+  return null;
 }
 
 /** 중개보수 상한요율(주택 매매). */
@@ -921,51 +970,126 @@ export function brokerageRate(priceMan: number): number {
   return 0.007;
 }
 
+export interface ClosingCostOptions {
+  /** 전용면적(㎡). 농어촌특별세(85㎡ 초과 과세) 판정용. 미입력 시 농특세 미반영. */
+  exclusiveAreaSqm?: number;
+}
+
 export interface ClosingCosts {
   /** 취득세(생애최초 감면 반영, 만원) */
   acquisitionTaxMan: number;
-  /** 지방교육세 추정(취득세 본세의 10%, 만원) */
+  /** 적용 취득세율(표준 또는 중과 8%/12%) */
+  acquisitionTaxRateApplied: number;
+  /** 다주택 중과세율 적용 여부 */
+  heavyTaxApplied: boolean;
+  /** 지방교육세 추정(만원). 표준은 감면 전 취득세액의 10%, 중과 시 가격의 0.4% 고정 */
   localEducationTaxMan: number;
+  /**
+   * 농어촌특별세(만원). 전용 85㎡ 이하는 비과세(0), 초과 시 가격의 0.2%
+   * (중과 8%면 0.6%, 12%면 1.0%) + 감면세액의 20%.
+   * 전용면적 미입력이면 null(미반영 — taxNotes에 명시).
+   */
+  ruralSpecialTaxMan: number | null;
   /** 중개보수 추정(부가세 10% 포함, 만원) */
   brokerageMan: number;
   totalMan: number;
+  /** 미반영·확인 필요 안내(면적·주택 수 미입력 등) */
+  taxNotes: string[];
   /** 등기·채권할인·인지 등 부대비용은 포함하지 않는다. */
   excludesRegistrationCosts: true;
 }
 
 /**
- * 세금·수수료 추정: 취득세(생애최초 감면 최대 200만원, 12억 이하)
- * + 지방교육세 + 중개보수(부가세 포함). 등기·채권 등 부대비용 제외.
+ * 세금·수수료 추정: 취득세(다주택 중과·생애최초 감면 최대 200만원, 12억 이하)
+ * + 지방교육세 + 농어촌특별세(전용 85㎡ 초과) + 중개보수(부가세 포함).
+ * 등기·채권 등 부대비용 제외.
+ * 생애최초 감면 시 지방교육세 산정(감면 전 기준)은 해석이 갈려 기존 방식을
+ * 유지한다(보수적 — 감면 전 산출세액의 10%).
  */
-export function closingCosts(priceMan: number, conditions?: Conditions): ClosingCosts {
+export function closingCosts(
+  priceMan: number,
+  conditions?: Conditions,
+  options: ClosingCostOptions = {},
+): ClosingCosts {
   const zero: ClosingCosts = {
     acquisitionTaxMan: 0,
+    acquisitionTaxRateApplied: 0,
+    heavyTaxApplied: false,
     localEducationTaxMan: 0,
+    ruralSpecialTaxMan: 0,
     brokerageMan: 0,
     totalMan: 0,
+    taxNotes: [],
     excludesRegistrationCosts: true,
   };
   if (!Number.isFinite(priceMan) || priceMan <= 0) return zero;
   const c = conditions ? resolveConditions(conditions) : DEFAULT_CONDITIONS;
-  const grossTax = priceMan * acquisitionTaxRate(priceMan);
+  const taxNotes: string[] = [];
+  // 이번 취득 후 주택 수. 미입력이면 생애최초는 1주택, 그 외는 미확인으로
+  // 표준세율을 쓰되 중과 가능성을 명시한다(과소 표시 방지).
+  const homeCountAfter =
+    c.homeCount !== undefined ? c.homeCount + 1 : c.firstHome ? 1 : undefined;
+  if (homeCountAfter === undefined) {
+    taxNotes.push(
+      "주택 수 미입력 — 다주택 취득세 중과(조정 2주택 8% 등)는 반영하지 않았어요",
+    );
+  }
+  const heavyRate =
+    homeCountAfter === undefined
+      ? null
+      : heavyAcquisitionTaxRate(homeCountAfter, c.regulated, c.temporaryTwoHome);
+  if (heavyRate !== null && c.temporaryTwoHome === undefined && homeCountAfter === 2) {
+    taxNotes.push(
+      "일시적 2주택(종전 주택 처분 조건)이면 중과에서 빠져요 — 해당 여부 확인 필요",
+    );
+  }
+  const rate = heavyRate ?? acquisitionTaxRate(priceMan);
+  const grossTax = priceMan * rate;
+  // 생애최초 감면은 소유 이력이 없어야 하므로 중과 대상이면 적용하지 않는다.
   const relief =
-    c.firstHome && priceMan <= ASSUMPTIONS.firstHomeTaxReliefPriceCapMan
+    heavyRate === null &&
+    c.firstHome &&
+    (c.homeCount === undefined || c.homeCount === 0) &&
+    priceMan <= ASSUMPTIONS.firstHomeTaxReliefPriceCapMan
       ? Math.min(ASSUMPTIONS.firstHomeTaxReliefMan, grossTax)
       : 0;
   const acquisitionTaxMan = Math.round(grossTax - relief);
-  const localEducationTaxMan = Math.round(grossTax * 0.1);
+  const localEducationTaxMan =
+    heavyRate !== null ? Math.round(priceMan * 0.004) : Math.round(grossTax * 0.1);
+  const area = options.exclusiveAreaSqm;
+  let ruralSpecialTaxMan: number | null;
+  if (area === undefined || !Number.isFinite(area) || area <= 0) {
+    ruralSpecialTaxMan = null;
+    taxNotes.push(
+      "전용면적 미입력 — 농어촌특별세(전용 85㎡ 초과 시 가격의 0.2% 등)는 반영하지 않았어요",
+    );
+  } else if (area <= 85) {
+    ruralSpecialTaxMan = 0;
+  } else {
+    const ruralRate = heavyRate === 0.08 ? 0.006 : heavyRate === 0.12 ? 0.01 : 0.002;
+    ruralSpecialTaxMan = Math.round(priceMan * ruralRate + relief * 0.2);
+  }
   const brokerageMan = Math.round(priceMan * brokerageRate(priceMan) * 1.1);
   return {
     acquisitionTaxMan,
+    acquisitionTaxRateApplied: rate,
+    heavyTaxApplied: heavyRate !== null,
     localEducationTaxMan,
+    ruralSpecialTaxMan,
     brokerageMan,
-    totalMan: acquisitionTaxMan + localEducationTaxMan + brokerageMan,
+    totalMan:
+      acquisitionTaxMan + localEducationTaxMan + (ruralSpecialTaxMan ?? 0) + brokerageMan,
+    taxNotes,
     excludesRegistrationCosts: true,
   };
 }
 
-export function closingCostsMan(priceMan: number, conditions?: Conditions): number {
-  return closingCosts(priceMan, conditions).totalMan;
+export function closingCostsMan(
+  priceMan: number,
+  conditions?: Conditions,
+  options: ClosingCostOptions = {},
+): number {
+  return closingCosts(priceMan, conditions, options).totalMan;
 }
 
 export interface CashOptions {
@@ -983,6 +1107,8 @@ export interface CashOptions {
   valuationPriceMan?: number;
   /** 필요현금에 추가로 더할 금액(만원). 등기비용 상단 시나리오용. */
   extraCostsMan?: number;
+  /** 전용면적(㎡). 농어촌특별세 판정용. */
+  exclusiveAreaSqm?: number;
 }
 
 /** 필요현금 = 가격 - 대출 (+ 선택 시 세금·수수료 추정·추가비용). */
@@ -998,7 +1124,10 @@ export function requiredCashMan(
   });
   const equity = priceMan - loan + (options.extraCostsMan ?? 0);
   return options.includeClosingCosts
-    ? equity + closingCostsMan(priceMan, options.conditions)
+    ? equity +
+      closingCostsMan(priceMan, options.conditions, {
+        exclusiveAreaSqm: options.exclusiveAreaSqm,
+      })
     : equity;
 }
 
@@ -1137,6 +1266,8 @@ export interface CandidateEval {
   requiredCashRangeMan: { lowMan: number; highMan: number };
   /** 세금·수수료 추정액(등기·채권 등 부대비용 제외) */
   closingCostsMan: number;
+  /** 세금·수수료 세부(취득세율·중과·농특세·미반영 안내 포함) */
+  closingCostBreakdown: ClosingCosts;
   includesClosingCosts: true;
   /** 등기·채권 등 부대비용 추정 구간(만원) */
   registrationCostsRangeMan: { lowMan: number; highMan: number };
@@ -1191,6 +1322,8 @@ export interface CandidateEval {
 export interface EvaluateCandidateOptions {
   /** 시가(담보평가액, 만원). 없으면 호가 기준 + 경고 사유. */
   valuationPriceMan?: number;
+  /** 전용면적(㎡). 농어촌특별세(85㎡ 초과) 판정용. */
+  exclusiveAreaSqm?: number;
 }
 
 export function evaluateCandidate(
@@ -1203,7 +1336,10 @@ export function evaluateCandidate(
   const debt = existingDebtDeduction(c);
   const effectiveCap = Math.max(0, cap - debt.appliedMan, dsrExemptFloorMan(c));
   const dtiCap = dtiCapMan(c);
-  const costs = closingCostsMan(priceMan, c);
+  const costBreakdown = closingCosts(priceMan, c, {
+    exclusiveAreaSqm: options.exclusiveAreaSqm,
+  });
+  const costs = costBreakdown.totalMan;
   const bang = bangGongjeTotalManFor(c);
   const bangApplied = c.bangGongjeExempt === false && bang !== null ? bang : 0;
   const valuationGiven =
@@ -1211,7 +1347,11 @@ export function evaluateCandidate(
     Number.isFinite(options.valuationPriceMan) &&
     options.valuationPriceMan > 0;
   const valuationPriceMan = valuationGiven ? options.valuationPriceMan! : priceMan;
-  const cashOpts = { conditions: c, valuationPriceMan };
+  const cashOpts = {
+    conditions: c,
+    valuationPriceMan,
+    exclusiveAreaSqm: options.exclusiveAreaSqm,
+  };
   const requiredExcl = requiredCashMan(priceMan, effectiveCap, {
     ...cashOpts,
     ltvDeductionMan: bangApplied,
@@ -1322,6 +1462,12 @@ export function evaluateCandidate(
     reasons.push(
       `등기·채권 등 부대비용 ${ASSUMPTIONS.registrationCostsLowMan}~${ASSUMPTIONS.registrationCostsHighMan}만원 미반영`,
     );
+    reasons.push(...costBreakdown.taxNotes);
+    if (costBreakdown.heavyTaxApplied) {
+      reasons.push(
+        `다주택 취득세 중과 ${Math.round(costBreakdown.acquisitionTaxRateApplied * 100)}% 반영 (지방교육세 가격의 0.4%)`,
+      );
+    }
     if (!debt.known && c.existingDebtMan > 0) reasons.push(debt.note);
   }
 
@@ -1347,6 +1493,7 @@ export function evaluateCandidate(
     requiredCashExclCostsMan: requiredExcl,
     requiredCashRangeMan: { lowMan, highMan },
     closingCostsMan: costs,
+    closingCostBreakdown: costBreakdown,
     includesClosingCosts: true,
     registrationCostsRangeMan: {
       lowMan: ASSUMPTIONS.registrationCostsLowMan,
@@ -1896,6 +2043,7 @@ function cheongyakPath(
 export type PolicyIncomeStatus =
   | "within-base"
   | "needs-raised-check"
+  | "single-income-exception"
   | "over"
   | "unknown";
 
@@ -1907,10 +2055,12 @@ export interface PolicyLoanVerdict {
   /** 신혼·자녀·맞벌이 등 상향 요건 적용 시 소득 상한(만원) */
   incomeLimitRaisedMan: number | null;
   priceLimitMan: number | null;
+  /** 가격 상한이 공식 원문으로 확정됐는지. false면 재확인 필요(보수 표기). */
+  priceLimitConfirmed?: boolean;
   loanLimitMan: number | null;
   /**
-   * 입력 소득만으로 본 판정: 기본 상한 안이면 true, 상향 구간이면 null
-   * (확인 필요), 상향 상한까지 넘으면 false.
+   * 입력 소득만으로 본 판정: 상한 안이면 true, 상향·특례 확인이 필요하면
+   * null, 모든 경로(상향·신혼 1인 특례)까지 넘으면 false.
    */
   incomeOk: boolean | null;
   incomeStatus: PolicyIncomeStatus;
@@ -1921,29 +2071,68 @@ export interface PolicyLoanVerdict {
 }
 
 /**
+ * 신혼 여부 판정. 명시 입력(newlywed)이 우선하고, 없으면 혼인 상태·기간으로
+ * 추정한다(결혼 예정 또는 혼인 7년 이내 = 신혼). 판단 재료가 없으면 undefined.
+ */
+export function isNewlywedHousehold(conditions: Conditions): boolean | undefined {
+  const c = resolveConditions(conditions);
+  if (c.newlywed !== undefined) return c.newlywed;
+  if (c.marriageStatus === "planned") return true;
+  if (c.marriageStatus === "unmarried") return false;
+  if (c.marriageStatus === "married" && c.marriageYears !== undefined) {
+    return c.marriageYears <= 7;
+  }
+  if (c.userType === "newlywed-buy") return true;
+  return undefined;
+}
+
+/**
  * 정책대출 소득 판정을 입력 소득으로 계산한다(고정 예시 문구 없음).
  * 상한은 구간(기본~상향)으로 둔다: 입력이 상향 구간에 있으면 확정 초과로
- * 말하지 않고 '상향 요건·합산 소득 확인 필요'로 보류한다. 합산 소득과
- * 상향 요건 해당 여부를 입력하면 그 값으로 확정 판정한다.
+ * 말하지 않고 '상향 요건·합산 소득 확인 필요'로 보류한다.
+ * 신혼 1인 소득특례: 디딤돌은 합산 8,500만원을 넘어도 신청인 1인 연소득
+ * 6,000만원 이하면 신청 가능(주택도시기금 공식, 1인 적용 시 신청인
+ * 소득·부채만 심사, 최고금리 0.3%p 가산). 보금자리론은 합산 상한을 넘어도
+ * 채무자 1인 7,000만원 이하면 가능(2026-10-19 신규 신청분부터, HF 발표
+ * 2026-09-28). 합산 초과를 곧바로 '불가'로 닫지 않는다.
  * 가격·자산·출산 등 다른 요건은 판정하지 않는다.
  */
 export function evaluatePolicyLoans(conditions: Conditions): PolicyLoanVerdict[] {
   const c = resolveConditions(conditions);
-  // 판정 소득: 합산(직접 입력 또는 본인+배우자 자동)이 있으면 합산,
-  // 없으면 본인 소득으로 본다(합산 기준 상품은 확인 필요로 남는다).
   const combined = combinedIncomeOf(c);
   const judgedIncomeMan = combined ?? c.incomeMan;
   const incomeLabel =
     combined !== undefined
       ? `합산 소득 ${formatMan(judgedIncomeMan)}`
       : `본인 소득 ${formatMan(judgedIncomeMan)}`;
+  const newlywed = isNewlywedHousehold(c);
+  const childCount = c.childCount;
+  // 신청인/채무자로 세울 수 있는 1인 소득. 배우자 소득은 직접 입력 또는
+  // 합산-본인으로 도출한다. 둘 다 없으면 배우자 소득은 미확인이다.
+  const spouseIncomeMan =
+    c.spouseIncomeMan ??
+    (combined !== undefined ? Math.max(0, combined - c.incomeMan) : undefined);
+  const applicantIncomeMan =
+    spouseIncomeMan !== undefined
+      ? Math.min(c.incomeMan, spouseIncomeMan)
+      : c.incomeMan;
+  const spouseKnown = spouseIncomeMan !== undefined;
 
+  interface JudgeSpec {
+    baseLimitMan: number | null;
+    /** 입력으로 확정된 상향 상한(기본과 같으면 상향 없음) */
+    confirmedLimitMan: number | null;
+    /** 미입력 요건이 유리하게 확정될 때의 최대 상한 */
+    possibleLimitMan: number | null;
+    /** 신혼 1인 소득특례 상한. 없으면 null */
+    singleLimitMan: number | null;
+    singleNote: string;
+    extraNote: string;
+  }
   const judge = (
-    baseLimitMan: number | null,
-    raisedLimitMan: number | null,
-    raisedEligible: boolean | undefined,
-    extraNote: string,
+    spec: JudgeSpec,
   ): { incomeOk: boolean | null; incomeStatus: PolicyIncomeStatus; verdict: string } => {
+    const { baseLimitMan, singleLimitMan, singleNote, extraNote } = spec;
     if (baseLimitMan === null) {
       return {
         incomeOk: null,
@@ -1951,76 +2140,166 @@ export function evaluatePolicyLoans(conditions: Conditions): PolicyLoanVerdict[]
         verdict: `소득 기준 확인 필요 — ${extraNote}`,
       };
     }
-    const raised = raisedLimitMan ?? baseLimitMan;
-    // 상향 요건 해당/미해당이 확정됐으면 그 상한으로 판정한다.
-    if (raisedEligible !== undefined && raised > baseLimitMan) {
-      const limit = raisedEligible ? raised : baseLimitMan;
-      return judgedIncomeMan > limit
-        ? {
-            incomeOk: false,
-            incomeStatus: "over",
-            verdict: `${incomeLabel}은 ${raisedEligible ? "상향" : "기본"} 상한 ${formatMan(limit)} 초과`,
-          }
-        : {
-            incomeOk: true,
-            incomeStatus: "within-base",
-            verdict: `${incomeLabel}은 ${raisedEligible ? "상향" : "기본"} 상한 ${formatMan(limit)} 안 — ${extraNote}`,
-          };
-    }
-    if (judgedIncomeMan > raised) {
+    const confirmed = spec.confirmedLimitMan ?? baseLimitMan;
+    const possible = spec.possibleLimitMan ?? confirmed;
+    if (judgedIncomeMan <= confirmed) {
       return {
-        incomeOk: false,
-        incomeStatus: "over",
-        verdict: `${incomeLabel}만으로 상향 상한 ${formatMan(raised)}까지 초과`,
+        incomeOk: true,
+        incomeStatus: "within-base",
+        verdict:
+          confirmed > baseLimitMan
+            ? `${incomeLabel}은 상향 상한 ${formatMan(confirmed)} 안 — ${extraNote}`
+            : `${incomeLabel}은 기본 상한 ${formatMan(baseLimitMan)} 안 — ${extraNote}`,
       };
     }
-    if (judgedIncomeMan > baseLimitMan) {
+    // 신혼 1인 소득특례: 합산 상한을 넘어도 신청인 1인이 상한 안이면 가능.
+    if (singleLimitMan !== null && newlywed === true) {
+      if (applicantIncomeMan <= singleLimitMan) {
+        return {
+          incomeOk: true,
+          incomeStatus: "single-income-exception",
+          verdict:
+            `${incomeLabel}은 합산 상한 ${formatMan(confirmed)}을 넘지만 신혼 1인 소득특례로 신청 가능 — ` +
+            `신청인 소득 ${formatMan(applicantIncomeMan)}이 ${formatMan(singleLimitMan)} 이하예요. ${singleNote}`,
+        };
+      }
+      if (!spouseKnown) {
+        return {
+          incomeOk: null,
+          incomeStatus: "needs-raised-check",
+          verdict:
+            `${incomeLabel}은 합산 상한 ${formatMan(confirmed)} 초과 — 배우자가 신청인이 되는 ` +
+            `신혼 1인 소득특례(신청인 ${formatMan(singleLimitMan)} 이하) 해당 여부 확인 필요`,
+        };
+      }
+      // 부부 모두 1인 상한 초과면 특례 경로도 닫힌다(아래 확정 초과로).
+    }
+    if (judgedIncomeMan <= possible) {
       return {
         incomeOk: null,
         incomeStatus: "needs-raised-check",
         verdict:
-          `${incomeLabel}은 기본 상한 ${formatMan(baseLimitMan)}을 넘지만 상향 상한 ${formatMan(raised)} 안 — ` +
-          `상향 요건·합산 소득 확인 필요`,
+          `${incomeLabel}은 확정 상한 ${formatMan(confirmed)}을 넘지만 상향 상한 ${formatMan(possible)} 안 — ` +
+          `상향 요건(신혼·자녀 수)·합산 소득 확인 필요`,
+      };
+    }
+    // 신혼 여부 미확인이면 1인 특례 경로가 남아 있어 확정 초과로 닫지 않는다.
+    if (
+      singleLimitMan !== null &&
+      newlywed === undefined &&
+      c.newlywedOrMultiChild !== false &&
+      (applicantIncomeMan <= singleLimitMan || !spouseKnown)
+    ) {
+      return {
+        incomeOk: null,
+        incomeStatus: "needs-raised-check",
+        verdict:
+          `${incomeLabel}은 합산 상한 ${formatMan(possible)}까지 초과 — 신혼이면 1인 소득특례` +
+          `(신청인 ${formatMan(singleLimitMan)} 이하)로 신청 가능할 수 있어 신혼 여부·신청인 소득 확인 필요`,
       };
     }
     return {
-      incomeOk: true,
-      incomeStatus: "within-base",
-      verdict: `${incomeLabel}은 기본 상한 ${formatMan(baseLimitMan)} 안 — ${extraNote}`,
+      incomeOk: false,
+      incomeStatus: "over",
+      verdict:
+        singleLimitMan !== null && newlywed === true
+          ? `${incomeLabel}은 합산 상한 ${formatMan(confirmed)} 초과, 신청인 소득 ${formatMan(applicantIncomeMan)}도 신혼 1인 특례 상한 ${formatMan(singleLimitMan)} 초과`
+          : `${incomeLabel}은 상한 ${formatMan(possible)} 초과`,
     };
   };
 
+  // 보금자리 상향 단계: 신혼 무자녀 8,500만 / 1자녀 9,000만 / 2자녀 이상 1억.
+  const bogeumTier = (children: number): number =>
+    children >= 2 ? 10_000 : children === 1 ? 9_000 : 8_500;
+  let bogeumConfirmed = 7_000;
+  let bogeumPossible = 10_000;
+  if (c.newlywedOrMultiChild === false && newlywed !== true && childCount === undefined) {
+    bogeumPossible = 7_000;
+  }
+  if (childCount !== undefined) {
+    // 자녀 수가 확정되면 단계가 정해진다(0자녀는 신혼일 때만 8,500만).
+    bogeumConfirmed =
+      childCount >= 1 ? bogeumTier(childCount) : newlywed === true ? 8_500 : 7_000;
+    bogeumPossible =
+      childCount >= 1 || newlywed !== undefined ? bogeumConfirmed : 8_500;
+  } else if (newlywed === true) {
+    bogeumConfirmed = 8_500;
+  }
+  const bogeumRaisedDisplay =
+    bogeumConfirmed > 7_000 ? bogeumConfirmed : bogeumPossible;
+
+  // 디딤돌 신혼·2자녀 이상 가구: 소득 상한 8,500만, 한도 3.2억원(공식 확인).
+  // 평가액 6억원 상향은 공식 원문을 직접 확인하지 못해 확정 표기하지 않는다.
+  const didimdolRaisedHousehold: boolean | undefined =
+    newlywed === true || (childCount !== undefined && childCount >= 2)
+      ? true
+      : c.newlywedOrMultiChild === false ||
+          (newlywed === false && childCount !== undefined && childCount < 2)
+        ? false
+        : undefined;
+  const didimdolBase = didimdolRaisedHousehold === true ? 8_500 : c.firstHome ? 7_000 : null;
+  const didimdolConfirmed =
+    didimdolRaisedHousehold === true ? 8_500 : didimdolBase;
+  const didimdolPossible =
+    didimdolBase === null
+      ? null
+      : didimdolRaisedHousehold === false
+        ? didimdolBase
+        : 8_500;
+
   const rows: (Omit<PolicyLoanVerdict, "incomeOk" | "incomeStatus" | "verdict"> & {
-    raisedEligible: boolean | undefined;
-    extraNote: string;
+    spec: JudgeSpec;
   })[] = [
     {
       id: "bogeumjari",
       name: "보금자리론",
       incomeLimitMan: 7_000,
-      incomeLimitRaisedMan: 10_000,
+      incomeLimitRaisedMan: bogeumRaisedDisplay,
       priceLimitMan: 60_000,
+      priceLimitConfirmed: true,
       loanLimitMan: c.firstHome ? 42_000 : 36_000,
-      note: "부부합산 기본 7,000만 / 신혼 무자녀 8,500만 / 1자녀 9,000만 / 2자녀 이상 1억, 집값 6억 이하",
-      source: "한국주택금융공사 보금자리론 업무처리기준(2026-07-20 개정)",
-      asOf: "2026-12-14",
-      raisedEligible: c.newlywedOrMultiChild,
-      extraNote: "부부합산 소득 확인 필요",
+      note:
+        "부부합산 기본 7,000만 / 신혼 무자녀 8,500만 / 1자녀 9,000만 / 2자녀 이상 1억, 집값 6억 이하. " +
+        "신혼은 합산 초과해도 채무자 1인 7,000만 이하면 가능(2026-10-19 신청분부터)",
+      source: "한국주택금융공사 보금자리론 업무처리기준(2026-07-20 개정)·HF 신혼소득특례 발표(2026-09-28)",
+      asOf: "2026-12-16",
+      spec: {
+        baseLimitMan: 7_000,
+        confirmedLimitMan: bogeumConfirmed,
+        possibleLimitMan: bogeumPossible,
+        singleLimitMan: 7_000,
+        singleNote:
+          "1인 특례 적용 시 DTI는 채무자 1인 소득·부채 기준으로 심사해 한도가 줄 수 있어요(2026-10-19 신규 신청분부터).",
+        extraNote: "부부합산 소득 확인 필요",
+      },
     },
     {
       id: "didimdol",
       name: "디딤돌대출",
-      incomeLimitMan: c.firstHome ? 7_000 : null,
-      incomeLimitRaisedMan: c.firstHome ? 8_500 : null,
-      priceLimitMan: 50_000,
-      loanLimitMan: c.firstHome ? 24_000 : 20_000,
-      note: c.firstHome
-        ? "생애최초 합산 7,000만 이하(신혼 8,500만), 집값 5억 이하"
-        : "생애최초가 아니면 소득 상한이 달라 공식 확인 필요, 집값 5억 이하",
-      source: "주택도시기금 디딤돌대출 안내",
-      asOf: "2026-12-13",
-      raisedEligible: c.newlywedOrMultiChild,
-      extraNote: "부부합산 소득 확인 필요",
+      incomeLimitMan: didimdolBase,
+      incomeLimitRaisedMan: didimdolPossible,
+      priceLimitMan: didimdolRaisedHousehold === true ? 60_000 : 50_000,
+      priceLimitConfirmed: didimdolRaisedHousehold !== true,
+      loanLimitMan:
+        didimdolRaisedHousehold === true ? 32_000 : c.firstHome ? 24_000 : 20_000,
+      note:
+        (didimdolRaisedHousehold === true
+          ? "신혼·2자녀 이상 합산 8,500만 이하·한도 3.2억원. 대상주택 평가액 6억원 상향은 공식 원문 미확인이라 기금e든든 재확인 필요(확정 아님). "
+          : c.firstHome
+            ? "생애최초 합산 7,000만 이하(신혼 8,500만·한도 3.2억원), 집값 5억 이하. "
+            : "생애최초가 아니면 소득 상한이 달라 공식 확인 필요, 집값 5억 이하. ") +
+        "신혼은 합산 초과해도 신청인 1인 6,000만 이하면 가능(최고금리 0.3%p 가산)",
+      source: "주택도시기금 디딤돌대출 안내(신혼 1인 소득특례 포함)",
+      asOf: "2026-12-16",
+      spec: {
+        baseLimitMan: didimdolBase,
+        confirmedLimitMan: didimdolConfirmed,
+        possibleLimitMan: didimdolPossible,
+        singleLimitMan: 6_000,
+        singleNote:
+          "1인 특례 적용 시 신청인 소득·부채만 심사하고 최고금리에 0.3%p가 가산돼요.",
+        extraNote: "부부합산 소득 확인 필요",
+      },
     },
     {
       id: "newborn",
@@ -2028,12 +2307,19 @@ export function evaluatePolicyLoans(conditions: Conditions): PolicyLoanVerdict[]
       incomeLimitMan: 13_000,
       incomeLimitRaisedMan: 20_000,
       priceLimitMan: 90_000,
+      priceLimitConfirmed: true,
       loanLimitMan: 40_000,
       note: "합산 1.3억 이하(맞벌이 2억), 접수일 2년 내 출산 요건은 미입력이라 판정 안 함",
       source: "마이홈포털·주택도시기금 신생아 특례 안내",
       asOf: "2026-12-14",
-      raisedEligible: c.dualIncome,
-      extraNote: "출산 요건 확인 필요",
+      spec: {
+        baseLimitMan: 13_000,
+        confirmedLimitMan: c.dualIncome === true ? 20_000 : 13_000,
+        possibleLimitMan: c.dualIncome === false ? 13_000 : 20_000,
+        singleLimitMan: null,
+        singleNote: "",
+        extraNote: "출산 요건 확인 필요",
+      },
     },
     {
       id: "youth-dream",
@@ -2041,18 +2327,27 @@ export function evaluatePolicyLoans(conditions: Conditions): PolicyLoanVerdict[]
       incomeLimitMan: 7_000,
       incomeLimitRaisedMan: 10_000,
       priceLimitMan: 60_000,
+      priceLimitConfirmed: true,
       loanLimitMan: 40_000,
       note: "미혼 7,000만 이하 / 신혼 합산 1억 이하, 청약 당첨 전제, 연령·통장 요건은 미입력이라 판정 안 함",
       source: "주택도시기금 청년 주택드림 안내",
       asOf: "2026-12-14",
-      raisedEligible: c.newlywedOrMultiChild,
-      extraNote: "청약 당첨·연령 확인 필요",
+      spec: {
+        baseLimitMan: 7_000,
+        confirmedLimitMan:
+          newlywed === true || c.newlywedOrMultiChild === true ? 10_000 : 7_000,
+        possibleLimitMan:
+          newlywed === false && c.newlywedOrMultiChild !== true ? 7_000 : 10_000,
+        singleLimitMan: null,
+        singleNote: "",
+        extraNote: "청약 당첨·연령 확인 필요",
+      },
     },
   ];
 
-  return rows.map(({ raisedEligible, extraNote, ...row }) => ({
+  return rows.map(({ spec, ...row }) => ({
     ...row,
-    ...judge(row.incomeLimitMan, row.incomeLimitRaisedMan, raisedEligible, extraNote),
+    ...judge(spec),
   }));
 }
 

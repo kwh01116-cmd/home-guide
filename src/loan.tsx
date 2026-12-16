@@ -73,8 +73,8 @@ const PRODUCTS: {
   verdict?: string; policyId?: string;
 }[] = [
   { name: "은행 주택담보대출", rate: "공시 4.3~6.9%대", limit: "DSR·DTI·LTV 중 작은 쪽", income: "요건 없음", price: "상한표 적용", verdict: "주력" },
-  { name: "보금자리론", rate: "아낌e 5.00~5.30% 고정 (2026-12 동결)", limit: "일반 3.6억 · 생애최초 4.2억", income: "합산 기본 7,000만 · 신혼 8,500만 · 2자녀 이상 1억 이하", price: "6억 이하", policyId: "bogeumjari" },
-  { name: "디딤돌대출", rate: "2.85~4.15%", limit: "일반 2억 · 생애최초 2.4억", income: "생애최초 합산 7,000만 · 신혼 8,500만 이하", price: "5억 이하", policyId: "didimdol" },
+  { name: "보금자리론", rate: "아낌e 5.00~5.30% 고정 (2026-12 동결)", limit: "일반 3.6억 · 생애최초 4.2억", income: "합산 기본 7,000만 · 신혼 무자녀 8,500만 · 1자녀 9,000만 · 2자녀 이상 1억 이하 (신혼 1인 특례 7,000만)", price: "6억 이하", policyId: "bogeumjari" },
+  { name: "디딤돌대출", rate: "2.85~4.15%", limit: "일반 2억 · 생애최초 2.4억 · 신혼·2자녀 3.2억", income: "생애최초 합산 7,000만 · 신혼 8,500만 이하 (신혼 1인 특례 6,000만)", price: "5억 이하 (신혼·2자녀 6억 상향 재확인 필요)", policyId: "didimdol" },
   { name: "신생아 특례 디딤돌", rate: "1.8~4.5% (가이드 카드 기준)", limit: "4억", income: "합산 1.3억 · 맞벌이 2억 이하", price: "9억 이하 (가이드 카드 기준)", policyId: "newborn" },
   { name: "청년 주택드림대출", rate: "신혼 2.40~4.15% (가이드 카드 기준)", limit: "신혼 4억 (가이드 카드 기준)", income: "미혼 7,000만 · 신혼 합산 1억 이하", price: "6억 이하", policyId: "youth-dream" },
   { name: "신용대출", rate: "은행·신용도별 상이", limit: "은행별 상이", income: "소득 심사", price: "무관", verdict: "역효과: DSR 차감 + 신용대출 1억 초과 시 규제지역 구입 1년 제한" },

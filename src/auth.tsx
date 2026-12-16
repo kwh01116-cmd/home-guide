@@ -188,6 +188,15 @@ export function sanitizePayload(value: unknown): UserStatePayload | null {
         typeof rawConditions.dualIncome === "boolean"
           ? rawConditions.dualIncome
           : undefined,
+      childCount: optNum(rawConditions.childCount),
+      newlywed:
+        typeof rawConditions.newlywed === "boolean"
+          ? rawConditions.newlywed
+          : undefined,
+      temporaryTwoHome:
+        typeof rawConditions.temporaryTwoHome === "boolean"
+          ? rawConditions.temporaryTwoHome
+          : undefined,
       marriageStatus:
         rawConditions.marriageStatus === "married" ||
         rawConditions.marriageStatus === "planned" ||

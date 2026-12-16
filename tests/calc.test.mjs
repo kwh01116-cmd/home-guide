@@ -38,6 +38,7 @@ import {
   evaluateCandidate,
   evaluatePaths,
   evaluatePolicyLoans,
+  heavyAcquisitionTaxRate,
   existingDebtDeduction,
   loanFor,
   ltvFor,
@@ -231,8 +232,10 @@ test('정책대출 판정: 고정 예시가 아니라 입력 소득 기준', () 
   // C3: 보금자리론은 상향 상한(1억) 안이라 확정 초과가 아니라 확인 필요.
   assert.equal(at9000.find((p) => p.id === 'bogeumjari').incomeOk, null);
   assert.equal(at9000.find((p) => p.id === 'bogeumjari').incomeStatus, 'needs-raised-check');
-  // 디딤돌은 상향 상한(8,500만)까지 넘어 확정 초과.
-  assert.equal(at9000.find((p) => p.id === 'didimdol').incomeOk, false);
+  // 디딤돌은 합산 상향 상한(8,500만)을 넘지만, 신혼 여부 미입력이면
+  // 1인 소득특례(신청인 6,000만 이하) 경로가 남아 확정 초과로 닫지 않는다.
+  assert.equal(at9000.find((p) => p.id === 'didimdol').incomeOk, null);
+  assert.match(at9000.find((p) => p.id === 'didimdol').verdict, /1인 소득특례/);
   // 신생아 특례는 1.3억 상한이라 9,000만에서는 소득 구간 안.
   assert.equal(at9000.find((p) => p.id === 'newborn').incomeOk, true);
   assert.match(at9000.find((p) => p.id === 'bogeumjari').verdict, /9,000만원/);
@@ -315,7 +318,7 @@ test('C3 정책대출: 상향 구간은 확인 필요, 상향 상한 초과만 �
   assert.equal(at8000.find((p) => p.id === 'youth-dream').incomeOk, null);
   // 상향 요건·합산 소득을 입력하면 확정 판정한다.
   const newlywed = evaluatePolicyLoans({
-    ...EXAMPLE, incomeMan: 8000, combinedIncomeMan: 8000, newlywedOrMultiChild: true,
+    ...EXAMPLE, incomeMan: 8000, combinedIncomeMan: 8000, newlywed: true, childCount: 0,
   });
   assert.equal(newlywed.find((p) => p.id === 'didimdol').incomeOk, true);
   const notEligible = evaluatePolicyLoans({
@@ -527,4 +530,126 @@ test('지적7 자격 제한: 돈이 맞아도 경계로 강등, 토허 안내는
   const paths = evaluatePaths(jeonseRich, [55000]);
   assert.equal(paths.find((p) => p.id === 'now').verdict, '경계 · 확인 필요');
   assert.match(paths.find((p) => p.id === 'now').detail, /자격 제한/);
+});
+
+test('교육2일차① 신혼 1인 소득특례: 합산 초과를 불가로 닫지 않는다', () => {
+  // 신혼 합산 1억(5,000만+5,000만): 디딤돌·보금자리 모두 1인 특례로 가능.
+  const couple = evaluatePolicyLoans({
+    ...EXAMPLE, incomeMan: 5000, spouseIncomeMan: 5000, newlywed: true, childCount: 0,
+  });
+  const didim = couple.find((p) => p.id === 'didimdol');
+  assert.equal(didim.incomeOk, true);
+  assert.equal(didim.incomeStatus, 'single-income-exception');
+  assert.match(didim.verdict, /0\.3%p/);
+  const bogeum = couple.find((p) => p.id === 'bogeumjari');
+  assert.equal(bogeum.incomeOk, true);
+  assert.equal(bogeum.incomeStatus, 'single-income-exception');
+  assert.match(bogeum.verdict, /2026-10-19/);
+  // 부부 모두 1인 상한 초과면 특례도 닫힌다.
+  const both = evaluatePolicyLoans({
+    ...EXAMPLE, incomeMan: 9000, spouseIncomeMan: 9000, newlywed: true, childCount: 0,
+  });
+  assert.equal(both.find((p) => p.id === 'didimdol').incomeOk, false);
+  assert.equal(both.find((p) => p.id === 'bogeumjari').incomeOk, false);
+  // 배우자 소득 미입력이면 배우자 신청 경로를 확인 필요로 남긴다.
+  const unknownSpouse = evaluatePolicyLoans({
+    ...EXAMPLE, incomeMan: 9000, newlywed: true, childCount: 0,
+  });
+  assert.equal(unknownSpouse.find((p) => p.id === 'didimdol').incomeOk, null);
+  // 신혼이 아니면 특례가 없어 합산 초과는 확정 초과.
+  const notNewlywed = evaluatePolicyLoans({
+    ...EXAMPLE, incomeMan: 5000, spouseIncomeMan: 5000, newlywed: false, childCount: 0,
+  });
+  assert.equal(notNewlywed.find((p) => p.id === 'didimdol').incomeOk, false);
+});
+
+test('교육2일차② 디딤돌 신혼·2자녀 한도 3.2억, 평가액 6억은 미확정 표기', () => {
+  const newlywed = evaluatePolicyLoans({ ...EXAMPLE, newlywed: true, childCount: 0 });
+  const didim = newlywed.find((p) => p.id === 'didimdol');
+  assert.equal(didim.loanLimitMan, 32000);
+  assert.equal(didim.priceLimitMan, 60000);
+  assert.equal(didim.priceLimitConfirmed, false);
+  assert.match(didim.note, /기금e든든 재확인 필요/);
+  const twoKids = evaluatePolicyLoans({ ...EXAMPLE, newlywed: false, childCount: 2 });
+  assert.equal(twoKids.find((p) => p.id === 'didimdol').loanLimitMan, 32000);
+  // 일반 생애최초는 기존 한도·가격 상한 유지.
+  const plain = evaluatePolicyLoans({ ...EXAMPLE, newlywed: false, childCount: 0 });
+  assert.equal(plain.find((p) => p.id === 'didimdol').loanLimitMan, 24000);
+  assert.equal(plain.find((p) => p.id === 'didimdol').priceLimitMan, 50000);
+});
+
+test('교육2일차③ 보금자리 상향 3단계: 신혼 무자녀 8,500만/1자녀 9,000만/2자녀 1억', () => {
+  const noKid = evaluatePolicyLoans({
+    ...EXAMPLE, incomeMan: 4750, spouseIncomeMan: 4750, newlywed: true, childCount: 0,
+  });
+  // 합산 9,500만은 무자녀 상한 8,500만 초과 — 1인 특례(4,750만)로만 가능.
+  assert.equal(noKid.find((p) => p.id === 'bogeumjari').incomeLimitRaisedMan, 8500);
+  assert.equal(noKid.find((p) => p.id === 'bogeumjari').incomeStatus, 'single-income-exception');
+  const oneKid = evaluatePolicyLoans({
+    ...EXAMPLE, incomeMan: 4500, spouseIncomeMan: 4500, newlywed: true, childCount: 1,
+  });
+  assert.equal(oneKid.find((p) => p.id === 'bogeumjari').incomeLimitRaisedMan, 9000);
+  assert.equal(oneKid.find((p) => p.id === 'bogeumjari').incomeOk, true);
+  assert.equal(oneKid.find((p) => p.id === 'bogeumjari').incomeStatus, 'within-base');
+  const twoKids = evaluatePolicyLoans({
+    ...EXAMPLE, incomeMan: 5000, spouseIncomeMan: 5000, newlywed: false, childCount: 2,
+  });
+  assert.equal(twoKids.find((p) => p.id === 'bogeumjari').incomeLimitRaisedMan, 10000);
+  assert.equal(twoKids.find((p) => p.id === 'bogeumjari').incomeOk, true);
+});
+
+test('교육2일차④ 취득세 농특세·중과·지방교육세', () => {
+  // 중과세율 표(지방세법 제13조의2).
+  assert.equal(heavyAcquisitionTaxRate(2, true), 0.08);
+  assert.equal(heavyAcquisitionTaxRate(2, true, true), null); // 일시적 2주택 제외
+  assert.equal(heavyAcquisitionTaxRate(3, false), 0.08);
+  assert.equal(heavyAcquisitionTaxRate(3, true), 0.12);
+  assert.equal(heavyAcquisitionTaxRate(4, false), 0.12);
+  assert.equal(heavyAcquisitionTaxRate(2, false), null);
+  assert.equal(heavyAcquisitionTaxRate(1, true), null);
+  // 전용 85㎡ 이하 농특세 비과세, 초과 시 가격의 0.2% + 감면액의 20%.
+  const small = closingCosts(70000, EXAMPLE, { exclusiveAreaSqm: 84 });
+  assert.equal(small.ruralSpecialTaxMan, 0);
+  const big = closingCosts(70000, EXAMPLE, { exclusiveAreaSqm: 101 });
+  // 취득세 7억×(7×2/3-3)%=1.6667% → 1,167만, 감면 200만.
+  assert.equal(big.ruralSpecialTaxMan, 140 + 40);
+  assert.equal(big.totalMan, small.totalMan + 180);
+  // 면적 미입력은 농특세 미반영을 명시한다.
+  const unknownArea = closingCosts(70000, EXAMPLE);
+  assert.equal(unknownArea.ruralSpecialTaxMan, null);
+  assert.match(unknownArea.taxNotes.join(' '), /농어촌특별세/);
+  // 조정지역 2주택 중과 8%: 5.5억 취득세 4,400만, 지방교육세 가격의 0.4%=220만,
+  // 농특세(101㎡) 가격의 0.6%=330만. 생애최초 감면 없음.
+  const heavy = closingCosts(
+    55000,
+    { ...EXAMPLE, firstHome: false, homeCount: 1, regulated: true },
+    { exclusiveAreaSqm: 101 },
+  );
+  assert.equal(heavy.heavyTaxApplied, true);
+  assert.equal(heavy.acquisitionTaxRateApplied, 0.08);
+  assert.equal(heavy.acquisitionTaxMan, 4400);
+  assert.equal(heavy.localEducationTaxMan, 220);
+  assert.equal(heavy.ruralSpecialTaxMan, 330);
+  // 일시적 2주택이면 표준세율로 돌아간다.
+  const temp = closingCosts(
+    55000,
+    { ...EXAMPLE, firstHome: false, homeCount: 1, regulated: true, temporaryTwoHome: true },
+    { exclusiveAreaSqm: 84 },
+  );
+  assert.equal(temp.heavyTaxApplied, false);
+  assert.equal(temp.acquisitionTaxMan, 550);
+  // 12% 중과 농특세는 가격의 1.0%.
+  const heavy12 = closingCosts(
+    55000,
+    { ...EXAMPLE, firstHome: false, homeCount: 2, regulated: true },
+    { exclusiveAreaSqm: 101 },
+  );
+  assert.equal(heavy12.acquisitionTaxRateApplied, 0.12);
+  assert.equal(heavy12.ruralSpecialTaxMan, 550);
+  assert.equal(heavy12.localEducationTaxMan, 220);
+  // 후보 평가에도 면적이 흘러 필요현금에 농특세가 들어간다.
+  const evSmall = evaluateCandidate(70000, EXAMPLE, { exclusiveAreaSqm: 84 });
+  const evBig = evaluateCandidate(70000, EXAMPLE, { exclusiveAreaSqm: 101 });
+  assert.equal(evBig.requiredCashMan - evSmall.requiredCashMan, 180);
+  assert.equal(evBig.closingCostBreakdown.ruralSpecialTaxMan, 180);
 });
