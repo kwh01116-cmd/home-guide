@@ -4398,7 +4398,9 @@ const COMMERCE_APPLY_URL = "https://www.data.go.kr/data/15012005/openapi.do";
 const COMMERCE_ENDPOINT =
   "https://apis.data.go.kr/B553077/api/open/sdsc2/storeListInRadius";
 const COMMERCE_MAX_RADIUS_M = 2_000;
-const COMMERCE_PAGE_ROWS = 1_000;
+// 개수는 totalCount로 세고 행은 마커용이라 200행이면 충분하다.
+// 1,000행 페이지는 학원·병원이 많은 지역에서 상류 응답이 8초를 넘겼다.
+const COMMERCE_PAGE_ROWS = 200;
 // 서울 도심 반경 1km는 전체 점포가 5,000곳을 넘어, 5페이지 상한이면
 // 마트·병원·학원 개수가 최소값으로 잘렸다. 페이지를 병렬로 받아
 // 10페이지(10,000곳)까지 정확히 센다. 결과는 24시간 캐시된다.
@@ -4534,8 +4536,11 @@ async function handleCommerce(request: Request, env: Env): Promise<Response> {
     page: number,
     indsMclsCd?: string,
   ): Promise<CommercePage> => {
+    const started = Date.now();
     const firstTry = await fetchPageOnce(page, indsMclsCd);
     if (firstTry.kind !== "error") return firstTry;
+    // 타임아웃성 실패는 재시도해도 또 늦어진다. 빠른 실패만 재시도한다.
+    if (Date.now() - started > 3_000) return firstTry;
     return fetchPageOnce(page, indsMclsCd);
   };
 
