@@ -81,6 +81,18 @@ export function extractCommerceItems(parsed: unknown): Record<string, unknown>[]
   return null;
 }
 
+/** 반경 안 전체 점포 수(body.totalCount). 없거나 숫자가 아니면 null. */
+export function commerceTotalCount(parsed: unknown): number | null {
+  if (!parsed || typeof parsed !== "object") return null;
+  const root = parsed as Record<string, unknown>;
+  const body =
+    root.body && typeof root.body === "object"
+      ? (root.body as Record<string, unknown>)
+      : root;
+  const n = num(body.totalCount);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
+}
+
 export function commerceResultCode(parsed: unknown): string {
   if (!parsed || typeof parsed !== "object") return "";
   const root = parsed as Record<string, unknown>;

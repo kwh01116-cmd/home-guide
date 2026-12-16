@@ -44,6 +44,8 @@ interface CommerceResult {
   radiusM?: number;
   counts?: { mart: number; hospital: number; academy: number; total: number };
   items?: { name: string; category: string; lat: number; lng: number }[];
+  /** 점포가 조회 상한을 넘어 개수가 최소값인 경우 true */
+  truncated?: boolean;
   note?: string;
   applyUrl?: string;
 }
@@ -492,7 +494,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
                     !canComputeStationDistance(resolveCoordPrecision(selectedCandidate))
                   ? "상권: 후보 좌표가 정확해야 반경 개수를 셀 수 있어요."
                   : commerce?.status === "ok" && commerce.counts
-                    ? `상권: ${selectedCandidate.name} 반경 1km 마트 ${commerce.counts.mart}곳 · 병원 ${commerce.counts.hospital}곳 · 학원 ${commerce.counts.academy}곳 (상가정보 기준)`
+                    ? `상권: ${selectedCandidate.name} 반경 1km 마트 ${commerce.counts.mart}곳 · 병원 ${commerce.counts.hospital}곳 · 학원 ${commerce.counts.academy}곳 (상가정보 기준${commerce.truncated ? ", 점포가 많아 개수는 최소값이에요" : ""})`
                     : commerce?.status === "not_registered"
                       ? "상권: 상가정보 API 활용신청이 아직 안 돼 있어요."
                       : "상권: 지금은 조회할 수 없어요. 잠시 뒤 다시 켜 보세요."}
