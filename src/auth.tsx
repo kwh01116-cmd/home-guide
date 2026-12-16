@@ -49,6 +49,7 @@ const EXTRA_KEYS = [
   "home-guide:loan-docs:v1",
   "home-guide:seed-trades:v1",
   "home-guide:candidate-coords:v1",
+  "home-guide:fit:v1",
 ];
 
 /** 체크리스트·서류 체크 등 App 상태 밖의 localStorage를 모은다. */
@@ -296,9 +297,9 @@ export function summarizePayload(payload: UserStatePayload): PayloadSummary {
   const c = resolveConditions(payload.conditions);
   const source =
     payload.conditionsSource === "example"
-      ? "예시 조건"
+      ? "예시 숫자"
       : payload.conditionsSource === "user"
-        ? "내 조건"
+        ? "내 숫자"
         : "조건 출처 미기록";
   return {
     conditionsLine:

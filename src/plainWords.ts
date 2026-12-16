@@ -35,7 +35,8 @@ export function plainPathText(path: PathVerdict): {
   let reason = humanizeMonthsInText(path.reason);
 
   if (path.id === "save" && /^약 /.test(numberLabel)) {
-    reason = `지금처럼 모으면 ${numberLabel} 뒤에 가장 가까운 집에 닿아요. ${reason}`;
+    // 기간 숫자는 큰 숫자에 한 번만. 이유에 "6년 넘게" 같은 다른 기간을 겹치지 않는다.
+    reason = "지금처럼 모으면 가장 가까운 집에 닿아요. 가격·금리 변동은 빼고 계산했어요.";
     numberLabel = `${numberLabel} 모으면 닿아요`;
   }
   if (path.id === "jeonse") {

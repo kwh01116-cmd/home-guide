@@ -1,4 +1,4 @@
-// 지도 탭: Leaflet + OSM 타일. App에서 React.lazy로 분리해 초기 번들에서 뺀다.
+// 집 찾기 지도 보기: Leaflet + OSM 타일. App에서 React.lazy로 분리해 초기 번들에서 뺀다.
 import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -21,6 +21,8 @@ import type {
   SuggestionMapItem,
 } from "./discover";
 import { loadSchools } from "./schoolSection";
+import { CandidateCard } from "./candidateCard";
+import { workLegs, type FitInput } from "./fit";
 
 function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -39,15 +41,17 @@ interface MapProps {
   /** 핀이 0개일 때 다음 행동(실거래 단지 제안 받기 등) */
   onEmptyAction?: () => void;
   regionLabel?: string;
-  /** 실거래 단지 제안 (후보 탭 제안 목록과 같은 그룹) */
+  /** 실거래 단지 제안 (집 찾기 제안 목록과 같은 그룹) */
   suggestions?: SuggestionMapItem[];
-  /** 후보 탭에서 "지도에서 보기"로 고른 제안 그룹 키 */
+  /** 집 찾기에서 "지도에서 보기"로 고른 제안 그룹 키 */
   focusSuggestionKey?: string | null;
   onAddSuggestion?: (
     suggestion: DiscoverSuggestion,
     coord: SuggestionCoordState,
   ) => void;
   onShowSuggestions?: () => void;
+  /** 두 직장역. 있으면 직장 핀과 선택 후보 직선거리를 보여준다. */
+  fitInput?: FitInput;
 }
 
 type PinItem =
@@ -105,7 +109,7 @@ function escapeHtml(value: string): string {
   );
 }
 
-export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocate, onEmptyAction, regionLabel, suggestions = [], focusSuggestionKey, onAddSuggestion, onShowSuggestions }: MapProps) {
+export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocate, onEmptyAction, regionLabel, suggestions = [], focusSuggestionKey, onAddSuggestion, onShowSuggestions, fitInput }: MapProps) {
   const located = useMemo(
     () =>
       candidates.filter(
@@ -192,7 +196,10 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
   const fitAll = () => {
     const map = mapRef.current;
     if (!map || pinItems.length === 0) return;
-    const bounds = L.latLngBounds(pinItems.map((c) => [c.lat, c.lng] as [number, number]));
+    const bounds = L.latLngBounds([
+      ...pinItems.map((c) => [c.lat, c.lng] as [number, number]),
+      ...workPins.map((w) => [w.station.lat, w.station.lng] as [number, number]),
+    ]);
     // 이전 앱처럼 동네 전체가 보이는 축소 줌으로 시작 (선택 시에만 확대)
     map.fitBounds(bounds, { paddingTopLeft: [90, 110], paddingBottomRight: [90, 90], maxZoom: 13 });
   };
@@ -489,8 +496,60 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layers, viewTick, commerce, stationPointsKey]);
 
+  // 두 직장역 핀: 레이어 토글과 무관하게 항상 찍는다(상황 판정 기준점).
+  const workPins = [
+    ...(fitInput?.workMine
+      ? [{ who: "나", station: fitInput.workMine }]
+      : []),
+    ...(fitInput?.workSpouse
+      ? [{ who: "배우자", station: fitInput.workSpouse }]
+      : []),
+  ];
+  const workPinsKey = workPins
+    .map((w) => `${w.who}:${w.station.name}:${w.station.lat},${w.station.lng}`)
+    .join("|");
+  const [fitStations, setFitStations] = useState<StationTuple[] | undefined>(undefined);
+  useEffect(() => {
+    if (!workPinsKey || fitStations) return;
+    let cancelled = false;
+    loadStations()
+      .then((data) => {
+        if (!cancelled) setFitStations(data);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [workPinsKey, fitStations]);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const group = L.layerGroup().addTo(map);
+    for (const { who, station } of workPins) {
+      const label = `${who} 직장 ${stationDisplayName(station.name)}${station.lines.length ? ` (${station.lines.join("·")})` : ""}`;
+      L.marker([station.lat, station.lng], {
+        icon: L.divIcon({
+          className: "layer-pin-wrap",
+          html: `<div class="layer-pin work" aria-label="${escapeHtml(label)}">${escapeHtml(who)}·${escapeHtml(stationDisplayName(station.name))}</div>`,
+          iconSize: [0, 22],
+          iconAnchor: [0, 11],
+        }),
+        title: label,
+        zIndexOffset: 900,
+        keyboard: false,
+      })
+        .bindTooltip(label, { direction: "top", offset: [0, -14] })
+        .addTo(group);
+    }
+    return () => {
+      group.remove();
+    };
+    // workPins는 workPinsKey로 변화를 잡는다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workPinsKey]);
+
   // 상권: 선택 후보 좌표가 정확할 때만 반경 1km 조회. 동·구 중심점으로는
-  // 반경 개수가 틀어지므로 조회하지 않는다. 지도 탭에 들어오면 레이어를
+  // 반경 개수가 틀어지므로 조회하지 않는다. 지도 보기에 들어오면 레이어를
   // 켜기 전에 미리 받아 두고, 결과는 좌표별로 캐시한다.
   const selectedCandidate = located.find((c) => c.id === selectedId) ?? located[0];
   useEffect(() => {
@@ -563,7 +622,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pinKey]);
 
-  // 후보 탭에서 "지도에서 보기"를 누른 제안으로 이동해 선택한다.
+  // 집 찾기에서 "지도에서 보기"를 누른 제안으로 이동해 선택한다.
   useEffect(() => {
     if (!focusSuggestionKey) return;
     const item = suggestions.find((entry) => entry.key === focusSuggestionKey);
@@ -659,6 +718,20 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
           : ""}
         {candidates.length === 0 && suggestions.length === 0
           ? " · 표시할 후보가 없어요"
+          : ""}
+        {fitInput && selectedCandidate
+          ? (() => {
+              const legs = workLegs(selectedCandidate, fitInput, fitStations);
+              if (legs.length === 0) return "";
+              const text = legs
+                .map((l) =>
+                  l.distanceM === null
+                    ? `${l.who} ${l.stationName} 거리 확인 필요`
+                    : `${l.who} ${l.stationName} 직선 ${formatDistanceM(l.distanceM)} ${l.relation}`,
+                )
+                .join(" · ");
+              return ` · ${selectedCandidate.name} 두 직장: ${text} (소요시간은 단정하지 않아요)`;
+            })()
           : ""}
       </p>
       {(layers.transport || layers.school || layers.commerce) && (
@@ -874,9 +947,15 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
         return (
           <>
             {selected && (
-              <ol className="pin-list map-selected">
-                {renderRow(selected, located.indexOf(selected))}
-              </ol>
+              <div className="map-mini-card">
+                <CandidateCard
+                  candidate={selected}
+                  requiredCashMan={evaluateCandidate(selected.priceMan, conditions, { exclusiveAreaSqm: selected.areaSqm }).requiredCashMan}
+                  shortfallMan={evaluateCandidate(selected.priceMan, conditions, { exclusiveAreaSqm: selected.areaSqm }).shortfallMan}
+                  verdict={evaluateCandidate(selected.priceMan, conditions, { exclusiveAreaSqm: selected.areaSqm }).verdict}
+                  onOpen={() => onOpen(selected.id)}
+                />
+              </div>
             )}
             {rest.length > 0 && (
               <button

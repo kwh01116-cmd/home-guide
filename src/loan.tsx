@@ -1,6 +1,6 @@
 // 대출 대시보드 — 원본: seoul-home-loans/dashboard-research.md + dashboard-data.json
 // (기준일 2026-12-13). 한도·정책 판정은 calc.ts 단일 계산 원천을 쓰고,
-// 이 기기에 저장된 조건(home-guide:v1)의 예시/내 조건 구분을 그대로 표시한다.
+// 이 기기에 저장된 조건(home-guide:v1)의 예시/내 숫자 구분을 그대로 표시한다.
 // 화면 기준(후보 상세 시트와 동일): 결론 1줄 먼저, 8섹션은 접힘 진입 행
 // (제목+개수/숫자 요약), 안에서는 숫자·칩 먼저 줄글 최소. 벤치마크: 토스
 // Product Principle "One thing per One page"(https://toss.tech/article/mydoc).
@@ -207,7 +207,7 @@ export function LoanDashboard() {
   return (
     <section aria-label="대출 대시보드">
       <p className="section-note">
-        {isExample ? "예시 조건" : "내 조건"} · 보유 현금 {formatMan(cond.cashMan)} · 본인 연소득{" "}
+        {isExample ? "예시 숫자" : "내 숫자"} · 보유 현금 {formatMan(cond.cashMan)} · 본인 연소득{" "}
         {formatMan(cond.incomeMan)} · 기존대출 {formatMan(cond.existingDebtMan)} · {AS_OF}
       </p>
       <p style={s.verdict}>

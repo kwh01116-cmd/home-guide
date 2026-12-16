@@ -262,7 +262,7 @@ export function FirstFlow(p: FirstFlowProps) {
           )}
           <p className="flow-note">
             {moneyTouched
-              ? "내 숫자로 계산해요. 자세한 조건은 내 조건 탭에서 바꿀 수 있어요."
+              ? "내 숫자로 계산해요. 자세한 조건은 내 정보에서 바꿀 수 있어요."
               : p.isExample
                 ? "예시 숫자로 먼저 보고, 나중에 내 숫자로 바꿔도 돼요."
                 : "지금 숫자를 그대로 써요."}

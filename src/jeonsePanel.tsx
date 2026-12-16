@@ -1,4 +1,4 @@
-// 전세대출 개인별 판정 UI — 내 조건 탭 접힘 섹션 + 반환보증 90% 배지.
+// 전세대출 개인별 판정 UI — 내 정보 접힘 섹션 + 반환보증 90% 배지.
 // 판정·숫자는 src/jeonse.ts 순수 함수가 단일 원천이다.
 import type { CSSProperties } from "react";
 import {
@@ -180,7 +180,7 @@ export function JeonseLoanSection({
   return (
     <div>
       <p className="section-note" style={{ marginTop: 0 }}>
-        상품별로 따로 판정해요 · {regionLabel} 기준 · 자격 정보는 내 조건
+        상품별로 따로 판정해요 · {regionLabel} 기준 · 자격 정보는 내 정보
         상단에서 입력해요 (전세대출·정책대출·청년월세 공유)
       </p>
       <div className="chip-row" aria-label="공유 자격 정보">

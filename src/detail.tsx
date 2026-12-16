@@ -11,16 +11,19 @@ import {
   isCandidateStale,
   type Candidate,
 } from "./data";
-import { Fold } from "./ui";
 import {
   DEFAULT_CONDITIONS,
   evaluateCandidate,
   formatMan,
   type Conditions,
+  type PathId,
 } from "./calc";
+import { candidateFitAxes, type FitInput } from "./fit";
+import { AxesList } from "./fitUi";
+import type { StationTuple } from "./transport";
 import { TradeLookup } from "./tradeLookup";
 import { RentLookup } from "./rentLookup";
-import { SaveExcludeButtons } from "./compare";
+import { ExcludeButton, JourneyChecklist, SaveIconButton } from "./compare";
 import { formatGapPct, type TradesResult } from "./trades";
 import {
   classifyHousingType,
@@ -298,10 +301,21 @@ export interface CandidateDetailProps {
   /** 자동 조회 결과 저장 콜백. 시드·직접 추가 후보 모두 저장된다. */
   onTradesUpdate?: (result: TradesResult) => void;
   onMarkChange?: () => void;
+  onDelete?: () => void;
+  onJourneyChange?: () => void;
+  /** 상황적합 입력(두 직장역·혼인신고 등). 없으면 ? 확인 필요로 판정한다. */
+  fitInput?: FitInput;
+  stations?: StationTuple[];
+  recommendedPathId?: PathId | null;
+  inChosenRegion?: boolean;
+  regionLabel?: string;
+  /** ? 축 입력 유도 칩을 눌렀을 때(내 정보로 이동) */
+  onFitAction?: () => void;
 }
 
-export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpdate, onMarkChange }: CandidateDetailProps) {
+export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpdate, onMarkChange, onDelete, onJourneyChange, fitInput, stations, recommendedPathId, inChosenRegion, regionLabel, onFitAction }: CandidateDetailProps) {
   const [copied, setCopied] = useState<"idle" | "done" | "fail">("idle");
+  const [detailTab, setDetailTab] = useState<"summary" | "money" | "basis" | "area" | "progress">("summary");
   const cond = conditions ?? DEFAULT_CONDITIONS;
   const isExample = conditions === undefined;
   const ev = evaluateCandidate(c.priceMan, cond, { exclusiveAreaSqm: c.areaSqm });
@@ -344,9 +358,22 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
     ...extra.brokerQuestions.map((q, i) => `${i + 1}. ${q}`),
   ].join("\n");
 
+  const tabs = [
+    ["summary", "요약"],
+    ["money", "돈"],
+    ["basis", "근거"],
+    ["area", "동네"],
+    ["progress", "진행"],
+  ] as const;
+  const checkItems = [
+    c.detail.nextAction,
+    ...hardRestrictions,
+    ...generalEligibility,
+    ...ev.verdictReasons,
+  ];
+
   return (
     <section aria-label={`${c.name} 상세`}>
-      {/* 시트 헤더: 단지명 + 닫기. 카드 정보는 아래 숫자 3열에서 한 번만 */}
       <div className="sheet-head">
         <div style={{ flex: 1, minWidth: 0 }}>
           <h2 className="sheet-title">{c.name}</h2>
@@ -357,36 +384,14 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
             {c.floor ? ` · ${c.floor}` : ""}{c.orientation ? ` · ${c.orientation}` : ""}
             {c.builtYear > 0 ? ` · ${c.builtYear}년` : ""}
             {c.households ? ` · ${c.households}세대` : ""}
-            {c.maintenanceFeeMan ? ` · 관리비 ${c.maintenanceFeeMan}만원` : ""}
           </p>
-          <p className="card-meta">
-            {candidateSourceLine(c)}
-            {isCandidateStale(c) && !isCandidateExpired(c)
-              ? " · 확인한 지 오래됨"
-              : ""}
-            {c.addedAt ? ` · ${c.addedAt} 추가` : ""}
-            {c.coordApprox ? " · 좌표 근사" : c.lat ? "" : " · 좌표 미확인"}
-            {c.memo ? ` · 메모: ${c.memo}` : ""}
-          </p>
-          <div className="chip-row" style={{ margin: "8px 0 0" }}>
-            <span className="signal-chip">
-              {housingTypeChipText(housingCls)}
-            </span>
-          </div>
-          {(c.sourceUrl || c.url) && (
-            <p className="card-meta">
-              <a href={c.sourceUrl ?? c.url} target="_blank" rel="noreferrer">
-                매물 원본 보기
-              </a>
-            </p>
-          )}
         </div>
+        <SaveIconButton candidateId={c.id} candidateName={c.name} onChange={onMarkChange} />
         <button type="button" className="sheet-close" onClick={onClose} aria-label="상세 닫기">
           ✕
         </button>
       </div>
 
-      {/* 결론 1줄 + 숫자 3열 1번만 */}
       <p className="sheet-verdict">
         {isCandidateExpired(c) && (
           <span className="verdict expired-badge" style={{ marginRight: 8 }}>
@@ -395,196 +400,264 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
         )}
         {c.detail.verdict}
       </p>
-      <div className="stat-3col sheet-stats" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
+      <div className="stat-3col sheet-stats">
         <div>
           <p className="stat-label">가격</p>
           <p className="stat-num nowrap">{formatMan(c.priceMan)}</p>
         </div>
         <div>
-          <p className="stat-label">실거래 괴리</p>
-          <p className="stat-num warn nowrap">
-            {c.lastTradeMan > 0 ? `${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "미입력"}
-          </p>
+          <p className="stat-label">필요현금</p>
+          <p className="stat-num nowrap">{formatMan(ev.requiredCashMan)}</p>
+        </div>
+        <div>
+          <p className="stat-label">부족</p>
+          <p className="stat-num warn nowrap">{formatMan(ev.shortfallMan)}</p>
         </div>
       </div>
       <p className="cash-line">
-        <span className="nowrap">
-          필요현금 {formatMan(ev.requiredCashMan)} (세금·중개 추정{" "}
-          {formatMan(ev.closingCostsMan)} 포함)
-        </span>
-        {" · "}
-        <strong className="nowrap">부족 {formatMan(ev.shortfallMan)}</strong>
-        {" · "}
-        <span className="nowrap">대출 {formatMan(ev.loanMan)}</span>
-        {ev.requiredCashRangeMan.highMan > ev.requiredCashMan && (
-          <span className="nowrap">
-            {" "}· 구간 상단 {formatMan(ev.requiredCashRangeMan.highMan)}
-          </span>
-        )}
-      </p>
-      {/* 판정 라벨·실제 자격 제한·비아파트 경고는 보이게, 긴 근거는 아래 접힘으로 */}
-      <p style={mutedStyle}>
-        판정: {ev.verdictLabel}
+        대출 {formatMan(ev.loanMan)} · 실거래 괴리{" "}
+        {c.lastTradeMan > 0 ? `${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "미입력"} ·
+        세금·중개 추정 {formatMan(ev.closingCostsMan)} 포함
+        {ev.requiredCashRangeMan.highMan > ev.requiredCashMan
+          ? ` · 필요현금 구간 상단 ${formatMan(ev.requiredCashRangeMan.highMan)}`
+          : ""}
+        {` · 판정 ${ev.verdictLabel}`}
         {isExample ? " · 예시 프로필 기준" : ""}
       </p>
-      {hardRestrictions.length > 0 && (
-        <p style={{ ...mutedStyle, color: "var(--warn)", fontWeight: 700 }} role="note">
-          자격 제한: {hardRestrictions.join(" · ")}
-        </p>
-      )}
-      {nonApartmentCaution && (
-        <p style={{ ...mutedStyle, color: "var(--warn)", fontWeight: 700 }} role="note">
-          주의: 비아파트({housingTypeChipText(housingCls)})라 아파트 전제 숫자와
-          다를 수 있어요
-        </p>
-      )}
-      <div className="sheet-actions">
-        <SaveExcludeButtons candidateId={c.id} compact onChange={onMarkChange} />
+
+      <div className="stage-tabs detail-tabs" role="group" aria-label="상세 탭">
+        {tabs.map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            className={detailTab === id ? "stage-tab on" : "stage-tab"}
+            aria-pressed={detailTab === id}
+            onClick={() => setDetailTab(id)}
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
-      {ev.verdictReasons.length > 0 && (
-        <Fold
-          title="판정 근거"
-          summary={`${ev.verdictReasons.length}건 · ${ev.verdictReasons[0]}`}
-        >
-          <ul style={listStyle}>
-            {ev.verdictReasons.map((r) => (
-              <li key={r} style={liStyle}>
-                {r}
-              </li>
-            ))}
-          </ul>
-        </Fold>
-      )}
-      {generalEligibility.length > 0 && (
-        <Fold
-          title="자격·토허 안내"
-          summary={`${generalEligibility.length}건 · ${generalEligibility[0]}`}
-        >
-          <ul style={listStyle}>
-            {generalEligibility.map((r) => (
-              <li key={r} style={liStyle}>
-                {r}
-              </li>
-            ))}
-          </ul>
-        </Fold>
-      )}
-
-      {/* 2. 가격 근거 */}
-      <Fold title="가격 근거" summary={c.lastTradeMan > 0 ? `괴리 ${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "실거래 미입력"}>
-        <p style={bodyStyle}>{c.detail.priceBasis}</p>
-        {extra.trades.length > 0 && (
-        <>
-        <p className="scroll-hint">표는 옆으로 밀어 볼 수 있어요 →</p>
-        <div className="table-scroll">
-          <table className="detail-table">
-            <thead>
-              <tr>
-                <th style={thStyle}>계약일</th>
-                <th style={thStyle}>층</th>
-                <th style={thStyle}>가격</th>
-                <th style={thStyle}>호가 괴리</th>
-                <th style={thStyle}>비고</th>
-              </tr>
-            </thead>
-            <tbody>
-              {extra.trades.map((t) => {
-                const gapPct = t.sameType
-                  ? ((c.priceMan - t.priceMan) / t.priceMan) * 100
-                  : null;
-                return (
-                  <tr key={`${t.date}-${t.floor}-${t.priceMan}`}>
-                    <td style={tdStyle}>{t.date}</td>
-                    <td style={tdStyle}>
-                      {t.floor}
-                      {t.areaSqm ? (
-                        <span style={{ color: "var(--muted)", fontSize: 12 }}>
-                          {" "}
-                          · {t.areaSqm}㎡
-                        </span>
-                      ) : null}
-                    </td>
-                    <td style={{ ...tdStyle, fontWeight: 700 }}>{formatMan(t.priceMan)}</td>
-                    <td
-                      style={{
-                        ...tdStyle,
-                        color:
-                          gapPct !== null && gapPct > 0
-                            ? "var(--red)"
-                            : "var(--muted)",
-                        fontWeight: gapPct !== null ? 700 : 400,
-                      }}
-                    >
-                      {gapPct !== null ? formatGapPct(gapPct) : "타입 다름"}
-                    </td>
-                    <td style={{ ...tdStyle, whiteSpace: "normal", color: "var(--muted)", fontSize: 13 }}>
-                      {t.note ?? ""}
-                    </td>
-                  </tr>
-                );
+      {detailTab === "summary" && (
+        <div>
+          {nonApartmentCaution && (
+            <p style={{ ...mutedStyle, color: "var(--warn)", fontWeight: 700 }} role="note">
+              주의: 비아파트({housingTypeChipText(housingCls)})라 아파트 전제 숫자와
+              다를 수 있어요
+            </p>
+          )}
+          {/* 상황적합 5축: 돈·두 직장·시기·경로·지역 */}
+          <div className="card fit-axes-card" style={{ margin: "0 0 16px" }}>
+            <p style={{ ...mutedStyle, margin: "0 0 8px" }}>
+              상황 판정{isExample ? " · 예시 프로필 기준" : ""}
+            </p>
+            <AxesList
+              axes={candidateFitAxes({
+                conditions: cond,
+                candidate: c,
+                fit: fitInput ?? {},
+                stations,
+                recommendedPathId: recommendedPathId ?? null,
+                inChosenRegion: inChosenRegion ?? true,
+                regionLabel: regionLabel ?? "고른 지역",
               })}
-            </tbody>
-          </table>
+              onAction={onFitAction}
+            />
+          </div>
+          {hardRestrictions.length > 0 && (
+            <p style={{ ...mutedStyle, color: "var(--warn)", fontWeight: 700 }} role="note">
+              자격 제한: {hardRestrictions.join(" · ")}
+            </p>
+          )}
+          <h3 className="find-title">계약 전 확인할 것</h3>
+          <ul className="check-list">
+            {checkItems.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+          <h3 className="find-title">리스크</h3>
+          <ul style={listStyle}>
+            {extra.risks.map((n) => (
+              <li key={n} style={liStyle}>{n}</li>
+            ))}
+          </ul>
+          <h3 className="find-title">중개사 질문</h3>
+          <ol style={{ margin: 0, paddingLeft: 20 }}>
+            {extra.brokerQuestions.map((q) => (
+              <li key={q} style={liStyle}>{q}</li>
+            ))}
+          </ol>
         </div>
-        </>
-        )}
-        <ul style={{ ...listStyle, marginTop: 12 }}>
-          {extra.priceNotes.map((n) => (
-            <li key={n} style={liStyle}>
-              {n}
-            </li>
-          ))}
-        </ul>
-        <TradeLookup
-          key={c.id}
-          name={c.name}
-          address={c.address}
-          priceMan={c.priceMan}
-          areaSqm={c.areaSqm}
-          initialTrades={c.trades}
-          initialFetchedAt={c.tradesFetchedAt}
-          initialMatch={c.tradesMatch}
-          onResult={onTradesUpdate ? (result) => onTradesUpdate(result) : undefined}
-        />
-        <h4 className="find-title">전월세·전세가율</h4>
-        <RentLookup
-          key={`rent-${c.id}`}
-          name={c.name}
-          address={c.address}
-          basePriceMan={c.priceMan}
-          areaSqm={c.areaSqm}
-        />
-      </Fold>
+      )}
 
-      {/* 4. 리스크 */}
-      <Fold title="리스크" summary={extra.risks[0] ?? "확인 필요"}>
-        <ul style={listStyle}>
-          {extra.risks.map((n) => (
-            <li key={n} style={liStyle}>
-              {n}
-            </li>
-          ))}
-        </ul>
-      </Fold>
+      {detailTab === "money" && (
+        <div>
+          <dl className="detail">
+            <div><dt>가격</dt><dd>{formatMan(c.priceMan)}</dd></div>
+            <div><dt>대출</dt><dd>{formatMan(ev.loanMan)}</dd></div>
+            <div>
+              <dt>필요현금</dt>
+              <dd>
+                {formatMan(ev.requiredCashMan)} (세금·중개 추정{" "}
+                {formatMan(ev.closingCostsMan)} 포함)
+                {ev.requiredCashRangeMan.highMan > ev.requiredCashMan
+                  ? ` · 구간 상단 ${formatMan(ev.requiredCashRangeMan.highMan)}`
+                  : ""}
+              </dd>
+            </div>
+            <div><dt>부족</dt><dd>{formatMan(ev.shortfallMan)} · 판정 {ev.verdictLabel}</dd></div>
+            {c.maintenanceFeeMan ? (
+              <div><dt>관리비</dt><dd>{c.maintenanceFeeMan}만원</dd></div>
+            ) : null}
+          </dl>
+          {ev.verdictReasons.length > 0 && (
+            <>
+              <h3 className="find-title">판정 근거</h3>
+              <ul style={listStyle}>
+                {ev.verdictReasons.map((r) => (
+                  <li key={r} style={liStyle}>{r}</li>
+                ))}
+              </ul>
+            </>
+          )}
+          <h3 className="find-title">전월세·전세가율</h3>
+          <RentLookup
+            key={`rent-${c.id}`}
+            name={c.name}
+            address={c.address}
+            basePriceMan={c.priceMan}
+            areaSqm={c.areaSqm}
+          />
+        </div>
+      )}
 
-      {/* 5. 다음 행동 */}
-      <Fold title="다음 행동" summary={c.detail.nextAction}>
-        <p style={{ ...bodyStyle, fontWeight: 600, color: "var(--ink)" }}>{c.detail.nextAction}</p>
-        <p className="stat-label" style={{ marginTop: 16 }}>
-          중개사 질문
-        </p>
-        <ol style={{ margin: 0, paddingLeft: 20 }}>
-          {extra.brokerQuestions.map((q) => (
-            <li key={q} style={liStyle}>
-              {q}
-            </li>
-          ))}
-        </ol>
+      {detailTab === "basis" && (
+        <div>
+          <p style={bodyStyle}>{c.detail.priceBasis}</p>
+          {extra.trades.length > 0 && (
+          <>
+          <p className="scroll-hint">표는 옆으로 밀어 볼 수 있어요 →</p>
+          <div className="table-scroll">
+            <table className="detail-table">
+              <thead>
+                <tr>
+                  <th style={thStyle}>계약일</th>
+                  <th style={thStyle}>층</th>
+                  <th style={thStyle}>가격</th>
+                  <th style={thStyle}>호가 괴리</th>
+                  <th style={thStyle}>비고</th>
+                </tr>
+              </thead>
+              <tbody>
+                {extra.trades.map((t) => {
+                  const gapPct = t.sameType
+                    ? ((c.priceMan - t.priceMan) / t.priceMan) * 100
+                    : null;
+                  return (
+                    <tr key={`${t.date}-${t.floor}-${t.priceMan}`}>
+                      <td style={tdStyle}>{t.date}</td>
+                      <td style={tdStyle}>
+                        {t.floor}
+                        {t.areaSqm ? (
+                          <span style={{ color: "var(--muted)", fontSize: 12 }}>
+                            {" "}· {t.areaSqm}㎡
+                          </span>
+                        ) : null}
+                      </td>
+                      <td style={{ ...tdStyle, fontWeight: 700 }}>{formatMan(t.priceMan)}</td>
+                      <td
+                        style={{
+                          ...tdStyle,
+                          color: gapPct !== null && gapPct > 0 ? "var(--red)" : "var(--muted)",
+                          fontWeight: gapPct !== null ? 700 : 400,
+                        }}
+                      >
+                        {gapPct !== null ? formatGapPct(gapPct) : "타입 다름"}
+                      </td>
+                      <td style={{ ...tdStyle, whiteSpace: "normal", color: "var(--muted)", fontSize: 13 }}>
+                        {t.note ?? ""}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          </>
+          )}
+          <ul style={{ ...listStyle, marginTop: 12 }}>
+            {extra.priceNotes.map((n) => (
+              <li key={n} style={liStyle}>{n}</li>
+            ))}
+          </ul>
+          <TradeLookup
+            key={c.id}
+            name={c.name}
+            address={c.address}
+            priceMan={c.priceMan}
+            areaSqm={c.areaSqm}
+            initialTrades={c.trades}
+            initialFetchedAt={c.tradesFetchedAt}
+            initialMatch={c.tradesMatch}
+            onResult={onTradesUpdate ? (result) => onTradesUpdate(result) : undefined}
+          />
+          <p style={{ ...mutedStyle, marginTop: 16 }}>
+            {candidateSourceLine(c)}
+            {isCandidateStale(c) && !isCandidateExpired(c) ? " · 확인한 지 오래됨" : ""}
+            {c.addedAt ? ` · ${c.addedAt} 추가` : ""}
+            {c.coordApprox ? " · 좌표 근사" : c.lat ? "" : " · 좌표 미확인"}
+            {c.memo ? ` · 메모: ${c.memo}` : ""}
+            {` · ${housingTypeChipText(housingCls)}`}
+          </p>
+          {(c.sourceUrl || c.url) && (
+            <p className="card-meta">
+              <a href={c.sourceUrl ?? c.url} target="_blank" rel="noreferrer">
+                매물 원본 보기
+              </a>
+            </p>
+          )}
+          <p style={mutedStyle}>{extra.sourceNote}</p>
+        </div>
+      )}
+
+      {detailTab === "area" && (
+        <div>
+          <TransportLine lat={c.lat} lng={c.lng} precision={resolveCoordPrecision(c)} />
+          <SchoolLine lat={c.lat} lng={c.lng} precision={resolveCoordPrecision(c)} />
+          <ul style={listStyle}>
+            {extra.neighborhood.map((n) => (
+              <li key={n} style={liStyle}>{n}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {detailTab === "progress" && (
+        <div>
+          <JourneyChecklist
+            candidateId={c.id}
+            candidateName={c.name}
+            onChange={() => onJourneyChange?.()}
+          />
+          {onDelete && (
+            <button
+              type="button"
+              className="btn danger-outline"
+              style={{ width: "100%", marginTop: 14 }}
+              onClick={onDelete}
+            >
+              후보 삭제
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="detail-bottom-bar">
+        <ExcludeButton candidateId={c.id} onChange={onMarkChange} />
         <button
           type="button"
           className="btn primary"
-          style={{ width: "100%", marginTop: 14 }}
           onClick={async () => {
             setCopied((await copyText(questionText)) ? "done" : "fail");
           }}
@@ -595,30 +668,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
               ? "복사 실패 — 길게 눌러 직접 복사"
               : "중개사 질문 복사"}
         </button>
-      </Fold>
-
-      {/* 3. 동네 */}
-      <Fold title="동네" summary={`원격 임장 ${extra.neighborhood.length}건`}>
-        <TransportLine
-          lat={c.lat}
-          lng={c.lng}
-          precision={resolveCoordPrecision(c)}
-        />
-        <SchoolLine
-          lat={c.lat}
-          lng={c.lng}
-          precision={resolveCoordPrecision(c)}
-        />
-        <ul style={listStyle}>
-          {extra.neighborhood.map((n) => (
-            <li key={n} style={liStyle}>
-              {n}
-            </li>
-          ))}
-        </ul>
-      </Fold>
-
-      <p style={{ ...mutedStyle, margin: "0 4px" }}>{extra.sourceNote}</p>
+      </div>
     </section>
   );
 }

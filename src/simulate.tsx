@@ -73,7 +73,7 @@ export function Simulator({
   conditions: initialConditions,
   onApply,
 }: {
-  /** 현재 내 조건에서 시작한다. 없으면 예시값. */
+  /** 현재 내 정보에서 시작한다. 없으면 예시값. */
   conditions?: Conditions;
   onApply?: (patch: SimulatorApplyPatch) => void;
 } = {}) {
@@ -111,7 +111,7 @@ export function Simulator({
 
   return (
     <section aria-label="조건 시뮬레이터">
-      <p className="section-note">{initialConditions ? "내 조건에서 시작" : "예시값으로 시작"}</p>
+      <p className="section-note">{initialConditions ? "내 정보에서 시작" : "예시값으로 시작"}</p>
 
       {/* 결론 먼저: 상한 + 병목 1줄 + 숫자 3열. 입력은 아래. */}
       <div className="card" aria-label="시뮬레이션 결과">
@@ -189,7 +189,7 @@ export function Simulator({
         />
         <SliderField
           label="기존대출"
-          hint="종류는 내 조건에서 선택"
+          hint="종류는 내 정보에서 선택"
           value={debtMan}
           min={0}
           max={10_000}
@@ -228,11 +228,11 @@ export function Simulator({
                 setApplied(true);
               }}
             >
-              {applied ? "내 조건에 적용됨" : "이 값을 내 조건에 적용"}
+              {applied ? "내 정보에 적용됨" : "이 값을 내 정보에 적용"}
             </button>
             {applied && (
               <p className="section-note" role="status">
-                현금·본인 연소득·기존대출·월저축을 내 조건에 반영했어요. 목표가격은
+                현금·본인 연소득·기존대출·월저축을 내 정보에 반영했어요. 목표가격은
                 시뮬레이션용이라 적용하지 않아요.
               </p>
             )}

@@ -77,7 +77,7 @@ export async function fetchDiscover(
   return body;
 }
 
-/** 제안 단지 좌표 상태. 지도 핀과 후보 탭 카드가 같은 값을 본다. */
+/** 제안 단지 좌표 상태. 지도 핀과 집 찾기 카드가 같은 값을 본다. */
 export type SuggestionCoordState =
   | { status: "pending" }
   | {
@@ -106,7 +106,7 @@ export function suggestionGeocodeQuery(s: DiscoverSuggestion): string {
 }
 
 /**
- * 후보 탭 제안 목록과 지도 핀이 같은 단지를 보도록 그룹핑을 한 곳에서 한다.
+ * 집 찾기 제안 목록과 지도 핀이 같은 단지를 보도록 그룹핑을 한 곳에서 한다.
  * 주거 유형 필터 → 부족액순 정렬 → 같은 단지 면적형 묶기.
  */
 export function suggestionGroups(
@@ -411,7 +411,7 @@ export function DiscoverPanel({
           const unlocated = states.filter(
             (c) => c?.status === "unlocated",
           ).length;
-          return `지도 탭 핀 ${located}곳${pending ? ` · 위치 확인 중 ${pending}곳` : ""}${unlocated ? ` · 위치 미확인 ${unlocated}곳 (핀 없음)` : ""}`;
+          return `지도 보기 핀 ${located}곳${pending ? ` · 위치 확인 중 ${pending}곳` : ""}${unlocated ? ` · 위치 미확인 ${unlocated}곳 (핀 없음)` : ""}`;
         })()}
       </p>
       {hiddenByType > 0 && (

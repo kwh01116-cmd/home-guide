@@ -59,7 +59,7 @@ type StatsState =
 
 export function WolsePanel({ conditions }: { conditions: Conditions }) {
   const c = resolveConditions(conditions);
-  // 입력 기본값은 예시값이다. 전세 보증금만 내 조건 입력이 있으면 재사용한다.
+  // 입력 기본값은 예시값이다. 전세 보증금만 내 정보 입력이 있으면 재사용한다.
   const [depositMan, setDepositMan] = useState(5_000);
   const [rentMan, setRentMan] = useState(60);
   const [jeonseDepositMan, setJeonseDepositMan] = useState(
@@ -164,7 +164,7 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
       <p className="field-label" style={{ marginTop: 0 }}>
         월세 vs 전세 — 월 총비용
         <span className="field-hint">
-          보증금·월세는 예시값이에요. 나이·소득·순자산·주택 수는 내 조건 입력을 재사용해요
+          보증금·월세는 예시값이에요. 나이·소득·순자산·주택 수는 내 정보 입력을 재사용해요
         </span>
       </p>
 
@@ -172,7 +172,7 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
       {numField("월세", "관리비 제외", rentMan, setRentMan, "만원/월")}
       {numField(
         "같은 집 전세 보증금",
-        c.jeonseDepositMan ? "내 조건 전세 보증금 재사용" : "예시 2억 — 같은 집 전세라면 얼마인지",
+        c.jeonseDepositMan ? "내 정보의 전세 보증금 재사용" : "예시 2억 — 같은 집 전세라면 얼마인지",
         jeonseDepositMan,
         setJeonseDepositMan,
         "만원",

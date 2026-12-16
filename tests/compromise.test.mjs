@@ -1,6 +1,6 @@
 /**
- * 절충안 테스트 — 5탭(청약 채널 분리), 추천 경로 도출, 후보 정렬,
- * 청약 카운트 단일 표시, 접힌 헤더 핵심 숫자, 카드 지표 순서.
+ * 구조 테스트 — 4탭(홈·집 찾기·방법·내 정보), 추천 경로 도출, 후보 정렬,
+ * 청약 카운트 단일 표시, 요약 행 핵심 숫자, 카드 지표 순서.
  * 실행: npm test
  */
 import assert from "node:assert/strict";
@@ -27,17 +27,18 @@ const app = read("src/App.tsx");
 const supply = read("src/supplyPanels.tsx");
 const styles = read("src/styles.css");
 
-test("탭 구성: 가이드·지도·후보·청약·내 조건 5개, 청약은 채널 탭", () => {
-  const labels = [...app.matchAll(/\{ id: "(today|map|candidates|cheongyak|conditions)", label: "([^"]+)"/g)]
+test("탭 구성: 홈·집 찾기·방법·내 정보 4개, 옛 주소 리다이렉트", () => {
+  const labels = [...app.matchAll(/\{ id: "(home|find|ways|me)", label: "([^"]+)"/g)]
     .map((m) => m[2]);
-  assert.deepEqual(labels, ["가이드", "지도", "후보", "청약", "내 조건"]);
-  assert.match(styles, /\.tabbar \{ grid-template-columns: repeat\(5,/);
-  // 청약 패널은 청약 탭에서만 렌더되고, 가이드 홈 경로는 탭으로 연결만 한다.
-  assert.match(app, /tab === "cheongyak" && \(/);
-  assert.doesNotMatch(app, /tab === "today" && guidePath === "cheongyak"/);
-  assert.match(app, /path === "cheongyak"\s*\?\s*navigate\("cheongyak"\)/);
-  // 지도 탭 유지
-  assert.match(app, /tab === "map" && \(/);
+  assert.deepEqual(labels, ["홈", "집 찾기", "방법", "내 정보"]);
+  assert.match(styles, /\.tabbar \{ grid-template-columns: repeat\(4,/);
+  // 옛 주소는 새 탭으로 리다이렉트한다
+  for (const legacy of ["today", "map", "candidates", "cheongyak", "conditions"]) {
+    assert.match(app, new RegExp(`head === "${legacy}"`));
+  }
+  // 청약 공고는 방법 탭 청약 카드 안에서만, 지도 보기는 집 찾기 안
+  assert.match(app, /pathId === "cheongyak" && \(/);
+  assert.match(app, /findView === "map" && \(/);
   assert.match(app, /<MapTab/);
 });
 
@@ -129,7 +130,7 @@ test("후보 정렬: 사실상 같은 정렬(호가순·상한차이순) 없음,
     ["가", "나", "다"],
   );
   // 화면 문구는 같은 상수에서 온다
-  assert.match(app, /candidateSortLabel\(candidateSort\)/);
+  assert.match(app, /정렬 ▾/); // 필터 줄은 정렬, 현재 순서는 정렬 시트에서 표시
   assert.equal(candidateSortLabel("gap"), "실거래 괴리 작은 순");
   // 원본 배열은 건드리지 않는다
   assert.equal(entries[0].candidate.name, "가");
@@ -186,17 +187,19 @@ test("청약 카운트는 요약 한 곳에만 (필터 칩·탭 배지 중복 �
   assert.match(supply, /<Sheet label=/);
 });
 
-test("접힌 헤더 핵심 숫자 + 후보 카드 지표 순서 통일", () => {
-  assert.match(app, /title="왜 이 상한인가요"[\s\S]{0,120}현금 합산/);
-  assert.match(app, /<Fold title="비교표" summary=\{`\$\{listCandidates\.length\}곳 한눈에`\}>/);
+test("요약 행 핵심 숫자 + 후보 카드 지표 순서 통일", () => {
+  // 왜 이 상한인가는 방법 탭 지금 사기 상세에 현금 합산과 함께
+  assert.match(app, /왜 이 상한인가요[\s\S]{0,200}현금 합산/);
+  // 비교표는 플로팅 버튼 → 시트, 판단 리포트는 그 안 접힘
+  assert.match(app, /className="compare-float"/);
   assert.match(app, /summary=\{`\$\{listCandidates\.length\}곳 복사해서 공유`\}/);
-  assert.match(app, /<Fold title="대출 대시보드" summary="금리 유형 4개 한도 비교">/);
+  // 대출 한도 비교는 내 정보 도구 행
+  assert.match(app, /title="대출 한도 비교" summary="금리 유형 4개 한도 비교"/);
   const discoverDetail = read("src/discoverDetail.tsx");
   assert.match(discoverDetail, /summary=\{`부족 \$\{formatMan\(ev\.shortfallMan\)\}/);
-  // 후보 카드: 가격 → 실거래 괴리 → 역 도보 순서, 같은 stat-num 크기
-  const cardAll = app.slice(app.indexOf("function CandidateCard"));
-  const card = cardAll.slice(cardAll.indexOf('className="stat-3col"'));
-  const order = ["가격", "실거래 괴리", "도보"].map((label) => card.indexOf(label));
+  // 후보 카드: 이름 → 가격·면적·연식·역거리·유형 → 실거래 괴리 순서
+  const card = read("src/candidateCard.tsx");
+  const order = ["cand-name", "cand-meta", "실거래보다"].map((label) => card.indexOf(label));
   assert.ok(order[0] < order[1] && order[1] < order[2], String(order));
   // 면적형 칩에 선택 가격 중복 없음
   assert.doesNotMatch(app, /전용 \{e\.candidate\.areaSqm\}㎡ · \{formatMan/);
