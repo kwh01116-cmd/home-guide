@@ -1296,7 +1296,7 @@ export default function App() {
       {!flowOpen && (
         <header className="topbar">
           <div className="topbar-inner">
-            <h1>집 가이드</h1>
+            <h1>우리살집</h1>
             {conditionsSource === "example" && (
               <button
                 type="button"

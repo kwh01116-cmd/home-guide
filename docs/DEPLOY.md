@@ -1,6 +1,6 @@
 # 배포 절차 — GitHub → Cloudflare Pages
 
-집 가이드(`home-guide`)를 GitHub 공개 레포에서 Cloudflare Pages로
+우리살집(`home-guide`)을 GitHub 공개 레포에서 Cloudflare Pages로
 자동 배포하는 절차입니다. 정적 자산은 `dist/`, `/api/*`는 Pages Functions
 (`functions/`)가 처리하고, 데이터는 D1에 저장됩니다. 자체 세션 인증이
 있어 로그인한 사용자만 자기 상태(프로필·후보·체크)를 동기화합니다.
