@@ -190,17 +190,21 @@ test("청약 카운트는 요약 한 곳에만 (필터 칩·탭 배지 중복 �
 test("요약 행 핵심 숫자 + 후보 카드 지표 순서 통일", () => {
   // 왜 이 상한인가는 방법 탭 지금 사기 상세에 현금 합산과 함께
   assert.match(app, /왜 이 상한인가요[\s\S]{0,200}현금 합산/);
-  // 비교표는 플로팅 버튼 → 시트, 판단 리포트는 그 안 접힘
-  assert.match(app, /className="compare-float"/);
+  // 비교표는 후보 더 찾기 접힘(목록)·지도 정보 접힘(지도) 안 버튼 → 시트,
+  // 판단 리포트는 그 안 접힘 (정보 축소 목업, Kim 승인 2026-12-17)
+  assert.doesNotMatch(app, /className="compare-float"/);
+  assert.match(app, /title="후보 더 찾기"/);
+  assert.match(app, /\{listCandidates\.length\}곳 비교표/);
   assert.match(app, /summary=\{`\$\{listCandidates\.length\}곳 복사해서 공유`\}/);
   // 대출 한도 비교는 내 정보 도구 행
   assert.match(app, /title="대출 한도 비교" summary="금리 유형 4개 한도 비교"/);
   const discoverDetail = read("src/discoverDetail.tsx");
   assert.match(discoverDetail, /summary=\{`부족 \$\{formatMan\(ev\.shortfallMan\)\}/);
-  // 후보 카드: 이름 → 가격·면적·연식·역거리·유형 → 실거래 괴리 순서
+  // 후보 카드: 이름 → 가격·면적·역만 (연식·유형·괴리·필요현금·장단점은 상세로)
   const card = read("src/candidateCard.tsx");
-  const order = ["cand-name", "cand-meta", "실거래보다"].map((label) => card.indexOf(label));
-  assert.ok(order[0] < order[1] && order[1] < order[2], String(order));
+  const order = ["cand-name", "cand-meta"].map((label) => card.indexOf(label));
+  assert.ok(order[0] < order[1], String(order));
+  assert.doesNotMatch(card, /실거래보다|c\.strength|c\.weakness/);
   // 면적형 칩에 선택 가격 중복 없음
   assert.doesNotMatch(app, /전용 \{e\.candidate\.areaSqm\}㎡ · \{formatMan/);
 });

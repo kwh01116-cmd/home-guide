@@ -6,11 +6,8 @@ import { formatMan, type UserType } from "./calc";
 import type { SearchPrefs } from "./find";
 import { districtLabel } from "./find";
 import { entriesForSido, SIDO_GROUPS, SIDO_LABEL } from "./regions";
-import {
-  FIRST_FLOW_STEP_LABELS,
-  SITUATION_OPTIONS,
-  type FirstFlowStep,
-} from "./firstFlow";
+import { SITUATION_OPTIONS, type FirstFlowStep } from "./firstFlow";
+import { Fold } from "./ui";
 
 export interface FirstFlowResult {
   situation: UserType | "undecided";
@@ -121,19 +118,9 @@ export function FirstFlow(p: FirstFlowProps) {
       >
         <span style={{ width: `${(step / 3) * 100}%` }} />
       </div>
-      <ol className="flow-step-labels" aria-hidden="true">
-        {([1, 2, 3] as FirstFlowStep[]).map((s) => (
-          <li key={s} className={s === step ? "on" : undefined}>
-            {s}. {FIRST_FLOW_STEP_LABELS[s]}
-          </li>
-        ))}
-      </ol>
 
       {step === 1 && (
         <>
-          <p className="flow-intro">
-            내 돈으로 어디까지 살 수 있는지, 순서대로 알려드려요.
-          </p>
           <h2 className="flow-question">지금 상황이 어떻게 되세요?</h2>
           <p className="flow-sub">
             가장 가까운 걸 골라주세요. 고르면 맞는 순서로 보여드려요. 나중에
@@ -158,19 +145,20 @@ export function FirstFlow(p: FirstFlowProps) {
               </button>
             ))}
           </div>
-          <p className="flow-note">
-            지역이랑 돈은 다음 단계에서 물어봐요. 지금은 이것만 고르면 돼요.
-          </p>
         </>
       )}
 
       {step === 2 && (
         <>
           <h2 className="flow-question">어디에서 집을 찾으세요?</h2>
-          <p className="flow-sub">
-            고른 지역 기준으로 후보와 대출 전제를 맞춰요. 구·군은 안 골라도
-            돼요.
+          <p className="flow-sub" role="status">
+            지금 선택: {districtLabel(prefs.districts, sido)} 기준으로 후보와
+            대출 전제를 맞춰요.
           </p>
+          <Fold
+            title="다른 지역 고르기"
+            summary={`${districtLabel(prefs.districts, sido)} · 시도와 구·군`}
+          >
           <div className="flow-sido-grid" role="group" aria-label="시도">
             {SIDO_GROUPS.flatMap((g) => g.sidos).map((s) => (
               <button
@@ -233,9 +221,7 @@ export function FirstFlow(p: FirstFlowProps) {
             </div>
           </div>
           <p className="chip-scroll-hint">옆으로 밀어 더 보기 →</p>
-          <p className="flow-note" role="status">
-            지금 선택: {districtLabel(prefs.districts, sido)}
-          </p>
+          </Fold>
         </>
       )}
 
@@ -260,13 +246,6 @@ export function FirstFlow(p: FirstFlowProps) {
             incomeText,
             setIncomeText,
           )}
-          <p className="flow-note">
-            {moneyTouched
-              ? "내 숫자로 계산해요. 자세한 조건은 내 정보에서 바꿀 수 있어요."
-              : p.isExample
-                ? "예시 숫자로 먼저 보고, 나중에 내 숫자로 바꿔도 돼요."
-                : "지금 숫자를 그대로 써요."}
-          </p>
         </>
       )}
 

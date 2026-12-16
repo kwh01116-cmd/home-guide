@@ -583,6 +583,7 @@ export default function App() {
   const [filterDraft, setFilterDraft] = useState<SearchPrefs | null>(null);
   const [sortSheet, setSortSheet] = useState(false);
   const [showDiscover, setShowDiscover] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [compareSheet, setCompareSheet] = useState(false);
   const [meToolSheet, setMeToolSheet] = useState<
     "loan" | "simulator" | "consult" | "factors" | "theme" | "account" | null
@@ -1346,6 +1347,7 @@ export default function App() {
               className="btn"
               onClick={() => {
                 setAppliedNotice(null);
+                setMoreOpen(true);
                 navigate("find", null, { findView: "list" });
                 void runDiscover();
               }}
@@ -1464,54 +1466,10 @@ export default function App() {
               >
                 {districtLabel(prefs.districts, prefs.sido ?? "seoul")} ▾
               </button>
-              <button
-                type="button"
-                className="filter-btn"
-                onClick={() => {
-                  setFilterDraft(prefs);
-                  setFilterSheet(true);
-                }}
-              >
-                검색 조건
-              </button>
               <button type="button" className="filter-btn" onClick={() => setSortSheet(true)}>
                 정렬 ▾
               </button>
             </div>
-            <div className="stage-tabs" role="group" aria-label="진행 단계">
-              {stageCounts.map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  className={listFilter === f.id ? "stage-tab on" : "stage-tab"}
-                  aria-pressed={listFilter === f.id}
-                  onClick={() => setListFilter(f.id)}
-                >
-                  {f.label} {f.count}
-                </button>
-              ))}
-            </div>
-            <p className="section-note find-note" role="status">
-              상한 {formatMan(ceiling)} · {listCandidates.length}곳 표시
-              {outsideFilterCount > 0 && !showOutsideFilter
-                ? ` · 검색 조건 밖 ${outsideFilterCount}곳 숨김`
-                : ""}
-              {prefs.budgetMan > ceiling
-                ? ` · 찾기 예산 ${formatMan(prefs.budgetMan)}이 상한보다 높아 조건을 충족해도 못 살 수 있어요`
-                : ""}
-              {outsideFilterCount > 0 && (
-                <>
-                  {" "}
-                  <button
-                    type="button"
-                    className="text-btn"
-                    onClick={() => setShowOutsideFilter((v) => !v)}
-                  >
-                    {showOutsideFilter ? "조건 밖 숨기기" : "조건 밖도 보기"}
-                  </button>
-                </>
-              )}
-            </p>
           </div>
         )}
         {!flowOpen && tab === "find" && findView === "map" && (
@@ -1538,12 +1496,15 @@ export default function App() {
                   openCandidate(candidate.id);
                 }}
                 fitInput={fitInput}
-                onShowSuggestions={() => { setShowDiscover(true); navigate("find", null, { findView: "list" }); }}
+                onShowSuggestions={() => { setShowDiscover(true); setMoreOpen(true); navigate("find", null, { findView: "list" }); }}
                 onEmptyAction={() => {
                   setShowDiscover(true);
+                  setMoreOpen(true);
                   navigate("find", null, { findView: "list" });
                   void runDiscover();
                 }}
+                onCompare={() => setCompareSheet(true)}
+                compareCount={listCandidates.length}
               />
             </Suspense>
           </>
@@ -1551,6 +1512,126 @@ export default function App() {
 
         {!flowOpen && tab === "find" && findView === "list" && (
           <section aria-label="집 찾기 목록">
+            {listCandidates.length > 0 && (
+              <>
+                <h2 className="find-verdict">
+                  {sortedEntries.some((e) => e.eval.affordable)
+                    ? `살 수 있는 곳이 ${sortedEntries.filter((e) => e.eval.affordable).length}곳 있어요`
+                    : "지금 살 수 있는 곳은 없어요"}
+                </h2>
+                <p className="find-verdict-sub" role="status">
+                  상한 {formatMan(ceiling)} · 후보 {listCandidates.length}곳
+                  {sortedEntries.some((e) => e.eval.affordable)
+                    ? ""
+                    : " 모두 현금이 부족해요"}
+                  {prefs.budgetMan > ceiling
+                    ? ` · 찾기 예산 ${formatMan(prefs.budgetMan)}이 상한보다 높아 조건을 충족해도 못 살 수 있어요`
+                    : ""}
+                </p>
+              </>
+            )}
+            {listCandidates.length === 0 ? (
+              <div className="card" role="status">
+                <h3>
+                  {candidates.length === 0
+                    ? "아직 후보가 없어요"
+                    : visibleCandidates.length === 0
+                      ? "후보를 전부 제외했어요"
+                      : "필터에 맞는 후보가 없어요"}
+                </h3>
+                <p className="card-meta">
+                  {visibleCandidates.length > 0
+                    ? "검색 조건이나 단계 탭을 넓혀 보세요."
+                    : "비교할 후보가 없어 부족액을 계산하지 않아요."}{" "}
+                  {excludedCandidates.length > 0
+                    ? "제외를 해제하거나 새 후보를 추가하세요."
+                    : visibleCandidates.length === 0
+                      ? "새 후보를 추가하면 필요현금과 부족액을 계산해요."
+                      : ""}
+                </p>
+                <div className="card-actions">
+                  {visibleCandidates.length > 0 ? (
+                    <button
+                      type="button"
+                      className="btn primary"
+                      onClick={() => {
+                        setListFilter("all");
+                        setShowOutsideFilter(true);
+                      }}
+                    >
+                      필터 넓혀 보기
+                    </button>
+                  ) : excludedCandidates.length > 0 ? (
+                    <button type="button" className="btn primary" onClick={restoreExcluded}>
+                      제외 해제 ({excludedCandidates.length}곳)
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn primary"
+                      disabled={discover.status === "loading"}
+                      onClick={() => {
+                        setShowDiscover(true);
+                        setMoreOpen(true);
+                        void runDiscover();
+                      }}
+                    >
+                      {discover.status === "loading"
+                        ? "실거래 조회 중…"
+                        : "실거래 단지 제안 받기"}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => setShowFind(true)}
+                  >
+                    + 후보 추가
+                  </button>
+                </div>
+              </div>
+            ) : (
+            <>
+              {myList.length > 0 && (
+                <>
+                  <h2 className="section-title">내 후보 {myGroupCount}곳</h2>
+                  {renderCandidateGroups(myList)}
+                  <h2 className="section-title">예시 후보 {exampleGroupCount}곳</h2>
+                </>
+              )}
+              {exampleExcludedByRegion && (
+                <p className="section-note" role="status">
+                  예시 후보는 서울 관악구 기준이라 지금 지역(
+                  {districtLabel(prefs.districts, prefs.sido ?? "seoul")}) 홈
+                  결론에서는 뺐어요. 목록에서 참고만 하세요.
+                </p>
+              )}
+              {showExamples ? (
+                renderCandidateGroups(exampleEntries)
+              ) : (
+                <p className="section-note">
+                  예시 후보를 숨겼어요. 홈 결론은 {focusKind} 기준으로
+                  계산돼요.
+                </p>
+              )}
+            </>
+            )}
+            <Fold
+              title="후보 더 찾기"
+              summary={[
+                "실거래 제안 · 새 후보 추가 · 비교표",
+                outsideFilterCount > 0 && !showOutsideFilter
+                  ? `조건 밖 ${outsideFilterCount}곳 숨김`
+                  : null,
+                excludedCandidates.length > 0
+                  ? `제외 ${excludedCandidates.length}곳`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+              open={moreOpen}
+              onOpenChange={setMoreOpen}
+            >
             <button
               type="button"
               className="discover-entry"
@@ -1626,6 +1707,76 @@ export default function App() {
             >
               {showFind ? "새 후보 찾기 접기" : "+ 새 후보 찾기"}
             </button>
+            {excludedCandidates.length > 0 && (
+              <p className="section-note">
+                제외한 후보 {excludedCandidates.length}곳 ({excludedCandidates.map((c) => c.name).join(", ")}){" "}
+                <button type="button" className="text-btn" onClick={restoreExcluded}>
+                  되돌리기
+                </button>
+              </p>
+            )}
+            {expiredCandidates.length > 0 && listFilter === "all" && (
+              <p className="section-note">
+                만료 {expiredCandidates.length}곳은 목록 맨 뒤에 있고 홈·비교 계산에서 빠져요.
+              </p>
+            )}
+            {listCandidates.length > 0 && (
+              <button
+                type="button"
+                className="btn find-open"
+                onClick={() => setCompareSheet(true)}
+              >
+                {listCandidates.length}곳 비교표
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn find-open"
+              onClick={() => {
+                setFilterDraft(prefs);
+                setFilterSheet(true);
+              }}
+            >
+              검색 조건
+            </button>
+            <div className="stage-tabs" role="group" aria-label="진행 단계">
+              {stageCounts.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  className={listFilter === f.id ? "stage-tab on" : "stage-tab"}
+                  aria-pressed={listFilter === f.id}
+                  onClick={() => setListFilter(f.id)}
+                >
+                  {f.label} {f.count}
+                </button>
+              ))}
+            </div>
+            {outsideFilterCount > 0 && (
+              <p className="section-note">
+                검색 조건 밖 {outsideFilterCount}곳
+                {showOutsideFilter ? " 표시 중" : " 숨김"}{" "}
+                <button
+                  type="button"
+                  className="text-btn"
+                  onClick={() => setShowOutsideFilter((v) => !v)}
+                >
+                  {showOutsideFilter ? "조건 밖 숨기기" : "조건 밖도 보기"}
+                </button>
+              </p>
+            )}
+            <p className="section-note">
+              예시 후보 {exampleGroupCount}곳{" "}
+              <button
+                type="button"
+                className="text-btn"
+                aria-pressed={!showExamples}
+                onClick={() => setShowExamples((v) => !v)}
+              >
+                {showExamples ? "예시 숨기기" : "예시 보기"}
+              </button>
+            </p>
+            </Fold>
             {showFind && (
               <Sheet label="새 후보 찾기" onClose={() => setShowFind(false)}>
               <SheetHead title="새 후보 찾기" onClose={() => setShowFind(false)} />
@@ -1644,117 +1795,6 @@ export default function App() {
               />
               </Suspense>
               </Sheet>
-            )}
-            {excludedCandidates.length > 0 && (
-              <p className="section-note">
-                제외한 후보 {excludedCandidates.length}곳 ({excludedCandidates.map((c) => c.name).join(", ")}){" "}
-                <button type="button" className="text-btn" onClick={restoreExcluded}>
-                  되돌리기
-                </button>
-              </p>
-            )}
-            {expiredCandidates.length > 0 && listFilter === "all" && (
-              <p className="section-note">
-                만료 {expiredCandidates.length}곳은 목록 맨 뒤에 있고 홈·비교 계산에서 빠져요.
-              </p>
-            )}
-            {listCandidates.length === 0 ? (
-              <div className="card" role="status">
-                <h3>
-                  {candidates.length === 0
-                    ? "아직 후보가 없어요"
-                    : visibleCandidates.length === 0
-                      ? "후보를 전부 제외했어요"
-                      : "필터에 맞는 후보가 없어요"}
-                </h3>
-                <p className="card-meta">
-                  {visibleCandidates.length > 0
-                    ? "검색 조건이나 단계 탭을 넓혀 보세요."
-                    : "비교할 후보가 없어 부족액을 계산하지 않아요."}{" "}
-                  {excludedCandidates.length > 0
-                    ? "제외를 해제하거나 새 후보를 추가하세요."
-                    : visibleCandidates.length === 0
-                      ? "새 후보를 추가하면 필요현금과 부족액을 계산해요."
-                      : ""}
-                </p>
-                <div className="card-actions">
-                  {visibleCandidates.length > 0 ? (
-                    <button
-                      type="button"
-                      className="btn primary"
-                      onClick={() => {
-                        setListFilter("all");
-                        setShowOutsideFilter(true);
-                      }}
-                    >
-                      필터 넓혀 보기
-                    </button>
-                  ) : excludedCandidates.length > 0 ? (
-                    <button type="button" className="btn primary" onClick={restoreExcluded}>
-                      제외 해제 ({excludedCandidates.length}곳)
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn primary"
-                      disabled={discover.status === "loading"}
-                      onClick={() => {
-                        setShowDiscover(true);
-                        void runDiscover();
-                      }}
-                    >
-                      {discover.status === "loading"
-                        ? "실거래 조회 중…"
-                        : "실거래 단지 제안 받기"}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() => setShowFind(true)}
-                  >
-                    + 후보 추가
-                  </button>
-                </div>
-              </div>
-            ) : (
-            <>
-              <h2 className="section-title">내 후보 {myGroupCount}곳</h2>
-              {myList.length === 0 ? (
-                <p className="section-note">
-                  아직 직접 추가한 후보가 없어요. 위 실거래 제안에서 추가하거나,
-                  플랫폼 매물을 붙여넣어 추가해 보세요.
-                </p>
-              ) : (
-                renderCandidateGroups(myList)
-              )}
-              <h2 className="section-title">
-                예시 후보 {exampleGroupCount}곳{" "}
-                <button
-                  type="button"
-                  className="text-btn"
-                  aria-pressed={!showExamples}
-                  onClick={() => setShowExamples((v) => !v)}
-                >
-                  {showExamples ? "예시 숨기기" : "예시 보기"}
-                </button>
-              </h2>
-              {exampleExcludedByRegion && (
-                <p className="section-note" role="status">
-                  예시 후보는 서울 관악구 기준이라 지금 지역(
-                  {districtLabel(prefs.districts, prefs.sido ?? "seoul")}) 홈
-                  결론에서는 뺐어요. 목록에서 참고만 하세요.
-                </p>
-              )}
-              {showExamples ? (
-                renderCandidateGroups(exampleEntries)
-              ) : (
-                <p className="section-note">
-                  예시 후보를 숨겼어요. 홈 결론은 {focusKind} 기준으로
-                  계산돼요.
-                </p>
-              )}
-            </>
             )}
           </section>
         )}
@@ -1780,10 +1820,10 @@ export default function App() {
             }
             tools={
               <>
-                <MeRow title="대출 한도 비교" summary="금리 유형 4개 한도 비교" action="열기" onClick={() => setMeToolSheet("loan")} />
-                <MeRow title="조건 시뮬레이터" summary="현금·소득 2개 축 바꿔보기" action="열기" onClick={() => setMeToolSheet("simulator")} />
-                <MeRow title="문장으로 조건 넣기" summary="문장 1개로 조건 입력" action="열기" onClick={() => setMeToolSheet("consult")} />
-                <MeRow title="요인 219개" summary="집값·살기 요인 검색" action="열기" onClick={() => setMeToolSheet("factors")} />
+                <MeRow title="대출 한도 비교" summary="금리 유형 4개 한도 비교" action="" onClick={() => setMeToolSheet("loan")} />
+                <MeRow title="조건 시뮬레이터" summary="현금·소득 2개 축 바꿔보기" action="" onClick={() => setMeToolSheet("simulator")} />
+                <MeRow title="문장으로 조건 넣기" summary="문장 1개로 조건 입력" action="" onClick={() => setMeToolSheet("consult")} />
+                <MeRow title="요인 219개" summary="집값·살기 요인 검색" action="" onClick={() => setMeToolSheet("factors")} />
               </>
             }
             app={
@@ -1802,7 +1842,7 @@ export default function App() {
                         }`
                       : "게스트 · 이 기기에만 저장"
                   }
-                  action="열기"
+                  action=""
                   onClick={() => setMeToolSheet("account")}
                 />
               </>
@@ -1900,15 +1940,6 @@ export default function App() {
               />
             ))}
           </Sheet>
-        )}
-        {!flowOpen && tab === "find" && listCandidates.length > 0 && (
-          <button
-            type="button"
-            className="compare-float"
-            onClick={() => setCompareSheet(true)}
-          >
-            {listCandidates.length}곳 비교표
-          </button>
         )}
         {compareSheet && (
           <Sheet label="비교표" onClose={() => setCompareSheet(false)}>
@@ -2137,50 +2168,106 @@ function WaysTab(p: {
     </div>
   );
 
+  const others = ordered.filter((path) => path.id !== recommended?.id);
+  const recPlain = recommended ? plainPathText(recommended) : null;
+  // 다음 행동 하나: 자격이 비어 잠정 추천이면 자격 채우기, 아니면 경로별 입구.
+  const cta = recommendation.uncertain
+    ? { label: "자격 정보 채우기", onClick: p.onGoMe }
+    : recommended?.id === "now"
+      ? { label: "후보 집 보기", onClick: p.onGoFind }
+      : recommended?.id === "save"
+        ? { label: "저축 계획 넣기", onClick: p.onGoMe }
+        : { label: "자격 정보 채우기", onClick: p.onGoMe };
+  const particle = (name: string) =>
+    /[가-힣]$/.test(name) && (name.charCodeAt(name.length - 1) - 0xac00) % 28 !== 0
+      ? "이"
+      : "가";
+
   return (
     <section aria-label="방법 비교">
-      <p className="section-note" style={{ marginTop: 6 }} role="status">
-        {recommended
-          ? `추천은 ${recommended.name}예요. ${recommendation.reason}${recommendation.uncertain ? " · 확정 아님" : ""}`
-          : `추천을 하나로 정하지 않았어요. ${recommendation.reason}`}
+      <p className="hero-label">
+        네 가지 방법 중, {isExample ? "예시 숫자" : "내 숫자"} 기준
       </p>
-      {ordered.map((path) => {
-        const plain = plainPathText(path);
-        const isRecommended = recommended?.id === path.id;
-        const open = p.activePath === path.id;
-        return (
-          <div key={path.id}>
-            <button
-              type="button"
-              className={`way-card${isRecommended ? " recommended" : ""}`}
-              aria-expanded={open}
-              onClick={() => p.onPath(path.id)}
-            >
-              <span className="path-head">
-                <span className="path-name">{path.name}</span>
-                <span>
-                  {isRecommended && <span className="verdict ok">추천</span>}{" "}
-                  <span className={path.ok ? "verdict ok" : "verdict"}>{path.verdict}</span>
-                </span>
-              </span>
-              <span className="way-number">{plain.numberLabel}</span>
-              <span className="path-reason">{plain.reason}</span>
-              <span className="path-next">
-                다음: {path.nextAction} {open ? "· 접기" : "›"}
-              </span>
-            </button>
-            {open && detailFor(path.id)}
+      <p className="fit-verdict ways-verdict">
+        {recommended
+          ? `${recommended.name}${particle(recommended.name)} 맞아요`
+          : "아직 하나로 정하지 않았어요"}
+      </p>
+      {recommended && recPlain ? (
+        <>
+          <div className="ceiling-row">
+            <span className="ceiling-label">{recommended.verdict}</span>
+            <span className="way-key-num">{recPlain.numberLabel}</span>
           </div>
-        );
-      })}
-      <div className="card-actions">
-        <button type="button" className="btn" onClick={p.onGoFind}>
-          집 찾기
-        </button>
-        <button type="button" className="btn" onClick={p.onGoMe}>
-          내 정보
+          <p className="fit-decisive">
+            {recPlain.reason}
+            {recommendation.uncertain
+              ? " 자격 확인 전이라 잠정 추천이에요 · 확정 아님."
+              : ""}
+          </p>
+        </>
+      ) : (
+        <p className="fit-decisive">{recommendation.reason}</p>
+      )}
+      <div className="next-step-card">
+        <button
+          type="button"
+          className="btn primary conclusion-primary"
+          onClick={cta.onClick}
+        >
+          {cta.label}
         </button>
       </div>
+
+      <Fold
+        key={`others-${p.activePath ?? "none"}`}
+        title="다른 방법과 비교"
+        summary={others
+          .map((path) => `${path.name} ${path.verdict}`)
+          .join(" · ")}
+        defaultOpen={Boolean(
+          p.activePath && p.activePath !== recommended?.id,
+        )}
+      >
+        {others.map((path) => {
+          const plain = plainPathText(path);
+          const open = p.activePath === path.id;
+          return (
+            <div key={path.id}>
+              <button
+                type="button"
+                className="way-card"
+                aria-expanded={open}
+                onClick={() => p.onPath(path.id)}
+              >
+                <span className="path-head">
+                  <span className="path-name">{path.name}</span>
+                  <span className={path.ok ? "verdict ok" : "verdict"}>
+                    {path.verdict}
+                  </span>
+                </span>
+                <span className="way-number">{plain.numberLabel}</span>
+                <span className="path-reason">{plain.reason}</span>
+                <span className="path-next">
+                  다음: {path.nextAction} {open ? "· 접기" : "›"}
+                </span>
+              </button>
+              {open && detailFor(path.id)}
+            </div>
+          );
+        })}
+      </Fold>
+
+      {recommended && (
+        <Fold
+          key={`basis-${p.activePath ?? "none"}`}
+          title="판정 전제와 출처"
+          summary={`${recommended.name} ${recommended.id === "jeonse" ? "전세 공급 · " : recommended.id === "cheongyak" ? "청약 공고 · " : ""}전제·출처·확인일`}
+          defaultOpen={p.activePath === recommended.id}
+        >
+          {detailFor(recommended.id)}
+        </Fold>
+      )}
     </section>
   );
 }
@@ -2260,26 +2347,6 @@ function TodayTab(p: TodayProps) {
 
   return (
     <section aria-label="홈 결론" className="verdict-home">
-      <div className="conclusion-chips">
-        <button type="button" className="conclusion-chip" onClick={p.onChangeRegion}>
-          {p.regionLabel} ▾
-        </button>
-        <span aria-hidden="true" className="premise-sep">·</span>
-        <button type="button" className="conclusion-chip" onClick={p.onChangeSituation}>
-          {c.userType ? userTypeLabel(c.userType) : "상황 미정"} ▾
-        </button>
-        <span className="conclusion-chips-hint">눌러서 바꿔요</span>
-      </div>
-
-      {isExample && (
-        <p className="example-banner" role="status">
-          {exampleBannerText(c.cashMan, c.incomeMan)}
-        </p>
-      )}
-      <p className="conclusion-basis premise-basis">
-        현금 합산 {formatMan(cash.totalMan)} · {workText} · {marriageText}
-      </p>
-
       <div className="verdict-head">
         <p className="hero-label">{isExample ? "예시 숫자 기준, 두 분 상황에선" : "두 분 상황에선"}</p>
         <p className="fit-verdict">
@@ -2303,16 +2370,7 @@ function TodayTab(p: TodayProps) {
             ? ` 확인이 끝나기 전에는 ${formatMan(p.ceilingRangeLow)}까지만 확실해요.`
             : ""}
         </p>
-        <p className="conclusion-basis">{sub}</p>
       </div>
-
-      <AxesList axes={guide.axes} onAction={p.onEditConditions} />
-
-      {guide.triggers.map((trigger) => (
-        <p key={trigger.id} className="fit-trigger" role="note">
-          {trigger.line}
-        </p>
-      ))}
 
       <div className="next-step-card">
         <button
@@ -2322,44 +2380,44 @@ function TodayTab(p: TodayProps) {
         >
           {primary.label}
         </button>
-        <p className="next-step-body">{primary.hint}</p>
       </div>
-
-      <div className="fit-paths" role="group" aria-label="경로 판정">
-        <span className="fit-paths-label">경로 판정</span>
-        {guide.paths.map((path) => {
-          const recommended = guide.recommendation.pathId === path.id;
-          const off = ["불가", "현금 없음", "후보 없음"].includes(path.verdict);
-          return (
-            <button
-              key={path.id}
-              type="button"
-              className={`fit-path${recommended ? " on" : ""}${off ? " off" : ""}${
-                p.activePath === path.id ? " active" : ""
-              }`}
-              aria-expanded={path.id === "cheongyak" ? undefined : p.activePath === path.id}
-              onClick={() => p.onPath(path.id)}
-            >
-              {path.name}
-              {recommended ? " ✓" : off ? " ✕" : ""}
-            </button>
-          );
-        })}
-      </div>
-
-      {p.compare && (
-        <Fold
-          title="같은 돈이면 어디?"
-          summary={`${p.compare.columns[0].label} vs ${p.compare.columns[1].label}`}
-        >
-          <RegionCompareView compare={p.compare} />
-        </Fold>
-      )}
 
       <Fold
-        title="왜 이 상한인가요"
-        summary={`${isExample ? "예시 " : ""}현금 합산 ${formatMan(cash.totalMan)}`}
+        title="왜 이 결론인가요"
+        summary={guide.axes.map((a) => `${a.name} ${a.mark === "ok" ? "✓" : a.mark === "no" ? "✕" : "?"}`).join(" · ")}
       >
+        {isExample && (
+          <p className="example-banner" role="status">
+            {exampleBannerText(c.cashMan, c.incomeMan)}
+          </p>
+        )}
+        <p className="conclusion-basis">
+          현금 합산 {formatMan(cash.totalMan)} · {workText} · {marriageText}
+        </p>
+        <p className="conclusion-basis">{sub}</p>
+        <AxesList axes={guide.axes} onAction={p.onEditConditions} />
+        {guide.triggers.map((trigger) => (
+          <p key={trigger.id} className="fit-trigger" role="note">
+            {trigger.line}
+          </p>
+        ))}
+        <div className="conclusion-chips">
+          <button type="button" className="conclusion-chip" onClick={p.onChangeRegion}>
+            지역: {p.regionLabel} ▾
+          </button>
+          <span aria-hidden="true" className="premise-sep">·</span>
+          <button type="button" className="conclusion-chip" onClick={p.onChangeSituation}>
+            상황: {c.userType ? userTypeLabel(c.userType) : "상황 미정"} ▾
+          </button>
+        </div>
+      {p.compare && (
+        <>
+          <h3 className="find-title">같은 돈이면 어디? ({p.compare.columns[0].label} vs {p.compare.columns[1].label})</h3>
+          <RegionCompareView compare={p.compare} />
+        </>
+      )}
+
+      <h3 className="find-title">왜 이 상한인가요</h3>
         <p className="card-meta">
           {isExample ? "예시 숫자" : "내 숫자"}: 본인 연소득{" "}
           {formatMan(c.incomeMan)}
@@ -2389,7 +2447,6 @@ function TodayTab(p: TodayProps) {
         {p.ceilingRangeLow < p.ceiling && (
           <p className="card-meta">구간 사유: {p.ceilingRangeNote}</p>
         )}
-      </Fold>
       <div
         className="buying-progress"
         role="img"
@@ -2412,6 +2469,37 @@ function TodayTab(p: TodayProps) {
           처음부터 다시 하기
         </button>
       </p>
+      </Fold>
+
+      <Fold
+        title="다른 경로 보기"
+        summary={guide.paths
+          .filter((path) => path.id !== guide.recommendation.pathId)
+          .map((path) => `${path.name} ${path.verdict}`)
+          .join(" · ")}
+      >
+      <div className="fit-paths" role="group" aria-label="경로 판정">
+        <span className="fit-paths-label">경로 판정</span>
+        {guide.paths.map((path) => {
+          const recommended = guide.recommendation.pathId === path.id;
+          const off = ["불가", "현금 없음", "후보 없음"].includes(path.verdict);
+          return (
+            <button
+              key={path.id}
+              type="button"
+              className={`fit-path${recommended ? " on" : ""}${off ? " off" : ""}${
+                p.activePath === path.id ? " active" : ""
+              }`}
+              aria-expanded={path.id === "cheongyak" ? undefined : p.activePath === path.id}
+              onClick={() => p.onPath(path.id)}
+            >
+              {path.name}
+              {recommended ? " ✓" : off ? " ✕" : ""}
+            </button>
+          );
+        })}
+      </div>
+      </Fold>
     </section>
   );
 }
@@ -2493,7 +2581,7 @@ function MeRow(p: {
         <span className="me-row-summary">{p.summary}</span>
         {p.sub && <span className="me-row-sub">{p.sub}</span>}
       </span>
-      <span className="me-row-action">{p.action} ›</span>
+      <span className="me-row-action">{p.action ? `${p.action} ›` : "›"}</span>
     </button>
   );
 }
@@ -2681,38 +2769,56 @@ function ConditionsTab(p: ConditionsProps) {
 
   return (
     <section aria-label="내 정보">
-      <h2 className="section-title me-title">
-        내 돈
-        {isExample && <span className="me-example-tag">예시 숫자</span>}
-      </h2>
-      <MeRow
-        title="현금 · 소득 · 대출 · 저축"
-        summary={`현금 ${formatMan(c.cashMan)} · 연소득 ${formatMan(c.incomeMan)} · 기존대출 ${formatMan(c.existingDebtMan)} · 월저축 ${formatMan(c.monthlySavingMan)}`}
-        sub={`살 수 있는 집 값 최대 ${formatMan(draftDiagnosis.ceilingMan)} · 막히는 건 ${draftDiagnosis.bottleneckLabel}${dirty ? " · 적용 전 미리보기" : ""}`}
-        action="내 숫자로 바꾸기"
-        onClick={() => setMeSheet("money")}
-      />
+      <p className="hero-label">지금 보고 있는 숫자는</p>
+      <p className="fit-verdict ways-verdict">
+        {isExample ? "예시 숫자예요" : "내 숫자예요"}
+      </p>
+      <div className="me-money">
+        <p className="me-line">
+          현금 {formatMan(c.cashMan)} · 연소득 {formatMan(c.incomeMan)}
+        </p>
+        <p className="me-sub">
+          살 수 있는 집 값 최대 {formatMan(draftDiagnosis.ceilingMan)} ·
+          막히는 건 {draftDiagnosis.bottleneckLabel}
+          {dirty ? " · 적용 전 미리보기" : ""}
+        </p>
+      </div>
+      <div className="next-step-card">
+        <button
+          type="button"
+          className="btn primary conclusion-primary"
+          onClick={() => setMeSheet("money")}
+        >
+          {isExample ? "내 숫자로 바꾸기" : "내 돈 바꾸기"}
+        </button>
+      </div>
 
-      <h2 className="section-title me-title">나에 대해</h2>
-      <MeRow
-        title="상황"
-        summary={c.userType ? userTypeLabel(c.userType) : "아직 정하지 않았어요"}
-        action="바꾸기"
-        onClick={() => setMeSheet("situation")}
-      />
-      <MeRow
-        title="자격 정보"
-        summary={qualEmpty > 0 ? `${qualEmpty}개 비어 있음` : "다 채웠어요"}
-        sub="전세대출·정책대출·청년월세 판정에 써요"
-        action="채우기"
-        onClick={() => setMeSheet("qual")}
-      />
+      <Fold
+        title="나에 대해"
+        summary={`${c.userType ? userTypeLabel(c.userType) : "상황 미정"} · 자격 ${qualEmpty > 0 ? `${qualEmpty}개 비어 있음` : "다 채웠어요"}`}
+      >
+        <MeRow
+          title="상황"
+          summary={c.userType ? userTypeLabel(c.userType) : "아직 정하지 않았어요"}
+          action="바꾸기"
+          onClick={() => setMeSheet("situation")}
+        />
+        <MeRow
+          title="자격 정보"
+          summary={qualEmpty > 0 ? `${qualEmpty}개 비어 있음` : "다 채웠어요"}
+          sub="전세대출·정책대출·청년월세 판정에 써요"
+          action="채우기"
+          onClick={() => setMeSheet("qual")}
+        />
+      </Fold>
 
-      <h2 className="section-title me-title">도구</h2>
-      {p.tools}
+      <Fold title="도구" summary="대출 한도 비교 · 시뮬레이터 · 요인 검색">
+        {p.tools}
+      </Fold>
 
-      <h2 className="section-title me-title">앱</h2>
-      {p.app}
+      <Fold title="앱" summary="테마 · 계정 · 동기화">
+        {p.app}
+      </Fold>
 
       {meSheet === "money" && (
         <Sheet label="내 돈 바꾸기" onClose={() => setMeSheet(null)}>
