@@ -71,6 +71,14 @@ export interface WolseConversionStat {
 
 export interface WolseDistrictStat {
   district: string;
+  /**
+   * 조회 상태. "missing"=전부 실패(0건으로 읽으면 안 됨),
+   * "partial"=일부 달 실패(건수는 최소값), "ok"=전부 조회됨(0건이면 실제 0건).
+   * 구버전 캐시에는 없을 수 있어 optional이다.
+   */
+  dataStatus?: "ok" | "partial" | "missing";
+  /** 실패한 구·월 수 (dataStatus 근거) */
+  failedMonths?: number;
   /** 월세 계약 수 (갱신 포함) */
   wolseCount: number;
   /** 그중 신규 계약 수 (contractType !== "갱신") */
@@ -229,7 +237,13 @@ function conversionStat(
  * (지도·목록에서 구가 사라지지 않게).
  */
 export function aggregateWolseByDistrict(
-  rows: { district: string; rents: WolseRentInput[] }[],
+  rows: {
+    district: string;
+    rents: WolseRentInput[];
+    /** 조회 시도한 달 수와 실패한 달 수. 없으면 전부 성공으로 본다 */
+    totalMonths?: number;
+    failedMonths?: number;
+  }[],
   options: { minConversionSample?: number } = {},
 ): WolseDistrictStat[] {
   const minSample =
@@ -250,8 +264,16 @@ export function aggregateWolseByDistrict(
     const jeonseCount = valid.filter(
       (r) => r.monthlyRentMan === 0 && r.depositMan > 0,
     ).length;
+    const failedMonths = row.failedMonths ?? 0;
     return {
       district: row.district,
+      dataStatus:
+        failedMonths === 0
+          ? ("ok" as const)
+          : row.totalMonths !== undefined && failedMonths >= row.totalMonths
+            ? ("missing" as const)
+            : ("partial" as const),
+      failedMonths,
       wolseCount: wolse.length,
       wolseNewCount: wolse.filter((r) => r.contractType !== "갱신").length,
       jeonseCount,

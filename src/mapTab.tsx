@@ -487,14 +487,20 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
             </p>
           )}
           {layers.commerce && (
-            <p className="card-meta">
-              {commerceLoading
-                ? "상권: 선택한 후보 반경 1km를 조회 중이에요…"
-                : !selectedCandidate ||
-                    !canComputeStationDistance(resolveCoordPrecision(selectedCandidate))
-                  ? "상권: 후보 좌표가 정확해야 반경 개수를 셀 수 있어요."
-                  : commerce?.status === "ok" && commerce.counts
-                    ? `상권: ${selectedCandidate.name} 반경 1km 마트 ${commerce.counts.mart}곳 · 병원 ${commerce.counts.hospital}곳 · 학원 ${commerce.counts.academy}곳 (상가정보 기준${commerce.truncated ? ", 점포가 많아 개수는 최소값이에요" : ""})`
+            // 전수 집계라 수십 초 걸릴 수 있다. 결과 3줄 높이를 미리 잡아
+            // 로딩→결과 전환에서 아래 목록이 밀리지 않게 한다(emil_motion).
+            <p
+              className="card-meta"
+              style={{ minHeight: 60 }}
+              aria-busy={commerceLoading}
+            >
+              {!selectedCandidate ||
+              !canComputeStationDistance(resolveCoordPrecision(selectedCandidate))
+                ? "상권: 후보 좌표가 정확해야 반경 개수를 셀 수 있어요."
+                : commerce?.status === "ok" && commerce.counts
+                  ? `상권: ${selectedCandidate.name} 반경 1km 마트 ${commerce.counts.mart}곳 · 병원 ${commerce.counts.hospital}곳 · 학원 ${commerce.counts.academy}곳 (상가정보 기준${commerce.truncated ? ", 점포가 많아 개수는 최소값이에요" : ""})${commerceLoading ? " · 다시 조회 중…" : ""}`
+                  : commerceLoading
+                    ? "상권: 반경 1km 점포를 전수 집계 중이에요. 오래 걸릴 수 있어요 — 지도와 아래 목록부터 보세요."
                     : commerce?.status === "not_registered"
                       ? "상권: 상가정보 API 활용신청이 아직 안 돼 있어요."
                       : "상권: 지금은 조회할 수 없어요. 잠시 뒤 다시 켜 보세요."}

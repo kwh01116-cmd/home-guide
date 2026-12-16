@@ -2159,7 +2159,7 @@ async function handleRents(request: Request, env: Env): Promise<Response> {
 // - 호출량 제한(discover 패턴): 3개 지역 이하는 최대 12개월(기본 3),
 //   그보다 넓으면 시군구·월 총량 약 50 이내로 개월을 줄이고
 //   note·requestedMonths로 드러낸다. 동시 4개.
-// - 캐시: 집계 결과 전체(wolse:v1:…)와 구·월 원본(wolse-month:v1:…)을
+// - 캐시: 집계 결과 전체(wolse:v2:…)와 구·월 원본(wolse-month:v1:…)을
 //   trade_cache에 24시간 둔다. 원본은 집계에 필요한 필드만 줄여 저장해
 //   지역 조합을 바꿔 다시 조회해도 공공데이터를 다시 때리지 않는다.
 // - 집계 자체는 src/wolse.ts의 순수 함수가 맡는다(테스트 가능하게 분리).
@@ -2302,7 +2302,7 @@ async function handleWolse(request: Request, env: Env): Promise<Response> {
   const scopeKey = wholeSido
     ? `${wholeSido}-all`
     : resolved.map((r) => r.lawdCd).join(",");
-  const cacheKey = `wolse:v1:${scopeKey}:${months}`;
+  const cacheKey = `wolse:v2:${scopeKey}:${months}`;
   const cached = await readPayloadCache(env, cacheKey, isWolsePayload);
   // requestedMonths는 이번 요청 기준이라 캐시 값으로 덮지 않는다.
   if (cached) return jsonResponse(200, { ...cached, requestedMonths });
@@ -2430,6 +2430,10 @@ async function handleWolse(request: Request, env: Env): Promise<Response> {
       districtNames.map((district) => ({
         district,
         rents: rowsByDistrict.get(district) ?? [],
+        // 0건이 실제 0인지 조회 결측인지 화면이 구분할 수 있게 실패 달을 넘긴다.
+        totalMonths: dealYmds.length,
+        failedMonths: failures.filter((f) => f.task.district.district === district)
+          .length,
       })),
     ),
     source: MOLIT_RENT_SOURCE,

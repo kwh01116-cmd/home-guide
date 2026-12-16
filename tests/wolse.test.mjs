@@ -73,6 +73,14 @@ test("구별 집계: 월세만 분리해 중앙값·보증금/면적 구간 분�
   assert.ok(dongjak.depositBuckets.every((b) => b.count === 0 && b.sharePct === 0));
   assert.equal(dongjak.conversion.ratePct, null);
   assert.equal(dongjak.conversion.sampleCount, 0);
+  // 실패 정보 없으면 실제 0건(ok), 일부 실패면 partial, 전부 실패면 missing
+  assert.equal(dongjak.dataStatus, "ok");
+  const [partial, missing] = aggregateWolseByDistrict([
+    { district: "강동구", rents: [], totalMonths: 2, failedMonths: 1 },
+    { district: "송파구", rents: [], totalMonths: 2, failedMonths: 2 },
+  ]);
+  assert.equal(partial.dataStatus, "partial");
+  assert.equal(missing.dataStatus, "missing");
 });
 
 test("전월세전환율: 같은 단지·면적형 전세 중앙값 대비, 극단값은 제외", () => {
@@ -370,7 +378,11 @@ test("핸들러: 일부 구·월 실패는 warnings로 드러내고 나머지는
       assert.equal(body.status, "ok");
       assert.equal(body.warnings.failedMonths, 1);
       assert.equal(body.stats[0].wolseCount, 2);
+      assert.equal(body.stats[0].dataStatus, "ok");
       assert.equal(body.stats[1].wolseCount, 0);
+      // 전부 실패한 구의 0건은 실제 0이 아니라 조회 결측이다
+      assert.equal(body.stats[1].dataStatus, "missing");
+      assert.equal(body.stats[1].failedMonths, 1);
     },
   );
 });
