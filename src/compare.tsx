@@ -104,7 +104,8 @@ export function CompareTable({ candidates, conditions }: CompareTableProps) {
   if (candidates.length === 0) {
     return <p className="section-note">비교할 후보가 없음.</p>;
   }
-  const evOf = (c: Candidate) => evaluateCandidate(c.priceMan, cond);
+  const evOf = (c: Candidate) =>
+    evaluateCandidate(c.priceMan, cond, { exclusiveAreaSqm: c.areaSqm });
   // 만료 매물은 표에는 남기되 최선·결론 계산(분모)에서 제외한다.
   const active = candidates.filter((c) => !isCandidateExpired(c));
   const expiredCount = candidates.length - active.length;
@@ -589,7 +590,9 @@ export function buildJudgmentReport(
     "",
   ];
   sorted.forEach((c, i) => {
-    const ev = evaluateCandidate(c.priceMan, conditions);
+    const ev = evaluateCandidate(c.priceMan, conditions, {
+      exclusiveAreaSqm: c.areaSqm,
+    });
     lines.push(
       `${i + 1}. ${c.name} — ${formatMan(c.priceMan)}${c.areaSqm > 0 ? ` · 전용 ${c.areaSqm}㎡` : ""}${c.floor ? ` · ${c.floor}` : ""}${c.orientation ? ` · ${c.orientation}` : ""}`,
       `   결론: ${c.detail.verdict}`,

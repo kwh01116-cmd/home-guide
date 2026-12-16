@@ -593,7 +593,9 @@ export default function App() {
     () =>
       activeCandidates.map((candidate) => ({
         candidate,
-        eval: evaluateCandidate(candidate.priceMan, conditions),
+        eval: evaluateCandidate(candidate.priceMan, conditions, {
+          exclusiveAreaSqm: candidate.areaSqm,
+        }),
       })),
     [activeCandidates, conditions],
   );
@@ -747,7 +749,9 @@ export default function App() {
     ].join(" · ");
   const statsFor = (c: Conditions, p: SearchPrefs) => {
     const focus = selectHomeFocus(activeCandidates, p).candidates;
-    const evals = focus.map((cand) => evaluateCandidate(cand.priceMan, c));
+    const evals = focus.map((cand) =>
+      evaluateCandidate(cand.priceMan, c, { exclusiveAreaSqm: cand.areaSqm }),
+    );
     return {
       ceiling: diagnose(c).ceilingMan,
       affordable: evals.filter((e) => e.affordable).length,
@@ -916,7 +920,9 @@ export default function App() {
     ...exampleList,
     ...listExpired.map((candidate) => ({
       candidate,
-      eval: evaluateCandidate(candidate.priceMan, conditions),
+      eval: evaluateCandidate(candidate.priceMan, conditions, {
+          exclusiveAreaSqm: candidate.areaSqm,
+        }),
     })),
   ];
   const exampleGroupCount = groupCandidateEntries(exampleEntries).length;
@@ -2046,7 +2052,8 @@ function ConditionsTab(p: ConditionsProps) {
     | "marriageYears"
     | "ageYears"
     | "netAssetsMan"
-    | "homeCount";
+    | "homeCount"
+    | "childCount";
   const setOpt = (key: OptNumKey) => (e: React.ChangeEvent<HTMLInputElement>) => {
     const raw = e.target.value.replace(/[^0-9.]/g, "");
     const value = raw === "" ? undefined : Number(raw);
@@ -2572,22 +2579,50 @@ function ConditionsTab(p: ConditionsProps) {
         {optField("homeCount", "주택 수", "1채 이상이면 정책 전세대출 불가 쪽", "채", false)}
         <p className="field-label" style={{ marginTop: 12 }}>
           정책대출 소득 상향 요건
-          <span className="field-hint">신혼·자녀 / 맞벌이(신생아 특례) 해당 여부</span>
+          <span className="field-hint">
+            신혼(혼인 7년 이내)·자녀 수로 보금자리 상향 단계와 신혼 1인 소득특례를 판정해요
+          </span>
         </p>
-        <div className="chip-row" role="group" aria-label="신혼·자녀 상향 요건">
+        <div className="chip-row" role="group" aria-label="신혼 여부">
           {(
             [
-              { label: "신혼·자녀 미입력", value: undefined },
-              { label: "신혼·자녀 해당", value: true },
-              { label: "신혼·자녀 아님", value: false },
+              { label: "신혼 미입력", value: undefined },
+              { label: "신혼", value: true },
+              { label: "신혼 아님", value: false },
             ] as const
           ).map((opt) => (
             <button
               key={opt.label}
               type="button"
-              className={c.newlywedOrMultiChild === opt.value ? "chip on" : "chip"}
-              aria-pressed={c.newlywedOrMultiChild === opt.value}
-              onClick={() => setDraft({ ...c, newlywedOrMultiChild: opt.value })}
+              className={c.newlywed === opt.value ? "chip on" : "chip"}
+              aria-pressed={c.newlywed === opt.value}
+              onClick={() => setDraft({ ...c, newlywed: opt.value })}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+        {optField(
+          "childCount",
+          "자녀 수",
+          "보금자리 1자녀 9,000만·2자녀 이상 1억, 디딤돌 신혼·2자녀 한도 3.2억원",
+          "명",
+          false,
+        )}
+        <div className="chip-row" role="group" aria-label="일시적 2주택 여부">
+          {(
+            [
+              { label: "일시적 2주택 미입력", value: undefined },
+              { label: "일시적 2주택(처분 조건)", value: true },
+              { label: "일시적 2주택 아님", value: false },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.label}
+              type="button"
+              className={c.temporaryTwoHome === opt.value ? "chip on" : "chip"}
+              aria-pressed={c.temporaryTwoHome === opt.value}
+              onClick={() => setDraft({ ...c, temporaryTwoHome: opt.value })}
             >
               {opt.label}
             </button>

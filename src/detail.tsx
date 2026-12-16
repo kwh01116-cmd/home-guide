@@ -304,7 +304,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
   const [copied, setCopied] = useState<"idle" | "done" | "fail">("idle");
   const cond = conditions ?? DEFAULT_CONDITIONS;
   const isExample = conditions === undefined;
-  const ev = evaluateCandidate(c.priceMan, cond);
+  const ev = evaluateCandidate(c.priceMan, cond, { exclusiveAreaSqm: c.areaSqm });
   const housingCls = classifyHousingType(c.name, c.areaSqm);
   const nonApartmentCaution = needsNonApartmentCaution(housingCls);
   // eligibilityRestrictions는 문자열 배열(calc.ts): 토허 일반 안내만
