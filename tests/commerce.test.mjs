@@ -106,3 +106,67 @@ test("commerce API: 정상 응답 집계", async () => {
     globalThis.fetch = original;
   }
 });
+
+test("commerce API: totalCount만큼 페이지를 받아 정확히 센다", async () => {
+  const original = globalThis.fetch;
+  const pages = [];
+  const row = (code) => ({ bizesNm: "점포", indsMclsCd: code, indsSclsCd: `${code}01`, lat: "37.48", lon: "126.94" });
+  globalThis.fetch = async (url) => {
+    const page = Number(new URL(url).searchParams.get("pageNo"));
+    pages.push(page);
+    const items =
+      page === 1
+        ? Array.from({ length: 1000 }, () => row("G204"))
+        : page === 2
+          ? Array.from({ length: 1000 }, () => row("Q102"))
+          : Array.from({ length: 500 }, () => row("P105"));
+    return new Response(
+      JSON.stringify({ header: { resultCode: "00" }, body: { items, totalCount: 2500 } }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  };
+  try {
+    const res = await handleApiRequest(commerceReq({ lat: 37.48, lng: 126.94, radiusM: 1000 }), {
+      MOLIT_SERVICE_KEY: "test-key-value",
+    });
+    const payload = await res.json();
+    assert.equal(payload.status, "ok");
+    assert.deepEqual(payload.counts, { mart: 1000, hospital: 1000, academy: 500, total: 2500 });
+    assert.equal(payload.truncated, false);
+    assert.deepEqual([...pages].sort((a, b) => a - b), [1, 2, 3]);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("commerce API: 상한을 넘으면 truncated로 최소값임을 알린다", async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return new Response(
+      JSON.stringify({
+        header: { resultCode: "00" },
+        body: {
+          items: Array.from({ length: 1000 }, () => ({
+            bizesNm: "점포", indsMclsCd: "G204", indsSclsCd: "G20404", lat: "37.48", lon: "126.94",
+          })),
+          totalCount: "12000",
+        },
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  };
+  try {
+    const res = await handleApiRequest(commerceReq({ lat: 37.48, lng: 126.94, radiusM: 1000 }), {
+      MOLIT_SERVICE_KEY: "test-key-value",
+    });
+    const payload = await res.json();
+    assert.equal(payload.status, "ok");
+    assert.equal(payload.truncated, true);
+    assert.equal(payload.counts.total, 10000);
+    assert.equal(calls, 10);
+  } finally {
+    globalThis.fetch = original;
+  }
+});

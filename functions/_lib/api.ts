@@ -40,6 +40,7 @@
 import {
   aggregateCommerce,
   commerceResultCode,
+  commerceTotalCount,
   extractCommerceItems,
 } from "../../src/commerce.ts";
 import {
@@ -4368,7 +4369,10 @@ const COMMERCE_ENDPOINT =
   "https://apis.data.go.kr/B553077/api/open/sdsc2/storeListInRadius";
 const COMMERCE_MAX_RADIUS_M = 2_000;
 const COMMERCE_PAGE_ROWS = 1_000;
-const COMMERCE_MAX_PAGES = 5;
+// 서울 도심 반경 1km는 전체 점포가 5,000곳을 넘어, 5페이지 상한이면
+// 마트·병원·학원 개수가 최소값으로 잘렸다. 페이지를 병렬로 받아
+// 10페이지(10,000곳)까지 정확히 센다. 결과는 24시간 캐시된다.
+const COMMERCE_MAX_PAGES = 10;
 
 interface CommercePayload {
   ok: true;
@@ -4423,7 +4427,7 @@ async function handleCommerce(request: Request, env: Env): Promise<Response> {
     fetchedAt: new Date().toISOString(),
   };
   // 좌표 소수 4자리(약 11m) 단위 캐시. 상권은 자주 안 바뀌어 24시간.
-  const cacheKey = `commerce:v1:${lat.toFixed(4)},${lng.toFixed(4)}:${radiusM}`;
+  const cacheKey = `commerce:v2:${lat.toFixed(4)},${lng.toFixed(4)}:${radiusM}`;
   const cached = await readPayloadCache(env, cacheKey, isCommercePayload);
   if (cached) return jsonResponse(200, cached);
 
@@ -4432,9 +4436,13 @@ async function handleCommerce(request: Request, env: Env): Promise<Response> {
     return jsonResponse(200, { ...base, status: "key_not_set" });
   }
   const normalizedKey = normalizeServiceKey(serviceKey);
-  const rows: Record<string, unknown>[] = [];
-  let truncated = false;
-  for (let page = 1; page <= COMMERCE_MAX_PAGES; page++) {
+
+  type CommercePage =
+    | { kind: "ok"; items: Record<string, unknown>[]; totalCount: number | null }
+    | { kind: "not_registered" }
+    | { kind: "error" };
+
+  const fetchPage = async (page: number): Promise<CommercePage> => {
     const url = new URL(COMMERCE_ENDPOINT);
     url.searchParams.set("serviceKey", normalizedKey);
     url.searchParams.set("radius", String(radiusM));
@@ -4454,7 +4462,7 @@ async function handleCommerce(request: Request, env: Env): Promise<Response> {
       });
       text = await res.text();
     } catch {
-      return jsonResponse(200, { ...base, status: "error" });
+      return { kind: "error" };
     } finally {
       clearTimeout(timer);
     }
@@ -4472,21 +4480,63 @@ async function handleCommerce(request: Request, env: Env): Promise<Response> {
       /SERVICE_KEY_IS_NOT_REGISTERED|등록되지 않은 인증키|인증키가 유효하지|활용신청/.test(
         text.slice(0, 500),
       );
-    if (notRegistered) {
-      return jsonResponse(200, {
-        ...base,
-        status: "not_registered",
-        note: "상가(상권)정보 API 활용신청이 필요해요. 신청하면 같은 인증키로 바로 조회돼요.",
-      });
-    }
+    if (notRegistered) return { kind: "not_registered" };
     const items = extractCommerceItems(parsed);
     if (!res.ok || items === null) {
       console.error("commerce upstream", { httpStatus: res.status, resultCode: code });
-      return jsonResponse(200, { ...base, status: "error" });
+      return { kind: "error" };
     }
-    rows.push(...items);
-    if (items.length < COMMERCE_PAGE_ROWS) break;
-    if (page === COMMERCE_MAX_PAGES) truncated = true;
+    return { kind: "ok", items, totalCount: commerceTotalCount(parsed) };
+  };
+
+  const notRegisteredResponse = () =>
+    jsonResponse(200, {
+      ...base,
+      status: "not_registered",
+      note: "상가(상권)정보 API 활용신청이 필요해요. 신청하면 같은 인증키로 바로 조회돼요.",
+    });
+
+  // 1페이지로 전체 점포 수를 알아낸 뒤 나머지를 한 번에 받는다.
+  // 순차로 받으면 도심 반경에서 14초까지 걸렸다.
+  const first = await fetchPage(1);
+  if (first.kind === "not_registered") return notRegisteredResponse();
+  if (first.kind === "error") return jsonResponse(200, { ...base, status: "error" });
+
+  const totalPages =
+    first.totalCount !== null
+      ? Math.max(1, Math.ceil(first.totalCount / COMMERCE_PAGE_ROWS))
+      : first.items.length >= COMMERCE_PAGE_ROWS
+        ? COMMERCE_MAX_PAGES
+        : 1;
+  const pagesToFetch = Math.min(totalPages, COMMERCE_MAX_PAGES);
+  let truncated = totalPages > COMMERCE_MAX_PAGES;
+
+  const rest =
+    pagesToFetch > 1
+      ? await Promise.all(
+          Array.from({ length: pagesToFetch - 1 }, (_, i) => fetchPage(i + 2)),
+        )
+      : [];
+  if (rest.some((page) => page.kind === "not_registered")) {
+    return notRegisteredResponse();
+  }
+  // 일부 페이지만 실패하면 개수가 조용히 틀어지므로 전체를 실패로 돌린다.
+  if (rest.some((page) => page.kind === "error")) {
+    return jsonResponse(200, { ...base, status: "error" });
+  }
+  const rows: Record<string, unknown>[] = [...first.items];
+  for (const page of rest) {
+    if (page.kind === "ok") rows.push(...page.items);
+  }
+  // totalCount가 없어 상한까지 받았는데 마지막 페이지도 꽉 찼으면 잘린 것이다.
+  const lastPage = rest.length > 0 ? rest[rest.length - 1] : first;
+  if (
+    first.totalCount === null &&
+    pagesToFetch >= COMMERCE_MAX_PAGES &&
+    lastPage?.kind === "ok" &&
+    lastPage.items.length >= COMMERCE_PAGE_ROWS
+  ) {
+    truncated = true;
   }
   const { counts, items } = aggregateCommerce(rows);
   const payload: CommercePayload = {
