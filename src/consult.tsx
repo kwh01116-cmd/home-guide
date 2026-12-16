@@ -213,7 +213,7 @@ export function Consult({
   onApply,
 }: {
   initialText?: string;
-  /** 상담 결과를 내 조건(현금·소득 + 검색 조건)에 적용한다. */
+  /** 상담 결과를 내 정보(현금·소득)와 검색 조건에 적용한다. */
   onApply?: (patch: ConsultApplyPatch) => void;
 } = {}) {
   const [text, setText] = useState(initialText);
@@ -426,7 +426,7 @@ export function Consult({
                 setApplied(true);
               }}
             >
-              {applied ? "내 조건에 적용됨" : "이 조건을 내 조건에 적용"}
+              {applied ? "내 정보에 적용됨" : "이 조건을 내 정보에 적용"}
             </button>
           )}
           {applied && (

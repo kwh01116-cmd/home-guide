@@ -53,6 +53,11 @@ npm test        # 계산 검산 테스트 (node:test, tests/calc.test.mjs)
 - 로컬에서 D1이 필요한 기능을 확인할 때는 wrangler의 로컬 모드를 씁니다.
   원격 DB를 건드리는 명령(`--remote`)은 배포 절차에서만 실행합니다.
 
+## 리서치 데이터
+
+신혼 집 고민 커뮤니티 실사례 데이터는 [`docs/research/`](docs/research/README.md)에
+정리돼 있습니다 (수요 비중 300, 신혼 1000, 전방위 1000, 분석 보고서).
+
 ## Cloudflare 배포 절차 (요약)
 
 전체 절차와 롤백은 [`docs/DEPLOY.md`](docs/DEPLOY.md)에 있습니다. 요약하면:

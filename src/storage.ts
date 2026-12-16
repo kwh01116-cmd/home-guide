@@ -6,7 +6,7 @@ export const STORAGE_OK_EVENT = "home-guide:storage-ok";
 
 export const STORAGE_ERROR_MESSAGE =
   "이 기기에 저장하지 못했어요. 브라우저 저장 공간이 꽉 찼거나 사생활 모드일 수 있어요. " +
-  "내 조건 탭에서 데이터를 내보내 백업해 두세요.";
+  "내 정보에서 데이터를 내보내 백업해 두세요.";
 
 function dispatch(name: string): void {
   try {

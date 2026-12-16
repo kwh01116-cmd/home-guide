@@ -159,11 +159,11 @@ export class ErrorBoundary extends Component<
                 type="button"
                 className="btn"
                 onClick={() => {
-                  window.location.hash = "#/today";
+                  window.location.hash = "#/home";
                   this.setState({ failed: false });
                 }}
               >
-                가이드로 가기
+                홈으로 가기
               </button>
             </div>
           </div>

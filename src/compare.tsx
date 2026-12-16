@@ -341,12 +341,83 @@ export function SaveExcludeButtons({ candidateId, onChange }: SaveExcludeButtons
   );
 }
 
+/** 카드용 저장 아이콘(44px). 제외는 상세 하단에서 한다. */
+export function SaveIconButton({
+  candidateId,
+  candidateName,
+  onChange,
+}: {
+  candidateId: string;
+  candidateName?: string;
+  onChange?: (mark: CandidateMark) => void;
+}) {
+  const [mark, setMark] = useState<CandidateMark>(null);
+  useEffect(() => {
+    setMark(loadMarks()[candidateId] ?? null);
+  }, [candidateId]);
+  const saved = mark === "saved";
+  return (
+    <button
+      type="button"
+      className={`save-icon${saved ? " on" : ""}`}
+      aria-pressed={saved}
+      aria-label={`${candidateName ?? "후보"} ${saved ? "저장 취소" : "저장"}`}
+      onClick={() => {
+        const value: CandidateMark = saved ? null : "saved";
+        const marks = loadMarks();
+        if (value === null) delete marks[candidateId];
+        else marks[candidateId] = value;
+        writeJson(MARKS_KEY, marks);
+        setMark(value);
+        onChange?.(value);
+      }}
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true" className="save-icon-svg">
+        <path d="M6 3.5h12V21l-6-4.2L6 21Z" />
+      </svg>
+    </button>
+  );
+}
+
+/** 상세 하단 고정 제외 토글. */
+export function ExcludeButton({
+  candidateId,
+  onChange,
+}: {
+  candidateId: string;
+  onChange?: (mark: CandidateMark) => void;
+}) {
+  const [mark, setMark] = useState<CandidateMark>(null);
+  useEffect(() => {
+    setMark(loadMarks()[candidateId] ?? null);
+  }, [candidateId]);
+  const excluded = mark === "excluded";
+  return (
+    <button
+      type="button"
+      className={`btn${excluded ? "" : " danger-outline"}`}
+      aria-pressed={excluded}
+      onClick={() => {
+        const value: CandidateMark = excluded ? null : "excluded";
+        const marks = loadMarks();
+        if (value === null) delete marks[candidateId];
+        else marks[candidateId] = value;
+        writeJson(MARKS_KEY, marks);
+        setMark(value);
+        onChange?.(value);
+      }}
+    >
+      {excluded ? "제외 해제" : "제외하기"}
+    </button>
+  );
+}
+
 /* ---------------- 단계 체크리스트 ---------------- */
 
 export const JOURNEY_STAGES = [
   {
     id: "reviewing",
-    label: "검토중",
+    label: "검토",
     items: [
       "실거래 괴리 확인",
       "필요현금·부족액 확인",
@@ -356,7 +427,7 @@ export const JOURNEY_STAGES = [
   },
   {
     id: "visit-planned",
-    label: "임장예정",
+    label: "임장 예정",
     items: [
       "임장 시간 정하기 (저녁 귀가 시간대 권장)",
       "역에서 걸어가는 동선 확인",
@@ -365,7 +436,7 @@ export const JOURNEY_STAGES = [
   },
   {
     id: "visit-done",
-    label: "임장완료",
+    label: "임장 완료",
     items: [
       "경사·도보 체감 기록",
       "채광·소음·주차 실태 확인",
@@ -375,7 +446,7 @@ export const JOURNEY_STAGES = [
   },
   {
     id: "contract-review",
-    label: "계약검토",
+    label: "계약 검토",
     items: [
       "등기부등본 확인",
       "임차인·인도 일정 확인",
@@ -387,7 +458,7 @@ export const JOURNEY_STAGES = [
 
 /** 종착 상태: 진행 단계와 별개로 계약완료·포기로 닫는다. */
 export const JOURNEY_TERMINAL_STAGES = [
-  { id: "contract-done", label: "계약완료" },
+  { id: "contract-done", label: "계약 완료" },
   { id: "given-up", label: "포기" },
 ] as const;
 
@@ -395,12 +466,13 @@ export type JourneyStageId =
   | (typeof JOURNEY_STAGES)[number]["id"]
   | (typeof JOURNEY_TERMINAL_STAGES)[number]["id"];
 
+/** 단계 탭(검토·임장·계약·포기)과 같은 이름 체계. 세부 단계는 뒤에 붙인다. */
 export const JOURNEY_STAGE_LABELS: Record<JourneyStageId, string> = {
-  reviewing: "검토중",
-  "visit-planned": "임장예정",
-  "visit-done": "임장완료",
-  "contract-review": "계약검토",
-  "contract-done": "계약완료",
+  reviewing: "검토",
+  "visit-planned": "임장 예정",
+  "visit-done": "임장 완료",
+  "contract-review": "계약 검토",
+  "contract-done": "계약 완료",
   "given-up": "포기",
 };
 
@@ -554,7 +626,7 @@ export function JourneyChecklist({ candidateId, candidateName, onChange }: Journ
             className="chip"
             onClick={() => update({ ...state, stage: "reviewing" })}
           >
-            검토중으로 되돌리기
+            검토로 되돌리기
           </button>
         ) : (
           JOURNEY_TERMINAL_STAGES.map((t) => (

@@ -430,7 +430,7 @@ export function DiscoverDetail({
       )}
 
       <Fold
-        title="내 조건"
+        title="내 정보"
         summary={`부족 ${formatMan(ev.shortfallMan)}${budgetOk === null ? "" : budgetOk ? " · 예산 안" : " · 예산 초과"}`}
       >
         <ul className="check-list">

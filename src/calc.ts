@@ -258,7 +258,7 @@ export interface Conditions {
   hasJeonseLoan?: boolean;
   /** 방공제 방 수. 기본 1(아파트). 다가구·다세대는 방 수만큼 곱한다. */
   bangGongjeRooms?: number;
-  /** 사용자 유형(첫 진입 게이트 또는 내 조건에서 선택). 미선택이면 기본 순서. */
+  /** 사용자 유형(첫 진입 게이트 또는 내 정보에서 선택). 미선택이면 기본 순서. */
   userType?: UserType;
   /**
    * 배우자 연소득(만원). 부부합산은 combinedIncomeMan 직접 입력이 있으면
@@ -318,7 +318,7 @@ export interface ResolvedConditions {
   includeHomeSaleNet: boolean | undefined;
 }
 
-// 공개용 예시값이다. 실제 사용자는 내 조건 탭에서 본인 값으로 바꾼다.
+// 공개용 예시값이다. 실제 사용자는 내 정보에서 본인 값으로 바꾼다.
 export const DEFAULT_CONDITIONS: ResolvedConditions = {
   cashMan: 5_000,
   incomeMan: 6_000,
@@ -1677,7 +1677,7 @@ function pathCardFields(
     if (verdict === "월저축 입력 필요")
       return {
         reason: "월 저축액이 없어 도달 기간을 못 구해요",
-        nextAction: "내 조건에서 월 저축액 입력",
+        nextAction: "내 정보에서 월 저축액 입력",
       };
     if (verdict === "현실적")
       return {
@@ -1703,16 +1703,16 @@ function pathCardFields(
     if (verdict === "현금 없음")
       return {
         reason: "보증금에 넣을 현금이 없어요",
-        nextAction: "내 조건에서 현금 입력 확인",
+        nextAction: "내 정보에서 현금 입력 확인",
       };
     return {
       reason: "혼인·합산소득·순자산 입력이 부족해요",
-      nextAction: "내 조건 자격 정보 채우기",
+      nextAction: "내 정보 자격 정보 채우기",
     };
   }
   return {
     reason: "자격은 아직 판정하지 않았어요",
-    nextAction: "청약 탭에서 공고·원문 자격 확인",
+    nextAction: "방법 탭 청약에서 공고·원문 자격 확인",
   };
 }
 
@@ -2008,7 +2008,7 @@ export function evaluatePaths(
       (c.region === "seoul"
         ? `서울시 이자지원(서울 전용) ${seoul.statusLabel}: 현금 ${formatMan(seoul.requiredCashMan ?? 0)}·월 약 ${seoul.monthlyInterestExampleMan}만. `
         : "서울시 이자지원은 서울 전용이라 이 지역에는 적용하지 않아요. ") +
-      "내 조건 탭 자격 정보에서 혼인기간·합산 소득·순자산·주택 수를 넣으면 개인별 판정이 돼요. " +
+      "내 정보 자격 정보에서 혼인기간·합산 소득·순자산·주택 수를 넣으면 개인별 판정이 돼요. " +
       "월세 총비용·전세 비교와 청년 월세 지원 간이 판정은 이 경로를 열면 보여요(2026년 신청은 마감, 다음 공고 미확정).",
   };
 
