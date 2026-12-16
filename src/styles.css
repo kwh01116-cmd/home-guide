@@ -197,7 +197,12 @@ button { font: inherit; cursor: pointer; color: inherit; }
 }
 .price-pin-price { font-size: 17px; font-weight: 800; color: #ff7a6b; font-variant-numeric: tabular-nums; /* 핀은 양 테마 모두 검정 카드: 7.60:1 */ letter-spacing: -0.01em; }
 .price-pin-meta { font-size: 11.5px; font-weight: 600; color: #e8edf4; }
+.price-pin.suggestion .price-pin-meta { max-width: 116px; overflow: hidden; text-overflow: ellipsis; }
 .price-pin.selected { width: 144px; min-height: 54px; outline: 2px solid var(--pin-outline); }
+/* 제안 핀: 후보(빨강 가격)와 구분되는 초록 가격 + 외곽선. 핀은 양 테마 모두 검정 카드 */
+.price-pin.suggestion { outline: 2px solid #3ecf8e; }
+.price-pin.suggestion .price-pin-price { color: #3ecf8e; }
+.price-pin.suggestion.selected { outline: 3px solid var(--pin-outline); }
 .price-pin.cluster .price-pin-price { color: #fff; }
 .price-pin.selected .price-pin-price { font-size: 20px; }
 

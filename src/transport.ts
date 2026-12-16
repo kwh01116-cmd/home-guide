@@ -88,6 +88,9 @@ export interface NearestStation {
   /** 같은 역명의 환승 노선까지 모은 노선 목록 */
   lines: string[];
   distanceM: number;
+  /** 가장 가까운 역 행의 좌표 (지도 핀용) */
+  lat: number;
+  lng: number;
 }
 
 const EARTH_RADIUS_M = 6_371_000;
@@ -118,10 +121,12 @@ export function nearestStation(
   lng: number,
 ): NearestStation | null {
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-  let best: { name: string; line: string; distanceM: number } | null = null;
+  let best: { name: string; line: string; distanceM: number; lat: number; lng: number } | null =
+    null;
   for (const [name, line, sLat, sLng] of stations) {
     const distanceM = haversineM(lat, lng, sLat, sLng);
-    if (!best || distanceM < best.distanceM) best = { name, line, distanceM };
+    if (!best || distanceM < best.distanceM)
+      best = { name, line, distanceM, lat: sLat, lng: sLng };
   }
   if (!best) return null;
   const lines: string[] = [];
@@ -130,7 +135,7 @@ export function nearestStation(
     if (haversineM(lat, lng, sLat, sLng) > best.distanceM + 400) continue;
     if (!lines.includes(line)) lines.push(line);
   }
-  return { name: best.name, lines, distanceM: best.distanceM };
+  return { name: best.name, lines, distanceM: best.distanceM, lat: best.lat, lng: best.lng };
 }
 
 /** 직선거리 표시. 확정값처럼 보이지 않게 "약"과 반올림을 쓴다. */
