@@ -1,7 +1,7 @@
 {
-  "name": "집 가이드",
-  "short_name": "집 가이드",
-  "description": "집 매수 가이드 — 매수 상한, 후보별 필요현금·부족액, 실거래 괴리",
+  "name": "우리살집",
+  "short_name": "우리살집",
+  "description": "우리 상황에 맞는 집, 결론 하나로.",
   "lang": "ko",
   "start_url": "/#/today",
   "scope": "/",
