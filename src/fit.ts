@@ -149,6 +149,8 @@ export interface FitAxis {
   line: string;
   /** "?" 축에서 입력을 유도하는 칩 문구. */
   actionLabel?: string;
+  /** 칩이 가리키는 입력칸 ID(ontology/inputs.ts). 문구로 분기하지 않는다. */
+  actionInput?: string;
 }
 
 export interface FitTrigger {
@@ -219,6 +221,7 @@ function workAxis(
       mark: "q",
       line: "직장역을 넣으면 두 출퇴근을 같이 봐요",
       actionLabel: "직장역 2개 넣기",
+      actionInput: "input:workMine",
     };
   }
   if (!fit.workMine || !fit.workSpouse) {
@@ -228,6 +231,7 @@ function workAxis(
       mark: "q",
       line: `${stationDisplayName(known.name)}만 넣었어요 — 나머지 한쪽도 필요해요`,
       actionLabel: "나머지 직장역 넣기",
+      actionInput: fit.workMine ? "input:workSpouse" : "input:workMine",
     };
   }
   if (!reference) {
@@ -297,6 +301,7 @@ function timingAxis(conditions: Conditions, fit: FitInput, now: Date): FitAxis {
       mark: "q",
       line: "혼인신고 여부 확인 필요",
       actionLabel: "혼인신고 여부 넣기",
+      actionInput: "input:marriageRegistered",
     };
   }
   if (!registered) {
@@ -596,6 +601,7 @@ export function candidateFitAxes(args: CandidateFitArgs): FitAxis[] {
           mark: "q",
           line: "직장역을 넣으면 두 출퇴근을 같이 봐요",
           actionLabel: "직장역 2개 넣기",
+      actionInput: "input:workMine",
         }
       : legs.length === 1
         ? {
@@ -604,6 +610,7 @@ export function candidateFitAxes(args: CandidateFitArgs): FitAxis[] {
             mark: "q",
             line: `${legs[0].who} ${legs[0].stationName}만 넣었어요 — 나머지 한쪽도 필요해요`,
             actionLabel: "나머지 직장역 넣기",
+            actionInput: args.fit.workMine ? "input:workSpouse" : "input:workMine",
           }
         : legs.some((l) => l.distanceM === null)
           ? { id: "work", name: "두 직장", mark: "q", line: "좌표가 정확하지 않아 거리를 못 재요" }

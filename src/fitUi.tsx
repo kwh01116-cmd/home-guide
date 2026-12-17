@@ -74,11 +74,14 @@ export function AxesList({
 
 function WorkStationPicker({
   label,
+  field,
   value,
   stations,
   onChange,
 }: {
   label: string;
+  /** 입력칸 주소 앵커 이름(ontology/inputs.ts 필드명) */
+  field: string;
   value?: WorkStation;
   stations?: StationTuple[];
   onChange: (next: WorkStation | undefined) => void;
@@ -89,7 +92,7 @@ function WorkStationPicker({
     [stations, query],
   );
   return (
-    <div className="field">
+    <div className="field" data-input-field={field}>
       <span className="field-label">
         {label}
         <span className="field-hint">가장 가까운 역 이름으로 찾아요</span>
@@ -163,12 +166,14 @@ export function FitInputsEditor({
       </p>
       <WorkStationPicker
         label="내 직장역"
+        field="workMine"
         value={value.workMine}
         stations={stations}
         onChange={(workMine) => set({ workMine })}
       />
       <WorkStationPicker
         label="배우자 직장역"
+        field="workSpouse"
         value={value.workSpouse}
         stations={stations}
         onChange={(workSpouse) => set({ workSpouse })}
@@ -177,7 +182,7 @@ export function FitInputsEditor({
         혼인신고
         <span className="field-hint">신고 순서가 신혼 자격을 바꿔요</span>
       </p>
-      <div className="chip-row" role="group" aria-label="혼인신고 여부">
+      <div className="chip-row" role="group" aria-label="혼인신고 여부" data-input-field="marriageRegistered">
         {(
           [
             { label: "미입력", value: undefined },
@@ -196,7 +201,7 @@ export function FitInputsEditor({
           </button>
         ))}
       </div>
-      <label className="field">
+      <label className="field" data-input-field="jeonseExpiry">
         <span className="field-label">
           전세 만기
           <span className="field-hint">전세 거주 중이면 만기 달을 넣어요</span>
@@ -216,7 +221,7 @@ export function FitInputsEditor({
         출산 계획
         <span className="field-hint">신생아 특례·특공 자격이 달라져요</span>
       </p>
-      <div className="chip-row" role="group" aria-label="출산 계획" style={{ marginBottom: 0 }}>
+      <div className="chip-row" role="group" aria-label="출산 계획" style={{ marginBottom: 0 }} data-input-field="childbirthPlan">
         {(
           [
             { label: "미입력", value: undefined },

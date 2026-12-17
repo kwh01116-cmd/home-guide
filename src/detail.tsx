@@ -4,7 +4,7 @@
 // 센텀은 seoul-home-intel/weekly_2026-12-14.md (2026-12-14, eolith·집품 교차).
 // 금액은 예시 프로필 기준이며 개인 재무값이 아니다.
 
-import { useState, type CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import {
   candidateSourceLine,
   isCandidateExpired,
@@ -18,7 +18,7 @@ import {
   type Conditions,
   type PathId,
 } from "./calc";
-import { candidateFitAxes, type FitInput } from "./fit";
+import { candidateFitAxes, type FitAxis, type FitInput } from "./fit";
 import { AxesList } from "./fitUi";
 import type { StationTuple } from "./transport";
 import { TradeLookup } from "./tradeLookup";
@@ -32,7 +32,7 @@ import {
 } from "./housingType";
 import { resolveCoordPrecision } from "./transport";
 import { TransportLine } from "./transportSection";
-import { Fold } from "./ui";
+import { focusInputField, Fold } from "./ui";
 import { SchoolLine } from "./schoolSection";
 
 interface DetailTrade {
@@ -310,13 +310,19 @@ export interface CandidateDetailProps {
   recommendedPathId?: PathId | null;
   inChosenRegion?: boolean;
   regionLabel?: string;
-  /** ? 축 입력 유도 칩을 눌렀을 때(내 정보로 이동) */
-  onFitAction?: () => void;
+  /** ? 축 입력 유도 칩을 눌렀을 때(축이 가리키는 입력칸 주소로 이동) */
+  onFitAction?: (axis: FitAxis) => void;
+  /** 주소가 지정한 후보 속성(#/find/<후보>/areaSqm). 표시 위치로 포커스한다. */
+  focusField?: "areaSqm" | null;
 }
 
-export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpdate, onMarkChange, onDelete, onJourneyChange, fitInput, stations, recommendedPathId, inChosenRegion, regionLabel, onFitAction }: CandidateDetailProps) {
+export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpdate, onMarkChange, onDelete, onJourneyChange, fitInput, stations, recommendedPathId, inChosenRegion, regionLabel, onFitAction, focusField }: CandidateDetailProps) {
   const [copied, setCopied] = useState<"idle" | "done" | "fail">("idle");
   const [detailTab, setDetailTab] = useState<"summary" | "money" | "basis" | "area" | "progress">("summary");
+  // 전용면적 주소 착지: 편집 UI를 새로 만들지 않고 표시 위치로 이동한다.
+  useEffect(() => {
+    if (focusField === "areaSqm") focusInputField("areaSqm");
+  }, [focusField, c.id]);
   const cond = conditions ?? DEFAULT_CONDITIONS;
   const isExample = conditions === undefined;
   const ev = evaluateCandidate(c.priceMan, cond, { exclusiveAreaSqm: c.areaSqm });
@@ -381,7 +387,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
             {/* 항목 단위 줄바꿈: 구분자(·)가 줄 끝에 홀로 남지 않게.
                 방·층·향·세대는 아래 접힘 안 메타 줄로 옮겼다(삭제 아님). */}
             <span className="nowrap">{c.address.split(/\s+/).slice(0, 2).join(" ")}</span>{" "}
-            <span className="nowrap">
+            <span className="nowrap" data-input-field="areaSqm" tabIndex={-1}>
               {c.areaSqm > 0 ? `· 전용 ${c.areaSqm}㎡` : "· 면적 미입력"}
             </span>
             {c.builtYear > 0 ? (
