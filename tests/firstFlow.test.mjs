@@ -55,8 +55,8 @@ test('상황 선택지는 기존 사용자 유형과 1:1이고 미정 선택지�
 });
 
 test('결론 왜 한 줄에는 전문용어가 없다', () => {
-  for (const label of ['현금', '소득 대출상한(DSR·DTI)', '기존대출']) {
-    const line = conclusionWhyLine(label);
+  for (const code of ['cash', 'dsr', 'existingDebt']) {
+    const line = conclusionWhyLine(code);
     assert.ok(line.length > 0);
     assert.doesNotMatch(line, /LTV|DSR|DTI|병목/);
   }

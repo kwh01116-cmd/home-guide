@@ -147,6 +147,8 @@ test('판정 사유·판정어 문장으로 분기하는 코드가 남아 있지
     ['src/plainWords.ts', /numberLabel\.includes\(/],
     ['src/calc.ts', /p\.verdict === "/],
     ['src/App.tsx', /path\.verdict\)/],
+    ['src/firstFlow.ts', /bottleneckLabel\s*===\s*"(현금|기존대출)"/],
+    ['src/App.tsx', /conclusionWhyLine\([^)]*bottleneckLabel\)/],
   ];
   for (const [rel, pattern] of banned) {
     assert.doesNotMatch(read(rel), pattern, `${rel} ${pattern}`);
