@@ -512,7 +512,12 @@ test('지적7 자격 제한: 돈이 맞아도 경계로 강등, 토허 안내는
   const creditEv = evaluateCandidate(55000, creditRich);
   assert.equal(creditEv.verdict, 'borderline');
   assert.equal(creditEv.affordable, false);
-  assert.match(creditEv.eligibilityRestrictions.map((r) => r.text).join(' '), /신용대출 잔액\(마이너스통장은 약정한도\) 1억원 초과/);
+  const creditText = creditEv.eligibilityRestrictions.map((r) => r.text).join(' ');
+  assert.match(creditText, /신용대출 잔액\(마이너스통장은 약정한도\) 1억원 초과/);
+  // 제한은 상환 시점이 아니라 실행일부터 1년, 그 안에 갚아도 유지된다.
+  assert.match(creditText, /신용대출 실행일 확인 필요/);
+  assert.match(creditText, /실행일부터 1년, 그 안에 갚아도 규제지역 구입 제한 유지/);
+  assert.doesNotMatch(creditText, /상환 시점 확인 필요/);
 
   const jeonseRich = { ...EXAMPLE, cashMan: 100000, bangGongjeExempt: true, hasJeonseLoan: true };
   const jeonseEv = evaluateCandidate(55000, jeonseRich);

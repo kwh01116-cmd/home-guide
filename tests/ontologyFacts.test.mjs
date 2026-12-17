@@ -68,3 +68,30 @@ test('신용대출 제한: 잔액 1억 이하면 통과, 마이너스통장 약�
     ...base, existingDebtMan: 0, existingDebtLimitMan: 10000,
   })).includes('reason:credit-over-1eok'));
 });
+
+test('신용대출 제한 출처는 규정 자체를 다룬 자료이고, 문구는 실행일 기준이다', () => {
+  const fact = FACTS['fact:credit-over-1eok.threshold'];
+  // 2021 DSR 총대출액 문답(fsc.credit-loan-faq)은 이 제한의 근거가 아니다.
+  assert.ok(!fact.source.includes('source:fsc.credit-loan-faq'));
+  assert.equal(FACT_SOURCES['source:fsc.credit-loan-faq'], undefined);
+  assert.deepEqual(fact.source, [
+    'source:law.bank-supervision-appendix6',
+    'source:fsc.regulated-area-credit-loan',
+  ]);
+  assert.match(FACT_SOURCES['source:fsc.regulated-area-credit-loan'].url, /fsc\.go\.kr/);
+  assert.match(fact.scope.when, /실행일부터 1년간/);
+  assert.match(fact.scope.when, /갚아도 유지/);
+  // 마이너스통장 약정한도 산정은 공식 원문 미확인이라 값은 그대로 두고
+  // 재확인 필요로 남긴다.
+  assert.match(fact.scope.when, /마이너스통장을 약정한도로 세는 기준은 공식 원문 미확인/);
+  assert.equal(fact.value, 10000);
+
+  const guide = read('src/guide.tsx');
+  const loan = read('src/loan.tsx');
+  const calc = read('src/calc.ts');
+  for (const src of [guide, loan, calc]) {
+    assert.match(src, /실행일부터 1년/);
+    assert.match(src, /갚아도/);
+    assert.doesNotMatch(src, /상환 시점 확인 필요/);
+  }
+});

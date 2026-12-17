@@ -1421,8 +1421,10 @@ export function evaluateCandidate(
   const highMan = Math.max(rangeHigh, required);
 
   // 자격 제한(돈이 맞아도 살 수 없는 경우)과 토허 의무 안내.
-  // 신용대출 기준(fact:credit-over-1eok.threshold): 일반 신용대출은 잔액,
-  // 한도대출(마이너스통장)은 약정 한도금액으로 센다.
+  // 신용대출 기준(fact:credit-over-1eok.threshold): 제한 기간은 상환
+  // 시점이 아니라 1억 초과 상태로 받은 대출의 실행일부터 1년이고, 그 안에
+  // 갚아도 유지된다. 마이너스통장 약정한도 산정은 공식 원문 미확인이라
+  // 기존 계산(잔액과 약정한도 중 큰 값)을 바꾸지 않는다(facts.ts 질문 참조).
   const hardRestrictions: Reason[] = [];
   const creditBasisMan = Math.max(c.existingDebtMan, c.existingDebtLimitMan ?? 0);
   if (
@@ -1432,7 +1434,7 @@ export function evaluateCandidate(
   ) {
     hardRestrictions.push({
       code: "reason:credit-over-1eok",
-      text: "신용대출 잔액(마이너스통장은 약정한도) 1억원 초과 — 규제지역 구입 1년 제한, 상환 시점 확인 필요",
+      text: "신용대출 잔액(마이너스통장은 약정한도) 1억원 초과 — 신용대출 실행일 확인 필요(1억 초과 상태로 받은 대출은 실행일부터 1년, 그 안에 갚아도 규제지역 구입 제한 유지)",
     });
   }
   if (c.regulated && c.hasJeonseLoan === true && priceMan > 30_000) {
