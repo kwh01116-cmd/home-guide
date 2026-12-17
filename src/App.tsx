@@ -850,6 +850,13 @@ export default function App() {
       routeHash(tab, null, { findView, waysPath: guidePath }),
     );
   };
+  /** 내 정보 시트 닫기: 후보 상세·카드 시트처럼 히스토리를 쌓지 않는다.
+   *  navigate로 닫으면 주소가 새로 쌓여 뒤로가기가 시트를 다시 연다. */
+  const closeMeSheet = () => {
+    setMeSheet(null);
+    setMeField(null);
+    window.history.replaceState(null, "", routeHash("me"));
+  };
   /**
    * 어느 화면에서나 부르는 카드 열기 (정보 연결층 ②).
    * 주소는 #/ways/<경로>/<카드 id>. 경로 맥락이 없으면 all을 쓴다.
@@ -1935,7 +1942,7 @@ export default function App() {
             sheet={meSheet}
             field={meField}
             onSheetChange={(sheet) =>
-              navigate("me", null, { meSheet: sheet })
+              sheet ? navigate("me", null, { meSheet: sheet }) : closeMeSheet()
             }
             fitInput={fitInput}
             stations={stations}
@@ -2915,7 +2922,8 @@ function ConditionsTab(p: ConditionsProps) {
     },
   ];
 
-  // 시트 열림은 주소가 정한다(#/me/<시트>/<필드>). 행 클릭·닫기는 주소 이동이다.
+  // 시트 열림은 주소가 정한다(#/me/<시트>/<필드>). 행 클릭(열기)은 주소
+  // 이동이고, 닫기(null)는 히스토리를 쌓지 않는다(closeMeSheet).
   const meSheet = p.sheet;
   const setMeSheet = p.onSheetChange;
   // 필드 주소 착지: 시트가 열린 뒤 해당 입력칸으로 스크롤·포커스한다.
