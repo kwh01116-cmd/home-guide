@@ -15,6 +15,7 @@ import {
   resolveConditions,
   USER_TYPES,
   userTypeLabel,
+  type Bottleneck,
   type Conditions,
   type ConditionsSource,
 } from "./calc";
@@ -1403,7 +1404,7 @@ export default function App() {
             affordableCount={affordableCount}
             borderlineCount={borderlineCount}
             ceilingRangeNote={diagnosis.ceilingRange.note}
-            bottleneckLabel={diagnosis.bottleneckLabel}
+            bottleneck={diagnosis.bottleneck}
             candidateCount={focusCandidates.length}
             candidateKind={focusKind}
             exampleExcludedByRegion={exampleExcludedByRegion}
@@ -2024,7 +2025,7 @@ interface TodayProps {
   affordableCount: number;
   borderlineCount: number;
   ceilingRangeNote: string;
-  bottleneckLabel: string;
+  bottleneck: Bottleneck;
   candidateCount: number;
   candidateKind: string;
   exampleExcludedByRegion: boolean;
@@ -2311,7 +2312,7 @@ function TodayTab(p: TodayProps) {
         ? `예시 후보는 서울 관악구 기준이라 ${p.regionLabel} 결론에서 뺐어요`
         : null,
     p.expiredCount > 0 ? `만료 ${p.expiredCount}곳 제외` : null,
-    conclusionWhyLine(p.bottleneckLabel),
+    conclusionWhyLine(p.bottleneck),
   ]
     .filter(Boolean)
     .join(" · ");

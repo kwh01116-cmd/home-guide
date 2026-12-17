@@ -1,7 +1,12 @@
 // 첫 화면 A→B: 한 질문씩(상황→지역→돈) 묻고 결론 한 장으로 착지한다.
 // 여기 있는 건 표시·분기 규칙만이다. 계산 규칙은 calc.ts가 그대로 맡는다.
 
-import { formatMan, type ConditionsSource, type UserType } from "./calc.ts";
+import {
+  formatMan,
+  type Bottleneck,
+  type ConditionsSource,
+  type UserType,
+} from "./calc.ts";
 
 export type FirstFlowStep = 1 | 2 | 3;
 
@@ -73,12 +78,12 @@ export function exampleBannerText(cashMan: number, incomeMan: number): string {
   return `예시 숫자로 계산했어요 — 내 숫자가 아니에요. 현금 ${formatMan(cashMan)} · 연소득 ${formatMan(incomeMan)} 기준이에요.`;
 }
 
-/** 결론 아래 "왜" 한 줄. 병목 라벨(calc)을 쉬운 말로만 바꾼다. */
-export function conclusionWhyLine(bottleneckLabel: string): string {
-  if (bottleneckLabel === "현금") {
+/** 결론 아래 "왜" 한 줄. 병목 코드(calc의 diagnose)를 쉬운 말로만 바꾼다. */
+export function conclusionWhyLine(bottleneck: Bottleneck): string {
+  if (bottleneck === "cash") {
     return "현금이 먼저 막혀요. 현금이 늘면 살 수 있는 값도 같이 늘어요.";
   }
-  if (bottleneckLabel === "기존대출") {
+  if (bottleneck === "existingDebt") {
     return "이미 있는 대출이 빌릴 수 있는 돈을 줄이고 있어요.";
   }
   return "소득으로 빌릴 수 있는 돈이 먼저 막혀요.";
