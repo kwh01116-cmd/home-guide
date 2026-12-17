@@ -68,6 +68,7 @@ import {
   guideFit,
   loadFitInput,
   regionCompare,
+  type FitAxis,
   type FitInput,
 } from "./fit";
 import { AxesList, FitInputsEditor, RegionCompareView, useStations } from "./fitUi";
@@ -78,8 +79,10 @@ import {
   type CardRoutePath,
   type FindView,
   type GuidePath,
+  type MeSheet,
   type Tab,
 } from "./route";
+import { inputTarget } from "./ontology/inputs";
 const GuideCards = lazy(() =>
   import("./guide").then((m) => ({ default: m.GuideCards })),
 );
@@ -98,7 +101,7 @@ const PublicRentalPanel = lazy(() =>
 const YouthHousingPanel = lazy(() =>
   import("./supplyPanels").then((m) => ({ default: m.YouthHousingPanel })),
 );
-import { Fold, OpenCardContext, Sheet, type OpenCardOptions } from "./ui";
+import { focusInputField, Fold, OpenCardContext, Sheet, type OpenCardOptions } from "./ui";
 import { JeonseLoanSection } from "./jeonsePanel";
 const LoanDashboard = lazy(() =>
   import("./loan").then((m) => ({ default: m.LoanDashboard })),
@@ -538,6 +541,9 @@ export default function App() {
     setTab("home");
     setCardId(null);
     setCardPath(null);
+    setMeSheet(null);
+    setMeField(null);
+    setCandidateField(null);
     if (window.location.hash !== routeHash("home")) {
       window.location.hash = routeHash("home");
     }
@@ -594,6 +600,13 @@ export default function App() {
   // 열린 가이드 카드(주소 #/ways/<경로>/<카드>). 시트는 한 장만 뜬다.
   const [cardId, setCardId] = useState<string | null>(initialRoute.cardId);
   const [cardPath, setCardPath] = useState<CardRoutePath | null>(initialRoute.cardPath);
+  // 열린 내 정보 시트·필드(주소 #/me/<시트>/<필드>, 정보 연결층 ④).
+  const [meSheet, setMeSheet] = useState<MeSheet | null>(initialRoute.meSheet);
+  const [meField, setMeField] = useState<string | null>(initialRoute.meField);
+  // 후보 상세에서 포커스할 후보 속성(#/find/<후보>/areaSqm).
+  const [candidateField, setCandidateField] = useState<"areaSqm" | null>(
+    initialRoute.candidateField,
+  );
   const [cardNotice, setCardNotice] = useState<string | null>(null);
   // 시트 뒤로가기 스택: openCard를 부른 화면으로 한 번에 돌아간다(깊이 2).
   const cardBackStackRef = useRef<{ hash: string; label: string }[]>([]);
@@ -782,6 +795,9 @@ export default function App() {
       waysPath?: GuidePath | null;
       cardId?: string | null;
       cardPath?: CardRoutePath | null;
+      meSheet?: MeSheet | null;
+      meField?: string | null;
+      candidateField?: "areaSqm" | null;
     },
   ) => {
     if (nextTab !== tab && !opts?.cardId) window.scrollTo({ top: 0 });
@@ -791,17 +807,42 @@ export default function App() {
     if (opts && "waysPath" in opts) setGuidePath(opts.waysPath ?? null);
     setCardId(opts?.cardId ?? null);
     setCardPath(opts?.cardPath ?? null);
+    // 시트는 한 장만: 다른 화면으로 가면 내 정보 시트·필드 주소는 비운다.
+    setMeSheet(opts?.meSheet ?? null);
+    setMeField(opts?.meField ?? null);
+    setCandidateField(opts?.candidateField ?? null);
     const hash = routeHash(nextTab, candidateId, {
       findView: opts?.findView ?? findView,
       waysPath: opts && "waysPath" in opts ? opts.waysPath : guidePath,
       cardId: opts?.cardId ?? null,
       cardPath: opts?.cardPath ?? null,
+      meSheet: opts?.meSheet ?? null,
+      meField: opts?.meField ?? null,
+      candidateField: opts?.candidateField ?? null,
     });
     if (window.location.hash !== hash) window.location.hash = hash;
   };
+  /**
+   * 입력칸 주소로 이동 (정보 연결층 ④). '?'·'해결' 칩은 input ID만 넘기고
+   * 시트·필드는 ontology/inputs.ts 표가 정한다. 후보 속성이면 그 후보
+   * 상세 주소로 간다. 대상을 모르면 내 정보 탭으로만 간다.
+   */
+  const goToInput = (inputId: string | undefined, candidateId?: string | null) => {
+    const target = inputId ? inputTarget(inputId) : null;
+    if (target?.kind === "me") {
+      navigate("me", null, { meSheet: target.sheet, meField: target.field });
+    } else if (target?.kind === "candidate" && candidateId) {
+      navigate("find", candidateId, { candidateField: target.field });
+    } else {
+      navigate("me");
+    }
+  };
+  /** 상황 축 '?' 칩: 축이 가리키는 필드로 바로 간다. */
+  const onFitAxisAction = (axis: FitAxis) => goToInput(axis.actionInput);
   const openCandidate = (id: string) => navigate("find", id);
   const closeCandidate = () => {
     setExpandedId(null);
+    setCandidateField(null);
     // 닫기는 히스토리를 쌓지 않는다(뒤로가기가 상세를 다시 열지 않게).
     window.history.replaceState(
       null,
@@ -884,6 +925,9 @@ export default function App() {
       setExpandedId(route.candidateId);
       setCardId(route.cardId);
       setCardPath(route.cardPath);
+      setMeSheet(route.meSheet);
+      setMeField(route.meField);
+      setCandidateField(route.candidateField);
       // 브라우저 뒤로가기로 스택 맨 위 주소에 닿으면 그 항목은 소비된 것이다.
       const stack = cardBackStackRef.current;
       if (stack.length > 0 && stack[stack.length - 1].hash === window.location.hash) {
@@ -1484,6 +1528,7 @@ export default function App() {
             onSeeCandidates={() => navigate("find", null, { findView: "list" })}
             onSeeWays={() => navigate("ways")}
             onEditConditions={() => navigate("me")}
+            onFitAction={onFitAxisAction}
             onChangeSituation={() => openFlow(1)}
             onChangeRegion={() => openFlow(2)}
             onRestart={() => openFlow(1)}
@@ -1887,6 +1932,11 @@ export default function App() {
             candidateCount={focusCandidates.length}
             candidateKind={focusKind}
             draft={condDraft}
+            sheet={meSheet}
+            field={meField}
+            onSheetChange={(sheet) =>
+              navigate("me", null, { meSheet: sheet })
+            }
             fitInput={fitInput}
             stations={stations}
             onFitChange={updateFitInput}
@@ -2040,10 +2090,9 @@ export default function App() {
             onClose={closeCard}
             onUnknownCard={unknownCard}
             onGoMeQual={() => {
-              // TODO(④ 입력칸 주소): 자격 정보 시트 주소가 생기면 그 주소로 교체.
-              // 지금은 내 정보 탭으로 이동한다.
+              // '해결' 칩: 자격 정보 시트 주소(#/me/qual)로 바로 연다.
               cardBackStackRef.current = [];
-              navigate("me");
+              navigate("me", null, { meSheet: "qual" });
             }}
             onGoWolsePanel={() => {
               // 패널은 전세·월세 경로·검색 아님일 때만 그려지므로 그 보기로
@@ -2072,9 +2121,10 @@ export default function App() {
               recommendedPathId={guide.recommendation.pathId}
               inChosenRegion={candidateInChosenRegion(detailCandidate, prefs)}
               regionLabel={districtLabel(prefs.districts, prefs.sido ?? "seoul")}
-              onFitAction={() => {
-                closeCandidate();
-                navigate("me");
+              focusField={candidateField}
+              onFitAction={(axis) => {
+                // 상세 시트를 닫고(겹치지 않게) 입력칸 주소로 이동한다.
+                onFitAxisAction(axis);
               }}
               onClose={closeCandidate}
               onMarkChange={() => setMarks(loadMarks())}
@@ -2140,6 +2190,8 @@ interface TodayProps {
   onSeeCandidates: () => void;
   onSeeWays: () => void;
   onEditConditions: () => void;
+  /** 상황 축 '?' 칩: 축이 가리키는 입력칸으로 이동 */
+  onFitAction: (axis: FitAxis) => void;
   onChangeSituation: () => void;
   onChangeRegion: () => void;
   onRestart: () => void;
@@ -2517,7 +2569,7 @@ function TodayTab(p: TodayProps) {
           현금 합산 {formatMan(cash.totalMan)} · {workText} · {marriageText}
         </p>
         <p className="conclusion-basis">{sub}</p>
-        <AxesList axes={guide.axes} onAction={p.onEditConditions} />
+        <AxesList axes={guide.axes} onAction={p.onFitAction} />
         {guide.triggers.map((trigger) => (
           <p key={trigger.id} className="fit-trigger" role="note">
             {trigger.line}
@@ -2679,6 +2731,10 @@ interface ConditionsProps {
   candidateCount: number;
   candidateKind: string;
   draft: { conditions: Conditions; prefs: SearchPrefs } | null;
+  /** 주소(#/me/<시트>/<필드>)가 정하는 열린 시트와 포커스 필드 (④) */
+  sheet: MeSheet | null;
+  field: string | null;
+  onSheetChange: (sheet: MeSheet | null) => void;
   fitInput: FitInput;
   stations?: StationTuple[];
   onFitChange: (next: FitInput) => void;
@@ -2776,7 +2832,7 @@ function ConditionsTab(p: ConditionsProps) {
     unit = "만원",
     money = true,
   ) => (
-    <label key={key} className="field">
+    <label key={key} className="field" data-input-field={key}>
       <span className="field-label">
         {label}
         <span className="field-hint">{hint}</span>
@@ -2805,7 +2861,7 @@ function ConditionsTab(p: ConditionsProps) {
     label: string,
     hint: string,
   ) => (
-    <label key={key} className="field">
+    <label key={key} className="field" data-input-field={key}>
       <span className="field-label">
         {label}
         <span className="field-hint">{hint}</span>
@@ -2832,9 +2888,11 @@ function ConditionsTab(p: ConditionsProps) {
   // 유형 연동 노출: 전세 거주면 반환액, 기존 보유면 매도 순현금을 먼저.
   // 다른 유형도 입력값이 있으면 계속 보여준다(숨기면 값이 사라진 것처럼 보임).
   const showJeonseReturn =
-    c.userType === "jeonse" || (c.jeonseReturnMan ?? 0) > 0 || c.userType === undefined;
+    c.userType === "jeonse" || (c.jeonseReturnMan ?? 0) > 0 || c.userType === undefined ||
+    p.field === "jeonseReturnMan";
   const showHomeSale =
-    c.userType === "owner" || (c.homeSaleNetMan ?? 0) > 0 || c.userType === undefined;
+    c.userType === "owner" || (c.homeSaleNetMan ?? 0) > 0 || c.userType === undefined ||
+    p.field === "homeSaleNetMan";
 
   const premiseChips: { label: string; active: boolean; onClick: () => void }[] = [
     { label: "서울", active: c.region === "seoul", onClick: () => setDraft({ ...c, region: "seoul" }) },
@@ -2857,7 +2915,14 @@ function ConditionsTab(p: ConditionsProps) {
     },
   ];
 
-  const [meSheet, setMeSheet] = useState<"money" | "situation" | "qual" | null>(null);
+  // 시트 열림은 주소가 정한다(#/me/<시트>/<필드>). 행 클릭·닫기는 주소 이동이다.
+  const meSheet = p.sheet;
+  const setMeSheet = p.onSheetChange;
+  // 필드 주소 착지: 시트가 열린 뒤 해당 입력칸으로 스크롤·포커스한다.
+  // 초안→적용 흐름은 그대로다(포커스만 옮기고 값은 바꾸지 않는다).
+  useEffect(() => {
+    if (meSheet && p.field) focusInputField(p.field);
+  }, [meSheet, p.field]);
   const qualEmpty = [
     c.marriageStatus,
     c.ageYears,
@@ -3102,7 +3167,7 @@ function ConditionsTab(p: ConditionsProps) {
             ? "사업소득은 매출이 아니라 소득금액(순소득) 기준이에요"
             : "DSR 대출상한 산정 기준",
         )}
-        <div className="chip-row" role="group" aria-label="본인 소득 종류">
+        <div className="chip-row" role="group" aria-label="본인 소득 종류" data-input-field="incomeType">
           {(
             [
               { label: "근로소득", value: "earned" },
@@ -3148,8 +3213,16 @@ function ConditionsTab(p: ConditionsProps) {
       </div>
 
       <Fold
+        key={p.field ?? "none"}
         title="더 정확하게"
         summary="전제·기존대출 종류·방공제 면제 — 몰라도 계산은 돼요"
+        defaultOpen={
+          p.field === "existingDebtType" ||
+          p.field === "existingDebtLimitMan" ||
+          p.field === "bangGongjeExempt" ||
+          p.field === "bangGongjeRooms" ||
+          p.field === "hasJeonseLoan"
+        }
       >
         <div className="card" style={{ margin: 0 }}>
         <p className="field-label" style={{ marginTop: 0 }}>
@@ -3184,7 +3257,7 @@ function ConditionsTab(p: ConditionsProps) {
             {draftDiagnosis.debtDeduction.note}
           </span>
         </p>
-        <div className="chip-row" role="group" aria-label="기존대출 종류">
+        <div className="chip-row" role="group" aria-label="기존대출 종류" data-input-field="existingDebtType">
           {(
             [
               { label: "모름 (구간 표시)", value: undefined },
@@ -3203,8 +3276,9 @@ function ConditionsTab(p: ConditionsProps) {
             </button>
           ))}
         </div>
-        {(c.existingDebtType === "credit" || (c.existingDebtLimitMan ?? 0) > 0) && (
-          <label className="field">
+        {(c.existingDebtType === "credit" || (c.existingDebtLimitMan ?? 0) > 0 ||
+          p.field === "existingDebtLimitMan") && (
+          <label className="field" data-input-field="existingDebtLimitMan">
             <span className="field-label">
               마이너스통장 약정한도
               <span className="field-hint">잔액이 아닌 약정한도 기준 차감</span>
@@ -3237,7 +3311,7 @@ function ConditionsTab(p: ConditionsProps) {
             MCI·MCG 보증에 가입하면 면제될 수 있어요. 확인됐을 때만 고르세요
           </span>
         </p>
-        <div className="chip-row" role="group" aria-label="방공제 면제 여부">
+        <div className="chip-row" role="group" aria-label="방공제 면제 여부" data-input-field="bangGongjeExempt">
           {(
             [
               { label: "미확인", value: undefined },
@@ -3260,7 +3334,7 @@ function ConditionsTab(p: ConditionsProps) {
           방공제 방 수
           <span className="field-hint">아파트 1개 · 다가구·다세대는 방 수만큼</span>
         </p>
-        <div className="chip-row" role="group" aria-label="방공제 방 수">
+        <div className="chip-row" role="group" aria-label="방공제 방 수" data-input-field="bangGongjeRooms">
           {[1, 2, 3].map((rooms) => (
             <button
               key={rooms}
@@ -3277,7 +3351,7 @@ function ConditionsTab(p: ConditionsProps) {
           전세대출 보유
           <span className="field-hint">보유 중이면 규제지역 3억 초과 아파트 취득 제한</span>
         </p>
-        <div className="chip-row" role="group" aria-label="전세대출 보유 여부">
+        <div className="chip-row" role="group" aria-label="전세대출 보유 여부" data-input-field="hasJeonseLoan">
           {(
             [
               { label: "전세대출 없음", value: false },
@@ -3304,7 +3378,7 @@ function ConditionsTab(p: ConditionsProps) {
         <Sheet label="상황 바꾸기" onClose={() => setMeSheet(null)}>
           <SheetHead title="상황" onClose={() => setMeSheet(null)} />
             <div className="card">
-        <div className="chip-row" role="group" aria-label="사용자 유형" style={{ marginBottom: 0 }}>
+        <div className="chip-row" role="group" aria-label="사용자 유형" style={{ marginBottom: 0 }} data-input-field="userType">
           {USER_TYPES.map((t) => (
             <button
               key={t.id}
@@ -3342,7 +3416,7 @@ function ConditionsTab(p: ConditionsProps) {
           혼인 상태
           <span className="field-hint">신혼 버팀목·서울시 이자지원·청년월세 판정용</span>
         </p>
-        <div className="chip-row" role="group" aria-label="혼인 상태">
+        <div className="chip-row" role="group" aria-label="혼인 상태" data-input-field="marriageStatus">
           {(
             [
               { label: "미입력", value: undefined },
@@ -3362,7 +3436,7 @@ function ConditionsTab(p: ConditionsProps) {
             </button>
           ))}
         </div>
-        {c.marriageStatus === "married" &&
+        {(c.marriageStatus === "married" || p.field === "marriageYears") &&
           optField("marriageYears", "혼인기간", "신혼 버팀목은 혼인 7년 이내", "년", false)}
         {optField("ageYears", "나이", "청년전용·청년월세는 만 19~34세", "세", false)}
         {optField(
@@ -3380,7 +3454,7 @@ function ConditionsTab(p: ConditionsProps) {
             신혼(혼인 7년 이내)·자녀 수로 보금자리 상향 단계와 신혼 1인 소득특례를 판정해요
           </span>
         </p>
-        <div className="chip-row" role="group" aria-label="신혼 여부">
+        <div className="chip-row" role="group" aria-label="신혼 여부" data-input-field="newlywed">
           {(
             [
               { label: "신혼 미입력", value: undefined },
@@ -3406,7 +3480,7 @@ function ConditionsTab(p: ConditionsProps) {
           "명",
           false,
         )}
-        <div className="chip-row" role="group" aria-label="일시적 2주택 여부">
+        <div className="chip-row" role="group" aria-label="일시적 2주택 여부" data-input-field="temporaryTwoHome">
           {(
             [
               { label: "일시적 2주택 미입력", value: undefined },
@@ -3425,7 +3499,7 @@ function ConditionsTab(p: ConditionsProps) {
             </button>
           ))}
         </div>
-        <div className="chip-row" role="group" aria-label="맞벌이 여부" style={{ marginBottom: 0 }}>
+        <div className="chip-row" role="group" aria-label="맞벌이 여부" style={{ marginBottom: 0 }} data-input-field="dualIncome">
           {(
             [
               { label: "맞벌이 미입력", value: undefined },

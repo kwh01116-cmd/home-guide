@@ -8,9 +8,22 @@
 //       지금 보고 있는 경로 화면으로 닫힌다).
 //     - 경로 맥락이 없으면(홈·후보 상세 등에서 openCard) <경로> 자리에
 //       "all"을 쓴다: #/ways/all/<카드 id>. 닫으면 #/ways로 돌아간다.
+//   내 정보 시트·입력칸 (④): #/me/<시트> · #/me/<시트>/<필드>
+//     시트는 money·situation·qual, 필드는 ontology/inputs.ts 표에 있는
+//     것만 읽는다. 모르는 시트는 #/me로, 시트는 맞고 필드만 모르면
+//     #/me/<시트>로 canonicalize된다(방법 카드 주소와 같은 규칙).
+//   후보 전용면적 (④): #/find/<후보 id>/areaSqm — 후보 상세의 면적
+//     표시 위치로 스크롤·포커스한다(input:exclusiveAreaSqm은 후보 속성).
 //   옛 주소(#/today·#/map·#/candidates·#/cheongyak·#/conditions)는
 //   새 주소로 리다이렉트한다(호출 쪽이 canonical 주소로 replace).
 
+import {
+  isMeField,
+  isMeSheet,
+  type MeSheet,
+} from "./ontology/inputs.ts";
+
+export type { MeSheet };
 export type Tab = "home" | "find" | "ways" | "me";
 export type FindView = "list" | "map";
 export type GuidePath = "now" | "save" | "jeonse" | "cheongyak";
@@ -28,6 +41,12 @@ export interface Route {
   cardId: string | null;
   /** 카드 주소의 경로 자리. 카드 주소가 아니면 null. */
   cardPath: CardRoutePath | null;
+  /** 열린 내 정보 시트. 시트 주소가 아니면 null. */
+  meSheet: MeSheet | null;
+  /** 시트 안에서 스크롤·포커스할 필드. 필드 주소가 아니면 null. */
+  meField: string | null;
+  /** 후보 상세에서 스크롤·포커스할 후보 속성. 지금은 전용면적만. */
+  candidateField: "areaSqm" | null;
 }
 
 const base = (tab: Tab): Route => ({
@@ -37,6 +56,9 @@ const base = (tab: Tab): Route => ({
   waysPath: null,
   cardId: null,
   cardPath: null,
+  meSheet: null,
+  meField: null,
+  candidateField: null,
 });
 
 function decode(segment: string | undefined): string | null {
@@ -68,7 +90,12 @@ export function parseRoute(hash: string): Route {
     return { ...base(candidateId ? "find" : "me"), candidateId };
   if (head === "find") {
     if (second === "map") return { ...base("find"), findView: "map" };
-    return { ...base("find"), candidateId };
+    return {
+      ...base("find"),
+      candidateId,
+      // 모르는 후보 필드는 상세 주소로 canonicalize된다.
+      candidateField: candidateId && third === "areaSqm" ? "areaSqm" : null,
+    };
   }
   if (head === "ways") {
     if (second === "all") {
@@ -87,7 +114,15 @@ export function parseRoute(hash: string): Route {
       cardPath: third ? waysPath : null,
     };
   }
-  if (head === "me") return base("me");
+  if (head === "me") {
+    if (!isMeSheet(second)) return base("me");
+    const field = decode(third);
+    return {
+      ...base("me"),
+      meSheet: second,
+      meField: isMeField(second, field) ? field : null,
+    };
+  }
   return base("home");
 }
 
@@ -99,13 +134,25 @@ export function routeHash(
     waysPath?: GuidePath | null;
     cardId?: string | null;
     cardPath?: CardRoutePath | null;
+    meSheet?: MeSheet | null;
+    meField?: string | null;
+    candidateField?: "areaSqm" | null;
   },
 ): string {
   if (opts?.cardId) {
     const path = opts.cardPath ?? opts.waysPath ?? "all";
     return `#/ways/${path}/${encodeURIComponent(opts.cardId)}`;
   }
-  if (candidateId) return `#/find/${encodeURIComponent(candidateId)}`;
+  if (candidateId) {
+    const field = opts?.candidateField === "areaSqm" ? "/areaSqm" : "";
+    return `#/find/${encodeURIComponent(candidateId)}${field}`;
+  }
+  if (tab === "me" && isMeSheet(opts?.meSheet)) {
+    const field = isMeField(opts.meSheet, opts.meField)
+      ? `/${encodeURIComponent(opts.meField as string)}`
+      : "";
+    return `#/me/${opts.meSheet}${field}`;
+  }
   if (tab === "find" && opts?.findView === "map") return "#/find/map";
   if (tab === "ways" && opts?.waysPath) return `#/ways/${opts.waysPath}`;
   return `#/${tab}`;

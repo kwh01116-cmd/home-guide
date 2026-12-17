@@ -79,6 +79,24 @@ export function Fold({
   );
 }
 
+/**
+ * 입력칸 주소 착지 (정보 연결층 ④): data-input-field 앵커로 스크롤하고
+ * 안의 입력·첫 칩에 포커스한다. 칩 그룹은 첫 칩, 표시 전용 앵커는
+ * 앵커 자체(tabIndex -1)에 포커스한다. 앵커가 없으면 false.
+ */
+export function focusInputField(field: string): boolean {
+  const anchor = document.querySelector<HTMLElement>(
+    `[data-input-field="${field}"]`,
+  );
+  if (!anchor) return false;
+  anchor.scrollIntoView({ block: "center" });
+  const inner = anchor.querySelector<HTMLElement>(
+    'input:not([disabled]), button:not([disabled]), select:not([disabled]), textarea:not([disabled])',
+  );
+  (inner ?? anchor).focus({ preventScroll: true });
+  return true;
+}
+
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 

@@ -5,17 +5,15 @@
 
 export type GuideCrossRef =
   | { kind: "card"; from: string; to: string }
-  /** 내 정보 자격 정보 시트. 시트 주소는 ④에서 생기므로 지금은 내 정보 탭으로 이동한다. */
-  | { kind: "me-qual"; from: string; label: string }
+  /** 내 정보 자격 정보 시트(#/me/qual, 정보 연결층 ④). */
+  | { kind: "me-qual"; from: string; label: string; sheet: "qual" }
   /** 전세·월세 경로의 월세 계산 패널. 패널이 없는 보기에서도 맞는 링크다. */
   | { kind: "wolse-panel"; from: string; label: string };
 
 export const GUIDE_CROSS_REFS: GuideCrossRef[] = [
   { kind: "card", from: "price-cash", to: "total-cash" },
   { kind: "card", from: "four-eok", to: "villa-loan" },
-  // TODO(④ 입력칸 주소): 내 정보 자격 정보 시트 주소(#/me/qual/…)가 생기면
-  // 이 링크를 그 주소로 교체한다. 지금은 내 정보 탭으로만 이동한다.
-  { kind: "me-qual", from: "jeonse-alt", label: "내 정보 자격 정보에서 개인별 판정" },
+  { kind: "me-qual", from: "jeonse-alt", label: "내 정보 자격 정보에서 개인별 판정", sheet: "qual" },
   { kind: "wolse-panel", from: "wolse-compare", label: "월세 계산 패널에서 자금비용률 바꿔 비교" },
   { kind: "wolse-panel", from: "wolse-support", label: "월세 계산 패널에서 간이 판정" },
 ];
