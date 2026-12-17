@@ -905,3 +905,9 @@ body { text-wrap: pretty; }
 .sheet .apply-bar { bottom: calc(10px + env(safe-area-inset-bottom)); }
 .sheet:has(.apply-bar) { padding-bottom: calc(190px + env(safe-area-inset-bottom)); }
 .sheet .field { scroll-margin-bottom: 200px; }
+
+/* 정보 연결층 ② 카드 시트: 뒤로가기 칩이 길어도 닫기 버튼을 밀지 않게,
+   목록 카드 머리에서 핵심 숫자가 '열기'와 겹치지 않게 */
+.sheet-head .chip-btn { min-width: 0; white-space: normal; text-align: left; line-height: 1.35; }
+.guide-card-head > .fold-chevron { flex: none; padding-top: 2px; }
+.guide-card-key { flex: 1 1 0; }

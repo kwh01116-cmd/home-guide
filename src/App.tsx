@@ -71,9 +71,19 @@ import {
 } from "./fit";
 import { AxesList, FitInputsEditor, RegionCompareView, useStations } from "./fitUi";
 import { entriesForSido, queryMonthsCap, SIDO_LABEL } from "./regions";
-import type { GuidePath } from "./guide";
+import {
+  parseRoute,
+  routeHash,
+  type CardRoutePath,
+  type FindView,
+  type GuidePath,
+  type Tab,
+} from "./route";
 const GuideCards = lazy(() =>
   import("./guide").then((m) => ({ default: m.GuideCards })),
+);
+const GuideCardSheet = lazy(() =>
+  import("./guide").then((m) => ({ default: m.GuideCardSheet })),
 );
 const JeonseSupplyPanel = lazy(() =>
   import("./supplyPanels").then((m) => ({ default: m.JeonseSupplyPanel })),
@@ -87,7 +97,7 @@ const PublicRentalPanel = lazy(() =>
 const YouthHousingPanel = lazy(() =>
   import("./supplyPanels").then((m) => ({ default: m.YouthHousingPanel })),
 );
-import { Fold, Sheet } from "./ui";
+import { Fold, OpenCardContext, Sheet, type OpenCardOptions } from "./ui";
 import { JeonseLoanSection } from "./jeonsePanel";
 const LoanDashboard = lazy(() =>
   import("./loan").then((m) => ({ default: m.LoanDashboard })),
@@ -154,9 +164,6 @@ import {
   type UserStatePayload,
 } from "./auth";
 
-type Tab = "home" | "find" | "ways" | "me";
-type FindView = "list" | "map";
-
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "home", label: "홈", icon: "M3 11.5 12 4l9 7.5M5.5 10v9h13v-9M9.5 19v-5h5v5" },
   { id: "find", label: "집 찾기", icon: "M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12Zm4.5 10.5L21 21" },
@@ -179,48 +186,8 @@ function loadRegionChosen(): boolean {
   }
 }
 
-/* ---------- URL 라우팅 (hash) ----------
-   #/home · #/find(/map) · #/ways(/<경로>) · #/me, 상세는 #/find/<후보 id>.
-   옛 주소(#/today·#/map·#/candidates·#/cheongyak·#/conditions·#/<옛탭>/<id>)는
-   새 주소로 리다이렉트한다. 새로고침해도 같은 화면이 열리고, 상세 링크를 공유할 수 있다. */
-interface Route {
-  tab: Tab;
-  candidateId: string | null;
-  findView: FindView;
-  waysPath: GuidePath | null;
-}
-const GUIDE_PATHS: GuidePath[] = ["now", "save", "jeonse", "cheongyak"];
-function parseRoute(): Route {
-  const parts = window.location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
-  const [head, second] = parts;
-  const candidateId = second ? decodeURIComponent(second) : null;
-  // 옛 주소 → 새 탭
-  if (head === "today") return { tab: candidateId ? "find" : "home", candidateId, findView: "list", waysPath: null };
-  if (head === "map") return { tab: "find", candidateId, findView: "map", waysPath: null };
-  if (head === "candidates") return { tab: "find", candidateId, findView: "list", waysPath: null };
-  if (head === "cheongyak") return { tab: candidateId ? "find" : "ways", candidateId, findView: "list", waysPath: "cheongyak" };
-  if (head === "conditions") return { tab: candidateId ? "find" : "me", candidateId, findView: "list", waysPath: null };
-  if (head === "find") {
-    if (second === "map") return { tab: "find", candidateId: null, findView: "map", waysPath: null };
-    return { tab: "find", candidateId, findView: "list", waysPath: null };
-  }
-  if (head === "ways") {
-    const waysPath = GUIDE_PATHS.includes(second as GuidePath) ? (second as GuidePath) : null;
-    return { tab: "ways", candidateId: null, findView: "list", waysPath };
-  }
-  if (head === "me") return { tab: "me", candidateId: null, findView: "list", waysPath: null };
-  return { tab: "home", candidateId: null, findView: "list", waysPath: null };
-}
-function routeHash(
-  tab: Tab,
-  candidateId?: string | null,
-  opts?: { findView?: FindView; waysPath?: GuidePath | null },
-): string {
-  if (candidateId) return `#/find/${encodeURIComponent(candidateId)}`;
-  if (tab === "find" && opts?.findView === "map") return "#/find/map";
-  if (tab === "ways" && opts?.waysPath) return `#/ways/${opts.waysPath}`;
-  return `#/${tab}`;
-}
+/* URL 라우팅(해시)은 src/route.ts가 해석·생성한다.
+   카드 주소 #/ways/<경로>/<카드 id>, 경로 맥락이 없으면 #/ways/all/<카드 id>. */
 
 /* ---------- 테마 (시스템/라이트/다크) ---------- */
 type ThemePref = "system" | "light" | "dark";
@@ -422,7 +389,7 @@ const LIST_FILTERS: { id: ListFilter; label: string }[] = [
 ];
 
 export default function App() {
-  const [initialRoute] = useState(parseRoute);
+  const [initialRoute] = useState(() => parseRoute(window.location.hash));
   const [tab, setTab] = useState<Tab>(initialRoute.tab);
   const [findView, setFindView] = useState<FindView>(initialRoute.findView);
   const [storageError, setStorageError] = useState(false);
@@ -568,6 +535,8 @@ export default function App() {
       }),
     );
     setTab("home");
+    setCardId(null);
+    setCardPath(null);
     if (window.location.hash !== routeHash("home")) {
       window.location.hash = routeHash("home");
     }
@@ -621,6 +590,15 @@ export default function App() {
     safeSetItem("home-guide:show-examples", showExamples ? "1" : "0");
   }, [showExamples]);
   const [guidePath, setGuidePath] = useState<GuidePath | null>(initialRoute.waysPath);
+  // 열린 가이드 카드(주소 #/ways/<경로>/<카드>). 시트는 한 장만 뜬다.
+  const [cardId, setCardId] = useState<string | null>(initialRoute.cardId);
+  const [cardPath, setCardPath] = useState<CardRoutePath | null>(initialRoute.cardPath);
+  const [cardNotice, setCardNotice] = useState<string | null>(null);
+  // 시트 뒤로가기 스택: openCard를 부른 화면으로 한 번에 돌아간다(깊이 2).
+  const cardBackStackRef = useRef<{ hash: string; label: string }[]>([]);
+  const [cardBackLabel, setCardBackLabel] = useState("방법으로");
+  // 월세 패널 링크로 이동할 때 가이드 목록을 초기 상태(전세·월세·검색 없음)로 되돌린다.
+  const [guideResetKey, setGuideResetKey] = useState(0);
   const guidePanelRef = useRef<HTMLDivElement | null>(null);
   // 경로 패널은 화면 아래에 열리므로, 열리면 그 위치로 부드럽게 이동한다.
   useEffect(() => {
@@ -794,20 +772,29 @@ export default function App() {
     setMarks(next);
   };
 
-  // 라우팅: 탭·상세를 hash에 반영한다. 뒤로가기/새로고침/딥링크가 동작한다.
+  // 라우팅: 탭·상세·카드 시트를 hash에 반영한다. 뒤로가기/새로고침/딥링크가 동작한다.
   const navigate = (
     nextTab: Tab,
     candidateId: string | null = null,
-    opts?: { findView?: FindView; waysPath?: GuidePath | null },
+    opts?: {
+      findView?: FindView;
+      waysPath?: GuidePath | null;
+      cardId?: string | null;
+      cardPath?: CardRoutePath | null;
+    },
   ) => {
-    if (nextTab !== tab) window.scrollTo({ top: 0 });
+    if (nextTab !== tab && !opts?.cardId) window.scrollTo({ top: 0 });
     setTab(nextTab);
     setExpandedId(candidateId);
     if (opts?.findView) setFindView(opts.findView);
     if (opts && "waysPath" in opts) setGuidePath(opts.waysPath ?? null);
+    setCardId(opts?.cardId ?? null);
+    setCardPath(opts?.cardPath ?? null);
     const hash = routeHash(nextTab, candidateId, {
       findView: opts?.findView ?? findView,
       waysPath: opts && "waysPath" in opts ? opts.waysPath : guidePath,
+      cardId: opts?.cardId ?? null,
+      cardPath: opts?.cardPath ?? null,
     });
     if (window.location.hash !== hash) window.location.hash = hash;
   };
@@ -821,17 +808,88 @@ export default function App() {
       routeHash(tab, null, { findView, waysPath: guidePath }),
     );
   };
+  /**
+   * 어느 화면에서나 부르는 카드 열기 (정보 연결층 ②).
+   * 주소는 #/ways/<경로>/<카드 id>. 경로 맥락이 없으면 all을 쓴다.
+   * 부른 화면 주소를 스택에 쌓아 시트 뒤로가기 한 번으로 돌아간다(깊이 2:
+   * 후보 상세 → 카드 → '← 상세로'). 시트는 한 장만 뜨고 겹치지 않는다.
+   */
+  const openCard = (id: string, opts?: OpenCardOptions) => {
+    const path: CardRoutePath = opts?.path ?? guidePath ?? "all";
+    const label = opts?.backLabel ?? "뒤로";
+    cardBackStackRef.current = [
+      ...cardBackStackRef.current,
+      { hash: window.location.hash || routeHash(tab, expandedId, { findView, waysPath: guidePath }), label },
+    ];
+    setCardBackLabel(label);
+    setCardNotice(null);
+    navigate("ways", null, {
+      waysPath: path === "all" ? null : path,
+      cardId: id,
+      cardPath: path,
+    });
+  };
+  /** 카드 시트 닫기: 주소의 경로 화면으로 돌아간다(히스토리는 쌓지 않음). */
+  const closeCard = () => {
+    cardBackStackRef.current = [];
+    setCardId(null);
+    setCardPath(null);
+    window.history.replaceState(
+      null,
+      "",
+      routeHash("ways", null, {
+        waysPath: cardPath && cardPath !== "all" ? cardPath : null,
+      }),
+    );
+  };
+  /** 시트 안 뒤로가기: openCard를 부른 화면으로 한 칸 돌아간다. */
+  const backFromCard = () => {
+    const stack = cardBackStackRef.current;
+    const prev = stack[stack.length - 1];
+    if (!prev) {
+      closeCard();
+      return;
+    }
+    cardBackStackRef.current = stack.slice(0, -1);
+    const next = cardBackStackRef.current[cardBackStackRef.current.length - 1];
+    setCardBackLabel(next?.label ?? "방법으로");
+    if (window.location.hash !== prev.hash) window.location.hash = prev.hash;
+  };
+  /** 없는 카드 id: 경로 화면으로 돌아가며 안내한다. */
+  const unknownCard = (id: string) => {
+    void id;
+    cardBackStackRef.current = [];
+    setCardNotice("링크의 카드를 찾을 수 없어요. 방법 화면으로 돌아왔어요.");
+    setCardId(null);
+    setCardPath(null);
+    window.history.replaceState(
+      null,
+      "",
+      routeHash("ways", null, {
+        waysPath: cardPath && cardPath !== "all" ? cardPath : null,
+      }),
+    );
+  };
   useEffect(() => {
     const applyRoute = () => {
-      const route = parseRoute();
+      const route = parseRoute(window.location.hash);
       setTab((prev) => {
-        if (prev !== route.tab) window.scrollTo({ top: 0 });
+        if (prev !== route.tab && !route.cardId) window.scrollTo({ top: 0 });
         return route.tab;
       });
       // 상세 주소(#/find/<id>)는 목록/지도 중 어디서 열었는지 담지 않으므로 지금 보기를 유지한다.
       setFindView((prev) => (route.candidateId ? prev : route.findView));
       setGuidePath(route.waysPath);
       setExpandedId(route.candidateId);
+      setCardId(route.cardId);
+      setCardPath(route.cardPath);
+      // 브라우저 뒤로가기로 스택 맨 위 주소에 닿으면 그 항목은 소비된 것이다.
+      const stack = cardBackStackRef.current;
+      if (stack.length > 0 && stack[stack.length - 1].hash === window.location.hash) {
+        cardBackStackRef.current = stack.slice(0, -1);
+        const next = cardBackStackRef.current[cardBackStackRef.current.length - 1];
+        setCardBackLabel(next?.label ?? "방법으로");
+      }
       // 옛 주소로 들어왔으면 새 주소로 바꿔 둔다(히스토리는 쌓지 않음).
       const canonical = routeHash(route.tab, route.candidateId, route);
       if (window.location.hash && window.location.hash !== canonical) {
@@ -1301,6 +1359,7 @@ export default function App() {
   const exampleGroupCount = groupCandidateEntries(exampleEntries).length;
 
   return (
+    <OpenCardContext.Provider value={openCard}>
     <div className="app">
       {!flowOpen && (
         <header className="topbar">
@@ -1364,6 +1423,15 @@ export default function App() {
               닫기
             </button>
           </div>
+        </div>
+      )}
+
+      {cardNotice && (
+        <div className="storage-banner" role="status">
+          <p>{cardNotice}</p>
+          <button type="button" className="chip-btn" onClick={() => setCardNotice(null)}>
+            닫기
+          </button>
         </div>
       )}
 
@@ -1438,6 +1506,7 @@ export default function App() {
               }
               onGoFind={() => navigate("find", null, { findView: "list" })}
               onGoMe={() => navigate("me")}
+              guideResetKey={guideResetKey}
             />
           </div>
         )}
@@ -1958,6 +2027,39 @@ export default function App() {
         )}
       </main>
 
+      {cardId && (
+        <Suspense fallback={<LazyFallback />}>
+          <GuideCardSheet
+            cardId={cardId}
+            cardPath={cardPath ?? "all"}
+            conditions={conditions}
+            conditionsSource={conditionsSource}
+            backLabel={cardBackLabel}
+            onBack={backFromCard}
+            onClose={closeCard}
+            onUnknownCard={unknownCard}
+            onGoMeQual={() => {
+              // TODO(④ 입력칸 주소): 자격 정보 시트 주소가 생기면 그 주소로 교체.
+              // 지금은 내 정보 탭으로 이동한다.
+              cardBackStackRef.current = [];
+              navigate("me");
+            }}
+            onGoWolsePanel={() => {
+              // 패널은 전세·월세 경로·검색 아님일 때만 그려지므로 그 보기로
+              // 되돌리고 패널 위치로 이동한다.
+              cardBackStackRef.current = [];
+              setGuideResetKey((v) => v + 1);
+              navigate("ways", null, { waysPath: "jeonse" });
+              window.setTimeout(() => {
+                document
+                  .getElementById("wolse-panel")
+                  ?.scrollIntoView({ behavior: "smooth", block: "start" });
+              }, 450);
+            }}
+          />
+        </Suspense>
+      )}
+
       {detailCandidate && (
         <Sheet label={`${detailCandidate.name} 상세`} onClose={closeCandidate}>
             <Suspense fallback={<LazyFallback />}>
@@ -2011,6 +2113,7 @@ export default function App() {
       </nav>
       )}
     </div>
+    </OpenCardContext.Provider>
   );
 }
 
@@ -2127,6 +2230,7 @@ function WaysTab(p: {
   onPath: (path: GuidePath) => void;
   onGoFind: () => void;
   onGoMe: () => void;
+  guideResetKey: number;
 }) {
   const c = resolveConditions(p.conditions);
   const isExample = p.conditionsSource === "example";
@@ -2176,6 +2280,7 @@ function WaysTab(p: {
       )}
       <Suspense fallback={<LazyFallback />}>
         <GuideCards
+          key={`${pathId}-${p.guideResetKey}`}
           initialPath={pathId}
           conditions={p.conditions}
           conditionsSource={p.conditionsSource}

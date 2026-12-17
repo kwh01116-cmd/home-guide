@@ -24,6 +24,8 @@ import {
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const app = read("src/App.tsx");
+// 라우트 해석은 ②에서 순수 모듈 src/route.ts로 옮겼다(같은 동작 검사).
+const route = read("src/route.ts");
 const supply = read("src/supplyPanels.tsx");
 const styles = read("src/styles.css");
 
@@ -34,7 +36,7 @@ test("탭 구성: 홈·집 찾기·방법·내 정보 4개, 옛 주소 리다이
   assert.match(styles, /\.tabbar \{ grid-template-columns: repeat\(4,/);
   // 옛 주소는 새 탭으로 리다이렉트한다
   for (const legacy of ["today", "map", "candidates", "cheongyak", "conditions"]) {
-    assert.match(app, new RegExp(`head === "${legacy}"`));
+    assert.match(route, new RegExp(`head === "${legacy}"`));
   }
   // 청약 공고는 방법 탭 청약 카드 안에서만, 지도 보기는 집 찾기 안
   assert.match(app, /pathId === "cheongyak" && \(/);

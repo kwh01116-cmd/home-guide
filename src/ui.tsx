@@ -1,4 +1,31 @@
-import { Component, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import {
+  Component,
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import type { CardRoutePath } from "./route";
+
+/**
+ * 어느 화면에서나 가이드 카드 시트를 여는 입구 (정보 연결층 ②).
+ * App이 실제 구현(주소 이동·뒤로가기 스택)을 제공하고, 화면은
+ * useOpenCard()(카드 id)만 부른다. path를 안 주면 지금 경로 맥락을 쓰고,
+ * 맥락이 없으면 주소는 #/ways/all/<카드 id>가 된다.
+ */
+export interface OpenCardOptions {
+  path?: CardRoutePath;
+  /** 시트 뒤로가기 버튼 문구(예: "상세로"). 없으면 "뒤로". */
+  backLabel?: string;
+}
+export type OpenCard = (cardId: string, opts?: OpenCardOptions) => void;
+export const OpenCardContext = createContext<OpenCard>(() => {});
+export function useOpenCard(): OpenCard {
+  return useContext(OpenCardContext);
+}
 
 /**
  * 접힘 진입 행 — 정보 삭제 없이 위계로 숨긴다.
