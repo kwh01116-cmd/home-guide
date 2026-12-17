@@ -62,7 +62,8 @@ import {
 } from "./firstFlow";
 import { candidateInChosenRegion, selectHomeFocus } from "./homeFocus";
 import { BUYING_STEPS, plainPathText } from "./plainWords";
-import { loanWaterfall } from "./waterfall";
+import { bottleneckWhyCards, loanWaterfall } from "./waterfall";
+import { WhyCardChips } from "./reasonChips";
 import {
   FIT_STORAGE_KEY,
   guideFit,
@@ -871,9 +872,23 @@ export default function App() {
       cardPath: path,
     });
   };
-  /** 카드 시트 닫기: 주소의 경로 화면으로 돌아간다(히스토리는 쌓지 않음). */
+  /**
+   * 카드 시트 닫기(✕·Esc·배경): 카드를 처음 연 화면으로 돌아간다.
+   * 후보 상세·홈에서 연 카드는 방법 탭에 남지 않고 그 화면으로 복귀하고,
+   * 이어서 칩으로 카드끼리 건너간 경우에도 처음 화면까지 한 번에 닫힌다.
+   * 딥링크로 바로 연 카드처럼 돌아갈 화면이 없으면 주소의 경로 화면으로
+   * 간다(히스토리는 쌓지 않음).
+   */
   const closeCard = () => {
+    const origin = cardBackStackRef.current.find(
+      (entry) => !parseRoute(entry.hash).cardId,
+    );
     cardBackStackRef.current = [];
+    setCardBackLabel("방법으로");
+    if (origin && origin.hash !== window.location.hash) {
+      window.location.hash = origin.hash;
+      return;
+    }
     setCardId(null);
     setCardPath(null);
     window.history.replaceState(
@@ -2126,6 +2141,11 @@ export default function App() {
                 // 상세 시트를 닫고(겹치지 않게) 입력칸 주소로 이동한다.
                 onFitAxisAction(axis);
               }}
+              onSolveInput={(inputId) => {
+                // 사유 '해결' 칩: 입력칸 주소로 이동한다. 후보 속성
+                // (전용면적)이면 이 상세의 표시 위치로 포커스한다.
+                goToInput(inputId, detailCandidate.id);
+              }}
               onClose={closeCandidate}
               onMarkChange={() => setMarks(loadMarks())}
               onDelete={
@@ -2200,19 +2220,26 @@ interface TodayProps {
 }
 
 /** 대출 waterfall: 각 항이 허용하는 대출액, 가장 작은 항(병목)만 강조.
- *  숫자는 도식에서 한 번만 보여준다(diagram_design). */
+ *  숫자는 도식에서 한 번만 보여준다(diagram_design).
+ *  병목 줄에는 '왜?' 칩이 붙는다(방공제→mci, DSR→고정금리·기존대출).
+ *  칩이 버튼이라 도식 전체를 role="img"로 묶지 않고 group으로 둔다. */
 export function LoanWaterfall({
   conditions,
   isExample,
+  backLabel = "뒤로",
+  cardPath = "all",
 }: {
   conditions: Conditions;
   isExample: boolean;
+  /** '왜?' 카드 시트 뒤로가기 문구(예: "홈으로") */
+  backLabel?: string;
+  cardPath?: CardRoutePath;
 }) {
   const wf = loanWaterfall(conditions);
   const max = Math.max(1, ...wf.rows.map((r) => r.man ?? 0));
   return (
     <div
-      role="img"
+      role="group"
       aria-label={`대출 한도 비교. 병목은 ${wf.bottleneckLabel}. ${wf.rows
         .map((r) => `${r.label} ${r.man === null ? "확인 필요" : formatMan(r.man)}`)
         .join(", ")}`}
@@ -2261,6 +2288,15 @@ export function LoanWaterfall({
           <span style={{ textAlign: "right", fontWeight: 700 }}>
             {r.man === null ? "확인 필요" : formatMan(r.man)}
           </span>
+          {bottleneckWhyCards(r).length > 0 && (
+            <span style={{ gridColumn: "1 / -1" }}>
+              <WhyCardChips
+                cards={bottleneckWhyCards(r)}
+                backLabel={backLabel}
+                path={cardPath}
+              />
+            </span>
+          )}
         </div>
       ))}
       <p className="card-meta" style={{ marginTop: 8 }}>
@@ -2308,7 +2344,7 @@ function WaysTab(p: {
               {isExample ? "예시 " : ""}현금 합산 {formatMan(cashBreakdown(p.conditions).totalMan)} · 연소득 {formatMan(c.incomeMan)} 기준
             </span>
           </p>
-          <LoanWaterfall conditions={p.conditions} isExample={isExample} />
+          <LoanWaterfall conditions={p.conditions} isExample={isExample} backLabel="방법으로" cardPath="now" />
         </div>
       )}
       {pathId === "jeonse" && (
@@ -2617,7 +2653,7 @@ function TodayTab(p: TodayProps) {
               : ""}
           </p>
         )}
-        <LoanWaterfall conditions={p.conditions} isExample={isExample} />
+        <LoanWaterfall conditions={p.conditions} isExample={isExample} backLabel="홈으로" />
         {p.ceilingRangeLow < p.ceiling && (
           <p className="card-meta">구간 사유: {p.ceilingRangeNote}</p>
         )}
