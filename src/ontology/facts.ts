@@ -40,10 +40,13 @@ export const FACT_SOURCES: Record<string, FactSource> = {
     url: "https://www.law.go.kr/LSW/flDownload.do?flSeq=169824033",
     checkedAt: "2026-12-17",
   },
-  "source:fsc.credit-loan-faq": {
-    id: "source:fsc.credit-loan-faq",
-    name: "금융위원회 총대출액 산정·규제지역 판단 문답 (한도대출은 한도금액 기준)",
-    url: "https://www.fsc.go.kr/po020201/76750",
+  // 종전 source:fsc.credit-loan-faq(2021 문답)는 차주단위 DSR 총대출액
+  // 산정 문답이라 이 제한의 근거가 아니어서 교체했다. 아래는 규제지역
+  // 지정 시 이 제한이 기존 규정에 따라 적용된다고 밝힌 금융위 자료다.
+  "source:fsc.regulated-area-credit-loan": {
+    id: "source:fsc.regulated-area-credit-loan",
+    name: "금융위원회 규제지역 추가 지정 관련 긴급 가계부채 점검회의 (2026-06-30, 1억원 초과 신용대출 대출실행일부터 1년간 규제지역 주택 구입 제한)",
+    url: "https://fsc.go.kr/po010106/87222",
     checkedAt: "2026-12-17",
   },
   "source:law.housing-fund-decree": {
@@ -89,18 +92,25 @@ export const FACTS = {
     source: ["source:hf.fee-regulation", "source:hf.personal-guarantee-rules"],
     checkedAt: "2026-12-17",
   },
-  // 누적 신용대출이 이 금액을 초과하면 대출실행일로부터 1년간 규제지역 주택
-  // 구입이 제한된다. 산정 기준은 일반 신용대출 잔액, 한도대출(마이너스통장)은
-  // 사용액이 아닌 약정 한도금액이며 신규 신청액을 포함한다.
+  // 은행업감독규정 별표 6 제13호: 누적 1억원(대출 신청금액 포함)을 초과해
+  // 신용대출을 보유한 차주에게 신규 취급할 수 없고, 예외는 대출실행일로부터
+  // 1년간 규제지역 내 다른 신규 주택을 추가로 구입하지 않는 약정을 맺는
+  // 경우뿐이다. 그래서 제한 기간은 상환 시점이 아니라 실행일부터 세고,
+  // 그 안에 갚아도 약정 기간은 줄지 않는다.
+  // 질문(미확인): 제13호 문언에는 한도대출(마이너스통장)을 약정 한도금액으로
+  // 센다는 기준이 없다. 같은 별표의 총대출액 정의·DSR 조항은 한도금액으로
+  // 세지만 그것은 DSR 산정 기준이라 이 제한의 근거로 쓰지 않는다. 공식
+  // 원문으로 확인하지 못했으므로 기존 계산(잔액과 약정한도 중 큰 값)은
+  // 바꾸지 않고 재확인 대상으로 남긴다.
   "fact:credit-over-1eok.threshold": {
     id: "fact:credit-over-1eok.threshold",
     value: 10_000,
     unit: "만원",
     about: ["concept:credit-over-1eok"],
     scope: {
-      when: "일반 신용대출은 잔액, 한도대출(마이너스통장)은 약정 한도금액, 신규 신청액 포함",
+      when: "누적 1억원(대출 신청금액 포함) 초과 상태로 받은 대출은 실행일부터 1년간 규제지역 주택 추가 구입 제한, 그 안에 갚아도 유지. 마이너스통장을 약정한도로 세는 기준은 공식 원문 미확인이라 기존 계산 유지·재확인 필요",
     },
-    source: ["source:law.bank-supervision-appendix6", "source:fsc.credit-loan-faq"],
+    source: ["source:law.bank-supervision-appendix6", "source:fsc.regulated-area-credit-loan"],
     checkedAt: "2026-12-17",
   },
   // 등기·채권 등 부대비용 추정 구간. 하단은 카드 상세 구성 항목 합계로
