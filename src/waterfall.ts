@@ -18,6 +18,30 @@ export interface WaterfallRow {
   binding: boolean;
 }
 
+/** 병목 줄 '왜?' 칩이 여는 대표 카드와 칩에 적을 짧은 이름. */
+export interface BottleneckWhyCard {
+  cardId: string;
+  label: string;
+}
+
+/**
+ * 대출 도식 병목 줄의 '왜?' 칩 (브리프 4.7).
+ * 방공제 병목은 mci, DSR 병목은 fixed-rate·existing-debt 카드로 간다.
+ * 현금·LTV 줄은 '대출 네 항' 카드가 ⑨에서 생기기 전까지 칩이 없고,
+ * 병목이 아닌 줄에도 칩을 띄우지 않는다(해당 상태일 때만).
+ */
+export function bottleneckWhyCards(row: WaterfallRow): BottleneckWhyCard[] {
+  if (!row.binding) return [];
+  if (row.id === "bang") return [{ cardId: "mci", label: "방공제 면제" }];
+  if (row.id === "dsr") {
+    return [
+      { cardId: "fixed-rate", label: "고정금리" },
+      { cardId: "existing-debt", label: "기존대출" },
+    ];
+  }
+  return [];
+}
+
 export interface LoanWaterfall {
   rows: WaterfallRow[];
   bottleneckLabel: string;

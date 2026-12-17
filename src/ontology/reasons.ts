@@ -126,6 +126,29 @@ export function reasonLink(code: ReasonCode): ReasonLink {
   return REASON_LINKS[code];
 }
 
+/**
+ * 사유 한 줄에 붙는 칩 (브리프 4.6).
+ * - 왜?: 개념의 대표 카드 id. 카드가 아직 없으면(⑨ 신설 예정) null이라
+ *   칩을 띄우지 않는다.
+ * - 해결: 넣으면 사유가 사라지는 대표 입력칸 id. 입력칸이 여럿인 사유
+ *   (방공제 면제·방 수, 기존대출 종류·한도)는 첫 번째가 대표이고,
+ *   나머지는 같은 시트 안에 함께 있다. 입력칸이 없으면 null이다.
+ * 칩은 사유가 실제로 나온 줄에만 붙으므로, 이 함수는 "해당 상태일 때만"
+ * 규칙을 그대로 따른다.
+ */
+export interface ReasonChips {
+  whyCardId: string | null;
+  solveInputId: string | null;
+}
+
+export function reasonChips(code: ReasonCode): ReasonChips {
+  const link = REASON_LINKS[code];
+  return {
+    whyCardId: link.card ? link.card.slice("card:".length) : null,
+    solveInputId: link.inputs[0] ?? null,
+  };
+}
+
 /** 자격을 실제로 막는 제한 사유(토허 일반 안내와 구분한다). */
 export const HARD_RESTRICTION_CODES: ReasonCode[] = [
   "reason:credit-over-1eok",

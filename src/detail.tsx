@@ -33,6 +33,8 @@ import {
 import { resolveCoordPrecision } from "./transport";
 import { TransportLine } from "./transportSection";
 import { focusInputField, Fold } from "./ui";
+import { ReasonChips } from "./reasonChips";
+import type { Reason } from "./ontology/reasons";
 import { SchoolLine } from "./schoolSection";
 
 interface DetailTrade {
@@ -314,9 +316,11 @@ export interface CandidateDetailProps {
   onFitAction?: (axis: FitAxis) => void;
   /** 주소가 지정한 후보 속성(#/find/<후보>/areaSqm). 표시 위치로 포커스한다. */
   focusField?: "areaSqm" | null;
+  /** 사유 '해결' 칩: input ID가 가리키는 입력칸 주소로 이동한다. */
+  onSolveInput?: (inputId: string) => void;
 }
 
-export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpdate, onMarkChange, onDelete, onJourneyChange, fitInput, stations, recommendedPathId, inChosenRegion, regionLabel, onFitAction, focusField }: CandidateDetailProps) {
+export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpdate, onMarkChange, onDelete, onJourneyChange, fitInput, stations, recommendedPathId, inChosenRegion, regionLabel, onFitAction, focusField, onSolveInput }: CandidateDetailProps) {
   const [copied, setCopied] = useState<"idle" | "done" | "fail">("idle");
   const [detailTab, setDetailTab] = useState<"summary" | "money" | "basis" | "area" | "progress">("summary");
   // 전용면적 주소 착지: 편집 UI를 새로 만들지 않고 표시 위치로 이동한다.
@@ -371,12 +375,25 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
     ["area", "동네"],
     ["progress", "진행"],
   ] as const;
-  const checkItems = [
-    c.detail.nextAction,
-    ...hardRestrictions.map((r) => r.text),
-    ...generalEligibility.map((r) => r.text),
-    ...ev.verdictReasons.map((r) => r.text),
+  // 계약 전 확인 줄마다 사유 코드를 함께 들고 다녀 '왜?'·'해결' 칩을
+  // 붙인다(브리프 4.7). 다음 행동 줄은 사유가 아니라 칩이 없다.
+  const checkItems: { key: string; text: string; reason?: Reason }[] = [
+    { key: "next-action", text: c.detail.nextAction },
+    ...[...hardRestrictions, ...generalEligibility, ...ev.verdictReasons].map(
+      (reason) => ({
+        key: `${reason.code}:${reason.text}`,
+        text: reason.text,
+        reason,
+      }),
+    ),
   ];
+  const reasonChipsFor = (reason: Reason) => (
+    <ReasonChips
+      reason={reason}
+      backLabel="상세로"
+      onSolveInput={onSolveInput}
+    />
+  );
 
   return (
     <section aria-label={`${c.name} 상세`}>
@@ -433,11 +450,16 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
           다를 수 있어요
         </p>
       )}
-      {hardRestrictions.length > 0 && (
-        <p style={{ ...mutedStyle, color: "var(--warn)", fontWeight: 700 }} role="note">
-          자격 제한: {hardRestrictions.map((r) => r.text).join(" · ")}
+      {hardRestrictions.map((r) => (
+        <p
+          key={`${r.code}:${r.text}`}
+          style={{ ...mutedStyle, color: "var(--warn)", fontWeight: 700 }}
+          role="note"
+        >
+          자격 제한: {r.text}
+          {reasonChipsFor(r)}
         </p>
-      )}
+      ))}
 
       <button
         type="button"
@@ -525,7 +547,10 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
           <h3 className="find-title">계약 전 확인할 것</h3>
           <ul className="check-list">
             {checkItems.map((item) => (
-              <li key={item}>{item}</li>
+              <li key={item.key}>
+                {item.text}
+                {item.reason && reasonChipsFor(item.reason)}
+              </li>
             ))}
           </ul>
           <h3 className="find-title">리스크</h3>
@@ -568,7 +593,10 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
               <h3 className="find-title">판정 근거</h3>
               <ul style={listStyle}>
                 {ev.verdictReasons.map((r) => (
-                  <li key={`${r.code}:${r.text}`} style={liStyle}>{r.text}</li>
+                  <li key={`${r.code}:${r.text}`} style={liStyle}>
+                    {r.text}
+                    {reasonChipsFor(r)}
+                  </li>
                 ))}
               </ul>
             </>
