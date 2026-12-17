@@ -6,7 +6,25 @@
 //   않고 이 탭으로 연결만 한다. 청약 카운트는 이 화면 요약 한 곳에만 둔다.
 
 import { useEffect, useState } from "react";
-import { formatMan, JEONSE_SUPPORT, resolveConditions, type Conditions } from "./calc";
+import {
+  formatMan,
+  isNewlywedHousehold,
+  JEONSE_SUPPORT,
+  resolveConditions,
+  type Conditions,
+} from "./calc";
+import {
+  evaluateYouthEligibility,
+  liveYouthNotices,
+  youthDDay,
+  youthDDayLabel,
+  youthDDayShort,
+  youthDepositShortageMan,
+  YOUTH_BOARD_URL,
+  YOUTH_CLOSING_SOON_DAYS,
+  YOUTH_NOTICES,
+  type YouthNotice,
+} from "./youthHousing";
 import { ReturnGuaranteeBadge } from "./jeonsePanel";
 import { evaluateReturnGuarantee } from "./jeonse";
 import { Fold, Sheet } from "./ui";
@@ -1111,6 +1129,240 @@ export function PublicRentalPanel({ prefs }: { prefs: SearchPrefs }) {
           </>
         )
       )}
+    </section>
+  );
+}
+
+function youthApplyLabel(isoDateTime: string): string {
+  // "2026-12-20T23:00" → "12.20 23:00"
+  return `${isoDateTime.slice(5, 7)}.${isoDateTime.slice(8, 10)} ${isoDateTime.slice(11, 16)}`;
+}
+
+/**
+ * 청년안심주택 패널: 방법 탭 청약 경로 안에 공공임대 패널의 형제로 둔다
+ * (별도 탭 없음). 서울 전용 제도라 다른 지역을 골랐으면 제목·본문에
+ * "서울"을 명시하고 숨기지 않는다.
+ * 결론(자격 3분 판정 1줄) → 핵심 숫자(마감 임박 건수·가장 빠른 마감)
+ * → 다음 행동 1개(원문에서 자격 확인) → 공고 카드 → 출처·주의 접힘.
+ * 공식 API가 없어 검수된 정적 공고만 보여주고, 모집 종료일이 지나면
+ * 자동 숨김한다. 자격은 확정하지 않는다("확인 필요" 유지).
+ */
+export function YouthHousingPanel({
+  prefs,
+  conditions,
+}: {
+  prefs: SearchPrefs;
+  conditions: Conditions;
+}) {
+  const cond = resolveConditions(conditions);
+  const mySido = prefs.sido ?? "seoul";
+  const isSeoul = mySido === "seoul";
+  const today = new Date(Date.now() + 9 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10);
+  const live = liveYouthNotices(YOUTH_NOTICES, today);
+  const closingSoon = live.filter(
+    (n) => youthDDay(n.applyEnd, today) <= YOUTH_CLOSING_SOON_DAYS,
+  );
+  const earliest = live[0] ?? null;
+  const verdict = evaluateYouthEligibility({
+    ageYears: cond.ageYears,
+    homeCount: cond.homeCount,
+    netAssetsMan: cond.netAssetsMan,
+    newlywed: isNewlywedHousehold(conditions),
+  });
+  const verifiedAt = YOUTH_NOTICES.reduce(
+    (latest, n) => (n.verifiedAt > latest ? n.verifiedAt : latest),
+    "",
+  );
+
+  const summary =
+    live.length === 0
+      ? "지금 신청할 수 있는 공고 없음"
+      : `${closingSoon.length > 0 ? `마감 임박 ${closingSoon.length}건` : `신청 가능 ${live.length}건`} · 가장 빠른 마감 ${earliest ? youthDDayShort(earliest.applyEnd, today) : ""}`;
+
+  const noticeCard = (n: YouthNotice) => {
+    const shortage = youthDepositShortageMan(n.depositMan, cond.cashMan);
+    return (
+      <article className="card" key={n.id}>
+        <div className="card-head">
+          <h3>{n.name}</h3>
+          <span
+            className={
+              youthDDay(n.applyEnd, today) <= 3
+                ? "verdict danger"
+                : "verdict neutral"
+            }
+          >
+            {youthDDayLabel(n.applyEnd, today)}
+          </span>
+        </div>
+        <div className="chip-row" style={{ margin: "4px 0 0" }}>
+          <span className="signal-chip">{n.kind}</span>
+          <span className="signal-chip">{n.supplyLabel}</span>
+        </div>
+        <p className="card-meta">
+          {n.address} · {n.station}
+          {n.operator ? ` · 사업주체 ${n.operator}` : ""}
+        </p>
+        <div className="stat-3col">
+          <div>
+            <p className="stat-label">모집 세대</p>
+            <p className="stat-num compact">{n.totalUnits}세대</p>
+            <p className="stat-note">
+              특별 {n.specialUnits} · 일반 {n.generalUnits}
+            </p>
+          </div>
+          <div>
+            <p className="stat-label">청약신청 마감</p>
+            <p className="stat-num compact">{youthApplyLabel(n.applyEnd)}</p>
+            <p className="stat-note">
+              {youthApplyLabel(n.applyBegin)}부터 접수
+            </p>
+          </div>
+          <div>
+            <p className="stat-label">보증금·월세</p>
+            <p className="stat-num compact">
+              {n.depositMan !== null ? formatMan(n.depositMan) : "공고문 확인"}
+            </p>
+            <p className="stat-note">
+              {n.depositMan !== null
+                ? [
+                    n.monthlyMan !== null
+                      ? `월세 ${formatMan(n.monthlyMan)}`
+                      : null,
+                    shortage !== null && cond.cashMan > 0
+                      ? shortage > 0
+                        ? `현금보다 ${formatMan(shortage)} 부족`
+                        : "현금 범위 안"
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ") || "금액은 공고문 확인"
+                : "금액은 공고문 확인"}
+            </p>
+          </div>
+        </div>
+        <div className="card-actions">
+          <a
+            className="btn primary link-btn"
+            target="_blank"
+            rel="noreferrer"
+            href={n.sourceUrl}
+          >
+            원문에서 자격 확인
+          </a>
+          <a
+            className="btn link-btn"
+            target="_blank"
+            rel="noreferrer"
+            href={n.applyUrl}
+          >
+            접수처 이동
+          </a>
+        </div>
+        <p className="section-note" style={{ margin: "10px 4px 0" }}>
+          {n.verifiedAt} 검수 · 자격·금액·일정은 공고 원문이 기준이에요.
+        </p>
+      </article>
+    );
+  };
+
+  return (
+    <section aria-label="청년안심주택 공고" style={{ marginTop: 12 }}>
+      <Fold
+        title={isSeoul ? "청년안심주택" : "서울 청년안심주택"}
+        summary={summary}
+      >
+        {!isSeoul && (
+          <p className="section-note">
+            서울 전용 제도예요. 지금 고른 지역은 {SIDO_LABEL[mySido]}이라
+            서울로 옮길 계획이 있을 때만 참고하세요.
+          </p>
+        )}
+        <p className="conclusion" style={{ margin: "0 4px 6px" }}>
+          {verdict.headline}
+        </p>
+        <p className="section-note">
+          {verdict.detail}
+          {verdict.assetCapMan !== null && verdict.assetBasis
+            ? ` ${verdict.assetBasis} 순자산 기준 ${formatMan(verdict.assetCapMan)}.`
+            : ""}{" "}
+          최종 자격은 공고문 확인 필요해요.
+        </p>
+
+        {live.length === 0 ? (
+          <>
+            <p className="section-note" role="status">
+              지금 신청할 수 있는 공고 없음 — 검수한 공고({verifiedAt} 기준)는
+              모두 모집이 끝났어요. 새 공고는 게시판에서 확인하세요.
+            </p>
+            <div className="card-actions" style={{ marginTop: 0 }}>
+              <a
+                className="btn primary link-btn"
+                target="_blank"
+                rel="noreferrer"
+                href={YOUTH_BOARD_URL}
+              >
+                청년안심주택 모집공고 게시판 보기
+              </a>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="stat-3col" style={{ marginTop: 4 }}>
+              <div>
+                <p className="stat-label">마감 임박</p>
+                <p className="stat-num compact">{closingSoon.length}건</p>
+                <p className="stat-note">신청 가능 {live.length}건 중</p>
+              </div>
+              <div>
+                <p className="stat-label">가장 빠른 마감</p>
+                <p className="stat-num compact">
+                  {earliest ? youthDDayShort(earliest.applyEnd, today) : "-"}
+                </p>
+                <p className="stat-note">
+                  {earliest ? youthApplyLabel(earliest.applyEnd) : ""}
+                </p>
+              </div>
+              <div>
+                <p className="stat-label">공고 검수</p>
+                <p className="stat-num compact">{verifiedAt.slice(5).replace("-", ".")}</p>
+                <p className="stat-note">자동 조회가 아니에요</p>
+              </div>
+            </div>
+            {earliest && (
+              <div className="card-actions" style={{ marginTop: 0, marginBottom: 12 }}>
+                <a
+                  className="btn primary link-btn"
+                  target="_blank"
+                  rel="noreferrer"
+                  href={earliest.sourceUrl}
+                >
+                  {closingSoon.length > 0
+                    ? `마감 임박 ${closingSoon.length}건, 원문에서 자격 확인하기`
+                    : "원문에서 자격 확인하기"}
+                </a>
+              </div>
+            )}
+            <div className="card-list">{live.map(noticeCard)}</div>
+          </>
+        )}
+
+        <Fold title="출처·주의" summary="서울주거포털 모집공고 · 검수 기준">
+          <p className="section-note">
+            출처: 서울주거포털 청년안심주택 플랫폼 모집공고 게시판(
+            soco.seoul.go.kr). 공식 API가 없어 검수한 공고만 실어요 — 실시간
+            조회가 아니고, 모집 종료일이 지난 공고는 자동으로 숨겨요. 금액은
+            첨부 공고문 안에 있어 검수 전에는 표시하지 않아요. 자격 판정은
+            입력값 기준 참고용이며 확정 선언이 아니에요. 특별공급 소득 기준과
+            세부 자격은 공고마다 달라 원문이 기준이에요.{" "}
+            <a href={YOUTH_BOARD_URL} target="_blank" rel="noreferrer">
+              모집공고 게시판
+            </a>
+          </p>
+        </Fold>
+      </Fold>
     </section>
   );
 }

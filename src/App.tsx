@@ -84,6 +84,9 @@ const ApplyhomePanel = lazy(() =>
 const PublicRentalPanel = lazy(() =>
   import("./supplyPanels").then((m) => ({ default: m.PublicRentalPanel })),
 );
+const YouthHousingPanel = lazy(() =>
+  import("./supplyPanels").then((m) => ({ default: m.YouthHousingPanel })),
+);
 import { Fold, Sheet } from "./ui";
 import { JeonseLoanSection } from "./jeonsePanel";
 const LoanDashboard = lazy(() =>
@@ -2164,6 +2167,11 @@ function WaysTab(p: {
       {pathId === "cheongyak" && (
         <Suspense fallback={<LazyFallback />}>
           <PublicRentalPanel prefs={p.prefs} />
+        </Suspense>
+      )}
+      {pathId === "cheongyak" && (
+        <Suspense fallback={<LazyFallback />}>
+          <YouthHousingPanel prefs={p.prefs} conditions={p.conditions} />
         </Suspense>
       )}
       <Suspense fallback={<LazyFallback />}>
