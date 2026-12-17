@@ -5,7 +5,7 @@
 // 근거는 열었을 때 한 번만. 벤치마크: 토스 Product Principle "One thing per
 // One page"(https://toss.tech/article/mydoc), 호갱노노식 목록(이름+가격 먼저,
 // 상세는 진입 후). 단계·카드는 한 번에 하나만 열어 목록 벽을 만들지 않는다.
-import { useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
   combinedIncomeOf,
   DEFAULT_CONDITIONS,
@@ -17,11 +17,13 @@ import {
   type ConditionsSource,
 } from "./calc";
 import { evaluateJeonseLoans } from "./jeonse";
-import { Fold } from "./ui";
+import { Fold, Sheet, useOpenCard } from "./ui";
+import type { CardRoutePath, GuidePath } from "./route";
+import { crossRefChipKind, crossRefsFor } from "./guideCrossRefs";
 import { guideSourceUrl } from "./guideSources";
 import { WolsePanel } from "./wolsePanel";
 
-export type GuidePath = "now" | "save" | "jeonse" | "cheongyak";
+export type { GuidePath };
 type GuideStage = "money" | "home" | "contract" | "living";
 
 const PATH_LABEL: Record<GuidePath, string> = {
@@ -72,7 +74,7 @@ const RAW: Raw[] = [
     ["now", "save"], "money", "계산 · 2026-12-13~14 기준 (연소득 6,000만·현금 5,000만 예시)",
     "필요현금(취득세·중개 포함, calc.ts 계산): 4.5억 2.01억 / 5.5억 3.03억 / 6.5억 4.07억 / 7억 4.60억. DSR 병목 예시라 방공제 차감 영향은 없어요",
     "현금 5,000만·연소득 6,000만 예시 매수 상한 약 1.63억(세금·중개 포함, 제외 시 1.67억) — 병목은 자기자본",
-    "방공제는 LTV 한도에서 차감돼 LTV 병목일 때만 최대 5,500만까지 필요현금이 늘어요 (총 필요현금 카드 참고)"],
+    "방공제는 LTV 한도에서 차감돼 LTV 병목일 때만 최대 5,500만까지 필요현금이 늘어요"],
   ["saving", "월 저축 시나리오", "병목이 DSR이면 방공제는 도달 시점을 안 바꿔요", "5.5억 월 400만 · 64개월 (방공제 영향 없음)",
     ["save"], "money", "총 필요현금 기준 직접 계산·검산 · 2026-12-14",
     "시작 현금 5,000만 예시, 도달 개월(월 300/400/500만): 4.5억 51/38/31 · 5.5억 85/64/51 · 6.5억 119/90/72 · 7억 137/103/83",
@@ -150,7 +152,7 @@ const RAW: Raw[] = [
     "다세대 4.3억·전용 40㎡·방3화1·2023년, 7호선 초역세권 주장·역명거리 미표기",
     "빌라 4.8억·전용 55㎡·방3·엘베 없음·역 도보 10분 주장",
     "1983년 아파트·전용 57㎡·실거래 4억(2026-04-23)·역 약 9분·방수 미확인",
-    "4.2억 필요현금은 방공제 반영 시 약 1.85억(LTV 병목 전제, 빌라 대출 카드), 빌라 감정가 대출 축소 주의",
+    "4.2억 필요현금은 방공제 반영 시 약 1.85억(LTV 병목 전제), 빌라 감정가 대출 축소 주의",
     "결론: 4억대 방3은 빌라·다세대·노후소형뿐, 조건 다 맞는 아파트 없음"],
   ["candidate-fees", "후보 단지 관리비 실측 예시", "관리비 차이는 후보를 가르지 않아요", "예시 단지 월 16.2만 · 공개 2곳뿐",
     ["now", "save"], "living", "공동주택 관리비 공개 자료·K-apt 공개대상 기준 · 2026-12-14 확인",
@@ -258,7 +260,7 @@ const RAW: Raw[] = [
     "서울시 신혼 이자지원(서울 전용, 자격 확인 필요): 부부합산 소득 1.3억 이하·최대 3억(보증금 90%)·본인부담 예시 약 2.7% → 보증금 3.3억이면 대출 2.97억·현금 3,300만·월 약 67만",
     "신혼부부전용 버팀목(혼인 7년 이내·합산 7,500만 이하, 신청인 5,000만 이하 예외): 보증금 80%·수도권 최대 2.5억 → 보증금 3.3억이면 대출 2.5억·현금 8,000만·월 60.4만(예시 금리 2.9%)",
     "은행 전세대출(보증금 80%·최대 4억, 예시 금리 4.6%·구간 4.4~4.9%): 보증금 3.3억이면 대출 2.64억·현금 6,600만·월 101.2만",
-    "결론: 90%·현금 3,300만 숫자는 서울시 이자지원 전용 전제예요. 버팀목·은행 숫자와 섞으면 안 돼요 — 내 정보 자격 정보에서 개인별 판정"],
+    "결론: 90%·현금 3,300만 숫자는 서울시 이자지원 전용 전제예요. 버팀목·은행 숫자와 섞으면 안 돼요"],
   ["jeonse-switch", "전세→매수 전환 시점", "전세 이자를 반영하면 전환이 늦어져요", "서울시 이자지원 전제 5.5억 기준 76개월",
     ["jeonse", "save"], "money", "주택임대차보호법 제6조의3·제7조·직접 계산 · 2026-12-15",
     "아래 76개월은 서울시 신혼 이자지원 전제예요: 전세 3.3억(현금 3,300만+대출 2.97억)·월 이자 약 67만, 월 저축여력 400만(이자 전)→순저축 333만",
@@ -297,14 +299,14 @@ const RAW: Raw[] = [
     "예시(보증금 5,000만·월세 60만 vs 같은 집 전세 2억, 자금비용률 연 4.6%): 월세 월 총비용 79.2만(월세 60만+보증금 자금비용 19.2만) vs 전세 76.7만(대출 1.6억 월이자 61.3만+현금 4,000만 기회비용 15.3만) — 전세가 월 2.5만 저렴",
     "전월세전환율=월세×12÷(전세보증금−월세보증금)=4.8%. 손익분기 월세는 57.5만원이라 월세가 그보다 싸면 월세, 비싸면 전세가 유리해요",
     "법정 전환율 상한 연 5.25%(기준금리 3.25%+2%, 2026-11-26 공시)는 기존 계약 보증금을 월세로 전환할 때만 적용돼요. 신규 계약 전환율이 이를 넘는다고 위법은 아니에요",
-    "버팀목·서울시 이자지원이 되면 전세 자금비용률이 낮아져 전세 쪽으로 기울어요 — 위 월세 계산 패널에서 자금비용률을 바꿔 비교하세요",
+    "버팀목·서울시 이자지원이 되면 전세 자금비용률이 낮아져 전세 쪽으로 기울어요 — 월세 계산 패널에서 자금비용률을 바꿔 비교하세요",
     "결론: 월세 총비용은 월세만이 아니라 보증금 자금비용까지 — 전환율과 내 자금비용률 비교가 판정 기준이에요"],
   ["wolse-support", "청년 월세 지원 — 둘 다 2026년 신청 마감", "자격이 돼도 지금 신청할 회차는 없어요", "국토부 월 20만×24개월 · 서울시 월 20만×12개월(추첨)",
     ["jeonse"], "money", "국토교통부 정책브리핑 2026-03-18·복지로 공지 2026-03-20·서울주거포털 2026년 공고 · 2026-12-15 확인",
     "국토부 청년월세 지원사업(계속사업 전환): 19~34세 부모 별도거주 무주택, 청년가구 중위 60%·재산 1.22억, 원가구 중위 100%·재산 4.7억, 보증금·월세 상한 없음, 실제 월세 범위 내 월 최대 20만×24개월. 2026년 신청 03-30~05-29 마감, 2027년 공고 미확정",
     "서울시 청년월세지원(서울 전용): 19~39세 서울 무주택, 보증금 8,000만·월세 60만 이하(초과 시 환산율 4.5% 합산 90만 이하), 중위 48% 초과~150% 이하, 일반재산 1.3억 초과 제외, 월 최대 20만×12개월, 자격 적격자 추첨. 2026년 신청 05-06~05-19 마감, 2027년 공고 미확정",
     "연소득 6,000만 예시(월환산 500만)는 두 제도 모두 소득 상한 초과예요. 중위 48% 이하면 서울시 사업 대신 주거급여(서울 1인 상한 월 36.9만)·국토부 쪽을 봐야 해요",
-    "결론: 위 월세 계산 패널에서 간이 판정하되, 신청은 다음 공고가 나올 때예요 — 가능권이어도 지금 신청 가능하다는 뜻은 아니에요"],
+    "결론: 월세 계산 패널에서 간이 판정하되, 신청은 다음 공고가 나올 때예요 — 가능권이어도 지금 신청 가능하다는 뜻은 아니에요"],
   ["newlywed-special", "청약 신혼특공 판정", "월 500만 예시는 우선 구간이에요", "통장 예치금 300만 채우기",
     ["cheongyak"], "home", "주택공급에 관한 규칙 제41조·별표2·청약홈 특별공급 안내 · 2026-12-14 확인",
     "자격: 혼인 7년·무주택·통장 6개월",
@@ -457,15 +459,9 @@ const s = {
   actionItem: { color: "var(--ink)", fontWeight: 700 } as CSSProperties,
 };
 
-export function GuideCards({
-  initialPath = "all",
-  conditions = DEFAULT_CONDITIONS,
-  conditionsSource = "example",
-}: {
-  initialPath?: GuidePath | "all";
-  conditions?: Conditions;
-  conditionsSource?: ConditionsSource;
-}) {
+/** 개인화 카드 3장(policy-loans·jeonse-alt·bogeum)의 내 숫자 판정.
+ *  목록의 핵심 숫자와 카드 시트가 같은 값을 쓰도록 한곳에서 계산한다. */
+function guideDynamic(conditions: Conditions, conditionsSource: ConditionsSource) {
   const cond = resolveConditions(conditions);
   const isExample = conditionsSource === "example";
   const policy = evaluatePolicyLoans(cond);
@@ -519,10 +515,35 @@ export function GuideCards({
         }
       : {}),
   };
+  return { cond, isExample, combinedIncome, dynamic };
+}
+
+type GuideDynamic = ReturnType<typeof guideDynamic>["dynamic"];
+
+/** 개인화 값이 있으면 결론·핵심 숫자·첫 근거를 그 값으로 바꾼 카드. */
+function withDynamic(raw: GuideCard, dynamic: GuideDynamic): GuideCard {
+  const dyn = dynamic[raw.id];
+  return dyn
+    ? { ...raw, verdict: dyn.verdict, key: dyn.key, detail: [dyn.firstDetail, ...raw.detail] }
+    : raw;
+}
+
+export function GuideCards({
+  initialPath = "all",
+  conditions = DEFAULT_CONDITIONS,
+  conditionsSource = "example",
+}: {
+  initialPath?: GuidePath | "all";
+  conditions?: Conditions;
+  conditionsSource?: ConditionsSource;
+}) {
+  const { cond, isExample, combinedIncome, dynamic } = guideDynamic(
+    conditions,
+    conditionsSource,
+  );
+  const openCard = useOpenCard();
   const [path, setPath] = useState<GuidePath | "all">(initialPath);
   const [query, setQuery] = useState("");
-  // 한 번에 하나만 연다 — 단계/카드가 쌓여 벽이 되지 않게
-  const [openId, setOpenId] = useState<string | null>(null);
   const [openStage, setOpenStage] = useState<GuideStage | null>(null);
 
   const filtered = useMemo(() => {
@@ -545,20 +566,20 @@ export function GuideCards({
   const stages: GuideStage[] = ["money", "home", "contract", "living"];
   const searching = query.trim().length > 0;
 
-  // 닫힘: 제목 + 핵심숫자만 (목록 스캔). 열림: 결론 1줄 → 근거 → 출처.
+  // 목록은 제목 + 핵심숫자만(스캔). 누르면 주소가 있는 카드 시트가 열린다.
+  // 검색·'전체' 칩에서 열어도 주소의 경로는 지금 보고 있는 경로(initialPath)를
+  // 유지해, 닫으면 보던 화면으로 돌아온다. 경로 맥락이 없으면 all이다.
   const renderCard = (raw: GuideCard) => {
-    const dyn = dynamic[raw.id];
-    const c: GuideCard = dyn
-      ? { ...raw, verdict: dyn.verdict, key: dyn.key, detail: [dyn.firstDetail, ...raw.detail] }
-      : raw;
-    const isOpen = openId === c.id;
+    const c = withDynamic(raw, dynamic);
     return (
       <article key={c.id} className="card guide-card">
         <button
           type="button"
           className="guide-card-head"
-          aria-expanded={isOpen}
-          onClick={() => setOpenId(isOpen ? null : c.id)}
+          aria-haspopup="dialog"
+          onClick={() =>
+            openCard(c.id, { path: initialPath, backLabel: "방법으로" })
+          }
         >
           <span className="guide-card-title" style={{ flex: 1, minWidth: 0 }}>
             {c.title}
@@ -567,44 +588,12 @@ export function GuideCards({
             )}
           </span>
           <span className="guide-card-key">
-            {/* 항목 단위 줄바꿈: 구분자(·)가 줄 끝에 홀로 남지 않게 */}
             {c.key.split(" · ").map((part, i) => (
-              <span key={i}>
-                {i > 0 ? " " : ""}
-                <span className="nowrap">
-                  {i > 0 ? "· " : ""}
-                  {part}
-                </span>
-              </span>
+              <span key={i}>{i > 0 ? ` · ${part}` : part}</span>
             ))}
           </span>
-          <span className="fold-chevron" aria-hidden="true">{isOpen ? "접기" : "열기"}</span>
+          <span className="fold-chevron" aria-hidden="true">열기</span>
         </button>
-        {isOpen && (
-          <>
-            <p style={s.verdict}>{c.verdict}</p>
-            <ul style={s.detailList}>
-              {c.detail.map((d, i) => {
-                const isAction = d.startsWith("결론:");
-                return (
-                  <li key={i} style={{ ...s.detailItem, ...(isAction ? s.actionItem : null) }}>
-                    <span style={{ position: "absolute", left: 0, color: "var(--blue)" }}>·</span>
-                    {isAction ? d.slice("결론:".length).trim() : d}
-                  </li>
-                );
-              })}
-            </ul>
-            <p style={s.source}>
-              출처:{" "}
-              {c.sourceUrl ? (
-                <a href={c.sourceUrl} target="_blank" rel="noreferrer">{c.source}</a>
-              ) : (
-                <>{c.source} · 원문 링크 확인 필요</>
-              )}
-              {c.validUntil ? ` · 유효기간 ${c.validUntil}까지` : ""}
-            </p>
-          </>
-        )}
       </article>
     );
   };
@@ -646,7 +635,11 @@ export function GuideCards({
           {cond.region !== "seoul" ? " · 서울 전용 카드는 선택 지역에 적용 안 돼요" : ""}
         </p>
       </Fold>
-      {path === "jeonse" && !searching && <WolsePanel conditions={conditions} />}
+      {path === "jeonse" && !searching && (
+        <div id="wolse-panel">
+          <WolsePanel conditions={conditions} />
+        </div>
+      )}
       {filtered.length === 0 ? (
         <p className="section-note">없어요. 검색어를 줄여보세요.</p>
       ) : searching ? (
@@ -674,5 +667,129 @@ export function GuideCards({
         })
       )}
     </section>
+  );
+}
+
+/**
+ * 카드 시트 (정보 연결층 ②): 주소(#/ways/<경로>/<카드>)로 열리는 한 장.
+ * 결론 1줄 → 근거 → 상호참조 칩(이어서/해결) → 출처 순서다.
+ * 시트 위에 시트를 겹치지 않는다: 다른 카드를 열면 이 시트가 그 카드로
+ * 바뀌고, 뒤로가기 한 번으로 이전 화면(방법·이전 카드·후보 상세)에 돌아간다.
+ */
+export function GuideCardSheet({
+  cardId,
+  cardPath,
+  conditions = DEFAULT_CONDITIONS,
+  conditionsSource = "example",
+  backLabel,
+  onBack,
+  onClose,
+  onUnknownCard,
+  onGoMeQual,
+  onGoWolsePanel,
+}: {
+  cardId: string;
+  cardPath: CardRoutePath;
+  conditions?: Conditions;
+  conditionsSource?: ConditionsSource;
+  backLabel: string;
+  onBack: () => void;
+  onClose: () => void;
+  onUnknownCard: (cardId: string) => void;
+  onGoMeQual: () => void;
+  onGoWolsePanel: () => void;
+}) {
+  const openCard = useOpenCard();
+  const { dynamic } = guideDynamic(conditions, conditionsSource);
+  const raw = GUIDE_CARDS.find((c) => c.id === cardId);
+  useEffect(() => {
+    if (!raw) onUnknownCard(cardId);
+  }, [raw, cardId, onUnknownCard]);
+  if (!raw) {
+    return (
+      <Sheet label="카드를 찾을 수 없어요" onClose={onClose}>
+        <p className="section-note" role="status">
+          링크의 카드를 찾을 수 없어요. 방법 화면으로 돌아갈게요.
+        </p>
+      </Sheet>
+    );
+  }
+  const c = withDynamic(raw, dynamic);
+  const refs = crossRefsFor(c.id);
+  return (
+    <Sheet label={c.title} onClose={onClose}>
+      <div className="sheet-head">
+        <button type="button" className="chip-btn" onClick={onBack}>
+          ← {backLabel}
+        </button>
+        <button
+          type="button"
+          className="sheet-close"
+          aria-label="닫기"
+          onClick={onClose}
+          style={{ marginLeft: "auto" }}
+        >
+          ✕
+        </button>
+      </div>
+      <h2 className="sheet-title" style={{ marginTop: 8 }}>
+        {c.title}
+        {SEOUL_ONLY_CARD_IDS.has(c.id) && (
+          <span className="signal-chip" style={{ marginLeft: 6 }}>서울 전용</span>
+        )}
+      </h2>
+      <p className="guide-card-key" style={{ maxWidth: "100%", textAlign: "left" }}>
+        {c.key}
+      </p>
+      <p style={s.verdict}>{c.verdict}</p>
+      <ul style={s.detailList}>
+        {c.detail.map((d, i) => {
+          const isAction = d.startsWith("결론:");
+          return (
+            <li key={i} style={{ ...s.detailItem, ...(isAction ? s.actionItem : null) }}>
+              <span style={{ position: "absolute", left: 0, color: "var(--blue)" }}>·</span>
+              {isAction ? d.slice("결론:".length).trim() : d}
+            </li>
+          );
+        })}
+      </ul>
+      {refs.length > 0 && (
+        <div className="chip-row" style={{ marginTop: 16 }}>
+          {refs.map((ref) => {
+            const label =
+              ref.kind === "card"
+                ? (GUIDE_CARDS.find((x) => x.id === ref.to)?.title ?? ref.to)
+                : ref.label;
+            return (
+              <button
+                key={`${ref.kind}-${ref.kind === "card" ? ref.to : ref.label}`}
+                type="button"
+                className="chip"
+                onClick={() => {
+                  if (ref.kind === "card") {
+                    openCard(ref.to, { path: cardPath, backLabel: `${c.title}으로` });
+                  } else if (ref.kind === "me-qual") {
+                    onGoMeQual();
+                  } else {
+                    onGoWolsePanel();
+                  }
+                }}
+              >
+                {crossRefChipKind(ref)} · {label} ›
+              </button>
+            );
+          })}
+        </div>
+      )}
+      <p style={s.source}>
+        출처:{" "}
+        {c.sourceUrl ? (
+          <a href={c.sourceUrl} target="_blank" rel="noreferrer">{c.source}</a>
+        ) : (
+          <>{c.source} · 원문 링크 확인 필요</>
+        )}
+        {c.validUntil ? ` · 유효기간 ${c.validUntil}까지` : ""}
+      </p>
+    </Sheet>
   );
 }
