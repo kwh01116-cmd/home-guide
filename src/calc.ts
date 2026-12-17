@@ -29,8 +29,8 @@
 // - 필요현금: 후보 평가(evaluateCandidate)와 조건 기준 상한
 //   (ceilingForConditions)은 취득세(생애최초 감면 반영)·지방교육세·
 //   중개보수(부가세 포함) 추정을 포함한다. 등기·채권할인·인지 등
-//   부대비용(약 250~380만원대)은 점값에 넣지 않지만, 필요현금 구간 상단에
-//   380만원을 더해 판정한다(구간이 현금을 걸치면 경계·확인 필요).
+//   부대비용(fact:closing-costs.range 구간)은 점값에 넣지 않지만, 필요현금
+//   구간 상단에 구간 상단을 더해 판정한다(구간이 현금을 걸치면 경계·확인 필요).
 // - 방공제(서울 1방 5,500만원): 면제(MCI·MCG 가입 등)가 확인된 경우에만
 //   면제로 확정한다. 미확인이면 구간 상단에 LTV 항 차감을 반영하고
 //   실제 대출 감소액이 있을 때만 경계 사유가 된다(DSR 병목이면 영향 0).
@@ -54,6 +54,7 @@ import {
   type Reason,
   type VerdictWord,
 } from "./ontology/reasons.ts";
+import { FACTS } from "./ontology/facts.ts";
 import {
   entryByName,
   premiseForSelection,
@@ -98,9 +99,10 @@ export const ASSUMPTIONS = {
   dsrRangeLowContractRatePct: 4.98,
   /** 서울 방공제(만원). 면제는 MCI·MCG 등 확인 시에만 확정. */
   bangGongjeSeoulMan: 5_500,
-  /** 등기·채권할인·인지 등 부대비용 추정 구간(만원). 점값 제외, 판정 구간에 반영. */
-  registrationCostsLowMan: 250,
-  registrationCostsHighMan: 380,
+  /** 등기·채권할인·인지 등 부대비용 추정 구간(만원). 점값 제외, 판정 구간에 반영.
+   * 값의 단일 원천은 fact:closing-costs.range (src/ontology/facts.ts). */
+  registrationCostsLowMan: FACTS["fact:closing-costs.range"].value[0],
+  registrationCostsHighMan: FACTS["fact:closing-costs.range"].value[1],
   /** 기존대출 환산 가정: 신용대출(DSR 산정 5년 분할 가정)·장기 주담대 */
   existingCreditRatePct: 5,
   existingCreditTermYears: 5,
@@ -1419,15 +1421,18 @@ export function evaluateCandidate(
   const highMan = Math.max(rangeHigh, required);
 
   // 자격 제한(돈이 맞아도 살 수 없는 경우)과 토허 의무 안내.
+  // 신용대출 기준(fact:credit-over-1eok.threshold): 일반 신용대출은 잔액,
+  // 한도대출(마이너스통장)은 약정 한도금액으로 센다.
   const hardRestrictions: Reason[] = [];
+  const creditBasisMan = Math.max(c.existingDebtMan, c.existingDebtLimitMan ?? 0);
   if (
     c.regulated &&
     c.existingDebtType === "credit" &&
-    c.existingDebtMan > ASSUMPTIONS.dsrExemptTotalMan
+    creditBasisMan > FACTS["fact:credit-over-1eok.threshold"].value
   ) {
     hardRestrictions.push({
       code: "reason:credit-over-1eok",
-      text: "신용대출 잔액 1억원 초과 — 규제지역 구입 1년 제한, 상환 시점 확인 필요",
+      text: "신용대출 잔액(마이너스통장은 약정한도) 1억원 초과 — 규제지역 구입 1년 제한, 상환 시점 확인 필요",
     });
   }
   if (c.regulated && c.hasJeonseLoan === true && priceMan > 30_000) {

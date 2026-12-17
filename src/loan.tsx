@@ -6,6 +6,7 @@
 // Product Principle "One thing per One page"(https://toss.tech/article/mydoc).
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Fold } from "./ui";
+import { FACTS } from "./ontology/facts";
 import { safeSetItem } from "./storage";
 import {
   assumptionText,
@@ -126,7 +127,7 @@ const TIMELINE = [
 const COSTS = [
   { item: "인지세", amount: "대출 1억~10억 시 7.5만원", payer: "차주 절반" },
   { item: "국민주택채권 할인비용", amount: "수십만원대, 실행일 확정", payer: "차주" },
-  { item: "MCG 보증료", amount: "연 0.05~0.30% (HF 공식)", payer: "차주" },
+  { item: "MCG 보증료", amount: `연 ${FACTS["fact:mcg.fee-rate"].value[0].toFixed(2)}~${FACTS["fact:mcg.fee-rate"].value[1].toFixed(2)}% (HF 공식)`, payer: "차주" },
   { item: "근저당 설정비", amount: "", payer: "원칙 은행" },
   { item: "감정평가료", amount: "", payer: "원칙 은행" },
   { item: "중도상환수수료", amount: "3년 경과 시 0원, 2025-01-13 이후 신규 약 0.55~0.65%, 연 10% 면제 특약 사례 있음", payer: "차주" },
@@ -136,7 +137,7 @@ const TRAPS = [
   "방공제는 LTV 병목일 때만 대출을 줄여요. MCI/MCG 가입 시 면제",
   "계약~실행 사이 금리·스트레스 DSR로 한도 축소 (금리는 실행일 기준, 상담 3.9%→실행 4.3% 후기)",
   "실행 전 할부·신규부채·이직·연체로 본심사 부결",
-  "신용대출 1억 초과 시 규제지역 구입 1년 제한 (약정액 기준)",
+  "신용대출 1억 초과 시 규제지역 구입 1년 제한 (잔액 기준, 마이너스통장은 약정한도)",
   "전입 의무 위반 시 기한이익 상실 + 3년 대출 제한",
   "거래실적 우대 매월 재산정: 유지 못 하면 금리 인상",
   "공시 최저금리 단순 비교 금지 (조건 상이)",
