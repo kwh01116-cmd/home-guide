@@ -589,8 +589,10 @@ export function GuideCards({
             )}
           </span>
           <span className="guide-card-key">
+            {/* 구분점 뒤는 줄바꿈 금지(NBSP): '·'가 줄 끝에 남지 않고
+                다음 항목에 붙는다. 앞 공백에서만 꺾인다. */}
             {c.key.split(" · ").map((part, i) => (
-              <span key={i}>{i > 0 ? ` · ${part}` : part}</span>
+              <span key={i}>{i > 0 ? ` ·\u00A0${part}` : part}</span>
             ))}
           </span>
           <span className="fold-chevron" aria-hidden="true">열기</span>

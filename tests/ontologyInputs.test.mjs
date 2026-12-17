@@ -250,7 +250,30 @@ test("초안→적용 흐름 문구와 적용 바가 남아 있다", () => {
   const app = read("src/App.tsx");
   assert.match(app, /바꾼 값은 아래 적용 버튼을 눌러야 반영돼요/);
   assert.match(app, /이 조건 적용하기/);
-  // 시트 열림은 주소가 정하고, 행 클릭·닫기는 주소 이동이다
+  // 시트 열림은 주소가 정하고, 행 클릭(열기)은 주소 이동이다
   assert.match(app, /const meSheet = p\.sheet/);
   assert.match(app, /onSheetChange=\{\(sheet\) =>/);
+});
+
+test("내 정보 시트 닫기는 히스토리를 쌓지 않는다 (뒤로가기 재열림 방지)", () => {
+  const app = read("src/App.tsx");
+  // 닫기(null)는 navigate가 아니라 closeMeSheet(replaceState)로 간다.
+  // navigate로 닫으면 #/me가 새로 쌓여 뒤로가기가 #/me/<시트>로 돌아간다.
+  assert.match(
+    app,
+    /sheet \? navigate\("me", null, \{ meSheet: sheet \}\) : closeMeSheet\(\)/,
+  );
+  assert.ok(
+    !app.includes('navigate("me", null, { meSheet: sheet })\n            }'),
+    "닫기까지 navigate로 가는 옛 배선 잔존",
+  );
+  const close = app.match(/const closeMeSheet = \(\) => \{([\s\S]*?)\n  \};/);
+  assert.ok(close, "closeMeSheet 없음");
+  assert.match(close[1], /setMeSheet\(null\)/);
+  assert.match(close[1], /setMeField\(null\)/);
+  assert.match(
+    close[1],
+    /window\.history\.replaceState\(null, "", routeHash\("me"\)\)/,
+  );
+  assert.equal(routeHash("me"), "#/me");
 });

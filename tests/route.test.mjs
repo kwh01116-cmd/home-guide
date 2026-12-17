@@ -111,3 +111,21 @@ test("상호참조 5건의 출발·도착 카드가 실제로 있다", () => {
     assert.ok(!src.includes(dangling), `매달린 문구 잔존: ${dangling}`);
   }
 });
+
+test("가이드 목록 핵심 숫자: 구분점(·)이 줄 끝에 남지 않고 '열기'와 겹치지 않는다", () => {
+  // .tsx/.css는 node가 import 못 해 소스로 검사한다(기존 패턴).
+  const guide = readFileSync(new URL("../src/guide.tsx", import.meta.url), "utf8");
+  const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+  // 구분점 뒤는 NBSP라 '허가 15일 ·'처럼 줄 끝에 남지 않고 다음 항목에 붙는다
+  assert.ok(
+    guide.includes("` ·\\u00A0${part}`"),
+    "핵심 숫자 구분점 뒤 NBSP 없음",
+  );
+  assert.ok(
+    !guide.includes("` · ${part}`"),
+    "구분점 뒤 일반 공백(줄끝 고아) 잔존",
+  );
+  // '열기' 겹침 수정 유지: chevron은 줄지 않고 핵심 숫자가 남은 폭을 쓴다
+  assert.match(styles, /\.guide-card-head > \.fold-chevron \{ flex: none;/);
+  assert.match(styles, /\.guide-card-key \{ flex: 1 1 0; \}/);
+});
