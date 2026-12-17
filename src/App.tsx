@@ -2789,23 +2789,33 @@ function ConditionsTab(p: ConditionsProps) {
       <p className="fit-verdict ways-verdict">
         {isExample ? "예시 숫자예요" : "내 숫자예요"}
       </p>
-      <div className="me-money">
-        <p className="me-line">
+      <button
+        type="button"
+        className="me-money me-money-btn"
+        onClick={() => setMeSheet("money")}
+        aria-label="현금·소득 바꾸기"
+      >
+        <span className="me-line">
           현금 {formatMan(c.cashMan)} · 연소득 {formatMan(c.incomeMan)}
-        </p>
-        <p className="me-sub">
+          <span className="me-money-edit">바꾸기 ›</span>
+        </span>
+        <span className="me-sub">
           살 수 있는 집 값 최대 {formatMan(draftDiagnosis.ceilingMan)} ·
           막히는 건 {draftDiagnosis.bottleneckLabel}
           {dirty ? " · 적용 전 미리보기" : ""}
-        </p>
-      </div>
+        </span>
+      </button>
       <div className="next-step-card">
         <button
           type="button"
           className="btn primary conclusion-primary"
-          onClick={() => setMeSheet("money")}
+          onClick={() => (dirty ? p.onApply(c, draftPrefs) : setMeSheet("money"))}
         >
-          {isExample ? "내 숫자로 바꾸기" : "내 돈 바꾸기"}
+          {dirty
+            ? `바꾼 값 적용하기 · 상한 ${formatMan(p.ceiling)} → ${formatMan(draftDiagnosis.ceilingMan)}`
+            : isExample
+              ? "내 숫자로 바꾸고 적용하기"
+              : "내 현금·소득 바꾸고 적용하기"}
         </button>
       </div>
 
@@ -2879,9 +2889,11 @@ function ConditionsTab(p: ConditionsProps) {
             <p className="section-note">현금·소득·기존대출·월저축 네 가지만 넣으면 살 수 있는 집 값이 나와요.</p>
       <div className="card">
         <p className="section-note" style={{ marginTop: 0 }}>
-          {isExample && !dirty
-            ? "지금은 예시 숫자예요."
-            : "바꾼 값은 아래 적용 버튼을 눌러야 반영돼요."}
+          {dirty
+            ? "바꾼 값은 아래 적용 버튼을 눌러야 반영돼요."
+            : isExample
+              ? "지금은 예시 숫자예요. 내 숫자로 바꾸면 아래에 상한 변화와 적용 버튼이 나와요."
+              : "숫자를 바꾸면 아래에 상한 변화와 적용 버튼이 나와요. 눌러야 반영돼요."}
         </p>
         <p className="field-label" style={{ marginTop: 4 }}>
           현금
