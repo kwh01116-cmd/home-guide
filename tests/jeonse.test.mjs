@@ -173,7 +173,7 @@ test('조건 상태: 전세 입력이 resolveConditions에 남고 미입력은 u
 test('4경로 전세: 상품 분리 숫자와 개인별 판정 반영', () => {
   const paths = evaluatePaths(DEFAULT_CONDITIONS, [56500]);
   const jeonse = paths.find((p) => p.id === 'jeonse');
-  assert.equal(jeonse.verdict, '자격 확인 필요');
+  assert.equal(jeonse.verdict.text, '자격 확인 필요');
   assert.match(jeonse.numberLabel, /^보증금 /);
   assert.match(jeonse.detail, /신혼 현금 8,000만원/);
   assert.match(jeonse.detail, /은행 6,600만원/);
@@ -191,6 +191,6 @@ test('4경로 전세: 상품 분리 숫자와 개인별 판정 반영', () => {
     },
     [56500],
   ).find((p) => p.id === 'jeonse');
-  assert.equal(eligible.verdict, '가능권 있음');
+  assert.equal(eligible.verdict.text, '가능권 있음');
   assert.equal(eligible.ok, true);
 });

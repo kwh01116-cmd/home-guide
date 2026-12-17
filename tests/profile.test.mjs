@@ -67,7 +67,7 @@ test('유형 추천 가중: 월세·전세 거주면 전세 경로 우선, 매�
     [56500],
   );
   const jeonse = paths.find((p) => p.id === 'jeonse');
-  assert.equal(jeonse.verdict, '가능권 있음');
+  assert.equal(jeonse.verdict.text, '가능권 있음');
   const recWolse = recommendPath(paths, 'wolse');
   assert.equal(recWolse.pathId, 'jeonse');
   assert.match(recWolse.reason, /무주택 월세 기준 가중/);
@@ -118,7 +118,7 @@ test('소득 분리: 매수 상한은 본인 기준, 정책·전세 판정은 �
     (r) => r.id === 'bogeumjari',
   );
   assert.equal(couple.incomeStatus, 'needs-raised-check');
-  assert.match(couple.verdict, /합산 소득/);
+  assert.match(couple.verdict.text, /합산 소득/);
 });
 
 test('구버전 저장값 마이그레이션: 연소득=본인 소득, 새 필드는 미입력', () => {

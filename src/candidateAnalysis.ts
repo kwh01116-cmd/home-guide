@@ -7,6 +7,7 @@ import {
   formatMan,
   type AffordabilityVerdict,
   type Conditions,
+  type Reason,
 } from "./calc";
 
 export type { Conditions };
@@ -91,7 +92,7 @@ export interface CandidateAnalysis {
   /** 가능/경계·확인 필요/현금 부족. 가격 미입력이면 null */
   affordabilityVerdict: AffordabilityVerdict | null;
   /** 경계 사유(방공제·등기비용·기존대출 종류) */
-  affordabilityReasons: string[];
+  affordabilityReasons: Reason[];
   /** 전용 평수. 면적 미입력이면 null */
   pyeong: number | null;
   /** 평당가(만원/평, 반올림). 가격·면적 중 하나라도 없으면 null */

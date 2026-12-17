@@ -3,6 +3,7 @@
 // 필요현금·장단점은 상세 시트에서 본다.
 // 배지는 최대 2개(부족액/살 수 있음 + 만료 임박). 출처·조건 근거는 상세에서 본다.
 import { formatMan, type AffordabilityVerdict } from "./calc";
+import type { PrefsMatchItem } from "./find";
 import { isCandidateExpired, type Candidate } from "./data";
 import { SaveIconButton } from "./compare";
 
@@ -11,7 +12,7 @@ export interface CandidateCardProps {
   requiredCashMan: number;
   shortfallMan: number;
   verdict: AffordabilityVerdict;
-  matchFailures?: string[];
+  matchFailures?: PrefsMatchItem[];
   onOpen: () => void;
   onMarkChange?: () => void;
   variantSelector?: React.ReactNode;
@@ -62,7 +63,7 @@ export function CandidateCard(p: CandidateCardProps) {
             ))}
           </span>
           {p.matchFailures && p.matchFailures.length > 0 && (
-            <span className="cand-outside">조건 밖: {p.matchFailures.join("·")}</span>
+            <span className="cand-outside">조건 밖: {p.matchFailures.map((f) => f.text).join("·")}</span>
           )}
         </button>
         <div className="cand-side">

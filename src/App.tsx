@@ -2212,7 +2212,7 @@ function WaysTab(p: {
       {recommended && recPlain ? (
         <>
           <div className="ceiling-row">
-            <span className="ceiling-label">{recommended.verdict}</span>
+            <span className="ceiling-label">{recommended.verdict.text}</span>
             <span className="way-key-num">{recPlain.numberLabel}</span>
           </div>
           <p className="fit-decisive">
@@ -2239,7 +2239,7 @@ function WaysTab(p: {
         key={`others-${p.activePath ?? "none"}`}
         title="다른 방법과 비교"
         summary={others
-          .map((path) => `${path.name} ${path.verdict}`)
+          .map((path) => `${path.name} ${path.verdict.text}`)
           .join(" · ")}
         defaultOpen={Boolean(
           p.activePath && p.activePath !== recommended?.id,
@@ -2259,7 +2259,7 @@ function WaysTab(p: {
                 <span className="path-head">
                   <span className="path-name">{path.name}</span>
                   <span className={path.ok ? "verdict ok" : "verdict"}>
-                    {path.verdict}
+                    {path.verdict.text}
                   </span>
                 </span>
                 <span className="way-number">{plain.numberLabel}</span>
@@ -2491,14 +2491,17 @@ function TodayTab(p: TodayProps) {
         title="다른 경로 보기"
         summary={guide.paths
           .filter((path) => path.id !== guide.recommendation.pathId)
-          .map((path) => `${path.name} ${path.verdict}`)
+          .map((path) => `${path.name} ${path.verdict.text}`)
           .join(" · ")}
       >
       <div className="fit-paths" role="group" aria-label="경로 판정">
         <span className="fit-paths-label">경로 판정</span>
         {guide.paths.map((path) => {
           const recommended = guide.recommendation.pathId === path.id;
-          const off = ["불가", "현금 없음", "후보 없음"].includes(path.verdict);
+          const off =
+            path.verdict.code === "verdict:impossible" ||
+            path.verdict.code === "verdict:no-cash" ||
+            path.verdict.code === "verdict:no-candidate";
           return (
             <button
               key={path.id}
