@@ -64,15 +64,15 @@ test("추천 경로: 판정에서 도출하고 동률·불확실·불가를 표�
   assert.match(example.reason, /잠정/);
 
   // 동률(경계·경계)이면 임의로 고르지 않는다
-  const mk = (id, name, verdict) => ({
-    id, name, verdict, ok: false, numberMan: null,
+  const mk = (id, name, code, text) => ({
+    id, name, verdict: { code, text }, ok: false, numberMan: null,
     numberLabel: "", reason: "", nextAction: "", detail: "",
   });
   const tied = recommendPath([
-    mk("now", "지금 사기", "경계 · 확인 필요"),
-    mk("save", "저축 후 사기", "경계 · 확인 필요"),
-    mk("jeonse", "전세·월세", "자격 확인 필요"),
-    mk("cheongyak", "청약", "자격 확인"),
+    mk("now", "지금 사기", "verdict:borderline-check", "경계 · 확인 필요"),
+    mk("save", "저축 후 사기", "verdict:borderline-check", "경계 · 확인 필요"),
+    mk("jeonse", "전세·월세", "verdict:eligibility-check-needed", "자격 확인 필요"),
+    mk("cheongyak", "청약", "verdict:eligibility-check", "자격 확인"),
   ]);
   assert.equal(tied.pathId, null);
   assert.deepEqual(tied.tiedIds, ["now", "save"]);

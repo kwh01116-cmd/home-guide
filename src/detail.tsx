@@ -322,17 +322,16 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
   const ev = evaluateCandidate(c.priceMan, cond, { exclusiveAreaSqm: c.areaSqm });
   const housingCls = classifyHousingType(c.name, c.areaSqm);
   const nonApartmentCaution = needsNonApartmentCaution(housingCls);
-  // eligibilityRestrictions는 문자열 배열(calc.ts): 토허 일반 안내만
-  // "토지거래허가구역"으로 시작하고, 실제 자격 제한(신용대출 1억 초과·
-  // 전세대출 보유 등)은 그렇지 않다. 실제 제한은 경고로 보이게 유지하고
-  // 일반 안내만 접는다. 새 제한 문구가 생겨도 접히지 않도록 토허 안내가
+  // 자격 제한은 사유 코드로 가른다: 토허 일반 안내(reason:land-permit)만
+  // 접고, 실제 자격 제한(신용대출 1억 초과·전세대출 보유)은 경고로
+  // 보이게 유지한다. 새 제한 사유가 생겨도 접히지 않도록 토허 안내가
   // 아닌 것은 전부 실제 제한으로 취급한다.
   const eligibility = ev.eligibilityRestrictions ?? [];
-  const generalEligibility = eligibility.filter((r) =>
-    r.startsWith("토지거래허가구역"),
+  const generalEligibility = eligibility.filter(
+    (r) => r.code === "reason:land-permit",
   );
   const hardRestrictions = eligibility.filter(
-    (r) => !r.startsWith("토지거래허가구역"),
+    (r) => r.code !== "reason:land-permit",
   );
   const extra: DetailExtra = EXTRA[c.id] ?? {
     // 자동 조회 결과가 저장돼 있으면 아래 조회 표가 본표라 중복 행을 만들지 않는다.
@@ -368,9 +367,9 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
   ] as const;
   const checkItems = [
     c.detail.nextAction,
-    ...hardRestrictions,
-    ...generalEligibility,
-    ...ev.verdictReasons,
+    ...hardRestrictions.map((r) => r.text),
+    ...generalEligibility.map((r) => r.text),
+    ...ev.verdictReasons.map((r) => r.text),
   ];
 
   return (
@@ -430,7 +429,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
       )}
       {hardRestrictions.length > 0 && (
         <p style={{ ...mutedStyle, color: "var(--warn)", fontWeight: 700 }} role="note">
-          자격 제한: {hardRestrictions.join(" · ")}
+          자격 제한: {hardRestrictions.map((r) => r.text).join(" · ")}
         </p>
       )}
 
@@ -563,7 +562,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
               <h3 className="find-title">판정 근거</h3>
               <ul style={listStyle}>
                 {ev.verdictReasons.map((r) => (
-                  <li key={r} style={liStyle}>{r}</li>
+                  <li key={`${r.code}:${r.text}`} style={liStyle}>{r.text}</li>
                 ))}
               </ul>
             </>

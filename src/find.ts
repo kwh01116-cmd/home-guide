@@ -1242,13 +1242,36 @@ export function hillOfCandidate(c: FilterCandidateLike): boolean | null {
   return null;
 }
 
+/** 조건 실패·미확인 코드. text는 표시 전용이고 분기는 code로만 한다. */
+export type PrefsMatchCode =
+  | "match:region-outside"
+  | "match:region-unknown"
+  | "match:over-budget"
+  | "match:rooms-unknown"
+  | "match:rooms-short"
+  | "match:walk-unknown"
+  | "match:walk-over"
+  | "match:hill"
+  | "match:hill-unknown"
+  | "match:low-floor"
+  | "match:floor-unknown"
+  | "match:north-facing"
+  | "match:orientation-unknown"
+  | "match:housing-type-unknown"
+  | "match:housing-type-mismatch";
+
+export interface PrefsMatchItem {
+  code: PrefsMatchCode;
+  text: string;
+}
+
 export interface PrefsMatch {
   /** 확정 위반이 없으면 true (미확인은 통과시키되 unknowns에 남긴다) */
   matches: boolean;
   /** 확정 위반 사유 */
-  failures: string[];
+  failures: PrefsMatchItem[];
   /** 정보가 없어 판정 못 한 조건 */
-  unknowns: string[];
+  unknowns: PrefsMatchItem[];
 }
 
 /**
@@ -1260,8 +1283,8 @@ export function candidateMatchesPrefs(
   c: FilterCandidateLike,
   p: SearchPrefs,
 ): PrefsMatch {
-  const failures: string[] = [];
-  const unknowns: string[] = [];
+  const failures: PrefsMatchItem[] = [];
+  const unknowns: PrefsMatchItem[] = [];
 
   {
     const address = c.address ?? "";
@@ -1274,52 +1297,61 @@ export function candidateMatchesPrefs(
       if (selected.some((e) => addressMatchesEntry(address, e))) {
         // 통과
       } else if (addressEntry || sidoFromAddress(address)) {
-        failures.push(`지역 ${p.districts.join("·")} 밖`);
+        failures.push({ code: "match:region-outside", text: `지역 ${p.districts.join("·")} 밖` });
       } else {
-        unknowns.push("지역 미확인");
+        unknowns.push({ code: "match:region-unknown", text: "지역 미확인" });
       }
     } else if (addressEntry) {
       // 전역: 같은 시도면 통과, 다른 시도면 위반
-      if (addressEntry.sido !== sido) failures.push(`${districtLabel([], sido)} 밖`);
+      if (addressEntry.sido !== sido)
+        failures.push({ code: "match:region-outside", text: `${districtLabel([], sido)} 밖` });
     } else if (sidoFromAddress(address) === sido) {
       // 시도 전역 통과
     } else if (sidoFromAddress(address)) {
-      failures.push(`${districtLabel([], sido)} 밖`);
+      failures.push({ code: "match:region-outside", text: `${districtLabel([], sido)} 밖` });
     } else {
-      unknowns.push("지역 미확인");
+      unknowns.push({ code: "match:region-unknown", text: "지역 미확인" });
     }
   }
   if (p.budgetMan > 0 && (c.priceMan ?? 0) > p.budgetMan) {
-    failures.push("예산 초과");
+    failures.push({ code: "match:over-budget", text: "예산 초과" });
   }
   if (p.rooms > 0) {
-    if (!c.rooms) unknowns.push("방 수 미확인");
-    else if (c.rooms < p.rooms) failures.push(`방 ${c.rooms}개`);
+    if (!c.rooms) unknowns.push({ code: "match:rooms-unknown", text: "방 수 미확인" });
+    else if (c.rooms < p.rooms)
+      failures.push({ code: "match:rooms-short", text: `방 ${c.rooms}개` });
   }
   if (p.walkMin > 0) {
-    if (!c.stationWalkMin) unknowns.push("역 도보 미확인");
-    else if (c.stationWalkMin > p.walkMin) failures.push(`역 도보 ${c.stationWalkMin}분`);
+    if (!c.stationWalkMin)
+      unknowns.push({ code: "match:walk-unknown", text: "역 도보 미확인" });
+    else if (c.stationWalkMin > p.walkMin)
+      failures.push({ code: "match:walk-over", text: `역 도보 ${c.stationWalkMin}분` });
   }
   if (p.avoids.includes("언덕")) {
     const hill = hillOfCandidate(c);
-    if (hill === true) failures.push("언덕");
-    else if (hill === null) unknowns.push("언덕 여부 미확인");
+    if (hill === true) failures.push({ code: "match:hill", text: "언덕" });
+    else if (hill === null)
+      unknowns.push({ code: "match:hill-unknown", text: "언덕 여부 미확인" });
   }
   if (p.avoids.includes("저층")) {
     const floor = c.floor ?? "";
-    if (/저층/.test(floor) || /^[12]층/.test(floor)) failures.push("저층");
-    else if (!floor) unknowns.push("층 미확인");
+    if (/저층/.test(floor) || /^[12]층/.test(floor))
+      failures.push({ code: "match:low-floor", text: "저층" });
+    else if (!floor) unknowns.push({ code: "match:floor-unknown", text: "층 미확인" });
   }
   if (p.avoids.includes("북향")) {
     const orientation = c.orientation ?? "";
-    if (orientation.includes("북")) failures.push("북향");
-    else if (!orientation) unknowns.push("향 미확인");
+    if (orientation.includes("북"))
+      failures.push({ code: "match:north-facing", text: "북향" });
+    else if (!orientation)
+      unknowns.push({ code: "match:orientation-unknown", text: "향 미확인" });
   }
   if (p.housingTypes && p.housingTypes.length > 0) {
     const cls = classifyHousingType(c.name ?? "", c.areaSqm);
-    if (cls.type === "unknown") unknowns.push("주거 유형 미확인");
+    if (cls.type === "unknown")
+      unknowns.push({ code: "match:housing-type-unknown", text: "주거 유형 미확인" });
     else if (!housingTypeMatches(cls, p.housingTypes))
-      failures.push(`유형 ${cls.label}`);
+      failures.push({ code: "match:housing-type-mismatch", text: `유형 ${cls.label}` });
   }
   return { matches: failures.length === 0, failures, unknowns };
 }

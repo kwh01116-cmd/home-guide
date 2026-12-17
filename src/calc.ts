@@ -47,6 +47,14 @@ import {
   type MarriageStatus,
 } from "./jeonse.ts";
 import {
+  isHardRestriction,
+  verdictWord,
+  type PolicyVerdictCode,
+  type PolicyVerdictWord,
+  type Reason,
+  type VerdictWord,
+} from "./ontology/reasons.ts";
+import {
   entryByName,
   premiseForSelection,
   sidoFromRegionLabel,
@@ -994,7 +1002,7 @@ export interface ClosingCosts {
   brokerageMan: number;
   totalMan: number;
   /** 미반영·확인 필요 안내(면적·주택 수 미입력 등) */
-  taxNotes: string[];
+  taxNotes: Reason[];
   /** 등기·채권할인·인지 등 부대비용은 포함하지 않는다. */
   excludesRegistrationCosts: true;
 }
@@ -1024,24 +1032,26 @@ export function closingCosts(
   };
   if (!Number.isFinite(priceMan) || priceMan <= 0) return zero;
   const c = conditions ? resolveConditions(conditions) : DEFAULT_CONDITIONS;
-  const taxNotes: string[] = [];
+  const taxNotes: Reason[] = [];
   // 이번 취득 후 주택 수. 미입력이면 생애최초는 1주택, 그 외는 미확인으로
   // 표준세율을 쓰되 중과 가능성을 명시한다(과소 표시 방지).
   const homeCountAfter =
     c.homeCount !== undefined ? c.homeCount + 1 : c.firstHome ? 1 : undefined;
   if (homeCountAfter === undefined) {
-    taxNotes.push(
-      "주택 수 미입력 — 다주택 취득세 중과(조정 2주택 8% 등)는 반영하지 않았어요",
-    );
+    taxNotes.push({
+      code: "reason:home-count-missing",
+      text: "주택 수 미입력 — 다주택 취득세 중과(조정 2주택 8% 등)는 반영하지 않았어요",
+    });
   }
   const heavyRate =
     homeCountAfter === undefined
       ? null
       : heavyAcquisitionTaxRate(homeCountAfter, c.regulated, c.temporaryTwoHome);
   if (heavyRate !== null && c.temporaryTwoHome === undefined && homeCountAfter === 2) {
-    taxNotes.push(
-      "일시적 2주택(종전 주택 처분 조건)이면 중과에서 빠져요 — 해당 여부 확인 필요",
-    );
+    taxNotes.push({
+      code: "reason:temp-two-home-check",
+      text: "일시적 2주택(종전 주택 처분 조건)이면 중과에서 빠져요 — 해당 여부 확인 필요",
+    });
   }
   const rate = heavyRate ?? acquisitionTaxRate(priceMan);
   const grossTax = priceMan * rate;
@@ -1060,9 +1070,10 @@ export function closingCosts(
   let ruralSpecialTaxMan: number | null;
   if (area === undefined || !Number.isFinite(area) || area <= 0) {
     ruralSpecialTaxMan = null;
-    taxNotes.push(
-      "전용면적 미입력 — 농어촌특별세(전용 85㎡ 초과 시 가격의 0.2% 등)는 반영하지 않았어요",
-    );
+    taxNotes.push({
+      code: "reason:area-missing",
+      text: "전용면적 미입력 — 농어촌특별세(전용 85㎡ 초과 시 가격의 0.2% 등)는 반영하지 않았어요",
+    });
   } else if (area <= 85) {
     ruralSpecialTaxMan = 0;
   } else {
@@ -1251,6 +1262,7 @@ export function ceilingRangeForConditions(conditions: Conditions): CeilingRange 
   };
 }
 
+export type { PolicyVerdictCode, PolicyVerdictWord, Reason, VerdictWord };
 export type AffordabilityVerdict = "affordable" | "borderline" | "unaffordable";
 
 export interface CandidateEval {
@@ -1291,7 +1303,7 @@ export interface CandidateEval {
    * affordable 판정을 borderline으로 강등하고, 토허 실거주·전입 안내는
    * 의무 안내라 강등하지 않는다.
    */
-  eligibilityRestrictions: string[];
+  eligibilityRestrictions: Reason[];
   /** 부족액 점값(세금·중개 포함 기준) */
   shortfallMan: number;
   /** 부족액 구간(필요현금 구간 기준) */
@@ -1304,7 +1316,7 @@ export interface CandidateEval {
   verdict: AffordabilityVerdict;
   verdictLabel: string;
   /** 경계·불가 사유(미반영 금액 포함) */
-  verdictReasons: string[];
+  verdictReasons: Reason[];
   /** 구간 상단까지 포함해 지금 살 수 있는가(= verdict affordable) */
   affordable: boolean;
   /** 점값(등기·방공제 미반영) 기준으로만 살 수 있는가 */
@@ -1407,68 +1419,83 @@ export function evaluateCandidate(
   const highMan = Math.max(rangeHigh, required);
 
   // 자격 제한(돈이 맞아도 살 수 없는 경우)과 토허 의무 안내.
-  const hardRestrictions: string[] = [];
+  const hardRestrictions: Reason[] = [];
   if (
     c.regulated &&
     c.existingDebtType === "credit" &&
     c.existingDebtMan > ASSUMPTIONS.dsrExemptTotalMan
   ) {
-    hardRestrictions.push(
-      "신용대출 잔액 1억원 초과 — 규제지역 구입 1년 제한, 상환 시점 확인 필요",
-    );
+    hardRestrictions.push({
+      code: "reason:credit-over-1eok",
+      text: "신용대출 잔액 1억원 초과 — 규제지역 구입 1년 제한, 상환 시점 확인 필요",
+    });
   }
   if (c.regulated && c.hasJeonseLoan === true && priceMan > 30_000) {
-    hardRestrictions.push(
-      "전세대출 보유자는 규제지역 3억원 초과 아파트 취득 제한 — 반환 시점 확인 필요",
-    );
+    hardRestrictions.push({
+      code: "reason:jeonse-loan-holder",
+      text: "전세대출 보유자는 규제지역 3억원 초과 아파트 취득 제한 — 반환 시점 확인 필요",
+    });
   }
   const eligibilityRestrictions = [...hardRestrictions];
   if (priceMan > 0 && (c.region === "seoul" || (c.region === "capital" && c.regulated))) {
-    eligibilityRestrictions.push(
-      "토지거래허가구역이면 허가 후 4개월 내 취득·2년 실거주 의무 — 계약 전 확인",
-    );
+    eligibilityRestrictions.push({
+      code: "reason:land-permit",
+      text: "토지거래허가구역이면 허가 후 4개월 내 취득·2년 실거주 의무 — 계약 전 확인",
+    });
   } else if (priceMan > 0) {
     // 지방 국지 지정이 많아 지역만으로 단정하지 않는다.
-    eligibilityRestrictions.push(
-      "토지거래허가구역 해당 여부는 계약 전 지번으로 확인 — 해당 시 2년 실거주 의무",
-    );
+    eligibilityRestrictions.push({
+      code: "reason:land-permit",
+      text: "토지거래허가구역 해당 여부는 계약 전 지번으로 확인 — 해당 시 2년 실거주 의무",
+    });
   }
 
-  const reasons: string[] = [];
+  const reasons: Reason[] = [];
   if (priceMan > 0) {
     reasons.push(...hardRestrictions);
     if (!valuationGiven) {
-      reasons.push(
-        "시가(담보평가액) 미입력 — 호가 기준이라 시가가 낮으면 한도가 줄어요",
-      );
+      reasons.push({
+        code: "reason:valuation-missing",
+        text: "시가(담보평가액) 미입력 — 호가 기준이라 시가가 낮으면 한도가 줄어요",
+      });
     }
     if (c.bangGongjeExempt === undefined) {
-      reasons.push(
-        bang === null
-          ? "방공제 면제·금액 미확인 — 필요현금이 늘 수 있어요"
-          : bangImpactMan > 0
-            ? `방공제 면제 미확인(MCI·MCG) — 면제 안 되면 필요현금 +${formatMan(bangImpactMan)}`
-            : `방공제 면제 미확인 — ${bottleneckCapLabel} 병목이라 실제 대출 감소 영향 없음`,
-      );
+      reasons.push({
+        code: "reason:bang-unconfirmed",
+        text:
+          bang === null
+            ? "방공제 면제·금액 미확인 — 필요현금이 늘 수 있어요"
+            : bangImpactMan > 0
+              ? `방공제 면제 미확인(MCI·MCG) — 면제 안 되면 필요현금 +${formatMan(bangImpactMan)}`
+              : `방공제 면제 미확인 — ${bottleneckCapLabel} 병목이라 실제 대출 감소 영향 없음`,
+      });
     } else if (c.bangGongjeExempt === false && bang === null) {
-      reasons.push("방공제 차감 확정·금액 미확인 — 점값에 미반영");
+      reasons.push({
+        code: "reason:bang-amount-unknown",
+        text: "방공제 차감 확정·금액 미확인 — 점값에 미반영",
+      });
     } else if (c.bangGongjeExempt === false && bang !== null && bangImpactMan < bang) {
-      reasons.push(
-        bangImpactMan > 0
-          ? `방공제 ${formatMan(bang)} 차감 반영 — 실제 대출 감소 ${formatMan(bangImpactMan)}`
-          : `방공제 ${formatMan(bang)} 차감 반영 — ${bottleneckCapLabel} 병목이라 대출 영향 없음`,
-      );
+      reasons.push({
+        code: "reason:bang-applied",
+        text:
+          bangImpactMan > 0
+            ? `방공제 ${formatMan(bang)} 차감 반영 — 실제 대출 감소 ${formatMan(bangImpactMan)}`
+            : `방공제 ${formatMan(bang)} 차감 반영 — ${bottleneckCapLabel} 병목이라 대출 영향 없음`,
+      });
     }
-    reasons.push(
-      `등기·채권 등 부대비용 ${ASSUMPTIONS.registrationCostsLowMan}~${ASSUMPTIONS.registrationCostsHighMan}만원 미반영`,
-    );
+    reasons.push({
+      code: "reason:closing-costs-excluded",
+      text: `등기·채권 등 부대비용 ${ASSUMPTIONS.registrationCostsLowMan}~${ASSUMPTIONS.registrationCostsHighMan}만원 미반영`,
+    });
     reasons.push(...costBreakdown.taxNotes);
     if (costBreakdown.heavyTaxApplied) {
-      reasons.push(
-        `다주택 취득세 중과 ${Math.round(costBreakdown.acquisitionTaxRateApplied * 100)}% 반영 (지방교육세 가격의 0.4%)`,
-      );
+      reasons.push({
+        code: "reason:heavy-tax-applied",
+        text: `다주택 취득세 중과 ${Math.round(costBreakdown.acquisitionTaxRateApplied * 100)}% 반영 (지방교육세 가격의 0.4%)`,
+      });
     }
-    if (!debt.known && c.existingDebtMan > 0) reasons.push(debt.note);
+    if (!debt.known && c.existingDebtMan > 0)
+      reasons.push({ code: "reason:debt-type-unknown", text: debt.note });
   }
 
   let verdict: AffordabilityVerdict =
@@ -1620,7 +1647,8 @@ export type PathId = "now" | "save" | "jeonse" | "cheongyak";
 export interface PathVerdict {
   id: PathId;
   name: string;
-  verdict: string;
+  /** 판정어. 분기는 verdict.code로만 하고 verdict.text는 표시 전용이다. */
+  verdict: VerdictWord;
   ok: boolean;
   /** 핵심 숫자(만원). 없으면 null — 0으로 위장하지 않는다. */
   numberMan: number | null;
@@ -1630,25 +1658,27 @@ export interface PathVerdict {
   /** 카드 다음 행동 1줄. */
   nextAction: string;
   detail: string;
+  /** 전세 경로의 상품별 필요현금(만원). 쉬운 말 변환이 문장에서 금액을 다시 읽지 않게 숫자로 넘긴다. */
+  jeonseCashMan?: { newlywedMan: number; bankMan: number };
 }
 
 /** 경로 카드 공통 필드(근거·다음 행동)를 판정에서 도출한다. */
 function pathCardFields(
   id: PathId,
-  verdict: string,
+  verdict: VerdictWord,
 ): { reason: string; nextAction: string } {
   if (id === "now") {
-    if (verdict === "가능")
+    if (verdict.code === "verdict:possible")
       return {
         reason: "구간 상단까지 반영해도 닿는 후보가 있어요",
         nextAction: "후보 상세에서 괴리·리스크 확인",
       };
-    if (verdict.startsWith("경계"))
+    if (verdict.code === "verdict:borderline-check")
       return {
         reason: "점값은 닿지만 확인 전 구간이 걸려요",
         nextAction: "방공제·등기비용·기존대출 종류 확인",
       };
-    if (verdict === "후보 없음")
+    if (verdict.code === "verdict:no-candidate")
       return {
         reason: "비교할 후보가 없어 판정할 수 없어요",
         nextAction: "후보 추가 또는 제외 해제",
@@ -1659,32 +1689,32 @@ function pathCardFields(
     };
   }
   if (id === "save") {
-    if (verdict === "지금 가능")
+    if (verdict.code === "verdict:possible-now")
       return {
         reason: "저축을 기다리지 않아도 되는 후보가 있어요",
         nextAction: "후보 상세에서 괴리·리스크 확인",
       };
-    if (verdict.startsWith("경계"))
+    if (verdict.code === "verdict:borderline-check")
       return {
         reason: "점값은 닿지만 확인 전 구간이 걸려요",
         nextAction: "방공제·등기비용·기존대출 종류 확인",
       };
-    if (verdict === "후보 없음")
+    if (verdict.code === "verdict:no-candidate")
       return {
         reason: "목표 후보가 없어 도달 기간을 못 구해요",
         nextAction: "후보 추가 또는 제외 해제",
       };
-    if (verdict === "월저축 입력 필요")
+    if (verdict.code === "verdict:monthly-saving-input-needed")
       return {
         reason: "월 저축액이 없어 도달 기간을 못 구해요",
         nextAction: "내 정보에서 월 저축액 입력",
       };
-    if (verdict === "현실적")
+    if (verdict.code === "verdict:realistic")
       return {
         reason: "월 저축 가정으로 3년 안에 닿아요",
         nextAction: "목표 후보를 정해 저축 계획 고정",
       };
-    if (verdict === "장기")
+    if (verdict.code === "verdict:long-term")
       return {
         reason: "월 저축 가정으로 3~6년이 걸려요",
         nextAction: "전세·월세와 병행할지 결정",
@@ -1695,12 +1725,12 @@ function pathCardFields(
     };
   }
   if (id === "jeonse") {
-    if (verdict === "가능권 있음")
+    if (verdict.code === "verdict:likely-eligible")
       return {
         reason: "입력 기준 자격 가능 상품이 있어요",
         nextAction: "열어서 보증금·월 총비용 비교",
       };
-    if (verdict === "현금 없음")
+    if (verdict.code === "verdict:no-cash")
       return {
         reason: "보증금에 넣을 현금이 없어요",
         nextAction: "내 정보에서 현금 입력 확인",
@@ -1771,22 +1801,22 @@ export function recommendPath(
     // 청약은 자격 미판정이라 기본 제외. 무주택 월세 유형만 병행 채널로
     // 점수를 준다(자격 확인 전제라 확정 추천 점수에는 못 미친다).
     if (p.id === "cheongyak") return userType === "wolse" ? 50 : null;
-    if (p.verdict === "후보 없음") return null;
+    if (p.verdict.code === "verdict:no-candidate") return null;
     if (p.id === "now") {
-      if (p.verdict === "가능") return 100;
-      if (p.verdict.startsWith("경계")) return 55;
+      if (p.verdict.code === "verdict:possible") return 100;
+      if (p.verdict.code === "verdict:borderline-check") return 55;
       return 10;
     }
     if (p.id === "save") {
-      if (p.verdict === "지금 가능") return 95;
-      if (p.verdict === "현실적") return 80;
-      if (p.verdict === "장기") return 60;
-      if (p.verdict.startsWith("경계")) return 55;
-      if (p.verdict === "월저축 입력 필요") return 30;
+      if (p.verdict.code === "verdict:possible-now") return 95;
+      if (p.verdict.code === "verdict:realistic") return 80;
+      if (p.verdict.code === "verdict:long-term") return 60;
+      if (p.verdict.code === "verdict:borderline-check") return 55;
+      if (p.verdict.code === "verdict:monthly-saving-input-needed") return 30;
       return 25;
     }
-    if (p.verdict === "가능권 있음") return 70;
-    if (p.verdict === "현금 없음") return 5;
+    if (p.verdict.code === "verdict:likely-eligible") return 70;
+    if (p.verdict.code === "verdict:no-cash") return 5;
     return 40;
   };
   const scored = paths
@@ -1832,8 +1862,8 @@ export function recommendPath(
     uncertain,
     reason:
       (uncertain
-        ? `${top.path.name} 판정(${top.path.verdict})이 확정 전이라 잠정 추천이에요`
-        : `${top.path.name} 판정(${top.path.verdict})이 다른 경로보다 앞서요`) +
+        ? `${top.path.name} 판정(${top.path.verdict.text})이 확정 전이라 잠정 추천이에요`
+        : `${top.path.name} 판정(${top.path.verdict.text})이 다른 경로보다 앞서요`) +
       (userType && userTypeBonus(top.path.id, userType) !== 0
         ? ` · ${userTypeLabel(userType)} 기준 가중 반영`
         : ""),
@@ -1888,7 +1918,7 @@ export function evaluatePaths(
   const cheapestShortfall =
     evals.length > 0 ? Math.min(...evals.map((e) => e.shortfallMan)) : null;
   const hasHardRestriction = evals.some((e) =>
-    e.verdictReasons.some((r) => r.includes("신용대출 잔액 1억원 초과") || r.includes("전세대출 보유자")),
+    e.verdictReasons.some(isHardRestriction),
   );
 
   const now: Omit<PathVerdict, "reason" | "nextAction"> =
@@ -1896,7 +1926,7 @@ export function evaluatePaths(
       ? {
           id: "now",
           name: "지금 사기",
-          verdict: "후보 없음",
+          verdict: verdictWord("verdict:no-candidate"),
           ok: false,
           numberMan: null,
           numberLabel: "후보 0곳",
@@ -1905,8 +1935,13 @@ export function evaluatePaths(
       : {
           id: "now",
           name: "지금 사기",
-          verdict:
-            affordableCount > 0 ? "가능" : borderlineCount > 0 ? "경계 · 확인 필요" : "불가",
+          verdict: verdictWord(
+            affordableCount > 0
+              ? "verdict:possible"
+              : borderlineCount > 0
+                ? "verdict:borderline-check"
+                : "verdict:impossible",
+          ),
           ok: affordableCount > 0,
           numberMan: affordableCount > 0 ? null : cheapestShortfall,
           numberLabel:
@@ -1930,7 +1965,7 @@ export function evaluatePaths(
     save = {
       id: "save",
       name: "저축 후 사기",
-      verdict: "후보 없음",
+      verdict: verdictWord("verdict:no-candidate"),
       ok: false,
       numberMan: null,
       numberLabel: "후보 0곳",
@@ -1940,7 +1975,7 @@ export function evaluatePaths(
     save = {
       id: "save",
       name: "저축 후 사기",
-      verdict: "지금 가능",
+      verdict: verdictWord("verdict:possible-now"),
       ok: true,
       numberMan: 0,
       numberLabel: "부족 없음",
@@ -1950,7 +1985,7 @@ export function evaluatePaths(
     save = {
       id: "save",
       name: "저축 후 사기",
-      verdict: "경계 · 확인 필요",
+      verdict: verdictWord("verdict:borderline-check"),
       ok: false,
       numberMan: 0,
       numberLabel: "점값 부족 없음 · 구간 확인 필요",
@@ -1962,7 +1997,7 @@ export function evaluatePaths(
     save = {
       id: "save",
       name: "저축 후 사기",
-      verdict: "월저축 입력 필요",
+      verdict: verdictWord("verdict:monthly-saving-input-needed"),
       ok: false,
       numberMan: cheapestShortfall,
       numberLabel: `부족 ${formatMan(cheapestShortfall ?? 0)}`,
@@ -1973,7 +2008,9 @@ export function evaluatePaths(
     save = {
       id: "save",
       name: "저축 후 사기",
-      verdict: months <= 36 ? "현실적" : months <= 72 ? "장기" : "재검토",
+      verdict: verdictWord(
+        months <= 36 ? "verdict:realistic" : months <= 72 ? "verdict:long-term" : "verdict:reconsider",
+      ),
       ok: months <= 72,
       numberMan: cheapestShortfall,
       numberLabel: `약 ${months}개월`,
@@ -1996,8 +2033,13 @@ export function evaluatePaths(
   const jeonse: Omit<PathVerdict, "reason" | "nextAction"> = {
     id: "jeonse",
     name: "전세·월세",
-    verdict:
-      effectiveCashMan(c) <= 0 ? "현금 없음" : anyEligible ? "가능권 있음" : "자격 확인 필요",
+    verdict: verdictWord(
+      effectiveCashMan(c) <= 0
+        ? "verdict:no-cash"
+        : anyEligible
+          ? "verdict:likely-eligible"
+          : "verdict:eligibility-check-needed",
+    ),
     ok: effectiveCashMan(c) > 0 && anyEligible,
     numberMan: jeonseDepositMan,
     numberLabel: `보증금 ${formatMan(jeonseDepositMan)}${c.jeonseDepositMan ? "" : " 예시"}`,
@@ -2010,6 +2052,10 @@ export function evaluatePaths(
         : "서울시 이자지원은 서울 전용이라 이 지역에는 적용하지 않아요. ") +
       "내 정보 자격 정보에서 혼인기간·합산 소득·순자산·주택 수를 넣으면 개인별 판정이 돼요. " +
       "월세 총비용·전세 비교와 청년 월세 지원 간이 판정은 이 경로를 열면 보여요(2026년 신청은 마감, 다음 공고 미확정).",
+    jeonseCashMan: {
+      newlywedMan: newlywed.requiredCashMan ?? 0,
+      bankMan: bank.requiredCashMan ?? 0,
+    },
   };
 
   const cheongyak = cheongyakPath(c);
@@ -2025,7 +2071,7 @@ function cheongyakPath(
   return {
     id: "cheongyak",
     name: "청약",
-    verdict: "자격 확인",
+    verdict: verdictWord("verdict:eligibility-check"),
     ok: false,
     numberMan: effectiveCashMan(c) > 0 ? effectiveCashMan(c) * 10 : null,
     numberLabel:
@@ -2064,7 +2110,8 @@ export interface PolicyLoanVerdict {
    */
   incomeOk: boolean | null;
   incomeStatus: PolicyIncomeStatus;
-  verdict: string;
+  /** 판정. 분기는 verdict.code로만 하고 verdict.text는 표시 전용이다. */
+  verdict: PolicyVerdictWord;
   note: string;
   source: string;
   asOf: string;
@@ -2131,13 +2178,16 @@ export function evaluatePolicyLoans(conditions: Conditions): PolicyLoanVerdict[]
   }
   const judge = (
     spec: JudgeSpec,
-  ): { incomeOk: boolean | null; incomeStatus: PolicyIncomeStatus; verdict: string } => {
+  ): { incomeOk: boolean | null; incomeStatus: PolicyIncomeStatus; verdict: PolicyVerdictWord } => {
     const { baseLimitMan, singleLimitMan, singleNote, extraNote } = spec;
     if (baseLimitMan === null) {
       return {
         incomeOk: null,
         incomeStatus: "unknown",
-        verdict: `소득 기준 확인 필요 — ${extraNote}`,
+        verdict: {
+          code: "policy-verdict:income-unknown",
+          text: `소득 기준 확인 필요 — ${extraNote}`,
+        },
       };
     }
     const confirmed = spec.confirmedLimitMan ?? baseLimitMan;
@@ -2146,10 +2196,16 @@ export function evaluatePolicyLoans(conditions: Conditions): PolicyLoanVerdict[]
       return {
         incomeOk: true,
         incomeStatus: "within-base",
-        verdict:
-          confirmed > baseLimitMan
-            ? `${incomeLabel}은 상향 상한 ${formatMan(confirmed)} 안 — ${extraNote}`
-            : `${incomeLabel}은 기본 상한 ${formatMan(baseLimitMan)} 안 — ${extraNote}`,
+        verdict: {
+          code:
+            confirmed > baseLimitMan
+              ? "policy-verdict:within-raised-limit"
+              : "policy-verdict:within-base-limit",
+          text:
+            confirmed > baseLimitMan
+              ? `${incomeLabel}은 상향 상한 ${formatMan(confirmed)} 안 — ${extraNote}`
+              : `${incomeLabel}은 기본 상한 ${formatMan(baseLimitMan)} 안 — ${extraNote}`,
+        },
       };
     }
     // 신혼 1인 소득특례: 합산 상한을 넘어도 신청인 1인이 상한 안이면 가능.
@@ -2158,18 +2214,24 @@ export function evaluatePolicyLoans(conditions: Conditions): PolicyLoanVerdict[]
         return {
           incomeOk: true,
           incomeStatus: "single-income-exception",
-          verdict:
-            `${incomeLabel}은 합산 상한 ${formatMan(confirmed)}을 넘지만 신혼 1인 소득특례로 신청 가능 — ` +
-            `신청인 소득 ${formatMan(applicantIncomeMan)}이 ${formatMan(singleLimitMan)} 이하예요. ${singleNote}`,
+          verdict: {
+            code: "policy-verdict:single-income-exception",
+            text:
+              `${incomeLabel}은 합산 상한 ${formatMan(confirmed)}을 넘지만 신혼 1인 소득특례로 신청 가능 — ` +
+              `신청인 소득 ${formatMan(applicantIncomeMan)}이 ${formatMan(singleLimitMan)} 이하예요. ${singleNote}`,
+          },
         };
       }
       if (!spouseKnown) {
         return {
           incomeOk: null,
           incomeStatus: "needs-raised-check",
-          verdict:
-            `${incomeLabel}은 합산 상한 ${formatMan(confirmed)} 초과 — 배우자가 신청인이 되는 ` +
-            `신혼 1인 소득특례(신청인 ${formatMan(singleLimitMan)} 이하) 해당 여부 확인 필요`,
+          verdict: {
+            code: "policy-verdict:check-single-income-exception",
+            text:
+              `${incomeLabel}은 합산 상한 ${formatMan(confirmed)} 초과 — 배우자가 신청인이 되는 ` +
+              `신혼 1인 소득특례(신청인 ${formatMan(singleLimitMan)} 이하) 해당 여부 확인 필요`,
+          },
         };
       }
       // 부부 모두 1인 상한 초과면 특례 경로도 닫힌다(아래 확정 초과로).
@@ -2178,9 +2240,12 @@ export function evaluatePolicyLoans(conditions: Conditions): PolicyLoanVerdict[]
       return {
         incomeOk: null,
         incomeStatus: "needs-raised-check",
-        verdict:
-          `${incomeLabel}은 확정 상한 ${formatMan(confirmed)}을 넘지만 상향 상한 ${formatMan(possible)} 안 — ` +
-          `상향 요건(신혼·자녀 수)·합산 소득 확인 필요`,
+        verdict: {
+          code: "policy-verdict:check-raised-limit",
+          text:
+            `${incomeLabel}은 확정 상한 ${formatMan(confirmed)}을 넘지만 상향 상한 ${formatMan(possible)} 안 — ` +
+            `상향 요건(신혼·자녀 수)·합산 소득 확인 필요`,
+        },
       };
     }
     // 신혼 여부 미확인이면 1인 특례 경로가 남아 있어 확정 초과로 닫지 않는다.
@@ -2193,18 +2258,27 @@ export function evaluatePolicyLoans(conditions: Conditions): PolicyLoanVerdict[]
       return {
         incomeOk: null,
         incomeStatus: "needs-raised-check",
-        verdict:
-          `${incomeLabel}은 합산 상한 ${formatMan(possible)}까지 초과 — 신혼이면 1인 소득특례` +
-          `(신청인 ${formatMan(singleLimitMan)} 이하)로 신청 가능할 수 있어 신혼 여부·신청인 소득 확인 필요`,
+        verdict: {
+          code: "policy-verdict:check-newlywed-single-income",
+          text:
+            `${incomeLabel}은 합산 상한 ${formatMan(possible)}까지 초과 — 신혼이면 1인 소득특례` +
+            `(신청인 ${formatMan(singleLimitMan)} 이하)로 신청 가능할 수 있어 신혼 여부·신청인 소득 확인 필요`,
+        },
       };
     }
     return {
       incomeOk: false,
       incomeStatus: "over",
-      verdict:
-        singleLimitMan !== null && newlywed === true
-          ? `${incomeLabel}은 합산 상한 ${formatMan(confirmed)} 초과, 신청인 소득 ${formatMan(applicantIncomeMan)}도 신혼 1인 특례 상한 ${formatMan(singleLimitMan)} 초과`
-          : `${incomeLabel}은 상한 ${formatMan(possible)} 초과`,
+      verdict: {
+        code:
+          singleLimitMan !== null && newlywed === true
+            ? "policy-verdict:over-single-income-limit"
+            : "policy-verdict:over-limit",
+        text:
+          singleLimitMan !== null && newlywed === true
+            ? `${incomeLabel}은 합산 상한 ${formatMan(confirmed)} 초과, 신청인 소득 ${formatMan(applicantIncomeMan)}도 신혼 1인 특례 상한 ${formatMan(singleLimitMan)} 초과`
+            : `${incomeLabel}은 상한 ${formatMan(possible)} 초과`,
+      },
     };
   };
 

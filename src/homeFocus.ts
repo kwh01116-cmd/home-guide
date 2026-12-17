@@ -12,8 +12,12 @@ export function candidateInChosenRegion(
   prefs: SearchPrefs,
 ): boolean {
   const match = candidateMatchesPrefs(candidate, prefs);
-  const regionFailure = match.failures.some((f) => f.includes("밖"));
-  const regionUnknown = match.unknowns.some((u) => u.includes("지역"));
+  const regionFailure = match.failures.some(
+    (f) => f.code === "match:region-outside",
+  );
+  const regionUnknown = match.unknowns.some(
+    (u) => u.code === "match:region-unknown",
+  );
   return !regionFailure && !regionUnknown;
 }
 

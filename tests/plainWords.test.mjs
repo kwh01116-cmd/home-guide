@@ -22,7 +22,7 @@ test('저축 경로는 기간 숫자를 한 번만 보여준다', () => {
   const out = plainPathText({
     id: 'save',
     name: '저축 후 사기',
-    verdict: '재검토',
+    verdict: { code: 'verdict:reconsider', text: '재검토' },
     ok: false,
     numberMan: 10000,
     numberLabel: '약 134개월',
@@ -38,7 +38,8 @@ test('전세 경로는 상품별 필요현금을 한 줄로 풀어 쓴다', () =
   const out = plainPathText({
     id: 'jeonse',
     name: '전세·월세',
-    verdict: '자격 확인 필요',
+    verdict: { code: 'verdict:eligibility-check-needed', text: '자격 확인 필요' },
+    jeonseCashMan: { newlywedMan: 8000, bankMan: 6600 },
     ok: false,
     numberMan: 33000,
     numberLabel: '보증금 3.3억 예시',

@@ -200,23 +200,23 @@ test('4경로 판정: 후보 없음이면 부족액을 0으로 만들지 않는�
   const paths = evaluatePaths(EXAMPLE, []);
   const now = paths.find((p) => p.id === 'now');
   const save = paths.find((p) => p.id === 'save');
-  assert.equal(now.verdict, '후보 없음');
+  assert.equal(now.verdict.text, '후보 없음');
   assert.equal(now.numberMan, null);
-  assert.equal(save.verdict, '후보 없음');
+  assert.equal(save.verdict.text, '후보 없음');
   assert.equal(save.numberMan, null);
 });
 
 test('4경로 판정: 실제 입력 반영', () => {
   const paths = evaluatePaths(EXAMPLE, [56500, 67000]);
   const now = paths.find((p) => p.id === 'now');
-  assert.equal(now.verdict, '불가');
+  assert.equal(now.verdict.text, '불가');
   assert.equal(now.numberMan, evaluateCandidate(56500, EXAMPLE).shortfallMan);
   const save = paths.find((p) => p.id === 'save');
   assert.match(save.numberLabel, /개월/);
   // 현금이 충분하면 지금 가능
   const rich = evaluatePaths({ ...EXAMPLE, cashMan: 50000 }, [56500]);
-  assert.equal(rich.find((p) => p.id === 'now').verdict, '가능');
-  assert.equal(rich.find((p) => p.id === 'save').verdict, '지금 가능');
+  assert.equal(rich.find((p) => p.id === 'now').verdict.text, '가능');
+  assert.equal(rich.find((p) => p.id === 'save').verdict.text, '지금 가능');
   // 전세 경로는 상품을 분리해 보여준다(90% 숫자는 서울시 이자지원 전용).
   const jeonse = paths.find((p) => p.id === 'jeonse');
   assert.match(jeonse.numberLabel, /^보증금 /);
@@ -235,10 +235,10 @@ test('정책대출 판정: 고정 예시가 아니라 입력 소득 기준', () 
   // 디딤돌은 합산 상향 상한(8,500만)을 넘지만, 신혼 여부 미입력이면
   // 1인 소득특례(신청인 6,000만 이하) 경로가 남아 확정 초과로 닫지 않는다.
   assert.equal(at9000.find((p) => p.id === 'didimdol').incomeOk, null);
-  assert.match(at9000.find((p) => p.id === 'didimdol').verdict, /1인 소득특례/);
+  assert.match(at9000.find((p) => p.id === 'didimdol').verdict.text, /1인 소득특례/);
   // 신생아 특례는 1.3억 상한이라 9,000만에서는 소득 구간 안.
   assert.equal(at9000.find((p) => p.id === 'newborn').incomeOk, true);
-  assert.match(at9000.find((p) => p.id === 'bogeumjari').verdict, /9,000만원/);
+  assert.match(at9000.find((p) => p.id === 'bogeumjari').verdict.text, /9,000만원/);
   // 생애최초가 아니면 디딤돌 소득 기준은 확정 판정하지 않는다.
   const notFirst = evaluatePolicyLoans({ ...EXAMPLE, firstHome: false });
   assert.equal(notFirst.find((p) => p.id === 'didimdol').incomeOk, null);
@@ -265,9 +265,9 @@ test('C2 방공제·등기비용: 구간이 현금을 걸치면 경계, 상단�
   const edge = evaluateCandidate(16315, EXAMPLE);
   assert.equal(edge.verdict, 'borderline');
   assert.equal(edge.requiredCashRangeMan.highMan, edge.requiredCashMan + 5500 + 380);
-  assert.match(edge.verdictReasons.join(' '), /방공제 면제 미확인/);
-  assert.match(edge.verdictReasons.join(' '), /MCI·MCG/);
-  assert.match(edge.verdictReasons.join(' '), /등기·채권/);
+  assert.match(edge.verdictReasons.map((r) => r.text).join(' '), /방공제 면제 미확인/);
+  assert.match(edge.verdictReasons.map((r) => r.text).join(' '), /MCI·MCG/);
+  assert.match(edge.verdictReasons.map((r) => r.text).join(' '), /등기·채권/);
   // 면제 확인 + 등기비용 상단까지 현금이 닿으면 가능으로 확정.
   const confirmed = { ...EXAMPLE, cashMan: 6000, bangGongjeExempt: true };
   const ok = evaluateCandidate(16315, confirmed);
@@ -306,7 +306,7 @@ test('C3 정책대출: 상향 구간은 확인 필요, 상향 상한 초과만 �
   const at8000 = evaluatePolicyLoans({ ...EXAMPLE, incomeMan: 8000 });
   // 신혼 디딤돌 8,500만 안 — 초과 확정 금지.
   assert.equal(at8000.find((p) => p.id === 'didimdol').incomeOk, null);
-  assert.match(at8000.find((p) => p.id === 'didimdol').verdict, /확인 필요/);
+  assert.match(at8000.find((p) => p.id === 'didimdol').verdict.text, /확인 필요/);
   assert.equal(at8000.find((p) => p.id === 'didimdol').incomeLimitRaisedMan, 8500);
   // 신생아 맞벌이 2억: 1.5억은 확인 필요, 2.1억은 확정 초과.
   const at15000 = evaluatePolicyLoans({ ...EXAMPLE, incomeMan: 15000 });
@@ -383,9 +383,9 @@ test('H4 금리 유형별 약정금리 차등 민감도', () => {
 
 test('4경로: 경계 후보만 있으면 가능으로 확정하지 않는다', () => {
   const paths = evaluatePaths(EXAMPLE, [16315]);
-  assert.equal(paths.find((p) => p.id === 'now').verdict, '경계 · 확인 필요');
+  assert.equal(paths.find((p) => p.id === 'now').verdict.text, '경계 · 확인 필요');
   assert.equal(paths.find((p) => p.id === 'now').ok, false);
-  assert.equal(paths.find((p) => p.id === 'save').verdict, '경계 · 확인 필요');
+  assert.equal(paths.find((p) => p.id === 'save').verdict.text, '경계 · 확인 필요');
 });
 
 test('지적1 방공제: DSR 병목이면 구간 상단에서 5,500만원이 빠진다', () => {
@@ -393,7 +393,7 @@ test('지적1 방공제: DSR 병목이면 구간 상단에서 5,500만원이 빠
   // LTV 3.85억 - 방공제 5,500만 = 3.30억 > DSR 2.538억 → 영향 0.
   assert.equal(ev.bangGongjeImpactMan, 0);
   assert.equal(ev.requiredCashRangeMan.highMan, ev.requiredCashMan + 380);
-  assert.match(ev.verdictReasons.join(' '), /DSR 병목이라.*실제 대출 감소 영향 없음/);
+  assert.match(ev.verdictReasons.map((r) => r.text).join(' '), /DSR 병목이라.*실제 대출 감소 영향 없음/);
   // loanDeductionMan(구 이름)도 LTV 항 차감으로 재해석된다.
   assert.equal(
     requiredCashMan(55000, DSR_CAP, { conditions: EXAMPLE, loanDeductionMan: 5500 }),
@@ -409,7 +409,7 @@ test('지적1 방공제: LTV 병목이면 실제 영향액만큼 구간이 벌�
   const ev = evaluateCandidate(16315, EXAMPLE);
   assert.equal(ev.bangGongjeImpactMan, 5500);
   assert.equal(ev.requiredCashRangeMan.highMan, ev.requiredCashMan + 5500 + 380);
-  assert.match(ev.verdictReasons.join(' '), /필요현금 \+5,500만원/);
+  assert.match(ev.verdictReasons.map((r) => r.text).join(' '), /필요현금 \+5,500만원/);
   // 방 수: 1방 금액은 유지, 실제 차감은 방 수만큼 곱한다.
   const rooms2 = { ...EXAMPLE, bangGongjeRooms: 2 };
   assert.equal(bangGongjeManFor(rooms2), 5500);
@@ -495,13 +495,13 @@ test('지적4 시가 기준: 가격상한 구간과 LTV가 시가로 정해진�
   const ev = evaluateCandidate(152000, rich, { valuationPriceMan: 148000 });
   assert.equal(ev.loanMan, 60000);
   assert.equal(ev.valuationPriceMan, 148000);
-  assert.doesNotMatch(ev.verdictReasons.join(' '), /시가\(담보평가액\) 미입력/);
+  assert.doesNotMatch(ev.verdictReasons.map((r) => r.text).join(' '), /시가\(담보평가액\) 미입력/);
   // 시가가 호가보다 낮으면 LTV 한도도 시가 기준
   assert.equal(loanFor(55000, 999999, EXAMPLE, { valuationPriceMan: 40000 }), 28000);
   // 시가 미입력 시 호가 기준 경고 사유
   const noVal = evaluateCandidate(55000, EXAMPLE);
   assert.equal(noVal.valuationPriceMan, 55000);
-  assert.match(noVal.verdictReasons.join(' '), /시가\(담보평가액\) 미입력 — 호가 기준/);
+  assert.match(noVal.verdictReasons.map((r) => r.text).join(' '), /시가\(담보평가액\) 미입력 — 호가 기준/);
 });
 
 test('지적7 자격 제한: 돈이 맞아도 경계로 강등, 토허 안내는 강등 없음', () => {
@@ -512,23 +512,23 @@ test('지적7 자격 제한: 돈이 맞아도 경계로 강등, 토허 안내는
   const creditEv = evaluateCandidate(55000, creditRich);
   assert.equal(creditEv.verdict, 'borderline');
   assert.equal(creditEv.affordable, false);
-  assert.match(creditEv.eligibilityRestrictions.join(' '), /신용대출 잔액 1억원 초과/);
+  assert.match(creditEv.eligibilityRestrictions.map((r) => r.text).join(' '), /신용대출 잔액 1억원 초과/);
 
   const jeonseRich = { ...EXAMPLE, cashMan: 100000, bangGongjeExempt: true, hasJeonseLoan: true };
   const jeonseEv = evaluateCandidate(55000, jeonseRich);
   assert.equal(jeonseEv.verdict, 'borderline');
-  assert.match(jeonseEv.eligibilityRestrictions.join(' '), /전세대출 보유자.*3억원 초과/);
+  assert.match(jeonseEv.eligibilityRestrictions.map((r) => r.text).join(' '), /전세대출 보유자.*3억원 초과/);
   // 3억 이하면 제한 없음
   assert.equal(evaluateCandidate(25000, jeonseRich).verdict, 'affordable');
 
   // 토허 실거주·전입 안내는 restrictions에 있지만 판정은 강등하지 않는다.
   const ok = evaluateCandidate(16315, { ...EXAMPLE, cashMan: 6000, bangGongjeExempt: true });
   assert.equal(ok.verdict, 'affordable');
-  assert.match(ok.eligibilityRestrictions.join(' '), /토지거래허가구역.*2년 실거주/);
+  assert.match(ok.eligibilityRestrictions.map((r) => r.text).join(' '), /토지거래허가구역.*2년 실거주/);
 
   // 4경로도 자격 제한 후보를 가능으로 확정하지 않는다.
   const paths = evaluatePaths(jeonseRich, [55000]);
-  assert.equal(paths.find((p) => p.id === 'now').verdict, '경계 · 확인 필요');
+  assert.equal(paths.find((p) => p.id === 'now').verdict.text, '경계 · 확인 필요');
   assert.match(paths.find((p) => p.id === 'now').detail, /자격 제한/);
 });
 
@@ -540,11 +540,11 @@ test('교육2일차① 신혼 1인 소득특례: 합산 초과를 불가로 닫�
   const didim = couple.find((p) => p.id === 'didimdol');
   assert.equal(didim.incomeOk, true);
   assert.equal(didim.incomeStatus, 'single-income-exception');
-  assert.match(didim.verdict, /0\.3%p/);
+  assert.match(didim.verdict.text, /0\.3%p/);
   const bogeum = couple.find((p) => p.id === 'bogeumjari');
   assert.equal(bogeum.incomeOk, true);
   assert.equal(bogeum.incomeStatus, 'single-income-exception');
-  assert.match(bogeum.verdict, /2026-10-19/);
+  assert.match(bogeum.verdict.text, /2026-10-19/);
   // 부부 모두 1인 상한 초과면 특례도 닫힌다.
   const both = evaluatePolicyLoans({
     ...EXAMPLE, incomeMan: 9000, spouseIncomeMan: 9000, newlywed: true, childCount: 0,
@@ -617,7 +617,7 @@ test('교육2일차④ 취득세 농특세·중과·지방교육세', () => {
   // 면적 미입력은 농특세 미반영을 명시한다.
   const unknownArea = closingCosts(70000, EXAMPLE);
   assert.equal(unknownArea.ruralSpecialTaxMan, null);
-  assert.match(unknownArea.taxNotes.join(' '), /농어촌특별세/);
+  assert.match(unknownArea.taxNotes.map((r) => r.text).join(' '), /농어촌특별세/);
   // 조정지역 2주택 중과 8%: 5.5억 취득세 4,400만, 지방교육세 가격의 0.4%=220만,
   // 농특세(101㎡) 가격의 0.6%=330만. 생애최초 감면 없음.
   const heavy = closingCosts(

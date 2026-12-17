@@ -497,7 +497,7 @@ export function GuideCards({
             : `${policyIncomeLabel} 기준 정책대출 소득 구간 확인`,
       key: `기본 상한 안 ${policy.filter((x) => x.incomeOk === true).length}/${policy.length}종 · 상향 확인 필요 ${policy.filter((x) => x.incomeStatus === "needs-raised-check").length}종 · ${policyIncomeLabel}`,
       firstDetail:
-        policy.map((x) => `${x.name}: ${x.verdict} (${x.note})`).join(" / ") +
+        policy.map((x) => `${x.name}: ${x.verdict.text} (${x.note})`).join(" / ") +
         ` — ${isExample ? "예시" : "내"} 소득 기준, 합산·가격·자산 요건은 별도 확인`,
     },
     "jeonse-alt": {
@@ -512,9 +512,9 @@ export function GuideCards({
     ...(bogeum
       ? {
           bogeum: {
-            verdict: bogeum.verdict,
+            verdict: bogeum.verdict.text,
             key: `기본 상한 ${formatMan(bogeum.incomeLimitMan ?? 0)} · 상향 ${formatMan(bogeum.incomeLimitRaisedMan ?? 0)} · 한도 ${formatMan(bogeum.loanLimitMan ?? 0)}`,
-            firstDetail: `${bogeum.name}: ${bogeum.verdict}. ${bogeum.note}`,
+            firstDetail: `${bogeum.name}: ${bogeum.verdict.text}. ${bogeum.note}`,
           },
         }
       : {}),

@@ -79,9 +79,9 @@ test("필터: 확정 위반만 숨기고 미확인은 표시하며 통과", () =
     PREFS,
   );
   assert.equal(unknown.matches, true);
-  assert.ok(unknown.unknowns.includes("방 수 미확인"));
-  assert.ok(unknown.unknowns.includes("역 도보 미확인"));
-  assert.ok(unknown.unknowns.includes("언덕 여부 미확인"));
+  assert.ok(unknown.unknowns.map((f) => f.text).includes("방 수 미확인"));
+  assert.ok(unknown.unknowns.map((f) => f.text).includes("역 도보 미확인"));
+  assert.ok(unknown.unknowns.map((f) => f.text).includes("언덕 여부 미확인"));
 });
 
 test("언덕 추정: 명시값 우선, 설명 표기 보조", () => {
@@ -131,13 +131,13 @@ test("피할 조건 저층·북향이 후보 필터에 반영된다", () => {
     prefs,
   );
   assert.equal(low.matches, false);
-  assert.ok(low.failures.includes("저층"));
+  assert.ok(low.failures.map((f) => f.text).includes("저층"));
   const north = candidateMatchesPrefs(
     { address: "관악구 봉천동", priceMan: 50_000, floor: "10층/14층", orientation: "북향" },
     prefs,
   );
   assert.equal(north.matches, false);
-  assert.ok(north.failures.includes("북향"));
+  assert.ok(north.failures.map((f) => f.text).includes("북향"));
 });
 
 
@@ -164,8 +164,8 @@ test("필터: 서울 전역이면 서울 어느 구든 통과, 서울 밖은 위
     prefs,
   );
   assert.equal(outside.matches, false);
-  assert.ok(outside.failures.includes("서울 전역 밖"));
+  assert.ok(outside.failures.map((f) => f.text).includes("서울 전역 밖"));
   const unknown = candidateMatchesPrefs({ address: "", priceMan: 50_000 }, prefs);
   assert.equal(unknown.matches, true);
-  assert.ok(unknown.unknowns.includes("지역 미확인"));
+  assert.ok(unknown.unknowns.map((f) => f.text).includes("지역 미확인"));
 });

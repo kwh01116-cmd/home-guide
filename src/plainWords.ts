@@ -1,7 +1,7 @@
 // 화면 문구를 쉬운 우리말로 바꾸는 표시 전용 변환.
 // 계산 규칙(calc.ts)은 건드리지 않고, 이미 계산된 문장만 풀어 쓴다.
 
-import type { PathVerdict } from "./calc.ts";
+import { formatMan, type PathVerdict } from "./calc.ts";
 
 /** 개월 수를 사람이 읽는 기간으로. 134개월 → 약 11년, 30개월 → 약 2년 6개월. */
 export function humanizeMonths(months: number): string {
@@ -34,25 +34,31 @@ export function plainPathText(path: PathVerdict): {
   let numberLabel = humanizeMonthsInText(path.numberLabel);
   let reason = humanizeMonthsInText(path.reason);
 
-  if (path.id === "save" && /^약 /.test(numberLabel)) {
+  if (
+    path.id === "save" &&
+    (path.verdict.code === "verdict:realistic" ||
+      path.verdict.code === "verdict:long-term" ||
+      path.verdict.code === "verdict:reconsider")
+  ) {
     // 기간 숫자는 큰 숫자에 한 번만. 이유에 "6년 넘게" 같은 다른 기간을 겹치지 않는다.
     reason = "지금처럼 모으면 가장 가까운 집에 닿아요. 가격·금리 변동은 빼고 계산했어요.";
     numberLabel = `${numberLabel} 모으면 닿아요`;
   }
   if (path.id === "jeonse") {
-    const m = path.detail.match(
-      /필요현금 신혼 현금 ([^·]+)· 은행 ([^.]+)\./,
-    );
-    if (m) {
-      reason = `전세 보증금 중 대출로 못 채우는 만큼 내 현금이 필요해요. 신혼 대출이면 ${m[1].trim()}, 은행 대출이면 ${m[2].trim()}이에요.`;
+    if (path.jeonseCashMan) {
+      reason = `전세 보증금 중 대출로 못 채우는 만큼 내 현금이 필요해요. 신혼 대출이면 ${formatMan(path.jeonseCashMan.newlywedMan)}, 은행 대출이면 ${formatMan(path.jeonseCashMan.bankMan)}이에요.`;
     }
     numberLabel = numberLabel.replace("보증금 ", "전세 보증금 ");
   }
-  if (path.id === "cheongyak" && numberLabel.includes("계약금 10%")) {
+  if (path.id === "cheongyak" && path.numberMan !== null) {
     reason =
       "당첨되면 분양가의 10%를 계약금으로 먼저 내야 해요. 내 현금으로 감당할 수 있는 분양가 상한이에요.";
   }
-  if (path.id === "now" && numberLabel.includes("가장 가까운 곳 부족")) {
+  if (
+    path.id === "now" &&
+    (path.verdict.code === "verdict:borderline-check" ||
+      path.verdict.code === "verdict:impossible")
+  ) {
     reason = `가장 가까운 집도 내 현금이 이만큼 더 필요해요. ${reason}`;
   }
   return { numberLabel, reason };
