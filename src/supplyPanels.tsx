@@ -17,7 +17,9 @@ import { formatHouseType } from "./plainWords";
 import { classifyHousingType, housingTypeChipText } from "./housingType";
 import {
   fetchApplyhome,
+  fetchPublicRental,
   fetchRents,
+  formatWonShort,
   filterApplyhomeNotices,
   noticeReceiptLabel,
   noticeReceiptRange,
@@ -26,6 +28,8 @@ import {
   type ApplyhomeNotice,
   type ApplyhomeResult,
   type ApplyhomeStatusFilter,
+  type PublicRentalNotice,
+  type PublicRentalResult,
   type RentsResult,
 } from "./rents";
 
@@ -890,6 +894,222 @@ export function ApplyhomePanel({
             </p>
           )}
         </Sheet>
+      )}
+    </section>
+  );
+}
+
+/**
+ * 공공임대 공고 패널: 방법 탭 청약 경로 안에 둔다(탭 분리 없음).
+ * 결론(모집 중·예정 건수) → 핵심 숫자(최소 보증금·월세) → 다음 행동
+ * (공고 원문에서 자격 확인) 3블록, 나머지 공고·출처는 접힘.
+ * 자격은 판정하지 않는다 — 소득·자산·무주택 구조화 필드가 API에 없다.
+ */
+export function PublicRentalPanel({ prefs }: { prefs: SearchPrefs }) {
+  const mySido = prefs.sido ?? "seoul";
+  const [state, setState] = useState<LoadState<PublicRentalResult>>({
+    kind: "idle",
+  });
+
+  const lookup = async () => {
+    setState((prev) => (prev.kind === "done" ? prev : { kind: "loading" }));
+    try {
+      const result = await fetchPublicRental(mySido);
+      setState({ kind: "done", result });
+    } catch (err) {
+      setState({
+        kind: "error",
+        message:
+          err instanceof SupplyError
+            ? err.message
+            : "공공임대 공고를 조회하지 못했어요. 잠시 후 다시 시도해 주세요.",
+      });
+    }
+  };
+
+  useEffect(() => {
+    void lookup();
+    const timer = window.setInterval(() => void lookup(), 30 * 60 * 1000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mySido]);
+
+  const result = state.kind === "done" ? state.result : null;
+  const notices = result?.notices ?? [];
+  const rentalCounts = result?.counts ?? null;
+  const deposits = notices
+    .map((n) => n.minDepositWon)
+    .filter((v): v is number => v !== null);
+  const monthlies = notices
+    .map((n) => n.minMonthlyWon)
+    .filter((v): v is number => v !== null);
+  const visible = notices.slice(0, 5);
+  const rest = notices.slice(5);
+
+  const noticeRow = (n: PublicRentalNotice) => (
+    <article className="card" key={n.id}>
+      <div className="card-head">
+        <h3>{n.title}</h3>
+        <span className={n.status === "open" ? "verdict ok" : "verdict neutral"}>
+          {n.statusLabel}
+        </span>
+      </div>
+      <p className="card-meta">
+        {[
+          n.supplyType || null,
+          n.regionLabel || null,
+          n.complexName && n.complexName !== n.title ? n.complexName : null,
+          n.supplyCount ? `${n.supplyCount.toLocaleString()}호 공급` : null,
+          n.beginDate && n.endDate
+            ? `모집 ${n.beginDate.slice(5).replace("-", ".")}~${n.endDate.slice(5).replace("-", ".")}`
+            : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </p>
+      <div className="stat-3col">
+        <div>
+          <p className="stat-label">임대보증금</p>
+          <p className="stat-num compact">{formatWonShort(n.minDepositWon)}</p>
+          <p className="stat-note">{n.amountNote || "금액은 공고문 확인"}</p>
+        </div>
+        <div>
+          <p className="stat-label">월임대료</p>
+          <p className="stat-num compact">{formatWonShort(n.minMonthlyWon)}</p>
+          <p className="stat-note">
+            {n.institution ? `${n.institution} · ` : ""}
+            {n.sourceLabel}
+          </p>
+        </div>
+        <div>
+          <p className="stat-label">자격</p>
+          <p className="stat-num compact">공고문 확인</p>
+          <p className="stat-note">소득·자산·무주택은 공고마다 달라요</p>
+        </div>
+      </div>
+      {n.url ? (
+        <div className="card-actions">
+          <a
+            className="btn primary link-btn"
+            target="_blank"
+            rel="noreferrer"
+            href={n.url}
+          >
+            공고 원문에서 자격 확인
+          </a>
+        </div>
+      ) : (
+        <p className="section-note">
+          원문 링크가 없어요. 마이홈·LH청약플러스에서 공고명으로 검색해 주세요.
+        </p>
+      )}
+    </article>
+  );
+
+  return (
+    <section aria-label="공공임대 공고" style={{ marginTop: 12 }}>
+      <div className="card" style={{ marginBottom: 12 }}>
+        <div className="card-head">
+          <h3 style={{ marginTop: 0 }}>공공임대 공고 {SIDO_LABEL[mySido]}</h3>
+          {result && (
+            <span className={result.stale ? "verdict" : "source-badge"}>
+              {result.stale ? "이전 조회 결과 · " : ""}
+              {fetchedAtLabel(result.fetchedAt)}
+            </span>
+          )}
+        </div>
+        {rentalCounts ? (
+          <p className="conclusion" style={{ margin: "0 4px 10px" }}>
+            모집 중 {rentalCounts.open} · 예정 {rentalCounts.upcoming}
+            {deposits.length > 0
+              ? ` · 보증금 ${formatWonShort(Math.min(...deposits))}부터`
+              : ""}
+            {monthlies.length > 0
+              ? ` · 월세 ${formatWonShort(Math.min(...monthlies))}부터`
+              : ""}
+          </p>
+        ) : (
+          <p className="section-note">
+            LH·마이홈 공공임대(행복주택·국민임대·통합공공임대 등) 공고를{" "}
+            {result?.refreshMinutes ?? 30}분마다 다시 검색해요.
+          </p>
+        )}
+        <p className="section-note" style={{ marginTop: 0 }}>
+          다음 행동: 마음에 드는 공고 원문에서 자격(소득·자산·무주택)을
+          확인하세요. 여기서 가능·불가를 판정하지 않아요.
+        </p>
+        <div className="chip-row chip-scroll" role="group" aria-label="공공임대 조회">
+          <button
+            type="button"
+            className="chip"
+            disabled={state.kind === "loading"}
+            onClick={() => void lookup()}
+          >
+            {state.kind === "loading" ? "조회 중…" : "다시 불러오기"}
+          </button>
+        </div>
+        {state.kind === "loading" && (
+          <p className="section-note" role="status">
+            공공임대 공고를 불러오는 중이에요…
+          </p>
+        )}
+        {state.kind === "error" && (
+          <div className="dup-box" role="alert">
+            <p className="section-note" style={{ margin: 0 }}>
+              {state.message}
+            </p>
+          </div>
+        )}
+        {result && result.status !== "ok" && (
+          <p className="section-note" role="status">
+            {result.note ??
+              "공공임대 공고는 공공데이터 활용신청이 필요해요. 신청이 끝나면 이 자리에 바로 표시돼요."}{" "}
+            <a href={result.applyUrl} target="_blank" rel="noreferrer">
+              마이홈 공공주택 모집공고 활용신청
+            </a>
+          </p>
+        )}
+        {result && result.status === "ok" && (
+          <Fold
+            title="출처·주의"
+            summary={`${result.source} · ${fetchedAtLabel(result.fetchedAt)}`}
+          >
+            <p className="section-note">
+              {result.note}
+              {result.sources.length > 0
+                ? ` 조회 상태: ${result.sources
+                    .map(
+                      (s) =>
+                        `${s.label} ${s.status === "ok" ? `${s.count}건` : s.status}`,
+                    )
+                    .join(" · ")}.`
+                : ""}{" "}
+              금액은 공고 최소 금액 또는 단지 기본금액이라 실제 임대조건과
+              다를 수 있어요. 일정·자격은 공고 원문이 기준이에요.
+            </p>
+          </Fold>
+        )}
+      </div>
+
+      {result && result.status === "ok" && (
+        notices.length === 0 ? (
+          <p className="section-note">
+            {SIDO_LABEL[mySido]}에 모집 중이거나 예정인 공공임대 공고가
+            없어요. 잠시 후 다시 불러와 보세요.
+          </p>
+        ) : (
+          <>
+            <div className="card-list">{visible.map(noticeRow)}</div>
+            {rest.length > 0 && (
+              <Fold
+                title={`공공임대 공고 ${rest.length}건 더 보기`}
+                summary={`전체 ${notices.length}건`}
+              >
+                <div className="card-list">{rest.map(noticeRow)}</div>
+              </Fold>
+            )}
+          </>
+        )
       )}
     </section>
   );

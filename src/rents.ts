@@ -475,3 +475,109 @@ export function filterApplyhomeNotices(
     return true;
   });
 }
+
+/* ------------------------------------------------------------------ */
+/* 공공임대 공고 (LH·마이홈)                                            */
+/* ------------------------------------------------------------------ */
+
+export const PUBLIC_RENTAL_APPLY_URL =
+  "https://www.data.go.kr/data/15108420/openapi.do";
+
+export interface PublicRentalNotice {
+  id: string;
+  source: "lh" | "myhome";
+  sourceLabel: string;
+  title: string;
+  complexName: string;
+  supplyType: string;
+  houseType: string;
+  institution: string;
+  regionLabel: string;
+  address: string;
+  status: "open" | "upcoming" | "unknown";
+  statusLabel: string;
+  recruitDate: string | null;
+  beginDate: string | null;
+  endDate: string | null;
+  winnerDate: string | null;
+  supplyCount: number | null;
+  totalHouseholds: number | null;
+  /** 최소/기본 임대보증금(원). 구조화 필드가 없으면 null. */
+  minDepositWon: number | null;
+  /** 최소/기본 월임대료(원). */
+  minMonthlyWon: number | null;
+  amountNote: string;
+  url: string | null;
+}
+
+export interface PublicRentalResult {
+  status: SupplyStatus;
+  sido: string;
+  areaName: string;
+  notices: PublicRentalNotice[];
+  counts: { total: number; open: number; upcoming: number; withAmount: number } | null;
+  sources: { id: string; label: string; status: string; count: number }[];
+  source: string;
+  applyUrl: string;
+  fetchedAt: string;
+  refreshMinutes: number;
+  stale: boolean;
+  note?: string;
+}
+
+/** 시도 id(예: "seoul") 기준 공공임대 공고 조회. */
+export async function fetchPublicRental(
+  sido = "seoul",
+  fetchFn: typeof fetch = fetch,
+): Promise<PublicRentalResult> {
+  const record = await postJson(
+    "/api/public-rental",
+    { sido },
+    fetchFn,
+    "공공임대 공고를 조회하지 못했어요. 잠시 후 다시 시도해 주세요.",
+  );
+  const status = record.status;
+  const counts =
+    record.counts !== null &&
+    typeof record.counts === "object" &&
+    typeof (record.counts as { total?: unknown }).total === "number"
+      ? (record.counts as PublicRentalResult["counts"])
+      : null;
+  return {
+    status:
+      status === "not_registered" || status === "key_not_set" || status === "error"
+        ? status
+        : "ok",
+    sido: typeof record.sido === "string" ? record.sido : sido,
+    areaName: typeof record.areaName === "string" ? record.areaName : sido,
+    notices: Array.isArray(record.notices)
+      ? (record.notices as PublicRentalNotice[])
+      : [],
+    counts,
+    sources: Array.isArray(record.sources)
+      ? (record.sources as PublicRentalResult["sources"])
+      : [],
+    source: typeof record.source === "string" ? record.source : "",
+    applyUrl:
+      typeof record.applyUrl === "string"
+        ? record.applyUrl
+        : PUBLIC_RENTAL_APPLY_URL,
+    fetchedAt: typeof record.fetchedAt === "string" ? record.fetchedAt : "",
+    refreshMinutes:
+      typeof record.refreshMinutes === "number" ? record.refreshMinutes : 30,
+    stale: record.stale === true,
+    ...(typeof record.note === "string" ? { note: record.note } : {}),
+  };
+}
+
+/** 원 단위 금액 짧은 표기: 34700000 → "3,470만원", 149500 → "14.9만원". */
+export function formatWonShort(won: number | null): string {
+  if (won === null || !Number.isFinite(won) || won <= 0) return "공고 확인";
+  const man = won / 10_000;
+  if (man >= 10_000) {
+    const eok = man / 10_000;
+    return `${Number.isInteger(eok) ? eok : eok.toFixed(2).replace(/0$/, "")}억`;
+  }
+  const rounded = Math.round(man * 10) / 10;
+  return `${rounded.toLocaleString("ko-KR", { maximumFractionDigits: 1 })}만원`;
+}

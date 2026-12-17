@@ -57,6 +57,7 @@ import {
   isSido,
   queryMonthsCap,
   REGION_ENTRIES,
+  SIDO_CODE,
   SIDO_LABEL,
   SIDO_ORDER,
   sidoFromRegionLabel,
@@ -4389,6 +4390,728 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
   return jsonResponse(200, payload);
 }
 
+// ── 공공임대 공고 (LH 분양임대공고 + 마이홈 모집공고·단지정보) ─────────────
+// 공공데이터포털 활용신청 완료 API 5종을 같은 일반 인증키(MOLIT_SERVICE_KEY)로
+// 조회한다. 키는 서버 Secret에만 두고 응답·로그 어디에도 노출하지 않는다.
+// - LH 분양임대공고문 조회(15058530): 임대(06)·신혼희망타운(39) 공고 목록.
+// - LH 공고별 상세정보(15057999)·공급정보(15056765): 앞쪽 공고만 조회해
+//   주택형별 임대조건(보증금·월임대료) 구조화 필드가 있으면 붙인다.
+// - 마이홈 공공주택 모집공고(15108420, HWSPR02 rsdtRcritNtcList):
+//   LH·SH·GH 등 기관 공고 통합 + 최소 임대보증금(rentGtn)·최소 월임대료
+//   (mtRntchrg) 구조화 필드.
+// - 마이홈 공공임대주택 단지정보(15058476, rentalHouseList): 금액이 비어 있는
+//   공고에 단지 기본 임대보증금(bassRentGtn)·기본 월임대료(bassMtRntchrg)를
+//   단지명 매칭으로 붙인다. "단지 기본금액, 공고문과 다를 수 있음" 표기 필수.
+// 자격(소득·자산·무주택) 구조화 필드는 어느 API에도 없어 자격을 단정하지
+// 않는다. 화면은 "공고문 확인 필요"로만 안내한다.
+// 갱신 주기·캐시는 청약홈과 같은 방식(30분 TTL, 실패 시 24시간 stale,
+// 부분 실패는 캐시하지 않음).
+
+export type PublicRentalSourceId = "lh" | "myhome";
+export type PublicRentalStatus = "open" | "upcoming" | "unknown";
+
+export interface PublicRentalNotice {
+  id: string;
+  source: PublicRentalSourceId;
+  sourceLabel: string; // "마이홈 모집공고" | "LH 공고"
+  title: string;
+  complexName: string;
+  supplyType: string; // 행복주택·국민임대·통합공공임대 등. 없으면 ""
+  houseType: string;
+  institution: string;
+  regionLabel: string; // "서울 관악구" 등
+  address: string;
+  status: PublicRentalStatus;
+  statusLabel: string;
+  recruitDate: string | null;
+  beginDate: string | null; // 모집 시작일
+  endDate: string | null; // 모집 종료일
+  winnerDate: string | null;
+  supplyCount: number | null; // 공급호수
+  totalHouseholds: number | null;
+  /** 최소/기본 임대보증금(원). 구조화 필드가 없으면 null — 지어내지 않는다. */
+  minDepositWon: number | null;
+  /** 최소/기본 월임대료(원). */
+  minMonthlyWon: number | null;
+  /** 금액 성격 표기. 금액이 없으면 "". */
+  amountNote: string;
+  /** 공고 원문 링크. 허용 도메인일 때만 채운다. */
+  url: string | null;
+}
+
+export interface PublicRentalSourceState {
+  id: string;
+  label: string;
+  status: "ok" | "not_registered" | "error" | "skipped";
+  count: number;
+}
+
+interface PublicRentalPayload {
+  ok: true;
+  status: "ok" | "not_registered" | "key_not_set" | "error";
+  sido: string;
+  areaName: string;
+  notices: PublicRentalNotice[];
+  counts: { total: number; open: number; upcoming: number; withAmount: number };
+  sources: PublicRentalSourceState[];
+  /** 실응답 필드명 요약(값 아님). 어느 API에서 금액·자격 필드가 나오는지 검증용. */
+  fieldCheck: Record<string, string[]>;
+  source: string;
+  applyUrl: string;
+  fetchedAt: string;
+  refreshMinutes: number;
+  stale?: boolean;
+  note?: string;
+}
+
+const PUBLIC_RENTAL_SOURCE =
+  "LH 분양임대공고·마이홈포털 공공주택 모집공고/단지정보 (공공데이터포털)";
+const PUBLIC_RENTAL_APPLY_URL = "https://www.data.go.kr/data/15108420/openapi.do";
+export const PUBLIC_RENTAL_REFRESH_MINUTES = 30;
+const PUBLIC_RENTAL_CACHE_TTL_MS = PUBLIC_RENTAL_REFRESH_MINUTES * 60 * 1000;
+const PUBLIC_RENTAL_STALE_TTL_MS = 24 * 60 * 60 * 1000;
+const PUBLIC_RENTAL_FETCH_TIMEOUT_MS = 8_000;
+const PUBLIC_RENTAL_LIST_LIMIT = 60;
+/** LH 상세·공급정보까지 조회하는 공고 수 상한(공고당 2회 호출). */
+const PUBLIC_RENTAL_LH_DETAIL_LIMIT = 6;
+/** 단지정보 조회 시군구 수 상한. */
+const PUBLIC_RENTAL_COMPLEX_SIGUNGU_LIMIT = 5;
+
+const LH_NOTICE_ENDPOINT =
+  "https://apis.data.go.kr/B552555/lhLeaseNoticeInfo1/lhLeaseNoticeInfo1";
+const LH_DETAIL_ENDPOINT =
+  "https://apis.data.go.kr/B552555/lhLeaseNoticeDtlInfo1/getLeaseNoticeDtlInfo1";
+const LH_SUPPLY_ENDPOINT =
+  "https://apis.data.go.kr/B552555/lhLeaseNoticeSplInfo1/getLeaseNoticeSplInfo1";
+const MYHOME_NOTICE_ENDPOINT =
+  "https://apis.data.go.kr/1613000/HWSPR02/rsdtRcritNtcList";
+const MYHOME_COMPLEX_ENDPOINT = "https://data.myhome.go.kr/rentalHouseList";
+
+/** 시도 코드 후보. 전남광주통합특별시(12)는 기관 API가 옛 광주(29)·전남(46)
+ * 코드로 유지할 수 있어 함께 조회하고 중복을 제거한다. */
+export function publicRentalAreaCodes(sido: Sido): string[] {
+  if (sido === "jeonnamgwangju") return ["12", "29", "46"];
+  return [SIDO_CODE[sido]];
+}
+
+/** 공고 원문 링크 허용 도메인. 그 밖·깨진 URL은 null(추측 링크 금지). */
+export function safePublicRentalUrl(text: string | undefined): string | null {
+  const raw = (text ?? "").trim();
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    if (
+      !/(^|\.)(lh\.or\.kr|myhome\.go\.kr|sh\.co\.kr|gh\.or\.kr|applyhome\.co\.kr)$/.test(
+        url.hostname,
+      )
+    ) {
+      return null;
+    }
+    url.protocol = "https:";
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+/** 응답 JSON 어디에 있든 객체 배열 행을 전부 모은다(LH dsList·마이홈 item 등
+ * 래퍼 형태가 API마다 달라 구조를 단정하지 않는다). */
+export function collectObjectRows(value: unknown, depth = 0): Record<string, string>[] {
+  if (depth > 5 || value === null || typeof value !== "object") return [];
+  if (Array.isArray(value)) {
+    const rows: Record<string, string>[] = [];
+    for (const entry of value) {
+      const record = stringRecord(entry);
+      if (record && Object.keys(record).length >= 3) rows.push(record);
+      else rows.push(...collectObjectRows(entry, depth + 1));
+    }
+    return rows;
+  }
+  const rows: Record<string, string>[] = [];
+  for (const entry of Object.values(value as Record<string, unknown>)) {
+    if (entry !== null && typeof entry === "object") {
+      rows.push(...collectObjectRows(entry, depth + 1));
+    }
+  }
+  return rows;
+}
+
+function fieldNamesOf(rows: Record<string, string>[]): string[] {
+  return [...new Set(rows.flatMap((row) => Object.keys(row)))].sort().slice(0, 80);
+}
+
+/** 모집 일정으로 상태 분류. 날짜가 없으면 상태명 힌트만 쓰고 단정하지 않는다. */
+export function publicRentalStatus(
+  beginDate: string | null,
+  endDate: string | null,
+  statusHint: string,
+  today: string,
+): { status: PublicRentalStatus; statusLabel: string; closed: boolean } {
+  if (endDate && endDate < today) {
+    return { status: "unknown", statusLabel: "모집 마감", closed: true };
+  }
+  if (/마감|종료/.test(statusHint) && !beginDate && !endDate) {
+    return { status: "unknown", statusLabel: "모집 마감", closed: true };
+  }
+  if (beginDate && beginDate > today) {
+    const d = dayDiff(today, beginDate);
+    return {
+      status: "upcoming",
+      statusLabel: d === 1 ? "내일 모집 시작" : `모집 예정 D-${d}`,
+      closed: false,
+    };
+  }
+  if (beginDate || endDate || /모집중|접수중|공고중/.test(statusHint)) {
+    return {
+      status: "open",
+      statusLabel: endDate ? `모집 중 · ${endDate.slice(5).replace("-", "/")} 마감` : "모집 중",
+      closed: false,
+    };
+  }
+  return { status: "unknown", statusLabel: "일정 확인 필요", closed: false };
+}
+
+function wonAmount(text: string | undefined): number | null {
+  const value = positiveInt(text);
+  // 0·음수·비현실적으로 작은 값은 금액으로 보지 않는다.
+  return value !== null && value >= 10_000 ? value : null;
+}
+
+/** 마이홈 모집공고 item → 공고. rentGtn/mtRntchrg는 최소 금액이다. */
+export function myhomeNoticesFromItems(
+  items: Record<string, string>[],
+  today: string,
+): PublicRentalNotice[] {
+  const notices: PublicRentalNotice[] = [];
+  for (const item of items) {
+    const title = (item.pblancNm ?? "").trim();
+    if (!title) continue;
+    const beginDate = odcloudDate(item.beginDe);
+    const endDate = odcloudDate(item.endDe);
+    const state = publicRentalStatus(beginDate, endDate, item.sttusNm ?? "", today);
+    if (state.closed) continue;
+    const deposit = wonAmount(item.rentGtn);
+    const monthly = wonAmount(item.mtRntchrg);
+    notices.push({
+      id: `myhome:${item.pblancId ?? title}:${item.houseSn ?? ""}`,
+      source: "myhome",
+      sourceLabel: "마이홈 모집공고",
+      title,
+      complexName: (item.hsmpNm ?? "").trim(),
+      supplyType: (item.suplyTyNm ?? "").trim(),
+      houseType: (item.houseTyNm ?? "").trim(),
+      institution: (item.suplyInsttNm ?? "").trim(),
+      regionLabel: [item.brtcNm, item.signguNm]
+        .map((v) => (v ?? "").trim())
+        .filter(Boolean)
+        .join(" "),
+      address: (item.fullAdres ?? "").trim(),
+      status: state.status,
+      statusLabel: state.statusLabel,
+      recruitDate: odcloudDate(item.rcritPblancDe),
+      beginDate,
+      endDate,
+      winnerDate: odcloudDate(item.przwnerPresnatnDe),
+      supplyCount: positiveInt(item.sumSuplyCo),
+      totalHouseholds: positiveInt(item.totHshldCo),
+      minDepositWon: deposit,
+      minMonthlyWon: monthly,
+      amountNote: deposit !== null || monthly !== null ? "공고 최소 금액" : "",
+      url:
+        safePublicRentalUrl(item.url) ??
+        safePublicRentalUrl(item.pcUrl) ??
+        safePublicRentalUrl(item.mobileUrl),
+    });
+  }
+  return notices;
+}
+
+export interface LhNoticeRaw {
+  notice: PublicRentalNotice;
+  panId: string;
+  splInfTpCd: string;
+  ccrCnntSysDsCd: string;
+  uppAisTpCd: string;
+  aisTpCd: string;
+}
+
+/** LH 공고 목록 행 → 공고. 목록에는 보증금·월세 필드가 없다(상세·공급정보에서 확인). */
+export function lhNoticesFromItems(
+  items: Record<string, string>[],
+  today: string,
+): LhNoticeRaw[] {
+  const out: LhNoticeRaw[] = [];
+  for (const item of items) {
+    const title = (item.PAN_NM ?? "").trim();
+    if (!title) continue;
+    const hint = (item.PAN_SS ?? "").trim();
+    // 목록 일정 필드는 게시·마감일뿐이라 접수 일정으로 단정하지 않는다.
+    const state = publicRentalStatus(null, null, hint, today);
+    if (state.closed || /접수마감/.test(hint)) continue;
+    out.push({
+      panId: (item.PAN_ID ?? "").trim(),
+      splInfTpCd: (item.SPL_INF_TP_CD ?? "").trim(),
+      ccrCnntSysDsCd: (item.CCR_CNNT_SYS_DS_CD ?? "").trim(),
+      uppAisTpCd: (item.UPP_AIS_TP_CD ?? "").trim(),
+      aisTpCd: (item.AIS_TP_CD ?? "").trim(),
+      notice: {
+        id: `lh:${item.PAN_ID ?? title}`,
+        source: "lh",
+        sourceLabel: "LH 공고",
+        title,
+        complexName: "",
+        supplyType: (item.AIS_TP_CD_NM ?? item.AIS_TP_NM ?? "").trim(),
+        houseType: "",
+        institution: "LH",
+        regionLabel: (item.CNP_CD_NM ?? "").trim(),
+        address: "",
+        status: state.status,
+        statusLabel: hint || state.statusLabel,
+        recruitDate: odcloudDate(item.PAN_NT_ST_DT),
+        beginDate: null,
+        endDate: odcloudDate(item.CLSG_DT),
+        winnerDate: null,
+        supplyCount: null,
+        totalHouseholds: null,
+        minDepositWon: null,
+        minMonthlyWon: null,
+        amountNote: "",
+        url: safePublicRentalUrl(item.DTL_URL),
+      },
+    });
+  }
+  return out;
+}
+
+/**
+ * LH 상세·공급정보 행에서 임대조건 금액을 뽑는다. 필드명을 단정하지 않고
+ * 보증금/월임대료 계열 키만 본다. 분양가·예정가격(SPL_XPC_AMT 등)은
+ * 임대조건이 아니므로 제외한다.
+ */
+export function lhRentalAmountsFromRows(rows: Record<string, string>[]): {
+  minDepositWon: number | null;
+  minMonthlyWon: number | null;
+} {
+  const deposits: number[] = [];
+  const monthlies: number[] = [];
+  for (const row of rows) {
+    for (const [key, raw] of Object.entries(row)) {
+      const value = wonAmount(raw);
+      if (value === null) continue;
+      if (/GMY|보증금/.test(key) && !/전환|CNVRS/.test(key)) deposits.push(value);
+      else if (/RFE|RNTCHRG|월임대료|월세/.test(key)) monthlies.push(value);
+    }
+  }
+  return {
+    minDepositWon: deposits.length ? Math.min(...deposits) : null,
+    minMonthlyWon: monthlies.length ? Math.min(...monthlies) : null,
+  };
+}
+
+/** 단지정보 행에서 같은 단지명의 기본 금액 최소값을 뽑는다. */
+export function complexAmountsFromRows(
+  rows: Record<string, string>[],
+  complexName: string,
+): { minDepositWon: number | null; minMonthlyWon: number | null } {
+  const target = complexName.replace(/\s+/g, "");
+  if (!target) return { minDepositWon: null, minMonthlyWon: null };
+  const matched = rows.filter(
+    (row) => (row.hsmpNm ?? "").replace(/\s+/g, "") === target,
+  );
+  const deposits = matched
+    .map((row) => wonAmount(row.bassRentGtn))
+    .filter((v): v is number => v !== null);
+  const monthlies = matched
+    .map((row) => wonAmount(row.bassMtRntchrg))
+    .filter((v): v is number => v !== null);
+  return {
+    minDepositWon: deposits.length ? Math.min(...deposits) : null,
+    minMonthlyWon: monthlies.length ? Math.min(...monthlies) : null,
+  };
+}
+
+interface PublicRentalOutcome {
+  status: "ok" | "not_registered" | "error";
+  rows: Record<string, string>[];
+}
+
+async function fetchPublicRental(
+  endpoint: string,
+  serviceKey: string,
+  params: Record<string, string>,
+  keyParam = "serviceKey",
+): Promise<PublicRentalOutcome> {
+  const url = new URL(endpoint);
+  url.searchParams.set(keyParam, serviceKey);
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PUBLIC_RENTAL_FETCH_TIMEOUT_MS);
+  let res: Response;
+  let body: string;
+  try {
+    res = await fetch(url, {
+      headers: { Accept: "application/json" },
+      signal: controller.signal,
+    });
+    body = await res.text();
+  } catch {
+    return { status: "error", rows: [] };
+  } finally {
+    clearTimeout(timer);
+  }
+  const notRegistered =
+    res.status === 401 ||
+    res.status === 403 ||
+    /SERVICE_KEY_IS_NOT_REGISTERED|SERVICE_ACCESS_DENIED|등록되지 않은 인증키|인증키가 유효하지|활용신청/.test(
+      body.slice(0, 1000),
+    );
+  if (notRegistered) return { status: "not_registered", rows: [] };
+  if (!res.ok) {
+    // 키·URL은 로그에도 남기지 않는다. 상태 코드만 남긴다.
+    console.error("public-rental upstream", { httpStatus: res.status });
+    return { status: "error", rows: [] };
+  }
+  let parsed: unknown = null;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    parsed = null;
+  }
+  if (parsed === null) {
+    // XML로 오는 경우 item 행만 읽는다.
+    const xml = parsePublicDataItems(body);
+    if (isNotRegisteredResponse(res.status, xml)) {
+      return { status: "not_registered", rows: [] };
+    }
+    return { status: xml.items.length ? "ok" : "error", rows: xml.items };
+  }
+  return { status: "ok", rows: collectObjectRows(parsed) };
+}
+
+function isPublicRentalPayload(value: unknown): value is PublicRentalPayload {
+  return (
+    isPlainObject(value) &&
+    value.ok === true &&
+    value.status === "ok" &&
+    Array.isArray(value.notices) &&
+    typeof value.fetchedAt === "string"
+  );
+}
+
+function sortPublicRentalNotices(notices: PublicRentalNotice[]): PublicRentalNotice[] {
+  const rank = (n: PublicRentalNotice) =>
+    n.status === "open" ? 0 : n.status === "upcoming" ? 1 : 2;
+  return [...notices].sort((a, b) => {
+    if (rank(a) !== rank(b)) return rank(a) - rank(b);
+    const aDate = a.status === "upcoming" ? (a.beginDate ?? "9999") : (a.endDate ?? "9999");
+    const bDate = b.status === "upcoming" ? (b.beginDate ?? "9999") : (b.endDate ?? "9999");
+    if (aDate !== bDate) return aDate.localeCompare(bDate);
+    // 금액이 있는 공고를 먼저 보여준다(핵심 숫자 우선).
+    const aAmt = a.minDepositWon !== null || a.minMonthlyWon !== null ? 0 : 1;
+    const bAmt = b.minDepositWon !== null || b.minMonthlyWon !== null ? 0 : 1;
+    return aAmt - bAmt;
+  });
+}
+
+async function handlePublicRental(request: Request, env: Env): Promise<Response> {
+  const body = await readJsonObjectBody(request, TRADE_BODY_MAX_BYTES);
+  if (!body.ok) return body.response;
+  const sido: Sido = isSido(body.value.sido) ? body.value.sido : "seoul";
+  const areaName = SIDO_LABEL[sido];
+  const today = kstDateString();
+  const cacheKey = `public-rental:v1:${sido}`;
+  const cached =
+    (await readApplyhomeEdgeCache(cacheKey, isPublicRentalPayload, PUBLIC_RENTAL_CACHE_TTL_MS)) ??
+    readApplyhomeMemoryCache(cacheKey, isPublicRentalPayload, PUBLIC_RENTAL_CACHE_TTL_MS) ??
+    (await readPayloadCache(env, cacheKey, isPublicRentalPayload, PUBLIC_RENTAL_CACHE_TTL_MS));
+  if (cached) return jsonResponse(200, { ...cached, stale: false });
+
+  const basePayload = (
+    status: PublicRentalPayload["status"],
+    note: string,
+  ): PublicRentalPayload => ({
+    ok: true,
+    status,
+    sido,
+    areaName,
+    notices: [],
+    counts: { total: 0, open: 0, upcoming: 0, withAmount: 0 },
+    sources: [],
+    fieldCheck: {},
+    source: PUBLIC_RENTAL_SOURCE,
+    applyUrl: PUBLIC_RENTAL_APPLY_URL,
+    fetchedAt: new Date().toISOString(),
+    refreshMinutes: PUBLIC_RENTAL_REFRESH_MINUTES,
+    note,
+  });
+
+  const staleOr = async (
+    status: PublicRentalPayload["status"],
+    note: string,
+  ): Promise<Response> => {
+    const stale =
+      (await readApplyhomeEdgeCache(cacheKey, isPublicRentalPayload, PUBLIC_RENTAL_STALE_TTL_MS)) ??
+      readApplyhomeMemoryCache(cacheKey, isPublicRentalPayload, PUBLIC_RENTAL_STALE_TTL_MS) ??
+      (await readPayloadCache(env, cacheKey, isPublicRentalPayload, PUBLIC_RENTAL_STALE_TTL_MS));
+    if (stale) {
+      return jsonResponse(200, {
+        ...stale,
+        stale: true,
+        note: "새로 불러오지 못해 이전 조회 결과를 보여줘요. 일정·자격은 공고 원문을 확인하세요.",
+      });
+    }
+    return jsonResponse(200, basePayload(status, note));
+  };
+
+  const serviceKey = env.MOLIT_SERVICE_KEY?.trim();
+  if (!serviceKey) {
+    return staleOr("key_not_set", "공공임대 공고 자동 조회 키가 아직 등록되지 않았어요.");
+  }
+  const key = normalizeServiceKey(serviceKey);
+  const areaCodes = publicRentalAreaCodes(sido);
+  const fieldCheck: Record<string, string[]> = {};
+  const sources: PublicRentalSourceState[] = [];
+
+  // 마이홈 모집공고: 최근 2개월 공고월 창. 지역 코드는 시도 단위.
+  const monthOf = (offsetDays: number) =>
+    kstDateString(offsetDays).slice(0, 7).replace("-", "");
+  const myhomeResults = await Promise.all(
+    areaCodes.map((code) =>
+      fetchPublicRental(MYHOME_NOTICE_ENDPOINT, key, {
+        brtcCode: code,
+        numOfRows: "100",
+        pageNo: "1",
+        yearMtBegin: monthOf(-62),
+        yearMtEnd: monthOf(31),
+      }),
+    ),
+  );
+  const myhomeRows = myhomeResults.flatMap((r) => r.rows);
+  fieldCheck.myhomeNotice = fieldNamesOf(myhomeRows);
+  const myhomeStatus = myhomeResults.some((r) => r.status === "ok")
+    ? "ok"
+    : myhomeResults.some((r) => r.status === "not_registered")
+      ? "not_registered"
+      : "error";
+  const myhomeNotices = myhomeNoticesFromItems(myhomeRows, today);
+  sources.push({
+    id: "myhome-notice",
+    label: "마이홈 공공주택 모집공고",
+    status: myhomeStatus,
+    count: myhomeNotices.length,
+  });
+
+  // LH 공고 목록: 임대(06)·신혼희망타운(39), 게시일 최근 60일 창.
+  const lhResults = await Promise.all(
+    areaCodes.flatMap((code) =>
+      ["06", "39"].map((upp) =>
+        fetchPublicRental(
+          LH_NOTICE_ENDPOINT,
+          key,
+          {
+            PG_SZ: "100",
+            PAGE: "1",
+            UPP_AIS_TP_CD: upp,
+            CNP_CD: code,
+            PAN_ST_DT: kstDateString(-60).replace(/-/g, ""),
+            PAN_ED_DT: kstDateString(0).replace(/-/g, ""),
+            PAN_NT_ST_DT: kstDateString(-60).replace(/-/g, "."),
+            CLSG_DT: kstDateString(60).replace(/-/g, "."),
+          },
+          "ServiceKey",
+        ),
+      ),
+    ),
+  );
+  const lhRows = lhResults.flatMap((r) => r.rows).filter((row) => row.PAN_NM);
+  fieldCheck.lhList = fieldNamesOf(lhRows);
+  const lhStatus = lhResults.some((r) => r.status === "ok")
+    ? "ok"
+    : lhResults.some((r) => r.status === "not_registered")
+      ? "not_registered"
+      : "error";
+  const lhRaw = lhNoticesFromItems(lhRows, today);
+  sources.push({
+    id: "lh-list",
+    label: "LH 분양임대공고문",
+    status: lhStatus,
+    count: lhRaw.length,
+  });
+
+  if (myhomeStatus !== "ok" && lhStatus !== "ok") {
+    const notRegistered =
+      myhomeStatus === "not_registered" || lhStatus === "not_registered";
+    return staleOr(
+      notRegistered ? "not_registered" : "error",
+      notRegistered
+        ? "공공임대 공고는 공공데이터 활용신청이 필요해요. 신청이 끝나면 이 자리에 바로 표시돼요."
+        : "공공임대 공고를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.",
+    );
+  }
+
+  // 마이홈이 기관 공고를 통합하므로 제목이 겹치는 LH 공고는 중복 표시하지 않는다.
+  const normalizeTitle = (t: string) => t.replace(/[\s()[\]·,]/g, "");
+  const myhomeTitles = new Set(myhomeNotices.map((n) => normalizeTitle(n.title)));
+  const lhOnly = lhRaw.filter(
+    (raw) => !myhomeTitles.has(normalizeTitle(raw.notice.title)),
+  );
+
+  // LH 상세·공급정보: 앞쪽 공고만. 임대조건 금액 필드가 있으면 붙인다.
+  const detailTargets = lhOnly
+    .filter((raw) => raw.panId && raw.splInfTpCd && raw.ccrCnntSysDsCd)
+    .slice(0, PUBLIC_RENTAL_LH_DETAIL_LIMIT);
+  let lhDetailStatus: PublicRentalSourceState["status"] =
+    detailTargets.length === 0 ? "skipped" : "error";
+  let lhSupplyStatus: PublicRentalSourceState["status"] =
+    detailTargets.length === 0 ? "skipped" : "error";
+  const detailFieldRows: Record<string, string>[] = [];
+  const supplyFieldRows: Record<string, string>[] = [];
+  await Promise.all(
+    detailTargets.map(async (raw) => {
+      const params = {
+        SPL_INF_TP_CD: raw.splInfTpCd,
+        CCR_CNNT_SYS_DS_CD: raw.ccrCnntSysDsCd,
+        PAN_ID: raw.panId,
+        UPP_AIS_TP_CD: raw.uppAisTpCd || "06",
+        ...(raw.aisTpCd ? { AIS_TP_CD: raw.aisTpCd } : {}),
+      };
+      const [detail, supply] = await Promise.all([
+        fetchPublicRental(LH_DETAIL_ENDPOINT, key, params),
+        fetchPublicRental(LH_SUPPLY_ENDPOINT, key, params, "ServiceKey"),
+      ]);
+      if (detail.status === "ok") lhDetailStatus = "ok";
+      else if (detail.status === "not_registered" && lhDetailStatus !== "ok") {
+        lhDetailStatus = "not_registered";
+      }
+      if (supply.status === "ok") lhSupplyStatus = "ok";
+      else if (supply.status === "not_registered" && lhSupplyStatus !== "ok") {
+        lhSupplyStatus = "not_registered";
+      }
+      detailFieldRows.push(...detail.rows);
+      supplyFieldRows.push(...supply.rows);
+      const amounts = lhRentalAmountsFromRows([...detail.rows, ...supply.rows]);
+      if (amounts.minDepositWon !== null || amounts.minMonthlyWon !== null) {
+        raw.notice.minDepositWon = amounts.minDepositWon;
+        raw.notice.minMonthlyWon = amounts.minMonthlyWon;
+        raw.notice.amountNote = "주택형별 임대조건 최소 금액";
+      }
+    }),
+  );
+  fieldCheck.lhDetail = fieldNamesOf(detailFieldRows);
+  fieldCheck.lhSupply = fieldNamesOf(supplyFieldRows);
+  sources.push(
+    { id: "lh-detail", label: "LH 공고별 상세정보", status: lhDetailStatus, count: detailTargets.length },
+    { id: "lh-supply", label: "LH 공고별 공급정보", status: lhSupplyStatus, count: detailTargets.length },
+  );
+
+  // 마이홈 단지정보: 금액이 비어 있는 공고(와 검증용 첫 공고)의 시군구만 조회해
+  // 단지 기본금액을 붙인다.
+  const sigunguTargets = new Map<string, { brtcCode: string; signguCode: string }>();
+  const entryForNotice = (notice: PublicRentalNotice) => {
+    const sigunguName = notice.regionLabel.split(" ").slice(1).join(" ");
+    if (!sigunguName) return null;
+    return (
+      entriesForSido(sido).find(
+        (entry) => entry.gu === sigunguName || entry.city === sigunguName,
+      ) ?? null
+    );
+  };
+  for (const notice of myhomeNotices) {
+    const needsAmount =
+      notice.minDepositWon === null && notice.minMonthlyWon === null && notice.complexName;
+    if (!needsAmount && sigunguTargets.size > 0) continue;
+    const entry = entryForNotice(notice);
+    if (!entry) continue;
+    sigunguTargets.set(entry.code, {
+      brtcCode: entry.code.slice(0, 2),
+      signguCode: entry.code.slice(2),
+    });
+    if (sigunguTargets.size >= PUBLIC_RENTAL_COMPLEX_SIGUNGU_LIMIT) break;
+  }
+  let complexStatus: PublicRentalSourceState["status"] =
+    sigunguTargets.size === 0 ? "skipped" : "error";
+  const complexRows: Record<string, string>[] = [];
+  await Promise.all(
+    [...sigunguTargets.values()].map(async (target) => {
+      const outcome = await fetchPublicRental(
+        MYHOME_COMPLEX_ENDPOINT,
+        key,
+        { ...target, numOfRows: "200", pageNo: "1" },
+        "ServiceKey",
+      );
+      if (outcome.status === "ok") complexStatus = "ok";
+      else if (outcome.status === "not_registered" && complexStatus !== "ok") {
+        complexStatus = "not_registered";
+      }
+      complexRows.push(...outcome.rows);
+    }),
+  );
+  fieldCheck.myhomeComplex = fieldNamesOf(complexRows);
+  sources.push({
+    id: "myhome-complex",
+    label: "마이홈 공공임대주택 단지정보",
+    status: complexStatus,
+    count: complexRows.length,
+  });
+  for (const notice of myhomeNotices) {
+    if (notice.minDepositWon !== null || notice.minMonthlyWon !== null) continue;
+    const amounts = complexAmountsFromRows(complexRows, notice.complexName);
+    if (amounts.minDepositWon !== null || amounts.minMonthlyWon !== null) {
+      notice.minDepositWon = amounts.minDepositWon;
+      notice.minMonthlyWon = amounts.minMonthlyWon;
+      notice.amountNote = "단지 기본금액, 공고문과 다를 수 있음";
+    }
+  }
+
+  const merged = sortPublicRentalNotices([
+    ...myhomeNotices,
+    ...lhOnly.map((raw) => raw.notice),
+  ]);
+  const notices = merged.slice(0, PUBLIC_RENTAL_LIST_LIMIT);
+  const partial =
+    myhomeStatus !== "ok" ||
+    lhStatus !== "ok" ||
+    lhDetailStatus === "not_registered" ||
+    lhSupplyStatus === "not_registered" ||
+    complexStatus === "not_registered";
+  const payload: PublicRentalPayload = {
+    ok: true,
+    status: "ok",
+    sido,
+    areaName,
+    notices,
+    counts: {
+      total: merged.length,
+      open: merged.filter((n) => n.status === "open").length,
+      upcoming: merged.filter((n) => n.status === "upcoming").length,
+      withAmount: merged.filter(
+        (n) => n.minDepositWon !== null || n.minMonthlyWon !== null,
+      ).length,
+    },
+    sources,
+    fieldCheck,
+    source: PUBLIC_RENTAL_SOURCE,
+    applyUrl: PUBLIC_RENTAL_APPLY_URL,
+    fetchedAt: new Date().toISOString(),
+    refreshMinutes: PUBLIC_RENTAL_REFRESH_MINUTES,
+    stale: false,
+    note:
+      "자격(소득·자산·무주택)은 공고마다 달라 여기서 판정하지 않아요. 공고문 확인이 필요해요." +
+      (partial ? " 일부 조회가 실패해 빠진 공고가 있을 수 있어요." : "") +
+      (merged.length > notices.length
+        ? ` 전체 ${merged.length}건 중 ${notices.length}건만 표시해요.`
+        : ""),
+  };
+  // 부분 실패 결과는 캐시하지 않는다. 다음 조회에서 다시 시도한다.
+  if (!partial) {
+    writeApplyhomeMemoryCache(cacheKey, payload);
+    await writeApplyhomeEdgeCache(cacheKey, payload);
+    await writePayloadCache(env, cacheKey, payload);
+  }
+  return jsonResponse(200, payload);
+}
+
 // ── 상권 반경 조회 (POST /api/commerce) ────────────────────────────────────
 // 소상공인시장진흥공단 상가(상권)정보 API(15012005) storeListInRadius.
 // 같은 일반 인증키를 재사용하되 활용신청은 API별로 따로라, 미신청이면
@@ -4696,6 +5419,7 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   "/api/rents": { POST: handleRents },
   "/api/wolse": { POST: handleWolse },
   "/api/applyhome": { POST: handleApplyhome },
+  "/api/public-rental": { POST: handlePublicRental },
   "/api/commerce": { POST: handleCommerce },
 };
 
