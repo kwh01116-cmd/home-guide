@@ -14,6 +14,8 @@
 // 입력이 없으면 확정하지 않고 "확인 필요"로 둔다. 알려진 탈락 사유가
 // 있으면 입력 누락보다 "불가"를 우선한다.
 
+import { FACTS, fillFactPlaceholders } from "./ontology/facts.ts";
+
 export const JEONSE_AS_OF = "2026-12-15";
 export const JEONSE_SOURCE =
   "주택도시기금 버팀목 안내 · HUG 반환보증 안내 · 은행 금리 공시 인용";
@@ -87,7 +89,7 @@ export interface JeonseProductVerdict {
   jeonseRatioPct: number | null;
 }
 
-const NET_ASSET_LIMIT_MAN = 34_500; // 순자산 3.45억
+const NET_ASSET_LIMIT_MAN = FACTS["fact:beotimmok.net-asset-cap"].value;
 const HUG_FEE_LOW_PCT = 0.097;
 const HUG_FEE_HIGH_PCT = 0.211;
 
@@ -173,12 +175,12 @@ function specsFor(region: JeonseRegion): ProductSpec[] {
       name: "서울시 신혼 이자지원",
       scopeLabel: "서울 전용 · 버팀목과 별도 상품",
       depositCapMan: null,
-      loanCapMan: 30_000,
-      loanRatio: 0.9,
-      // 본인부담 예시 금리 약 2.7%(가이드 카드 기준). 실제 부담은 소득·지원 구간별
-      rateLowPct: 2.7,
-      rateHighPct: 2.7,
-      exampleRatePct: 2.7,
+      loanCapMan: FACTS["fact:seoul-newlywed-interest.loan-cap"].value,
+      loanRatio: FACTS["fact:seoul-newlywed-interest.loan-ratio"].value / 100,
+      // 본인부담 예시 금리(사실 레지스트리). 실제 부담은 소득·지원 구간별
+      rateLowPct: FACTS["fact:seoul-newlywed-interest.example-rate"].value,
+      rateHighPct: FACTS["fact:seoul-newlywed-interest.example-rate"].value,
+      exampleRatePct: FACTS["fact:seoul-newlywed-interest.example-rate"].value,
       policy: false,
     },
   ];
@@ -210,10 +212,10 @@ export function evaluateJeonseLoans(input: JeonseInput): JeonseProductVerdict[] 
       else if (input.homeCount > 0) fails.push(`주택 ${input.homeCount}채 보유 — 무주택 요건 탈락`);
       else oks.push("무주택");
       // 순자산
-      if (!valid(input.netAssetsMan)) checks.push("순자산 미입력(상한 3.45억)");
+      if (!valid(input.netAssetsMan)) checks.push(fillFactPlaceholders("순자산 미입력(상한 {fact:beotimmok.net-asset-cap})"));
       else if (input.netAssetsMan > NET_ASSET_LIMIT_MAN)
-        fails.push(`순자산 ${fmtMan(input.netAssetsMan)}이 상한 3.45억 초과`);
-      else oks.push("순자산 3.45억 이하");
+        fails.push(fillFactPlaceholders(`순자산 ${fmtMan(input.netAssetsMan)}이 상한 {fact:beotimmok.net-asset-cap} 초과`));
+      else oks.push(fillFactPlaceholders("순자산 {fact:beotimmok.net-asset-cap} 이하"));
     }
 
     if (spec.id === "general" || spec.id === "youth") {
@@ -312,17 +314,17 @@ export function evaluateJeonseLoans(input: JeonseInput): JeonseProductVerdict[] 
         oks.push("신혼·결혼예정 입력");
       }
       if (!valid(input.combinedIncomeMan)) {
-        if (valid(input.applicantIncomeMan) && input.applicantIncomeMan > 13_000) {
+        if (valid(input.applicantIncomeMan) && input.applicantIncomeMan > FACTS["fact:seoul-newlywed-interest.income-cap.combined"].value) {
           fails.push(
-            `신청인 소득 ${fmtMan(input.applicantIncomeMan)}만으로 합산 상한 1.3억 초과`,
+            fillFactPlaceholders(`신청인 소득 ${fmtMan(input.applicantIncomeMan)}만으로 합산 상한 {fact:seoul-newlywed-interest.income-cap.combined} 초과`),
           );
         } else {
-          checks.push("부부합산 소득 미입력(상한 1.3억)");
+          checks.push(fillFactPlaceholders("부부합산 소득 미입력(상한 {fact:seoul-newlywed-interest.income-cap.combined})"));
         }
-      } else if (input.combinedIncomeMan > 13_000) {
-        fails.push(`부부합산 ${fmtMan(input.combinedIncomeMan)}이 상한 1.3억 초과`);
+      } else if (input.combinedIncomeMan > FACTS["fact:seoul-newlywed-interest.income-cap.combined"].value) {
+        fails.push(fillFactPlaceholders(`부부합산 ${fmtMan(input.combinedIncomeMan)}이 상한 {fact:seoul-newlywed-interest.income-cap.combined} 초과`));
       } else {
-        oks.push("부부합산 1.3억 이하");
+        oks.push(fillFactPlaceholders("부부합산 {fact:seoul-newlywed-interest.income-cap.combined} 이하"));
       }
     }
 

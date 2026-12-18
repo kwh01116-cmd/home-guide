@@ -15,6 +15,8 @@
 // - 전월세전환율 법정 상한(주택임대차보호법 제7조의2·시행령 제9조)은
 //   기존 계약 전환에만 적용된다. 신규 계약 비교에서는 참고선일 뿐이다.
 
+import { FACTS } from "./ontology/facts.ts";
+
 export const WOLSE_AS_OF = "2026-12-15";
 export const WOLSE_SOURCE =
   "국토교통부 청년월세 지원사업(정책브리핑 2026-03-18)·복지로 공지 2026-03-20 · 서울주거포털 청년월세지원(2026년 공고)";
@@ -193,7 +195,11 @@ function householdIncomeMonthlyMan(input: WolseSupportInput): {
 
 export function evaluateWolseSupport(input: WolseSupportInput): WolseSupportVerdict[] {
   const rent = input.monthlyRentMan ?? 0;
-  const supportMonthly = rent > 0 ? Math.min(20, rent) : 20;
+  // 국토부·서울시 월 상한은 값이 같아도 별개 사실이라 각각 참조한다.
+  const nationalMonthlyCap = FACTS["fact:wolse-support.national.monthly-cap"].value;
+  const supportMonthly = rent > 0 ? Math.min(nationalMonthlyCap, rent) : nationalMonthlyCap;
+  const seoulMonthlyCap = FACTS["fact:wolse-support.seoul.monthly-cap"].value;
+  const seoulSupportMonthly = rent > 0 ? Math.min(seoulMonthlyCap, rent) : seoulMonthlyCap;
   const income = householdIncomeMonthlyMan(input);
   const median = MEDIAN_INCOME_2026_MAN[income.householdSize];
 
@@ -294,8 +300,8 @@ export function evaluateWolseSupport(input: WolseSupportInput): WolseSupportVerd
       status: nStatus,
       statusLabel: WOLSE_STATUS_LABEL[nStatus],
       supportMonthlyMan: supportMonthly,
-      supportMonths: 24,
-      supportTotalMan: supportMonthly * 24,
+      supportMonths: FACTS["fact:wolse-support.national.months"].value,
+      supportTotalMan: supportMonthly * FACTS["fact:wolse-support.national.months"].value,
       windowLabel: "2026년 신청 마감(03-30~05-29) · 2027년 공고 미확정",
       reasons: nReasons,
     },
@@ -305,9 +311,9 @@ export function evaluateWolseSupport(input: WolseSupportInput): WolseSupportVerd
       scopeLabel: "서울 전용",
       status: sStatus,
       statusLabel: WOLSE_STATUS_LABEL[sStatus],
-      supportMonthlyMan: supportMonthly,
-      supportMonths: 12,
-      supportTotalMan: supportMonthly * 12,
+      supportMonthlyMan: seoulSupportMonthly,
+      supportMonths: FACTS["fact:wolse-support.seoul.months"].value,
+      supportTotalMan: seoulSupportMonthly * FACTS["fact:wolse-support.seoul.months"].value,
       windowLabel: "2026년 신청 마감(05-06~05-19) · 2027년 공고 미확정",
       reasons: sReasons,
     },
