@@ -103,14 +103,21 @@ const FOCUSABLE =
 /**
  * 모달 시트: 열릴 때 안으로 포커스 이동, Tab 순환(트랩), Esc·배경 클릭 닫기,
  * 닫힐 때 열었던 요소로 포커스 복귀, 배경 스크롤 잠금.
+ *
+ * inactive: 위에 다른 시트(가이드 카드)가 떠 있는 동안 아래 시트를
+ * 언마운트하지 않고 숨겨 둔다. 접힘·스크롤 상태가 그대로 남아 위
+ * 시트를 닫으면 보던 자리로 돌아간다. 숨은 동안 Esc·Tab 트랩은
+ * 위 시트만 맡고, 포커스·스크롤 잠금 복귀는 언마운트 때만 한다.
  */
 export function Sheet({
   label,
   onClose,
+  inactive = false,
   children,
 }: {
   label: string;
   onClose: () => void;
+  inactive?: boolean;
   children: ReactNode;
 }) {
   const sheetRef = useRef<HTMLDivElement | null>(null);
@@ -125,7 +132,17 @@ export function Sheet({
     const sheet = sheetRef.current;
     const first = sheet?.querySelector<HTMLElement>(FOCUSABLE);
     (first ?? sheet)?.focus();
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      if (previouslyFocused && document.contains(previouslyFocused)) {
+        previouslyFocused.focus();
+      }
+    };
+  }, []);
 
+  useEffect(() => {
+    if (inactive) return;
+    const sheet = sheetRef.current;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -152,17 +169,20 @@ export function Sheet({
       }
     };
     document.addEventListener("keydown", onKey, true);
-    return () => {
-      document.removeEventListener("keydown", onKey, true);
-      document.body.style.overflow = prevOverflow;
-      if (previouslyFocused && document.contains(previouslyFocused)) {
-        previouslyFocused.focus();
-      }
-    };
-  }, []);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [inactive]);
 
   return (
-    <div className="sheet-backdrop" onClick={onClose}>
+    <div
+      className="sheet-backdrop"
+      onClick={inactive ? undefined : onClose}
+      aria-hidden={inactive || undefined}
+      inert={inactive}
+      data-sheet-inactive={inactive || undefined}
+      style={
+        inactive ? { visibility: "hidden", pointerEvents: "none" } : undefined
+      }
+    >
       <div
         ref={sheetRef}
         className="sheet"

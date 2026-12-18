@@ -2,7 +2,8 @@
 // 어느 카드·입력칸인지는 ontology/reasons.ts의 REASON_LINKS가 정하고,
 // 입력칸 주소 해소는 App의 goToInput(inputTarget 표)이 한다.
 // 카드를 열면 지금 화면(후보 상세 등)은 시트 뒤로가기 스택에 남아
-// '← 상세로'와 ✕ 모두 그 화면으로 돌아간다. 시트는 한 장만 뜬다(깊이 2).
+// '← 상세로'와 ✕ 모두 그 화면으로 돌아간다. 상세에서 연 카드는
+// 상세 시트를 카드 아래 비활성으로 살려 둬 접힘·스크롤이 유지된다.
 import { reasonChips, type Reason } from "./ontology/reasons";
 import type { BottleneckWhyCard } from "./waterfall";
 import { useOpenCard } from "./ui";

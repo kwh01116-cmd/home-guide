@@ -127,7 +127,7 @@ test("화면 배선: 상세 칩·도식 칩·✕ 복귀가 소스에 있다", ()
   assert.match(detail, /backLabel="상세로"/);
   assert.match(detail, /onSolveInput/);
   // App이 해결 칩을 입력칸 주소로 잇는다(후보 속성 포함)
-  assert.match(app, /goToInput\(inputId, detailCandidate\.id\)/);
+  assert.match(app, /goToInput\(inputId, sheetCandidate\.id\)/);
   // 칩 문구는 왜?/해결만 쓴다
   assert.match(chips, />\s*왜\?\s*</);
   assert.match(chips, />\s*해결\s*</);

@@ -609,6 +609,19 @@ export default function App() {
     initialRoute.candidateField,
   );
   const [cardNotice, setCardNotice] = useState<string | null>(null);
+  // 카드 아래에 살려 둔 후보 상세: 상세에서 카드를 열면 상세를
+  // 언마운트하지 않고 비활성 시트로 숨겨 접힘·스크롤을 보존한다.
+  // 카드를 닫으면 이 상세가 그대로 다시 활성화된다.
+  const [cardReturnCandidateId, setCardReturnCandidateId] =
+    useState<string | null>(null);
+  const cardReturnCandidateRef = useRef<string | null>(null);
+  const setCardReturnCandidate = (id: string | null) => {
+    cardReturnCandidateRef.current = id;
+    setCardReturnCandidateId(id);
+  };
+  // hashchange 핸들러(빈 deps)가 최신 상세 id를 읽도록 거울을 둔다.
+  const expandedIdRef = useRef(expandedId);
+  expandedIdRef.current = expandedId;
   // 시트 뒤로가기 스택: openCard를 부른 화면으로 한 번에 돌아간다(깊이 2).
   const cardBackStackRef = useRef<{ hash: string; label: string }[]>([]);
   const [cardBackLabel, setCardBackLabel] = useState("방법으로");
@@ -802,6 +815,9 @@ export default function App() {
     },
   ) => {
     if (nextTab !== tab && !opts?.cardId) window.scrollTo({ top: 0 });
+    // 카드로 가는 이동이 아니면 카드 아래 살려 둔 상세는 버린다
+    // (다른 화면으로 확정 이동한 뒤 옛 상세가 되살아나지 않게).
+    if (!opts?.cardId) setCardReturnCandidate(null);
     setTab(nextTab);
     setExpandedId(candidateId);
     if (opts?.findView) setFindView(opts.findView);
@@ -862,7 +878,8 @@ export default function App() {
    * 어느 화면에서나 부르는 카드 열기 (정보 연결층 ②).
    * 주소는 #/ways/<경로>/<카드 id>. 경로 맥락이 없으면 all을 쓴다.
    * 부른 화면 주소를 스택에 쌓아 시트 뒤로가기 한 번으로 돌아간다(깊이 2:
-   * 후보 상세 → 카드 → '← 상세로'). 시트는 한 장만 뜨고 겹치지 않는다.
+   * 후보 상세 → 카드 → '← 상세로'). 상세에서 열면 상세 시트는 카드
+   * 아래 비활성으로 남아 접힘·스크롤이 보존된다.
    */
   const openCard = (id: string, opts?: OpenCardOptions) => {
     const path: CardRoutePath = opts?.path ?? guidePath ?? "all";
@@ -871,6 +888,9 @@ export default function App() {
       ...cardBackStackRef.current,
       { hash: window.location.hash || routeHash(tab, expandedId, { findView, waysPath: guidePath }), label },
     ];
+    // 상세에서 연 카드면 상세를 살려 둔다. 카드끼리 건너갈 때는
+    // expandedId가 비어 있어 처음 상세가 그대로 유지된다.
+    if (expandedId) setCardReturnCandidate(expandedId);
     setCardBackLabel(label);
     setCardNotice(null);
     navigate("ways", null, {
@@ -880,9 +900,40 @@ export default function App() {
     });
   };
   /**
+   * 카드에서 스택 주소로 복귀: 히스토리를 쌓지 않는다.
+   * location.hash 대입으로 돌아가면 카드 주소가 스택에 남아
+   * 브라우저 뒤로가기가 카드를 다시 연다. replaceState로 현재
+   * 카드 항목을 복귀 주소로 바꾸고 화면 상태는 직접 적용한다
+   * (replaceState는 hashchange를 일으키지 않는다).
+   */
+  const returnFromCard = (hash: string) => {
+    const route = parseRoute(hash);
+    const canonical = routeHash(route.tab, route.candidateId, route);
+    // 살려 둔 상세로 돌아갈 때는 전용면적 착지 스크롤을 다시
+    // 일으키지 않는다(보던 스크롤 위치가 우선이다).
+    const returningToKeptDetail =
+      route.candidateId !== null &&
+      route.candidateId === cardReturnCandidateRef.current;
+    if (!route.cardId && route.tab !== tab && !returningToKeptDetail) {
+      window.scrollTo({ top: 0 });
+    }
+    setTab(route.tab);
+    setFindView((prev) => (route.candidateId ? prev : route.findView));
+    setGuidePath(route.waysPath);
+    setExpandedId(route.candidateId);
+    setCardId(route.cardId);
+    setCardPath(route.cardPath);
+    setMeSheet(route.meSheet);
+    setMeField(route.meField);
+    setCandidateField(returningToKeptDetail ? null : route.candidateField);
+    if (!route.cardId) setCardReturnCandidate(null);
+    window.history.replaceState(null, "", canonical);
+  };
+  /**
    * 카드 시트 닫기(✕·Esc·배경): 카드를 처음 연 화면으로 돌아간다.
    * 후보 상세·홈에서 연 카드는 방법 탭에 남지 않고 그 화면으로 복귀하고,
    * 이어서 칩으로 카드끼리 건너간 경우에도 처음 화면까지 한 번에 닫힌다.
+   * 닫기는 히스토리를 쌓지 않아 뒤로가기가 카드·시트를 다시 열지 않는다.
    * 딥링크로 바로 연 카드처럼 돌아갈 화면이 없으면 주소의 경로 화면으로
    * 간다(히스토리는 쌓지 않음).
    */
@@ -892,10 +943,11 @@ export default function App() {
     );
     cardBackStackRef.current = [];
     setCardBackLabel("방법으로");
-    if (origin && origin.hash !== window.location.hash) {
-      window.location.hash = origin.hash;
+    if (origin) {
+      returnFromCard(origin.hash);
       return;
     }
+    setCardReturnCandidate(null);
     setCardId(null);
     setCardPath(null);
     window.history.replaceState(
@@ -906,7 +958,7 @@ export default function App() {
       }),
     );
   };
-  /** 시트 안 뒤로가기: openCard를 부른 화면으로 한 칸 돌아간다. */
+  /** 시트 안 뒤로가기: openCard를 부른 화면으로 한 칸 돌아간다(히스토리 안 쌓음). */
   const backFromCard = () => {
     const stack = cardBackStackRef.current;
     const prev = stack[stack.length - 1];
@@ -917,12 +969,13 @@ export default function App() {
     cardBackStackRef.current = stack.slice(0, -1);
     const next = cardBackStackRef.current[cardBackStackRef.current.length - 1];
     setCardBackLabel(next?.label ?? "방법으로");
-    if (window.location.hash !== prev.hash) window.location.hash = prev.hash;
+    returnFromCard(prev.hash);
   };
   /** 없는 카드 id: 경로 화면으로 돌아가며 안내한다. */
   const unknownCard = (id: string) => {
     void id;
     cardBackStackRef.current = [];
+    setCardReturnCandidate(null);
     setCardNotice("링크의 카드를 찾을 수 없어요. 방법 화면으로 돌아왔어요.");
     setCardId(null);
     setCardPath(null);
@@ -937,8 +990,24 @@ export default function App() {
   useEffect(() => {
     const applyRoute = () => {
       const route = parseRoute(window.location.hash);
+      // 카드 아래 살려 둔 상세 처리: 브라우저 뒤로가기로 상세 주소에
+      // 닿으면 그 상세를 그대로 활성화하고(접힘·스크롤 유지), 앞으로
+      // 가기로 카드에 다시 닿으면 지금 상세를 살려 둔다.
+      const returningToKeptDetail =
+        !route.cardId &&
+        route.candidateId !== null &&
+        route.candidateId === cardReturnCandidateRef.current;
+      if (route.cardId) {
+        if (expandedIdRef.current) {
+          setCardReturnCandidate(expandedIdRef.current);
+        }
+      } else if (cardReturnCandidateRef.current) {
+        setCardReturnCandidate(null);
+      }
       setTab((prev) => {
-        if (prev !== route.tab && !route.cardId) window.scrollTo({ top: 0 });
+        if (prev !== route.tab && !route.cardId && !returningToKeptDetail) {
+          window.scrollTo({ top: 0 });
+        }
         return route.tab;
       });
       // 상세 주소(#/find/<id>)는 목록/지도 중 어디서 열었는지 담지 않으므로 지금 보기를 유지한다.
@@ -949,7 +1018,8 @@ export default function App() {
       setCardPath(route.cardPath);
       setMeSheet(route.meSheet);
       setMeField(route.meField);
-      setCandidateField(route.candidateField);
+      // 살려 둔 상세 복귀 때는 전용면적 착지 스크롤을 다시 일으키지 않는다.
+      setCandidateField(returningToKeptDetail ? null : route.candidateField);
       // 브라우저 뒤로가기로 스택 맨 위 주소에 닿으면 그 항목은 소비된 것이다.
       const stack = cardBackStackRef.current;
       if (stack.length > 0 && stack[stack.length - 1].hash === window.location.hash) {
@@ -969,6 +1039,11 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const detailCandidate = candidates.find((c) => c.id === expandedId) ?? null;
+  // 카드가 떠 있는 동안에는 살려 둔 상세가 시트에 남는다(비활성).
+  const sheetCandidate =
+    detailCandidate ??
+    candidates.find((c) => c.id === cardReturnCandidateId) ??
+    null;
 
   // 실거래 자동 조회 결과를 저장한다. 직접 추가 후보는 후보 자체에,
   // 시드 후보는 별도 저장소에 남겨 새로고침·동기화 후에도 반영한다.
@@ -2100,6 +2175,47 @@ export default function App() {
         )}
       </main>
 
+      {/* 상세 시트는 카드 시트보다 먼저 그린다: 카드가 위에 뜨고,
+          카드가 떠 있는 동안 상세는 비활성으로 남아 상태가 보존된다. */}
+      {sheetCandidate && (
+        <Sheet
+          label={`${sheetCandidate.name} 상세`}
+          onClose={closeCandidate}
+          inactive={Boolean(cardId)}
+        >
+            <Suspense fallback={<LazyFallback />}>
+            <CandidateDetail
+              candidate={sheetCandidate}
+              conditions={conditions}
+              fitInput={fitInput}
+              stations={stations}
+              recommendedPathId={guide.recommendation.pathId}
+              inChosenRegion={candidateInChosenRegion(sheetCandidate, prefs)}
+              regionLabel={districtLabel(prefs.districts, prefs.sido ?? "seoul")}
+              focusField={candidateField}
+              onFitAction={(axis) => {
+                // 상세 시트를 닫고(겹치지 않게) 입력칸 주소로 이동한다.
+                onFitAxisAction(axis);
+              }}
+              onSolveInput={(inputId) => {
+                // 사유 '해결' 칩: 입력칸 주소로 이동한다. 후보 속성
+                // (전용면적)이면 이 상세의 표시 위치로 포커스한다.
+                goToInput(inputId, sheetCandidate.id);
+              }}
+              onClose={closeCandidate}
+              onMarkChange={() => setMarks(loadMarks())}
+              onDelete={
+                sheetCandidate.id.startsWith("custom-")
+                  ? () => deleteCandidate(sheetCandidate)
+                  : undefined
+              }
+              onJourneyChange={() => setJourneyVersion((v) => v + 1)}
+              onTradesUpdate={(result) => updateCustomTrades(sheetCandidate, result)}
+            />
+            </Suspense>
+        </Sheet>
+      )}
+
       {cardId && (
         <Suspense fallback={<LazyFallback />}>
           <GuideCardSheet
@@ -2130,41 +2246,6 @@ export default function App() {
             }}
           />
         </Suspense>
-      )}
-
-      {detailCandidate && (
-        <Sheet label={`${detailCandidate.name} 상세`} onClose={closeCandidate}>
-            <Suspense fallback={<LazyFallback />}>
-            <CandidateDetail
-              candidate={detailCandidate}
-              conditions={conditions}
-              fitInput={fitInput}
-              stations={stations}
-              recommendedPathId={guide.recommendation.pathId}
-              inChosenRegion={candidateInChosenRegion(detailCandidate, prefs)}
-              regionLabel={districtLabel(prefs.districts, prefs.sido ?? "seoul")}
-              focusField={candidateField}
-              onFitAction={(axis) => {
-                // 상세 시트를 닫고(겹치지 않게) 입력칸 주소로 이동한다.
-                onFitAxisAction(axis);
-              }}
-              onSolveInput={(inputId) => {
-                // 사유 '해결' 칩: 입력칸 주소로 이동한다. 후보 속성
-                // (전용면적)이면 이 상세의 표시 위치로 포커스한다.
-                goToInput(inputId, detailCandidate.id);
-              }}
-              onClose={closeCandidate}
-              onMarkChange={() => setMarks(loadMarks())}
-              onDelete={
-                detailCandidate.id.startsWith("custom-")
-                  ? () => deleteCandidate(detailCandidate)
-                  : undefined
-              }
-              onJourneyChange={() => setJourneyVersion((v) => v + 1)}
-              onTradesUpdate={(result) => updateCustomTrades(detailCandidate, result)}
-            />
-            </Suspense>
-        </Sheet>
       )}
 
       {!flowOpen && (

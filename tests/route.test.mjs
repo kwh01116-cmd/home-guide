@@ -129,3 +129,45 @@ test("가이드 목록 핵심 숫자: 구분점(·)이 줄 끝에 남지 않고 
   assert.match(styles, /\.guide-card-head > \.fold-chevron \{ flex: none;/);
   assert.match(styles, /\.guide-card-key \{ flex: 1 1 0; \}/);
 });
+
+test("카드 닫기·시트 뒤로가기는 히스토리를 쌓지 않는다 (뒤로가기 재오픈 방지)", () => {
+  // App.tsx는 node가 import 못 해 소스로 검사한다(기존 패턴).
+  const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+  const slice = (from, to) => {
+    const a = app.indexOf(from);
+    const b = app.indexOf(to, a);
+    assert.ok(a >= 0 && b > a, `${from} 구간 없음`);
+    return app.slice(a, b);
+  };
+  // 복귀는 replaceState로 현재 카드 항목을 바꾸고 상태를 직접 적용한다
+  const ret = slice("const returnFromCard", "const closeCard");
+  assert.match(ret, /window\.history\.replaceState\(null, "", canonical\)/);
+  assert.ok(!ret.includes("window.location.hash ="), "복귀가 히스토리를 쌓음");
+  // ✕ 닫기와 ← 뒤로가기 모두 이 복귀 경로를 쓴다
+  const close = slice("const closeCard", "const backFromCard");
+  assert.match(close, /returnFromCard\(origin\.hash\)/);
+  assert.ok(!close.includes("window.location.hash ="), "닫기가 히스토리를 쌓음");
+  const back = slice("const backFromCard", "const unknownCard");
+  assert.match(back, /returnFromCard\(prev\.hash\)/);
+  assert.ok(!back.includes("window.location.hash ="), "시트 뒤로가기가 히스토리를 쌓음");
+});
+
+test("상세에서 연 카드는 상세 시트를 살려 둬 접힘·스크롤이 유지된다", () => {
+  const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+  const ui = readFileSync(new URL("../src/ui.tsx", import.meta.url), "utf8");
+  // 열 때 지금 상세를 복귀 후보로 기억한다(카드끼리 건너가도 유지)
+  const open = app.slice(app.indexOf("const openCard"), app.indexOf("const returnFromCard"));
+  assert.match(open, /if \(expandedId\) setCardReturnCandidate\(expandedId\)/);
+  // 상세 시트가 카드 시트보다 먼저 그려지고(카드가 위), 카드가 떠
+  // 있는 동안 비활성으로 남는다
+  const detailAt = app.indexOf("{sheetCandidate && (");
+  const cardAt = app.indexOf("{cardId && (");
+  assert.ok(detailAt >= 0 && cardAt > detailAt, "상세 시트가 카드보다 먼저여야 함");
+  assert.match(app, /inactive=\{Boolean\(cardId\)\}/);
+  assert.match(app, /candidates\.find\(\(c\) => c\.id === cardReturnCandidateId\)/);
+  // 비활성 시트는 숨고 inert이며 Esc·Tab 핸들러를 맡지 않는다
+  assert.match(ui, /inert=\{inactive\}/);
+  assert.match(ui, /visibility: "hidden"/);
+  assert.match(ui, /if \(inactive\) return;/);
+  assert.match(ui, /\}, \[inactive\]\);/);
+});
