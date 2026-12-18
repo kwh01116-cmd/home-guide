@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { guideSourceUrl } from "../src/guideSources.ts";
 import { loanWaterfall } from "../src/waterfall.ts";
@@ -41,4 +42,10 @@ test("loanWaterfall: 방공제 면제면 차감 줄이 없다", () => {
   const wf = loanWaterfall({ ...DEFAULT_CONDITIONS, bangGongjeExempt: true });
   assert.equal(wf.rows.some((r) => r.id === "bang"), false);
   assert.equal(wf.rows.filter((r) => r.binding).length, 1);
+});
+
+test("가이드 카드 문구에 내부 파일명이 노출되지 않는다", () => {
+  const guide = readFileSync(new URL("../src/guide.tsx", import.meta.url), "utf8");
+  // 카드 본문 문자열에 calc.ts 같은 개발 파일명이 들어가면 안 된다.
+  assert.doesNotMatch(guide, /\b[\w-]+\.tsx?\b/);
 });
