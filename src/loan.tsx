@@ -6,7 +6,7 @@
 // Product Principle "One thing per One page"(https://toss.tech/article/mydoc).
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Fold } from "./ui";
-import { FACTS } from "./ontology/facts";
+import { FACTS, fillFactPlaceholders } from "./ontology/facts";
 import { safeSetItem } from "./storage";
 import {
   assumptionText,
@@ -78,10 +78,10 @@ const PRODUCTS: {
   verdict?: string; verdictCode?: ProductVerdictCode; policyId?: string;
 }[] = [
   { name: "은행 주택담보대출", rate: "공시 4.3~6.9%대", limit: "DSR·DTI·LTV 중 작은 쪽", income: "요건 없음", price: "상한표 적용", verdict: "주력", verdictCode: "product-verdict:main" },
-  { name: "보금자리론", rate: "아낌e 5.00~5.30% 고정 (2026-12 동결)", limit: "일반 3.6억 · 생애최초 4.2억", income: "합산 기본 7,000만 · 신혼 무자녀 8,500만 · 1자녀 9,000만 · 2자녀 이상 1억 이하 (신혼 1인 특례 7,000만)", price: "6억 이하", policyId: "bogeumjari" },
-  { name: "디딤돌대출", rate: "2.85~4.15%", limit: "일반 2억 · 생애최초 2.4억 · 신혼·2자녀 3.2억", income: "생애최초 합산 7,000만 · 신혼 8,500만 이하 (신혼 1인 특례 6,000만)", price: "5억 이하 (신혼·2자녀 6억 상향 재확인 필요)", policyId: "didimdol" },
-  { name: "신생아 특례 디딤돌", rate: "1.8~4.5% (가이드 카드 기준)", limit: "4억", income: "합산 1.3억 · 맞벌이 2억 이하", price: "9억 이하 (가이드 카드 기준)", policyId: "newborn" },
-  { name: "청년 주택드림대출", rate: "신혼 2.40~4.15% (가이드 카드 기준)", limit: "신혼 4억 (가이드 카드 기준)", income: "미혼 7,000만 · 신혼 합산 1억 이하", price: "6억 이하", policyId: "youth-dream" },
+  { name: "보금자리론", rate: "아낌e 5.00~5.30% 고정 (2026-12 동결)", limit: "일반 {fact:bogeumjari.loan-limit.base} · 생애최초 {fact:bogeumjari.loan-limit.first-home}", income: "합산 기본 {fact:bogeumjari.income-cap.base} · 신혼 무자녀 {fact:bogeumjari.income-cap.newlywed} · 1자녀 {fact:bogeumjari.income-cap.one-child} · 2자녀 이상 {fact:bogeumjari.income-cap.two-children} 이하 (신혼 1인 특례 {fact:bogeumjari.income-cap.single-exception})", price: "{fact:bogeumjari.price-cap} 이하", policyId: "bogeumjari" },
+  { name: "디딤돌대출", rate: "2.85~4.15%", limit: "일반 {fact:didimdol.loan-limit.base} · 생애최초 {fact:didimdol.loan-limit.first-home} · 신혼·2자녀 {fact:didimdol.loan-limit.raised}", income: "생애최초 합산 {fact:didimdol.income-cap.first-home} · 신혼 {fact:didimdol.income-cap.raised} 이하 (신혼 1인 특례 {fact:didimdol.income-cap.single-exception})", price: "{fact:didimdol.price-cap} 이하 (신혼·2자녀 {fact:didimdol.price-cap.raised-unconfirmed} 상향 재확인 필요)", policyId: "didimdol" },
+  { name: "신생아 특례 디딤돌", rate: "{fact:newborn.rate-range}", limit: "{fact:newborn.loan-limit}", income: "합산 {fact:newborn.income-cap.base} · 맞벌이 {fact:newborn.income-cap.dual-income} 이하", price: "{fact:newborn.price-cap} 이하", policyId: "newborn" },
+  { name: "청년 주택드림대출", rate: "신혼 {fact:youth-dream.rate-range.newlywed:2}", limit: "신혼 {fact:youth-dream.loan-limit}", income: "미혼 {fact:youth-dream.income-cap.single} · 신혼 합산 {fact:youth-dream.income-cap.newlywed} 이하", price: "{fact:youth-dream.price-cap} 이하", policyId: "youth-dream" },
   { name: "신용대출", rate: "은행·신용도별 상이", limit: "은행별 상이", income: "소득 심사", price: "무관", verdict: "역효과: DSR 차감 + 1억 초과 상태로 받으면 실행일부터 1년, 갚아도 규제지역 구입 제한 유지", verdictCode: "product-verdict:counterproductive" },
 ];
 
@@ -94,7 +94,7 @@ const LIMIT_CHECKLIST = [
   "기존 부채 종류·만기·상환방식 (한도를 0.3~0.9억 좌우)",
   "신용점수",
   "담보평가(시가 기준, 호가 아님)",
-  "방공제(서울 5,500만·지역별) — MCI·MCG 면제 여부",
+  "방공제(서울 {fact:bang-gongje.seoul}·지역별) — MCI·MCG 면제 여부",
   "근속(단기 재직 연환산 방식 은행 확인)",
   "만기 30년 이내",
   "전입 의무 실행 후 6개월",
@@ -281,8 +281,8 @@ export function LoanDashboard() {
             <div key={p.name} style={s.row}>
               <div style={s.rowMain}>
                 <p style={s.rowTitle}>{p.name}</p>
-                <p style={s.rowSub}>금리 {p.rate} · 한도 {p.limit}</p>
-                <p style={s.rowSub}>소득 {p.income} · 집값 {p.price}</p>
+                <p style={s.rowSub}>금리 {fillFactPlaceholders(p.rate)} · 한도 {fillFactPlaceholders(p.limit)}</p>
+                <p style={s.rowSub}>소득 {fillFactPlaceholders(p.income)} · 집값 {fillFactPlaceholders(p.price)}</p>
                 <p style={{ ...s.rowSub, marginTop: 8, color: ok ? "var(--ok)" : "var(--warn)", fontWeight: 700 }}>
                   {verdict}
                 </p>
@@ -306,7 +306,7 @@ export function LoanDashboard() {
             <li key={item} style={{ ...s.rowSub, margin: "0 0 6px" }}>
               {item === "LTV 생애최초 70%"
                 ? `LTV ${cond.firstHome ? "생애최초" : "비생애최초"} ${Math.round(ltvFor(cond) * 100)}% (${cond.regulated ? "규제지역" : "비규제지역"} 전제)`
-                : item}
+                : fillFactPlaceholders(item)}
             </li>
           ))}
         </ul>

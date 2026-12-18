@@ -38,6 +38,8 @@
 // - 스트레스 금리: 2027년 상반기 최종값은 12월말 은행연합회 고시 예정이라
 //   고시 후 재확인이 필요하다.
 
+import { FACTS, fillFactPlaceholders } from "./ontology/facts.ts";
+
 export type Sido =
   | "seoul"
   | "incheon"
@@ -376,7 +378,7 @@ export const SEOUL_ENTRIES: RegionEntry[] = SEOUL_ROWS.map(([name, code]) => ({
   gu: name,
   code,
   regulated: true,
-  bangGongjeMan: 5500,
+  bangGongjeMan: FACTS["fact:bang-gongje.seoul"].value,
 }));
 
 export const GYEONGGI_ENTRIES: RegionEntry[] = GYEONGGI_ROWS.map(
@@ -587,7 +589,10 @@ function premiseFromEntries(
   const bangGongjeMan = bangValues.size === 1 ? entries[0].bangGongjeMan : null;
   const bangNote = entries.find((e) => e.bangNote)?.bangNote;
   if (wholeSido === "seoul") {
-    return { region, regulated, bangGongjeMan, label, note: "서울 전역 규제지역 · 방공제 5,500만원" };
+    return {
+      region, regulated, bangGongjeMan, label,
+      note: fillFactPlaceholders("서울 전역 규제지역 · 방공제 {fact:bang-gongje.seoul}원"),
+    };
   }
   if (wholeSido === "gyeonggi") {
     return {

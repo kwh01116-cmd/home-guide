@@ -54,7 +54,11 @@ import {
   type Reason,
   type VerdictWord,
 } from "./ontology/reasons.ts";
-import { FACTS } from "./ontology/facts.ts";
+import {
+  EXAMPLE_PERSONA,
+  FACTS,
+  fillFactPlaceholders,
+} from "./ontology/facts.ts";
 import {
   entryByName,
   premiseForSelection,
@@ -98,7 +102,7 @@ export const ASSUMPTIONS = {
   /** DSR 추정 구간 하단 약정금리(한국은행 2026-10 신규취급 평균, %) */
   dsrRangeLowContractRatePct: 4.98,
   /** 서울 방공제(만원). 면제는 MCI·MCG 등 확인 시에만 확정. */
-  bangGongjeSeoulMan: 5_500,
+  bangGongjeSeoulMan: FACTS["fact:bang-gongje.seoul"].value,
   /** 등기·채권할인·인지 등 부대비용 추정 구간(만원). 점값 제외, 판정 구간에 반영.
    * 값의 단일 원천은 fact:closing-costs.range (src/ontology/facts.ts). */
   registrationCostsLowMan: FACTS["fact:closing-costs.range"].value[0],
@@ -330,10 +334,11 @@ export interface ResolvedConditions {
 
 // 공개용 예시값이다. 실제 사용자는 내 정보에서 본인 값으로 바꾼다.
 export const DEFAULT_CONDITIONS: ResolvedConditions = {
-  cashMan: 5_000,
-  incomeMan: 6_000,
-  existingDebtMan: 0,
-  monthlySavingMan: 200,
+  cashMan: EXAMPLE_PERSONA.cashMan,
+  incomeMan: EXAMPLE_PERSONA.incomeMan,
+  existingDebtMan: EXAMPLE_PERSONA.existingDebtMan,
+  // 카드 예시 월 저축(400만)과 불일치 — 결정 필요라 현행 200만 유지(facts.ts).
+  monthlySavingMan: EXAMPLE_PERSONA.appMonthlySavingMan,
   region: "seoul",
   regulated: true,
   districtName: undefined,
@@ -1878,13 +1883,14 @@ export function recommendPath(
 }
 
 /**
- * 서울시 신혼 임차보증금 이자지원 전제(가이드 카드 기준): 대출 최대 3억,
+ * 서울시 신혼 임차보증금 이자지원 전제(사실 레지스트리): 대출 최대 3억,
  * 보증금 90%. 서울 전용 제도라 경기 선택 시에는 적용하지 않는다.
  */
 export const JEONSE_SUPPORT = {
-  loanCapMan: 30_000,
-  depositLoanRatio: 0.9,
-  combinedIncomeLimitMan: 13_000,
+  loanCapMan: FACTS["fact:seoul-newlywed-interest.loan-cap"].value,
+  depositLoanRatio: FACTS["fact:seoul-newlywed-interest.loan-ratio"].value / 100,
+  combinedIncomeLimitMan:
+    FACTS["fact:seoul-newlywed-interest.income-cap.combined"].value,
 } as const;
 
 /** 조건 → 전세대출 판정 입력. 신청인 소득은 연 소득 입력을 재사용한다. */
@@ -2290,24 +2296,31 @@ export function evaluatePolicyLoans(conditions: Conditions): PolicyLoanVerdict[]
   };
 
   // 보금자리 상향 단계: 신혼 무자녀 8,500만 / 1자녀 9,000만 / 2자녀 이상 1억.
+  const bogeumBase = FACTS["fact:bogeumjari.income-cap.base"].value;
+  const bogeumNewlywed = FACTS["fact:bogeumjari.income-cap.newlywed"].value;
   const bogeumTier = (children: number): number =>
-    children >= 2 ? 10_000 : children === 1 ? 9_000 : 8_500;
-  let bogeumConfirmed = 7_000;
-  let bogeumPossible = 10_000;
+    children >= 2
+      ? FACTS["fact:bogeumjari.income-cap.two-children"].value
+      : children === 1
+        ? FACTS["fact:bogeumjari.income-cap.one-child"].value
+        : bogeumNewlywed;
+  let bogeumConfirmed: number = bogeumBase;
+  let bogeumPossible: number =
+    FACTS["fact:bogeumjari.income-cap.two-children"].value;
   if (c.newlywedOrMultiChild === false && newlywed !== true && childCount === undefined) {
-    bogeumPossible = 7_000;
+    bogeumPossible = bogeumBase;
   }
   if (childCount !== undefined) {
-    // 자녀 수가 확정되면 단계가 정해진다(0자녀는 신혼일 때만 8,500만).
+    // 자녀 수가 확정되면 단계가 정해진다(0자녀는 신혼일 때만 상향).
     bogeumConfirmed =
-      childCount >= 1 ? bogeumTier(childCount) : newlywed === true ? 8_500 : 7_000;
+      childCount >= 1 ? bogeumTier(childCount) : newlywed === true ? bogeumNewlywed : bogeumBase;
     bogeumPossible =
-      childCount >= 1 || newlywed !== undefined ? bogeumConfirmed : 8_500;
+      childCount >= 1 || newlywed !== undefined ? bogeumConfirmed : bogeumNewlywed;
   } else if (newlywed === true) {
-    bogeumConfirmed = 8_500;
+    bogeumConfirmed = bogeumNewlywed;
   }
   const bogeumRaisedDisplay =
-    bogeumConfirmed > 7_000 ? bogeumConfirmed : bogeumPossible;
+    bogeumConfirmed > bogeumBase ? bogeumConfirmed : bogeumPossible;
 
   // 디딤돌 신혼·2자녀 이상 가구: 소득 상한 8,500만, 한도 3.2억원(공식 확인).
   // 평가액 6억원 상향은 공식 원문을 직접 확인하지 못해 확정 표기하지 않는다.
@@ -2318,15 +2331,21 @@ export function evaluatePolicyLoans(conditions: Conditions): PolicyLoanVerdict[]
           (newlywed === false && childCount !== undefined && childCount < 2)
         ? false
         : undefined;
-  const didimdolBase = didimdolRaisedHousehold === true ? 8_500 : c.firstHome ? 7_000 : null;
+  const didimdolRaised = FACTS["fact:didimdol.income-cap.raised"].value;
+  const didimdolBase =
+    didimdolRaisedHousehold === true
+      ? didimdolRaised
+      : c.firstHome
+        ? FACTS["fact:didimdol.income-cap.first-home"].value
+        : null;
   const didimdolConfirmed =
-    didimdolRaisedHousehold === true ? 8_500 : didimdolBase;
+    didimdolRaisedHousehold === true ? didimdolRaised : didimdolBase;
   const didimdolPossible =
     didimdolBase === null
       ? null
       : didimdolRaisedHousehold === false
         ? didimdolBase
-        : 8_500;
+        : didimdolRaised;
 
   const rows: (Omit<PolicyLoanVerdict, "incomeOk" | "incomeStatus" | "verdict"> & {
     spec: JudgeSpec;
@@ -2334,21 +2353,24 @@ export function evaluatePolicyLoans(conditions: Conditions): PolicyLoanVerdict[]
     {
       id: "bogeumjari",
       name: "보금자리론",
-      incomeLimitMan: 7_000,
+      incomeLimitMan: bogeumBase,
       incomeLimitRaisedMan: bogeumRaisedDisplay,
-      priceLimitMan: 60_000,
+      priceLimitMan: FACTS["fact:bogeumjari.price-cap"].value,
       priceLimitConfirmed: true,
-      loanLimitMan: c.firstHome ? 42_000 : 36_000,
-      note:
-        "부부합산 기본 7,000만 / 신혼 무자녀 8,500만 / 1자녀 9,000만 / 2자녀 이상 1억, 집값 6억 이하. " +
-        "신혼은 합산 초과해도 채무자 1인 7,000만 이하면 가능(2026-10-19 신청분부터)",
+      loanLimitMan: c.firstHome
+        ? FACTS["fact:bogeumjari.loan-limit.first-home"].value
+        : FACTS["fact:bogeumjari.loan-limit.base"].value,
+      note: fillFactPlaceholders(
+        "부부합산 기본 {fact:bogeumjari.income-cap.base} / 신혼 무자녀 {fact:bogeumjari.income-cap.newlywed} / 1자녀 {fact:bogeumjari.income-cap.one-child} / 2자녀 이상 {fact:bogeumjari.income-cap.two-children}, 집값 {fact:bogeumjari.price-cap} 이하. " +
+          "신혼은 합산 초과해도 채무자 1인 {fact:bogeumjari.income-cap.single-exception} 이하면 가능(2026-10-19 신청분부터)",
+      ),
       source: "한국주택금융공사 보금자리론 업무처리기준(2026-07-20 개정)·HF 신혼소득특례 발표(2026-09-28)",
       asOf: "2026-12-16",
       spec: {
-        baseLimitMan: 7_000,
+        baseLimitMan: bogeumBase,
         confirmedLimitMan: bogeumConfirmed,
         possibleLimitMan: bogeumPossible,
-        singleLimitMan: 7_000,
+        singleLimitMan: FACTS["fact:bogeumjari.income-cap.single-exception"].value,
         singleNote:
           "1인 특례 적용 시 DTI는 채무자 1인 소득·부채 기준으로 심사해 한도가 줄 수 있어요(2026-10-19 신규 신청분부터).",
         extraNote: "부부합산 소득 확인 필요",
@@ -2359,24 +2381,32 @@ export function evaluatePolicyLoans(conditions: Conditions): PolicyLoanVerdict[]
       name: "디딤돌대출",
       incomeLimitMan: didimdolBase,
       incomeLimitRaisedMan: didimdolPossible,
-      priceLimitMan: didimdolRaisedHousehold === true ? 60_000 : 50_000,
+      priceLimitMan:
+        didimdolRaisedHousehold === true
+          ? FACTS["fact:didimdol.price-cap.raised-unconfirmed"].value
+          : FACTS["fact:didimdol.price-cap"].value,
       priceLimitConfirmed: didimdolRaisedHousehold !== true,
       loanLimitMan:
-        didimdolRaisedHousehold === true ? 32_000 : c.firstHome ? 24_000 : 20_000,
-      note:
-        (didimdolRaisedHousehold === true
-          ? "신혼·2자녀 이상 합산 8,500만 이하·한도 3.2억원. 대상주택 평가액 6억원 상향은 공식 원문 미확인이라 기금e든든 재확인 필요(확정 아님). "
+        didimdolRaisedHousehold === true
+          ? FACTS["fact:didimdol.loan-limit.raised"].value
           : c.firstHome
-            ? "생애최초 합산 7,000만 이하(신혼 8,500만·한도 3.2억원), 집값 5억 이하. "
-            : "생애최초가 아니면 소득 상한이 달라 공식 확인 필요, 집값 5억 이하. ") +
-        "신혼은 합산 초과해도 신청인 1인 6,000만 이하면 가능(최고금리 0.3%p 가산)",
+            ? FACTS["fact:didimdol.loan-limit.first-home"].value
+            : FACTS["fact:didimdol.loan-limit.base"].value,
+      note: fillFactPlaceholders(
+        (didimdolRaisedHousehold === true
+          ? "신혼·2자녀 이상 합산 {fact:didimdol.income-cap.raised} 이하·한도 {fact:didimdol.loan-limit.raised}원. 대상주택 평가액 {fact:didimdol.price-cap.raised-unconfirmed}원 상향은 공식 원문 미확인이라 기금e든든 재확인 필요(확정 아님). "
+          : c.firstHome
+            ? "생애최초 합산 {fact:didimdol.income-cap.first-home} 이하(신혼 {fact:didimdol.income-cap.raised}·한도 {fact:didimdol.loan-limit.raised}원), 집값 {fact:didimdol.price-cap} 이하. "
+            : "생애최초가 아니면 소득 상한이 달라 공식 확인 필요, 집값 {fact:didimdol.price-cap} 이하. ") +
+          "신혼은 합산 초과해도 신청인 1인 {fact:didimdol.income-cap.single-exception} 이하면 가능(최고금리 0.3%p 가산)",
+      ),
       source: "주택도시기금 디딤돌대출 안내(신혼 1인 소득특례 포함)",
       asOf: "2026-12-16",
       spec: {
         baseLimitMan: didimdolBase,
         confirmedLimitMan: didimdolConfirmed,
         possibleLimitMan: didimdolPossible,
-        singleLimitMan: 6_000,
+        singleLimitMan: FACTS["fact:didimdol.income-cap.single-exception"].value,
         singleNote:
           "1인 특례 적용 시 신청인 소득·부채만 심사하고 최고금리에 0.3%p가 가산돼요.",
         extraNote: "부부합산 소득 확인 필요",
@@ -2385,18 +2415,26 @@ export function evaluatePolicyLoans(conditions: Conditions): PolicyLoanVerdict[]
     {
       id: "newborn",
       name: "신생아 특례 디딤돌",
-      incomeLimitMan: 13_000,
-      incomeLimitRaisedMan: 20_000,
-      priceLimitMan: 90_000,
+      incomeLimitMan: FACTS["fact:newborn.income-cap.base"].value,
+      incomeLimitRaisedMan: FACTS["fact:newborn.income-cap.dual-income"].value,
+      priceLimitMan: FACTS["fact:newborn.price-cap"].value,
       priceLimitConfirmed: true,
-      loanLimitMan: 40_000,
-      note: "합산 1.3억 이하(맞벌이 2억), 접수일 2년 내 출산 요건은 미입력이라 판정 안 함",
+      loanLimitMan: FACTS["fact:newborn.loan-limit"].value,
+      note: fillFactPlaceholders(
+        "합산 {fact:newborn.income-cap.base} 이하(맞벌이 {fact:newborn.income-cap.dual-income}), 접수일 2년 내 출산 요건은 미입력이라 판정 안 함",
+      ),
       source: "마이홈포털·주택도시기금 신생아 특례 안내",
       asOf: "2026-12-14",
       spec: {
-        baseLimitMan: 13_000,
-        confirmedLimitMan: c.dualIncome === true ? 20_000 : 13_000,
-        possibleLimitMan: c.dualIncome === false ? 13_000 : 20_000,
+        baseLimitMan: FACTS["fact:newborn.income-cap.base"].value,
+        confirmedLimitMan:
+          c.dualIncome === true
+            ? FACTS["fact:newborn.income-cap.dual-income"].value
+            : FACTS["fact:newborn.income-cap.base"].value,
+        possibleLimitMan:
+          c.dualIncome === false
+            ? FACTS["fact:newborn.income-cap.base"].value
+            : FACTS["fact:newborn.income-cap.dual-income"].value,
         singleLimitMan: null,
         singleNote: "",
         extraNote: "출산 요건 확인 필요",
@@ -2405,20 +2443,26 @@ export function evaluatePolicyLoans(conditions: Conditions): PolicyLoanVerdict[]
     {
       id: "youth-dream",
       name: "청년 주택드림대출",
-      incomeLimitMan: 7_000,
-      incomeLimitRaisedMan: 10_000,
-      priceLimitMan: 60_000,
+      incomeLimitMan: FACTS["fact:youth-dream.income-cap.single"].value,
+      incomeLimitRaisedMan: FACTS["fact:youth-dream.income-cap.newlywed"].value,
+      priceLimitMan: FACTS["fact:youth-dream.price-cap"].value,
       priceLimitConfirmed: true,
-      loanLimitMan: 40_000,
-      note: "미혼 7,000만 이하 / 신혼 합산 1억 이하, 청약 당첨 전제, 연령·통장 요건은 미입력이라 판정 안 함",
+      loanLimitMan: FACTS["fact:youth-dream.loan-limit"].value,
+      note: fillFactPlaceholders(
+        "미혼 {fact:youth-dream.income-cap.single} 이하 / 신혼 합산 {fact:youth-dream.income-cap.newlywed} 이하, 청약 당첨 전제, 연령·통장 요건은 미입력이라 판정 안 함",
+      ),
       source: "주택도시기금 청년 주택드림 안내",
       asOf: "2026-12-14",
       spec: {
-        baseLimitMan: 7_000,
+        baseLimitMan: FACTS["fact:youth-dream.income-cap.single"].value,
         confirmedLimitMan:
-          newlywed === true || c.newlywedOrMultiChild === true ? 10_000 : 7_000,
+          newlywed === true || c.newlywedOrMultiChild === true
+            ? FACTS["fact:youth-dream.income-cap.newlywed"].value
+            : FACTS["fact:youth-dream.income-cap.single"].value,
         possibleLimitMan:
-          newlywed === false && c.newlywedOrMultiChild !== true ? 7_000 : 10_000,
+          newlywed === false && c.newlywedOrMultiChild !== true
+            ? FACTS["fact:youth-dream.income-cap.single"].value
+            : FACTS["fact:youth-dream.income-cap.newlywed"].value,
         singleLimitMan: null,
         singleNote: "",
         extraNote: "청약 당첨·연령 확인 필요",

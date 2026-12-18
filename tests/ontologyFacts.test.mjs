@@ -3,16 +3,30 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { ASSUMPTIONS, DEFAULT_CONDITIONS, evaluateCandidate } from '../src/calc.ts';
-import { FACTS, FACT_SOURCES } from '../src/ontology/facts.ts';
+import {
+  EXAMPLE_PERSONA,
+  FACTS,
+  FACT_SOURCES,
+  factIdsInText,
+  factNeedsRecheck,
+  fillFactPlaceholders,
+} from '../src/ontology/facts.ts';
+import { SEOUL_ENTRIES, premiseForSelection } from '../src/regions.ts';
 
 const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
 
-test('세 사실에 출처 URL과 확인일이 붙어 있다', () => {
-  assert.deepEqual(Object.keys(FACTS).sort(), [
+test('모든 사실에 출처 URL과 확인일이 붙어 있다', () => {
+  // ③ 세 사실 + ⑥ 중복 숫자 확장. 목록이 바뀌면 의도된 추가인지 확인한다.
+  assert.ok(Object.keys(FACTS).length >= 40);
+  for (const id of [
     'fact:closing-costs.range',
     'fact:credit-over-1eok.threshold',
     'fact:mcg.fee-rate',
-  ]);
+    'fact:bang-gongje.seoul',
+    'fact:bogeumjari.income-cap.base',
+    'fact:didimdol.loan-limit.raised',
+    'fact:seoul-newlywed-interest.loan-ratio',
+  ]) assert.ok(FACTS[id], id);
   for (const fact of Object.values(FACTS)) {
     assert.match(fact.id, /^fact:[a-z0-9.-]+$/);
     assert.ok(fact.about.length > 0, fact.id);
@@ -44,7 +58,8 @@ test('옛 어긋난 숫자가 화면 문구에 남아 있지 않다', () => {
   assert.doesNotMatch(guide + loan, /\(약정액 기준\)/);
   // 세 숫자는 사실 레지스트리를 참조한다.
   assert.match(guide, /FACTS\["fact:mcg\.fee-rate"\]/);
-  assert.match(guide, /FACTS\["fact:closing-costs\.range"\]/);
+  // ⑥부터 카드 문구는 자리표시자로 사실을 참조한다.
+  assert.match(guide, /\{fact:closing-costs\.range\}/);
   assert.match(loan, /FACTS\["fact:mcg\.fee-rate"\]/);
 });
 
@@ -94,4 +109,66 @@ test('신용대출 제한 출처는 규정 자체를 다룬 자료이고, 문구
     assert.match(src, /갚아도/);
     assert.doesNotMatch(src, /상환 시점 확인 필요/);
   }
+});
+
+test('⑥ 방공제 서울 상수는 한 곳에서 온다', () => {
+  assert.equal(FACTS['fact:bang-gongje.seoul'].value, 5500);
+  assert.equal(ASSUMPTIONS.bangGongjeSeoulMan, 5500);
+  assert.ok(SEOUL_ENTRIES.every((e) => e.bangGongjeMan === 5500));
+  assert.match(premiseForSelection('seoul', []).note, /방공제 5,500만원/);
+  const regions = read('src/regions.ts');
+  const calc = read('src/calc.ts');
+  assert.doesNotMatch(regions, /bangGongjeMan: 5500/);
+  assert.doesNotMatch(calc, /bangGongjeSeoulMan: 5_500/);
+});
+
+test('⑥ 카드 자리표시자는 사실 값으로 채워지고 옛 표기와 같다', () => {
+  assert.equal(fillFactPlaceholders('{fact:bang-gongje.seoul}'), '5,500만');
+  assert.equal(fillFactPlaceholders('{fact:bogeumjari.income-cap.newlywed}'), '8,500만');
+  assert.equal(fillFactPlaceholders('{fact:didimdol.loan-limit.raised}원'), '3.2억원');
+  assert.equal(fillFactPlaceholders('{fact:bogeumjari.income-cap.two-children}'), '1억');
+  assert.equal(fillFactPlaceholders('{fact:mcg.fee-rate:2}'), '0.05~0.30%');
+  assert.equal(fillFactPlaceholders('{fact:newborn.rate-range}'), '1.8~4.5%');
+  assert.equal(fillFactPlaceholders('{fact:youth-dream.rate-range.newlywed:2}'), '2.40~4.15%');
+  assert.equal(fillFactPlaceholders('약 {fact:closing-costs.range}'), '약 253~380만');
+  assert.equal(fillFactPlaceholders('월 {persona:cardMonthlySaving}'), '월 400만');
+  // 등록되지 않은 사실은 지어내지 않는다.
+  assert.equal(fillFactPlaceholders('{fact:nope}'), '{fact:nope}');
+  // 가이드·대출·앱 문구의 자리표시자는 모두 등록된 사실이다.
+  for (const file of ['src/guide.tsx', 'src/loan.tsx', 'src/App.tsx', 'src/calc.ts', 'src/jeonse.ts', 'src/regions.ts']) {
+    for (const id of factIdsInText(read(file))) {
+      assert.ok(FACTS[id], `${file} ${id}`);
+    }
+  }
+});
+
+test('⑥ 중복 숫자는 사실 참조로 바뀌고 가이드 카드 기준 표기가 없다', () => {
+  const loan = read('src/loan.tsx');
+  assert.doesNotMatch(loan, /\(가이드 카드 기준\)/);
+  const jeonse = read('src/jeonse.ts');
+  assert.doesNotMatch(jeonse, /가이드 카드 기준/);
+  const guide = read('src/guide.tsx');
+  assert.match(guide, /\{fact:bang-gongje\.seoul\}/);
+  assert.match(guide, /\{fact:bogeumjari\.income-cap\.newlywed\}/);
+  assert.match(guide, /재확인 필요 \(유효기간 지남\)/);
+});
+
+test('⑥ 예시 인물 등록: 앱 기본값과 같고 월 저축 불일치는 분리 유지', () => {
+  assert.equal(EXAMPLE_PERSONA.id, 'persona:example');
+  assert.equal(DEFAULT_CONDITIONS.cashMan, EXAMPLE_PERSONA.cashMan);
+  assert.equal(DEFAULT_CONDITIONS.incomeMan, EXAMPLE_PERSONA.incomeMan);
+  assert.equal(DEFAULT_CONDITIONS.monthlySavingMan, 200);
+  assert.equal(EXAMPLE_PERSONA.appMonthlySavingMan, 200);
+  assert.equal(EXAMPLE_PERSONA.cardMonthlySavingMan, 400);
+});
+
+test('⑥ 만료된 사실은 재확인 필요로 판정된다', () => {
+  const land = FACTS['fact:land-permit.seoul.valid-until'];
+  assert.equal(land.validUntil, '2026-12-31');
+  assert.equal(factNeedsRecheck(land, '2026-12-19'), false);
+  assert.equal(factNeedsRecheck(land, '2027-01-01'), true);
+  assert.equal(factNeedsRecheck(FACTS['fact:bang-gongje.seoul'], '2027-01-01'), false);
+  // scope: 방공제 영향 없음은 조건부라는 범위가 붙어 있다.
+  assert.match(FACTS['fact:bang-gongje.seoul'].scope.when, /DSR/);
+  assert.deepEqual(FACTS['fact:bang-gongje.seoul'].scope.region, ['region:sido.seoul']);
 });
