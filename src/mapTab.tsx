@@ -24,6 +24,7 @@ import { loadSchools } from "./schoolSection";
 import { CandidateCard } from "./candidateCard";
 import { workLegs, type FitInput } from "./fit";
 import { Fold } from "./ui";
+import { ComplexSpecRows } from "./specRows";
 
 function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -826,25 +827,9 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
             aria-label={`제안 단지 ${item.name} 정보`}
           >
             <div className="card-head">
-              <div>
+              <div className="card-title-row">
                 <h3>{item.name}</h3>
-                <p className="card-meta">
-                  {item.district} {item.dong}
-                  {rep.areaSqm > 0 ? ` · 전용 ${rep.areaSqm}㎡` : ""}
-                  {rep.buildYear ? ` · ${rep.buildYear}년` : ""}
-                </p>
-                <div className="chip-row" style={{ margin: "8px 0 0" }}>
-                  <span className="signal-chip">실거래 단지 제안</span>
-                  <span className="signal-chip">
-                    {item.coord.status === "located"
-                      ? item.coord.precision === "dong"
-                        ? "동 중심 대략 핀"
-                        : "지도 핀 표시됨"
-                      : item.coord.status === "pending"
-                        ? "위치 확인 중…"
-                        : "위치 미확인"}
-                  </span>
-                </div>
+                <span className="spec-type-chip">실거래 단지 제안</span>
               </div>
               <span className={ev.affordable ? "verdict ok" : "verdict"}>
                 {ev.affordable
@@ -854,6 +839,25 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
                     : "현금 부족"}
               </span>
             </div>
+            <ComplexSpecRows
+              location={`${item.district} ${item.dong}`.trim()}
+              areaSqm={rep.areaSqm}
+              buildYear={rep.buildYear}
+              pinNote={
+                item.coord.status === "located"
+                  ? item.coord.precision === "dong"
+                    ? "동 중심 대략 핀"
+                    : "지도 핀 표시됨"
+                  : null
+              }
+              locationStatus={
+                item.coord.status !== "located"
+                  ? item.coord.status === "pending"
+                    ? "위치 확인 중…"
+                    : "위치 미확인"
+                  : null
+              }
+            />
             <div className="stat-3col">
               <div>
                 <p className="stat-label">최근 실거래</p>
@@ -862,7 +866,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
               </div>
               <div>
                 <p className="stat-label">부족액</p>
-                <p className="stat-num">{formatMan(ev.shortfallMan)}</p>
+                <p className={`stat-num${ev.shortfallMan > 0 ? " warn" : ""}`}>{formatMan(ev.shortfallMan)}</p>
                 <p className="stat-note">필요현금 {formatMan(ev.requiredCashMan)}</p>
               </div>
               <div>

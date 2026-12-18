@@ -221,6 +221,10 @@ test("등록된 필드마다 화면 앵커가 있다 (소스 검사)", () => {
     for (const m of src.matchAll(/data-input-field="([A-Za-z][A-Za-z0-9]*)"/g)) {
       anchors.add(m[1]);
     }
+    // 스펙 행 값 앵커 prop으로 넘기는 형태(areaAnchor={{ "data-input-field": ... }})
+    for (const m of src.matchAll(/"data-input-field":\s*"([A-Za-z][A-Za-z0-9]*)"/g)) {
+      anchors.add(m[1]);
+    }
   }
   // 숫자 필드는 optField/reqField가 key로 앵커를 단다
   assert.match(app, /data-input-field=\{key\}/);

@@ -33,6 +33,7 @@ import {
 import { resolveCoordPrecision } from "./transport";
 import { TransportLine } from "./transportSection";
 import { focusInputField, Fold } from "./ui";
+import { ComplexSpecRows } from "./specRows";
 import { ReasonChips } from "./reasonChips";
 import type { Reason } from "./ontology/reasons";
 import { SchoolLine } from "./schoolSection";
@@ -400,20 +401,14 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
       <div className="sheet-head">
         <div style={{ flex: 1, minWidth: 0 }}>
           <h2 className="sheet-title">{c.name}</h2>
-          <p className="card-meta">
-            {/* 항목 단위 줄바꿈: 구분자(·)가 줄 끝에 홀로 남지 않게.
-                방·층·향·세대는 아래 접힘 안 메타 줄로 옮겼다(삭제 아님). */}
-            <span className="nowrap">{c.address.split(/\s+/).slice(0, 2).join(" ")}</span>{" "}
-            <span className="nowrap" data-input-field="areaSqm" tabIndex={-1}>
-              {c.areaSqm > 0 ? `· 전용 ${c.areaSqm}㎡` : "· 면적 미입력"}
-            </span>
-            {c.builtYear > 0 ? (
-              <>
-                {" "}
-                <span className="nowrap">· {c.builtYear}년</span>
-              </>
-            ) : null}
-          </p>
+          {/* 스펙 행(목업 B안). 방·층·향·세대는 아래 접힘 안 메타 줄(삭제 아님).
+              전용 행 값에 전용면적 착지 앵커(data-input-field)를 유지한다. */}
+          <ComplexSpecRows
+            location={c.address.split(/\s+/).slice(0, 2).join(" ")}
+            areaSqm={c.areaSqm}
+            buildYear={c.builtYear > 0 ? c.builtYear : null}
+            areaAnchor={{ "data-input-field": "areaSqm", tabIndex: -1 }}
+          />
         </div>
         <SaveIconButton candidateId={c.id} candidateName={c.name} onChange={onMarkChange} />
         <button type="button" className="sheet-close" onClick={onClose} aria-label="상세 닫기">

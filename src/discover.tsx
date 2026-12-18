@@ -12,6 +12,7 @@ import {
   housingTypeMatches,
 } from "./housingType";
 import { Sheet } from "./ui";
+import { ComplexSpecRows } from "./specRows";
 import { groupByComplex } from "./grouping";
 import type { CoordPrecision } from "./transport";
 
@@ -271,7 +272,7 @@ export function DiscoverPanel({
                 onClick={() => setOpenKey(suggestionKey(s))}
               >
                 <div className="card-head">
-                  <div>
+                  <div className="card-title-row">
                     <h3>
                       <button
                         type="button"
@@ -285,40 +286,7 @@ export function DiscoverPanel({
                         {s.name}
                       </button>
                     </h3>
-                    <p className="card-meta">
-                      {s.district} {s.dong}
-                      {s.areaSqm > 0 ? ` · 전용 ${s.areaSqm}㎡` : ""}
-                      {s.buildYear ? ` · ${s.buildYear}년` : ""}
-                    </p>
-                    <div className="chip-row" style={{ margin: "8px 0 0" }}>
-                      <span className="signal-chip">{housingTypeChipText(cls)}</span>
-                      {(() => {
-                        const coord = coordStates?.[group.key];
-                        if (!coord) return null;
-                        if (coord.status === "located")
-                          return (
-                            <button
-                              type="button"
-                              className="signal-chip chip-btn"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onShowOnMap?.(group.key);
-                              }}
-                            >
-                              {coord.precision === "dong"
-                                ? "동 중심 대략 핀 · 지도에서 보기"
-                                : "지도 핀 표시됨 · 지도에서 보기"}
-                            </button>
-                          );
-                        return (
-                          <span className="signal-chip">
-                            {coord.status === "pending"
-                              ? "위치 확인 중…"
-                              : "위치 미확인"}
-                          </span>
-                        );
-                      })()}
-                    </div>
+                    <span className="spec-type-chip">{housingTypeChipText(cls)}</span>
                   </div>
                   <span className={ev.affordable ? "verdict ok" : "verdict"}>
                     {ev.affordable
@@ -328,6 +296,38 @@ export function DiscoverPanel({
                         : "현금 부족"}
                   </span>
                 </div>
+                {(() => {
+                  const coord = coordStates?.[group.key];
+                  return (
+                    <ComplexSpecRows
+                      location={`${s.district} ${s.dong}`.trim()}
+                      areaSqm={s.areaSqm}
+                      buildYear={s.buildYear}
+                      pinNote={
+                        coord?.status === "located"
+                          ? coord.precision === "dong"
+                            ? "동 중심 대략 핀"
+                            : "지도 핀 표시됨"
+                          : null
+                      }
+                      mapAction={
+                        coord?.status === "located"
+                          ? {
+                              label: "지도 →",
+                              onClick: () => onShowOnMap?.(group.key),
+                            }
+                          : null
+                      }
+                      locationStatus={
+                        coord && coord.status !== "located"
+                          ? coord.status === "pending"
+                            ? "위치 확인 중…"
+                            : "위치 미확인"
+                          : null
+                      }
+                    />
+                  );
+                })()}
                   {group.variants.length > 1 && (
                     <div className="chip-row variant-row" role="group" aria-label={`${s.name} 면적형 선택`}>
                       {group.variants.map((v) => (
@@ -354,7 +354,7 @@ export function DiscoverPanel({
                   </div>
                   <div>
                     <p className="stat-label">부족액</p>
-                    <p className="stat-num">{formatMan(ev.shortfallMan)}</p>
+                    <p className={`stat-num${ev.shortfallMan > 0 ? " warn" : ""}`}>{formatMan(ev.shortfallMan)}</p>
                     <p className="stat-note">필요현금 {formatMan(ev.requiredCashMan)}</p>
                   </div>
                   <div>
