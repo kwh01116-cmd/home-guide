@@ -28,6 +28,7 @@ import {
 import { ReturnGuaranteeBadge } from "./jeonsePanel";
 import { evaluateReturnGuarantee } from "./jeonse";
 import { Fold, Sheet } from "./ui";
+import { ComplexSpecRows } from "./specRows";
 import { districtLabel, parsePriceMan, type SearchPrefs } from "./find";
 import { addressMatchesEntry, entriesForSido, entryByName, SIDO_LABEL } from "./regions";
 import { groupByComplex } from "./grouping";
@@ -262,15 +263,15 @@ export function JeonseSupplyPanel({
                   const guarantee = evaluateReturnGuarantee({ depositMan: s.medianDepositMan });
                   return (
                     <article className="card" key={group.key}>
-                      <h3>{s.name}</h3>
-                      <p className="card-meta">
-                        {s.district} {s.dong}
-                        {s.areaSqm > 0 ? ` · 전용 ${s.areaSqm}㎡` : ""}
-                        {s.buildYear ? ` · ${s.buildYear}년` : ""}
-                      </p>
-                      <div className="chip-row" style={{ margin: "8px 0 0" }}>
-                        <span className="signal-chip">{housingTypeChipText(cls)}</span>
+                      <div className="card-title-row">
+                        <h3>{s.name}</h3>
+                        <span className="spec-type-chip">{housingTypeChipText(cls)}</span>
                       </div>
+                      <ComplexSpecRows
+                        location={`${s.district} ${s.dong}`.trim()}
+                        areaSqm={s.areaSqm}
+                        buildYear={s.buildYear}
+                      />
                       {group.variants.length > 1 && (
                         <div className="variant-row" role="group" aria-label={`${s.name} 면적형 선택`}>
                           {group.variants.map((v) => (

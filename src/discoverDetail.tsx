@@ -34,6 +34,7 @@ import {
   type TradesResult,
 } from "./trades";
 import { Fold } from "./ui";
+import { ComplexSpecRows } from "./specRows";
 import { RentLookup } from "./rentLookup";
 import { coordPrecisionLabel } from "./transport";
 import { TransportLine } from "./transportSection";
@@ -181,14 +182,16 @@ export function DiscoverDetail({
     <section aria-label={`${s.name} 단지 상세`}>
       <div className="sheet-head">
         <div style={{ flex: 1, minWidth: 0 }}>
-          <h2 className="sheet-title">{s.name}</h2>
-          <p className="card-meta">
-            {s.district} {s.dong}
-            {s.areaSqm > 0 ? ` · 전용 ${s.areaSqm}㎡` : ""}
-            {buildYear ? ` · ${buildYear}년` : ""}
-          </p>
+          <div className="card-title-row">
+            <h2 className="sheet-title">{s.name}</h2>
+            <span className="spec-type-chip">{housingTypeChipText(cls)}</span>
+          </div>
+          <ComplexSpecRows
+            location={`${s.district} ${s.dong}`.trim()}
+            areaSqm={s.areaSqm}
+            buildYear={buildYear}
+          />
           <div className="chip-row" style={{ margin: "8px 0 0" }}>
-            <span className="signal-chip">{housingTypeChipText(cls)}</span>
             <span className="signal-chip">기준가=실거래 · 호가 미확인</span>
           </div>
         </div>
