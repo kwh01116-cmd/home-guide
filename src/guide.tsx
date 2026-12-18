@@ -22,6 +22,7 @@ import type { CardRoutePath, GuidePath } from "./route";
 import { crossRefChipKind, crossRefsFor } from "./guideCrossRefs";
 import { guideSourceUrl } from "./guideSources";
 import { FACTS } from "./ontology/facts";
+import { nextCardLinks } from "./ontology/links";
 import { WolsePanel } from "./wolsePanel";
 
 export type { GuidePath };
@@ -675,7 +676,7 @@ export function GuideCards({
 
 /**
  * 카드 시트 (정보 연결층 ②): 주소(#/ways/<경로>/<카드>)로 열리는 한 장.
- * 결론 1줄 → 근거 → 상호참조 칩(이어서/해결) → 출처 순서다.
+ * 결론 1줄 → 근거 → 상호참조·이어서 칩(최대 3개, 정보 연결층 ⑤) → 출처 순서다.
  * 시트 위에 시트를 겹치지 않는다: 다른 카드를 열면 이 시트가 그 카드로
  * 바뀌고, 뒤로가기 한 번으로 이전 화면(방법·이전 카드·후보 상세)에 돌아간다.
  */
@@ -719,6 +720,15 @@ export function GuideCardSheet({
   }
   const c = withDynamic(raw, dynamic);
   const refs = crossRefsFor(c.id);
+  // 이어서(⑤): 대표 개념 공유로 규칙 계산한다. 상호참조 '이어서' 칩이
+  // 이미 가리키는 카드는 빼고, 그만큼 개수를 줄여 전체가 3개를 넘지 않는다.
+  const crossNextCount = refs.filter(
+    (ref) => crossRefChipKind(ref) === "이어서",
+  ).length;
+  const nextLinks = nextCardLinks(GUIDE_CARDS, c.id, {
+    excludeIds: refs.flatMap((ref) => (ref.kind === "card" ? [ref.to] : [])),
+    limit: 3 - crossNextCount,
+  });
   return (
     <Sheet label={c.title} onClose={onClose}>
       <div className="sheet-head">
@@ -756,7 +766,7 @@ export function GuideCardSheet({
           );
         })}
       </ul>
-      {refs.length > 0 && (
+      {(refs.length > 0 || nextLinks.length > 0) && (
         <div className="chip-row" style={{ marginTop: 16 }}>
           {refs.map((ref) => {
             const label =
@@ -782,6 +792,24 @@ export function GuideCardSheet({
               </button>
             );
           })}
+          {nextLinks.map((link) => (
+            <button
+              key={`next-${link.cardId}`}
+              type="button"
+              className="chip"
+              onClick={() =>
+                openCard(link.cardId, {
+                  path: cardPath,
+                  backLabel: `${c.title}으로`,
+                })
+              }
+            >
+              {link.relation} ·{" "}
+              {GUIDE_CARDS.find((x) => x.id === link.cardId)?.title ??
+                link.cardId}{" "}
+              ›
+            </button>
+          ))}
         </div>
       )}
       <p style={s.source}>
