@@ -68,4 +68,9 @@ test("⑨ 대출 한도 네 항: 홈 도식과 같은 숫자, 월 원리금 계�
   assert.ok(Math.abs(monthlyRepaymentMan(25380) - 129) < 1);
   assert.ok(Math.abs(monthlyRepaymentMan(25380, 5.5) - 144) < 1);
   assert.equal(monthlyRepaymentMan(0), 0);
+  // step9-fix: 실제 한도(네 항 최솟값 6,167만)로 빌리면 월 약 31만.
+  assert.ok(Math.abs(monthlyRepaymentMan(terms.loanMan) - 31) < 1);
+  const guide = readFileSync(new URL("../src/guide.tsx", import.meta.url), "utf8");
+  assert.match(guide, /실제 한도\(네 항 중 가장 작은/);
+  assert.match(guide, /monthlyRepaymentMan\(capTerms\.loanMan\)/);
 });

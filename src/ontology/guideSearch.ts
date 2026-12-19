@@ -41,7 +41,7 @@ export interface CardSearchResult {
 
 /** 카드가 아닌 검색 결과: ⑨ 준비 중 카드 또는 범위 밖 고민. */
 export interface PainSearchResult {
-  kind: "next-step" | "out-of-scope";
+  kind: "next-step" | "out-of-scope" | "route";
   /** 준비 중 카드 이름 또는 "범위 밖" */
   title: string;
   /** 왜 나왔는지 한 줄(맞은 고민 문장) */
@@ -174,6 +174,26 @@ export function searchGuide(
     }
     // route 답할 곳은 카드 결과가 아니라서 검색 항목으로 만들지 않는다.
     // 그 고민의 개념 별칭·본문 일치가 카드를 끌어올 수 있다.
+  }
+
+  // 전세 공급 별칭(step9-fix): 카드가 아니라 전세·월세 경로로 잇는다.
+  const jeonseSupplyAliases = ["전세 매물", "전세 물량", "매물 없음"];
+  const queryNormForRoute = normalize(query);
+  const matchedSupplyAlias = jeonseSupplyAliases.find((alias) =>
+    queryNormForRoute.includes(normalize(alias)),
+  );
+  if (matchedSupplyAlias && !seenPainTitles.has("jeonse-supply")) {
+    seenPainTitles.add("jeonse-supply");
+    painResults.push({
+      kind: "route",
+      title: "전세 공급",
+      reason: `별칭 일치: '${matchedSupplyAlias}' (전세 공급)`,
+      related: {
+        kind: "route",
+        target: "#/ways/jeonse",
+        label: "전세·월세 경로",
+      },
+    });
   }
 
   // 집값 전망 질의는 맞는 고민 문장이 없어도 범위 밖이라고 알려주고,

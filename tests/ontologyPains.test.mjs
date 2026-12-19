@@ -257,3 +257,18 @@ test('⑨ 완료: 준비 중 고민 0개, 카드 없는 개념은 전부 처분�
     );
   }
 });
+
+test('step9-fix: 전세 공급 별칭은 전세·월세 경로로 잇는다', () => {
+  for (const q of ['전세 매물', '전세 물량', '매물 없음', '전세 매물 없어']) {
+    const found = searchGuide(q, CARDS, 'all');
+    const route = found.pains.find((r) => r.kind === 'route');
+    assert.ok(route, q);
+    assert.equal(route.title, '전세 공급', q);
+    assert.deepEqual(route.related, {
+      kind: 'route',
+      target: '#/ways/jeonse',
+      label: '전세·월세 경로',
+    }, q);
+    assert.match(route.reason, /별칭 일치/, q);
+  }
+});
