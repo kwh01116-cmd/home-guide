@@ -11,6 +11,7 @@ import {
 } from "./fit";
 import { stationDisplayName, type StationTuple } from "./transport";
 import { WhyCardChips } from "./reasonChips";
+import { StatusChip } from "./listUi";
 
 let stationsPromise: Promise<StationTuple[]> | null = null;
 
@@ -37,7 +38,11 @@ export function useStations(enabled: boolean): StationTuple[] | undefined {
   return stations;
 }
 
-const MARK_TEXT = { ok: "✓", no: "✕", q: "?" } as const;
+const MARK_CHIP = {
+  ok: { tone: "ok", label: "통과" },
+  no: { tone: "bad", label: "막힘" },
+  q: { tone: "warn", label: "확인 필요" },
+} as const;
 
 export function AxesList({
   axes,
@@ -55,8 +60,8 @@ export function AxesList({
       {axes.map((axis) => (
         <li key={axis.id}>
           <span className="fit-axis-name">{axis.name}</span>
-          <span className="fit-axis-line">
-            {axis.line}
+          <span className="fit-axis-main">
+            <span className="fit-axis-line">{axis.line}</span>
             {axis.actionLabel && onAction && (
               <button
                 type="button"
@@ -70,9 +75,9 @@ export function AxesList({
               <WhyCardChips cards={[axis.whyCard]} backLabel={backLabel} path="all" />
             )}
           </span>
-          <span className={`fit-mark ${axis.mark}`} aria-hidden="true">
-            {MARK_TEXT[axis.mark]}
-          </span>
+          <StatusChip tone={MARK_CHIP[axis.mark].tone}>
+            {MARK_CHIP[axis.mark].label}
+          </StatusChip>
         </li>
       ))}
     </ul>

@@ -4,7 +4,12 @@
 // 홈 열기+단지명 복사(검색 패턴 미확인)로 정직하게 연결한다.
 
 import { useEffect, useState } from "react";
-import { evaluateCandidate, formatMan, type Conditions } from "./calc";
+import {
+  cashBreakdown,
+  evaluateCandidate,
+  formatMan,
+  type Conditions,
+} from "./calc";
 import {
   complexInfoRows,
   complexPartialNote,
@@ -35,7 +40,8 @@ import {
 } from "./trades";
 import { discoverBudgetMan, withinDiscoverRange } from "./discoverRange";
 import { Fold } from "./ui";
-import { ComplexSpecRows } from "./specRows";
+import { ListGroup, ListRow, SheetHead, StatusChip } from "./listUi";
+import { Icon } from "./brand/Icon";
 import { RentLookup } from "./rentLookup";
 import { coordPrecisionLabel } from "./transport";
 import { TransportLine } from "./transportSection";
@@ -69,20 +75,34 @@ type LoadState =
   | { kind: "error"; message: string };
 
 export function DiscoverDetail({
-  suggestion: s,
+  suggestion: initial,
+  variants,
+  months: resultMonths,
   conditions,
   prefs,
   alreadyAdded,
   onAdd,
+  onShowOnMap,
   onClose,
 }: {
   suggestion: DiscoverSuggestion;
+  /** 같은 단지의 면적형들. 위쪽 선택칸으로 바꾼다. */
+  variants: DiscoverSuggestion[];
+  /** 제안 조회 기간(개월). 거래 줄 표시에 쓴다. */
+  months: number;
   conditions: Conditions;
   prefs: SearchPrefs;
   alreadyAdded: boolean;
-  onAdd: () => void;
+  onAdd: (picked: DiscoverSuggestion) => void;
+  /** 좌표가 확인된 경우에만 지도에서 보기로 잇는다. */
+  onShowOnMap?: () => void;
   onClose: () => void;
 }) {
+  const [pickedKey, setPickedKey] = useState(
+    `${initial.name}|${initial.areaSqm}`,
+  );
+  const s =
+    variants.find((v) => `${v.name}|${v.areaSqm}` === pickedKey) ?? initial;
   const [load, setLoad] = useState<LoadState>({ kind: "loading" });
   const [retryKey, setRetryKey] = useState(0);
   const [copied, setCopied] = useState<"idle" | "done" | "fail">("idle");
@@ -182,36 +202,69 @@ export function DiscoverDetail({
     setGeo(result ? { kind: "done", result } : { kind: "fail" });
   };
 
+  const cashTotal = cashBreakdown(conditions).totalMan;
+  const verdict = ev.affordable
+    ? { tone: "ok" as const, label: "살 수 있어요" }
+    : ev.verdict === "borderline"
+      ? { tone: "warn" as const, label: "빠듯해요" }
+      : { tone: "bad" as const, label: `${formatMan(ev.shortfallMan)} 부족` };
+  const ageYears = buildYear ? new Date().getFullYear() - buildYear : null;
+
   return (
     <section aria-label={`${s.name} 단지 상세`}>
-      <div className="sheet-head">
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div className="card-title-row">
-            <h2 className="sheet-title">{s.name}</h2>
-            <span className="spec-type-chip">{housingTypeChipText(cls)}</span>
-          </div>
-          <ComplexSpecRows
-            location={`${s.district} ${s.dong}`.trim()}
-            areaSqm={s.areaSqm}
-            buildYear={buildYear}
-          />
-          <div className="chip-row" style={{ margin: "8px 0 0" }}>
-            <span className="signal-chip">기준가=실거래 · 호가 미확인</span>
-          </div>
-        </div>
-        <button type="button" className="sheet-close" onClick={onClose} aria-label="상세 닫기">
-          ✕
-        </button>
-      </div>
-
-      <p className="sheet-verdict">
-        {ev.affordable
-          ? "최근 실거래가면 방공제·등기비용까지 반영해도 지금 현금으로 가능해요. 다만 지금 매물·호가는 미확인이에요."
-          : ev.verdict === "borderline"
-            ? "최근 실거래가 기준 경계예요 — 방공제 면제(MCI·MCG)·등기비용 확인 전에는 확정할 수 없고, 매물·호가도 미확인이에요."
-            : "최근 실거래가 기준으로도 현금이 부족해요. 호가가 더 높으면 부족액이 커져요."}
+      <SheetHead title={s.name} onClose={onClose} closeLabel="상세 닫기" />
+      <p className="detail-meta">
+        {`${s.district} ${s.dong}`.trim()} · {housingTypeChipText(cls)} ·{" "}
+        {buildYear
+          ? `${buildYear}년${ageYears !== null && ageYears > 0 ? ` (${ageYears}년 차)` : ""}`
+          : "준공 미확인"}
       </p>
-      {/* 경고는 짧은 1줄로 보이게, 분류 근거·상세 주의는 숫자·행동 아래 접힘으로 */}
+
+      {variants.length > 1 && (
+        <div
+          className="segmented detail-areas"
+          role="group"
+          aria-label={`${s.name} 면적형 선택`}
+        >
+          {variants.map((v) => (
+            <button
+              key={`${v.name}|${v.areaSqm}`}
+              type="button"
+              className={
+                `${v.name}|${v.areaSqm}` === pickedKey
+                  ? "segmented-btn on"
+                  : "segmented-btn"
+              }
+              aria-pressed={`${v.name}|${v.areaSqm}` === pickedKey}
+              onClick={() => setPickedKey(`${v.name}|${v.areaSqm}`)}
+            >
+              {v.areaSqm}㎡
+            </button>
+          ))}
+        </div>
+      )}
+
+      <p className="detail-price-label">최근 실거래 · {s.latestDate}</p>
+      <p className="detail-price">{formatMan(s.latestPriceMan)}</p>
+
+      <div className={`detail-verdict-box ${verdict.tone}`}>
+        <StatusChip tone={verdict.tone}>{verdict.label}</StatusChip>
+        <p className="detail-verdict-line">
+          필요 현금 {formatMan(ev.requiredCashMan)} · 지금 현금{" "}
+          {formatMan(cashTotal)}
+          {ev.shortfallMan > 0
+            ? ` — ${formatMan(ev.shortfallMan)} 모자라요. 호가가 실거래보다 높으면 더 커져요.`
+            : ` — 필요 현금보다 ${formatMan(cashTotal - ev.requiredCashMan)} 남아요. 다만 지금 매물·호가는 미확인이에요.`}
+        </p>
+        <p className="detail-verdict-line">
+          {ev.affordable
+            ? "최근 실거래가면 방공제·등기비용까지 반영해도 가능해요."
+            : ev.verdict === "borderline"
+              ? "방공제 면제(MCI·MCG)·등기비용 확인 전에는 확정할 수 없어요."
+              : "최근 실거래가 기준으로도 현금이 부족해요."}{" "}
+          기준가는 실거래라 호가와 다를 수 있어요.
+        </p>
+      </div>
       {needsNonApartmentCaution(cls) && (
         <p
           className="section-note"
@@ -232,37 +285,43 @@ export function DiscoverDetail({
         </p>
       )}
 
-      <div className="stat-3col sheet-stats">
-        <div>
-          <p className="stat-label">최근 실거래</p>
-          <p className="stat-num nowrap">{formatMan(s.latestPriceMan)}</p>
-          <p className="stat-note">{s.latestDate}</p>
-        </div>
-        <div>
-          <p className="stat-label">부족액</p>
-          <p className="stat-num nowrap">{formatMan(ev.shortfallMan)}</p>
-          <p className="stat-note">필요현금 {formatMan(ev.requiredCashMan)}</p>
-        </div>
-        <div>
-          <p className="stat-label">거래량</p>
-          <p className="stat-num nowrap">
-            {load.kind === "done" ? `${trades.length}건` : `${s.tradeCount}건`}
-          </p>
-          <p className="stat-note">
-            {load.kind === "done" ? "최근 12개월" : "최근 6개월 제안 기준"}
-          </p>
-        </div>
+      <div className="detail-rows">
+        <ListGroup>
+          <ListRow
+            name="대출"
+            value={`${formatMan(ev.loanMan)} · 집값의 ${s.latestPriceMan > 0 ? Math.round((ev.loanMan / s.latestPriceMan) * 100) : 0}%`}
+          />
+          <ListRow
+            name="위치"
+            value={onShowOnMap ? "지도에서 보기" : "위치 미확인"}
+            empty={!onShowOnMap}
+            onClick={onShowOnMap}
+          />
+          <ListRow
+            name="거래"
+            value={`최근 ${resultMonths}개월 ${s.tradeCount}건 · 중앙값 ${formatMan(s.medianPriceMan)}`}
+          />
+        </ListGroup>
       </div>
 
-      <div className="sheet-actions">
+      <div className="detail-actions">
         <button
           type="button"
-          className="btn primary card-open"
+          className="btn primary"
           disabled={alreadyAdded}
-          onClick={onAdd}
+          onClick={() => onAdd(s)}
         >
-          {alreadyAdded ? "이미 후보에 있어요" : "내 후보로 추가"}
+          {alreadyAdded ? "이미 후보에 있어요" : "내 후보로 담기"}
         </button>
+        <a
+          className="btn link-btn"
+          target="_blank"
+          rel="noreferrer"
+          href={`https://m.land.naver.com/search/result/${encodeURIComponent(`${s.district} ${s.dong} ${s.name}`)}`}
+        >
+          네이버부동산에서 호가 보기
+          <Icon name="external" size={18} />
+        </a>
       </div>
 
       {load.kind === "loading" && (

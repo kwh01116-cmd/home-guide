@@ -411,7 +411,7 @@ export function guideFit(args: GuideFitArgs): GuideFit {
               id: "money",
               name: "돈",
               mark: "no",
-              line: `상한 ${ceiling} · 가장 가까운 후보 ${formatMan(closest.ev.shortfallMan)} 부족`,
+              line: `상한 ${ceiling} · 가장 가까운 ${args.candidateKind === "예시 후보" ? "예시 후보" : "후보"} ${formatMan(closest.ev.shortfallMan)} 부족`,
             };
 
   const recommended = paths.find((p) => p.id === recommendation.pathId) ?? null;
@@ -452,7 +452,7 @@ export function guideFit(args: GuideFitArgs): GuideFit {
     : recommended.id === "now"
       ? `상한 ${ceiling} 안에 드는 후보가 ${affordable.length}곳 있어요.`
       : closest
-        ? `가장 가까운 후보 ${formatMan(closest.candidate.priceMan)}, 상한은 ${ceiling}이라 ${formatMan(closest.ev.shortfallMan)} 모자라요.`
+        ? `가장 가까운 ${args.candidateKind === "예시 후보" ? "예시 후보" : "후보"} ${formatMan(closest.candidate.priceMan)}, 상한은 ${ceiling}이라 ${formatMan(closest.ev.shortfallMan)} 모자라요.`
         : `상한은 ${ceiling}이에요. 비교할 후보부터 모아 보세요.`;
 
   return {

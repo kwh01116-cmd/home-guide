@@ -111,6 +111,7 @@ const YouthHousingPanel = lazy(() =>
   import("./supplyPanels").then((m) => ({ default: m.YouthHousingPanel })),
 );
 import { focusInputField, Fold, OpenCardContext, Sheet, type OpenCardOptions } from "./ui";
+import { ListGroup, ListRow, SheetHead, StatusChip } from "./listUi";
 import { JeonseLoanSection } from "./jeonsePanel";
 const LoanDashboard = lazy(() =>
   import("./loan").then((m) => ({ default: m.LoanDashboard })),
@@ -224,11 +225,6 @@ function applyTheme(pref: ThemePref) {
     .querySelector('meta[name="theme-color"]')
     ?.setAttribute("content", dark ? "#16140f" : "#f6f1e7");
 }
-const THEME_LABELS: Record<ThemePref, string> = {
-  system: "시스템",
-  light: "라이트",
-  dark: "다크",
-};
 
 function LazyFallback() {
   return (
@@ -577,8 +573,9 @@ export default function App() {
   const [moreOpen, setMoreOpen] = useState(false);
   const [compareSheet, setCompareSheet] = useState(false);
   const [meToolSheet, setMeToolSheet] = useState<
-    "loan" | "simulator" | "consult" | "factors" | "theme" | "account" | null
+    "loan" | "simulator" | "consult" | "factors" | "account" | null
   >(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   /** 조건 적용 직후 무엇이 달라졌는지 보여주는 요약. 닫을 때까지 남는다. */
   const [appliedNotice, setAppliedNotice] = useState<string[] | null>(null);
   const [discover, setDiscover] = useState<{
@@ -597,13 +594,13 @@ export default function App() {
   );
   const [showExamples, setShowExamples] = useState<boolean>(() => {
     try {
-      return localStorage.getItem("home-guide:show-examples") !== "0";
+      return localStorage.getItem("home-guide:show-examples-v2") === "1";
     } catch {
       return true;
     }
   });
   useEffect(() => {
-    safeSetItem("home-guide:show-examples", showExamples ? "1" : "0");
+    safeSetItem("home-guide:show-examples-v2", showExamples ? "1" : "0");
   }, [showExamples]);
   const [guidePath, setGuidePath] = useState<GuidePath | null>(initialRoute.waysPath);
   // 열린 가이드 카드(주소 #/ways/<경로>/<카드>). 시트는 한 장만 뜬다.
@@ -1497,6 +1494,10 @@ export default function App() {
     );
   };
   const myGroupCount = groupCandidateEntries(myList).length;
+  // 담은 후보 = 직접 담은 내 후보(예시 제외, 제외 표시 제외). 탭 숫자·빈 상태 기준.
+  const myCandidateCount = visibleCandidates.filter((c) =>
+    c.id.startsWith("custom-"),
+  ).length;
   const exampleEntries: CandidateEntry[] = [
     ...exampleList,
     ...listExpired.map((candidate) => ({
@@ -1515,16 +1516,27 @@ export default function App() {
         <header className="topbar">
           <div className="topbar-inner">
             <h1 className="brand-title"><BrandLogo height={26} /></h1>
-            {conditionsSource === "example" && (
+            <div className="topbar-actions">
+              {conditionsSource === "example" && (
+                <button
+                  type="button"
+                  className="example-chip"
+                  onClick={() => navigate("me")}
+                  aria-label="예시 숫자로 계산 중이에요. 눌러서 내 정보에서 내 숫자로 바꾸기"
+                >
+                  예시 숫자
+                </button>
+              )}
               <button
                 type="button"
-                className="example-chip"
-                onClick={() => navigate("me")}
-                aria-label="예시 숫자로 계산 중이에요. 눌러서 내 정보에서 내 숫자로 바꾸기"
+                className="settings-btn"
+                aria-label="설정"
+                aria-haspopup="dialog"
+                onClick={() => setSettingsOpen(true)}
               >
-                예시 숫자
+                <Icon name="gear" size={24} />
               </button>
-            )}
+            </div>
           </div>
         </header>
       )}
@@ -1562,7 +1574,7 @@ export default function App() {
               className="btn"
               onClick={() => {
                 setAppliedNotice(null);
-                setMoreOpen(true);
+                setShowDiscover(true);
                 navigate("find", null, { findView: "list" });
                 void runDiscover();
               }}
@@ -1637,7 +1649,8 @@ export default function App() {
             onFitAction={onFitAxisAction}
             onChangeSituation={() => openFlow(1)}
             onChangeRegion={() => openFlow(2)}
-            onRestart={() => openFlow(1)}
+            onOpenLoan={() => setMeToolSheet("loan")}
+            onOpenSimulator={() => setMeToolSheet("simulator")}
             onPath={(path) => navigate("ways", null, { waysPath: path })}
             activePath={guidePath}
             candidateStages={visibleCandidates
@@ -1663,6 +1676,13 @@ export default function App() {
               onGoFind={() => navigate("find", null, { findView: "list" })}
               onGoJeonse={() => navigate("find", null, { findView: "jeonse" })}
               onGoMe={() => navigate("me")}
+              onGoSavingField={() =>
+                navigate("me", null, {
+                  meSheet: "money",
+                  meField: "monthlySavingMan",
+                })
+              }
+              onOpenFactors={() => setMeToolSheet("factors")}
               guideResetKey={guideResetKey}
             />
           </div>
@@ -1755,16 +1775,16 @@ export default function App() {
 
         {!flowOpen && tab === "find" && findView === "list" && (
           <section aria-label="집 찾기 목록">
-            {listCandidates.length > 0 && (
+            {myCandidateCount > 0 && myList.length > 0 && (
               <>
                 <h2 className="find-verdict">
-                  {sortedEntries.some((e) => e.eval.affordable)
-                    ? `살 수 있는 곳이 ${sortedEntries.filter((e) => e.eval.affordable).length}곳 있어요`
+                  {myList.some((e) => e.eval.affordable)
+                    ? `살 수 있는 곳이 ${myList.filter((e) => e.eval.affordable).length}곳 있어요`
                     : "지금 살 수 있는 곳은 없어요"}
                 </h2>
                 <p className="find-verdict-sub" role="status">
-                  상한 {formatMan(ceiling)} · 후보 {listCandidates.length}곳
-                  {sortedEntries.some((e) => e.eval.affordable)
+                  상한 {formatMan(ceiling)} · 내 후보 {myGroupCount}곳
+                  {myList.some((e) => e.eval.affordable)
                     ? ""
                     : " 모두 현금이 부족해요"}
                   {prefs.budgetMan > ceiling
@@ -1773,96 +1793,174 @@ export default function App() {
                 </p>
               </>
             )}
-            {listCandidates.length === 0 ? (
-              <div className="card" role="status">
-                <h3>
-                  {candidates.length === 0
-                    ? "아직 후보가 없어요"
-                    : visibleCandidates.length === 0
-                      ? "후보를 전부 제외했어요"
-                      : "필터에 맞는 후보가 없어요"}
-                </h3>
+            {myCandidateCount === 0 &&
+            !(showDiscover && discover.status === "done" && !discoverStale) ? (
+              <div className="card empty-card" role="status">
+                <h3>아직 담은 집이 없어요</h3>
                 <p className="card-meta">
-                  {visibleCandidates.length > 0
-                    ? "검색 조건이나 단계 탭을 넓혀 보세요."
-                    : "비교할 후보가 없어 부족액을 계산하지 않아요."}{" "}
-                  {excludedCandidates.length > 0
-                    ? "제외를 해제하거나 새 후보를 추가하세요."
-                    : visibleCandidates.length === 0
-                      ? "새 후보를 추가하면 필요현금과 부족액을 계산해요."
-                      : ""}
+                  두 분 돈으로 닿는 단지를 실거래로 받아 보거나, 직접
+                  추가해요.
                 </p>
-                <div className="card-actions">
-                  {visibleCandidates.length > 0 ? (
-                    <button
-                      type="button"
-                      className="btn primary"
-                      onClick={() => {
-                        setListFilter("all");
-                        setShowOutsideFilter(true);
-                      }}
-                    >
-                      필터 넓혀 보기
-                    </button>
-                  ) : excludedCandidates.length > 0 ? (
-                    <button type="button" className="btn primary" onClick={restoreExcluded}>
-                      제외 해제 ({excludedCandidates.length}곳)
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn primary"
-                      disabled={discover.status === "loading"}
-                      onClick={() => {
-                        setShowDiscover(true);
-                        setMoreOpen(true);
-                        void runDiscover();
-                      }}
-                    >
-                      {discover.status === "loading"
-                        ? "실거래 조회 중…"
-                        : "실거래 단지 제안 받기"}
-                    </button>
-                  )}
+                <div className="empty-actions">
+                  <button
+                    type="button"
+                    className="btn primary"
+                    disabled={discover.status === "loading"}
+                    onClick={() => {
+                      setShowDiscover(true);
+                      void runDiscover();
+                    }}
+                  >
+                    {discover.status === "loading"
+                      ? "실거래 조회 중…"
+                      : "실거래 단지 제안 받기"}
+                  </button>
                   <button
                     type="button"
                     className="btn"
                     onClick={() => setShowFind(true)}
                   >
-                    + 후보 추가
+                    + 직접 추가
                   </button>
                 </div>
+                <button
+                  type="button"
+                  className="text-btn empty-examples-link"
+                  aria-expanded={showExamples}
+                  onClick={() => setShowExamples((v) => !v)}
+                >
+                  예시 집 {exampleGroupCount}곳 둘러보기 ›
+                </button>
+                {showDiscover && discover.status === "error" && !discoverStale && (
+                  <p className="card-meta" role="alert">
+                    단지 제안을 받지 못했어요. {discover.error}
+                  </p>
+                )}
               </div>
             ) : (
-            <>
-              {myList.length > 0 && (
-                <>
-                  <h2 className="section-title">내 후보 {myGroupCount}곳</h2>
-                  {renderCandidateGroups(myList)}
-                  <h2 className="section-title">예시 후보 {exampleGroupCount}곳</h2>
-                </>
-              )}
-              {exampleExcludedByRegion && (
-                <p className="section-note" role="status">
-                  예시 후보는 서울 관악구 기준이라 지금 지역(
-                  {districtLabel(prefs.districts, prefs.sido ?? "seoul")}) 홈
-                  결론에서는 뺐어요. 목록에서 참고만 하세요.
-                </p>
-              )}
-              {showExamples ? (
-                renderCandidateGroups(exampleEntries)
-              ) : (
-                <p className="section-note">
-                  예시 후보를 숨겼어요. 홈 결론은 {focusKind} 기준으로
-                  계산돼요.
-                </p>
-              )}
-            </>
+              <>
+                {myList.length > 0 && (
+                  <>
+                    <h2 className="section-title">내 후보 {myGroupCount}곳</h2>
+                    {renderCandidateGroups(myList)}
+                  </>
+                )}
+                {myCandidateCount > 0 && myList.length === 0 && (
+                  <div className="card" role="status">
+                    <h3>필터에 맞는 내 후보가 없어요</h3>
+                    <p className="card-meta">
+                      검색 조건이나 단계 탭을 넓혀 보세요.
+                    </p>
+                    <div className="card-actions">
+                      <button
+                        type="button"
+                        className="btn primary"
+                        onClick={() => {
+                          setListFilter("all");
+                          setShowOutsideFilter(true);
+                        }}
+                      >
+                        필터 넓혀 보기
+                      </button>
+                    </div>
+                  </div>
+                )}
+                <div className="dashed-row">
+                  <span>내 후보 {myCandidateCount}</span>
+                  <span className="dashed-row-actions">
+                    <button
+                      type="button"
+                      className="text-btn"
+                      onClick={() => setShowFind(true)}
+                    >
+                      + 직접 추가
+                    </button>
+                    <span aria-hidden="true">·</span>
+                    <button
+                      type="button"
+                      className="text-btn"
+                      aria-expanded={showExamples}
+                      onClick={() => setShowExamples((v) => !v)}
+                    >
+                      예시 집 {exampleGroupCount}곳 ›
+                    </button>
+                  </span>
+                </div>
+                {showDiscover && discover.status === "error" && !discoverStale && (
+                  <div className="card" role="alert" style={{ marginBottom: 16 }}>
+                    <h3>단지 제안을 받지 못했어요</h3>
+                    <p className="card-meta">{discover.error}</p>
+                  </div>
+                )}
+                {showDiscover && discover.status === "done" && discover.result && !discoverStale ? (
+                  <DiscoverPanel
+                    result={discover.result}
+                    conditions={conditions}
+                    prefs={prefs}
+                    existingKeys={existingSuggestionKeys}
+                    coordStates={suggestionCoords}
+                    onShowOnMap={(groupKey) => {
+                      setFocusSuggestionKey(groupKey);
+                      navigate("find", null, { findView: "map" });
+                    }}
+                    onAdd={(c) => {
+                      setCustomCandidates((prev) => [...prev, c]);
+                      openCandidate(c.id);
+                    }}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    className="discover-entry"
+                    aria-expanded={showDiscover}
+                    disabled={discover.status === "loading"}
+                    onClick={() => {
+                      setShowDiscover(true);
+                      void runDiscover();
+                    }}
+                  >
+                    <span className="discover-entry-main">
+                      <span className="discover-entry-title">
+                        {discover.status === "loading"
+                          ? "실거래 조회 중…"
+                          : discoverStale
+                            ? "조건이 바뀌었어요 — 새 실거래 제안 받기"
+                            : "실거래 단지 제안 받기"}
+                      </span>
+                      <span className="discover-entry-sub">
+                        지금 살 수 있거나 저축으로 닿는 범위의 단지예요. 지금
+                        매물이 있다는 뜻은 아니고, 방·역도보·언덕은 실거래로
+                        알 수 없어요.
+                        {prefs.districts.length === 0
+                          ? ` ${SIDO_LABEL[prefs.sido ?? "seoul"]} 전역은 최근 ${queryMonthsCap(
+                              entriesForSido(prefs.sido ?? "seoul").length,
+                              12,
+                            )}개월만 조회해요.`
+                          : ""}
+                      </span>
+                    </span>
+                    <span className="me-row-action">받기 ›</span>
+                  </button>
+                )}
+              </>
+            )}
+            {showExamples && (
+              <>
+                <h2 className="section-title">예시 후보 {exampleGroupCount}곳</h2>
+                {exampleExcludedByRegion && (
+                  <p className="section-note" role="status">
+                    예시 후보는 서울 관악구 기준이라 지금 지역(
+                    {districtLabel(prefs.districts, prefs.sido ?? "seoul")}) 홈
+                    결론에서는 뺐어요. 목록에서 참고만 하세요.
+                  </p>
+                )}
+                {renderCandidateGroups(exampleEntries)}
+              </>
             )}
             <Fold
               title="후보 더 찾기"
               summary={[
-                "실거래 제안 · 새 후보 추가 · 비교표",
+                "비교표 · 검색 조건 · 단계",
                 outsideFilterCount > 0 && !showOutsideFilter
                   ? `조건 밖 ${outsideFilterCount}곳 숨김`
                   : null,
@@ -1875,85 +1973,6 @@ export default function App() {
               open={moreOpen}
               onOpenChange={setMoreOpen}
             >
-            <button
-              type="button"
-              className="discover-entry"
-              aria-expanded={showDiscover}
-              disabled={discover.status === "loading"}
-              onClick={() => {
-                if (discover.status === "done" && !discoverStale) {
-                  setShowDiscover((v) => !v);
-                } else {
-                  setShowDiscover(true);
-                  void runDiscover();
-                }
-              }}
-            >
-              <span className="discover-entry-main">
-                <span className="discover-entry-title">
-                  {discover.status === "loading"
-                    ? "실거래 조회 중…"
-                    : discover.status === "done" && !discoverStale
-                      ? (discoverGrouping?.groups.length ?? 0) > 0
-                        ? `실거래 단지 제안 ${discoverGrouping?.groups.length}곳`
-                        : (discoverGrouping?.farGroups.length ?? 0) > 0
-                          ? "닿는 범위 제안 없음 · 예산 밖만 있어요"
-                          : "실거래 단지 제안 0곳"
-                      : discoverStale
-                        ? "조건이 바뀌었어요 — 새 실거래 제안 받기"
-                        : "실거래 단지 제안 받기"}
-                </span>
-                <span className="discover-entry-sub">
-                  지금 살 수 있거나 저축으로 닿는 범위의 단지예요. 지금 매물이
-                  있다는 뜻은 아니고, 방·역도보·언덕은 실거래로 알 수 없어요.
-                  {prefs.districts.length === 0
-                    ? ` ${SIDO_LABEL[prefs.sido ?? "seoul"]} 전역은 최근 ${queryMonthsCap(
-                        entriesForSido(prefs.sido ?? "seoul").length,
-                        12,
-                      )}개월만 조회해요.`
-                    : ""}
-                </span>
-              </span>
-              <span className="me-row-action">
-                {discover.status === "done" && !discoverStale
-                  ? showDiscover
-                    ? "접기"
-                    : "보기"
-                  : "받기"}{" "}
-                ›
-              </span>
-            </button>
-            {showDiscover && discover.status === "error" && !discoverStale && (
-              <div className="card" role="alert" style={{ marginBottom: 16 }}>
-                <h3>단지 제안을 받지 못했어요</h3>
-                <p className="card-meta">{discover.error}</p>
-              </div>
-            )}
-            {showDiscover && discover.status === "done" && discover.result && !discoverStale && (
-              <DiscoverPanel
-                result={discover.result}
-                conditions={conditions}
-                prefs={prefs}
-                existingKeys={existingSuggestionKeys}
-                coordStates={suggestionCoords}
-                onShowOnMap={(groupKey) => {
-                  setFocusSuggestionKey(groupKey);
-                  navigate("find", null, { findView: "map" });
-                }}
-                onAdd={(c) => {
-                  setCustomCandidates((prev) => [...prev, c]);
-                  openCandidate(c.id);
-                }}
-              />
-            )}
-            <button
-              type="button"
-              className="btn find-open"
-              aria-expanded={showFind}
-              onClick={() => setShowFind((v) => !v)}
-            >
-              {showFind ? "새 후보 찾기 접기" : "+ 새 후보 찾기"}
-            </button>
             {excludedCandidates.length > 0 && (
               <p className="section-note">
                 제외한 후보 {excludedCandidates.length}곳 ({excludedCandidates.map((c) => c.name).join(", ")}){" "}
@@ -2012,17 +2031,6 @@ export default function App() {
                 </button>
               </p>
             )}
-            <p className="section-note">
-              예시 후보 {exampleGroupCount}곳{" "}
-              <button
-                type="button"
-                className="text-btn"
-                aria-pressed={!showExamples}
-                onClick={() => setShowExamples((v) => !v)}
-              >
-                {showExamples ? "예시 숨기기" : "예시 보기"}
-              </button>
-            </p>
             </Fold>
             {showFind && (
               <Sheet label="새 후보 찾기" onClose={() => setShowFind(false)}>
@@ -2063,6 +2071,9 @@ export default function App() {
             onSheetChange={(sheet) =>
               sheet ? navigate("me", null, { meSheet: sheet }) : closeMeSheet()
             }
+            onFieldChange={(sheet, field) =>
+              navigate("me", null, { meSheet: sheet, meField: field })
+            }
             fitInput={fitInput}
             stations={stations}
             onFitChange={updateFitInput}
@@ -2070,35 +2081,11 @@ export default function App() {
             onApply={(nextConditions, nextPrefs) =>
               applySettings(nextConditions, nextPrefs)
             }
-            tools={
-              <>
-                <MeRow title="대출 한도 비교" summary="금리 유형 4개 한도 비교" action="" onClick={() => setMeToolSheet("loan")} />
-                <MeRow title="조건 시뮬레이터" summary="현금·소득 2개 축 바꿔보기" action="" onClick={() => setMeToolSheet("simulator")} />
-                <MeRow title="문장으로 조건 넣기" summary="문장 1개로 조건 입력" action="" onClick={() => setMeToolSheet("consult")} />
-                <MeRow title="요인 219개" summary="집값·살기 요인 검색" action="" onClick={() => setMeToolSheet("factors")} />
-              </>
-            }
-            app={
-              <>
-                <MeRow title="테마" summary={THEME_LABELS[themePref]} action="바꾸기" onClick={() => setMeToolSheet("theme")} />
-                <MeRow
-                  title="계정 · 동기화"
-                  summary={
-                    auth.authStatus === "authed"
-                      ? `${auth.email ?? "로그인됨"} · ${
-                          auth.syncStatus === "conflict"
-                            ? "충돌 확인 필요"
-                            : auth.syncStatus === "failed"
-                              ? "동기화 실패"
-                              : "동기화됨"
-                        }`
-                      : "게스트 · 이 기기에만 저장"
-                  }
-                  action=""
-                  onClick={() => setMeToolSheet("account")}
-                />
-              </>
-            }
+            onConsult={() => setMeToolSheet("consult")}
+            onOpenRegion={() => {
+              setFilterDraft(prefs);
+              setFilterSheet(true);
+            }}
           />
         )}
         {meToolSheet === "loan" && (
@@ -2125,23 +2112,68 @@ export default function App() {
             <Suspense fallback={<LazyFallback />}><FactorLibrary /></Suspense>
           </Sheet>
         )}
-        {meToolSheet === "theme" && (
-          <Sheet label="테마 바꾸기" onClose={() => setMeToolSheet(null)}>
-            <SheetHead title="테마" onClose={() => setMeToolSheet(null)} />
-            <p className="section-note">시스템은 기기 설정을 따라가요.</p>
-            <div className="chip-row" role="group" aria-label="화면 테마">
-              {(Object.keys(THEME_LABELS) as ThemePref[]).map((pref) => (
-                <button
-                  key={pref}
-                  type="button"
-                  className={themePref === pref ? "chip on" : "chip"}
-                  aria-pressed={themePref === pref}
-                  onClick={() => setThemePref(pref)}
-                >
-                  {THEME_LABELS[pref]}
-                </button>
-              ))}
-            </div>
+        {settingsOpen && (
+          <Sheet label="설정" onClose={() => setSettingsOpen(false)}>
+            <SheetHead title="설정" onClose={() => setSettingsOpen(false)} />
+            <ListGroup label="화면">
+              <div className="list-row">
+                <span className="list-row-main">
+                  <span className="list-row-name">테마</span>
+                  <span
+                    className="theme-segmented"
+                    role="group"
+                    aria-label="화면 테마"
+                  >
+                    {(
+                      [
+                        ["light", "라이트"],
+                        ["dark", "다크"],
+                        ["system", "기기 따라"],
+                      ] as [ThemePref, string][]
+                    ).map(([pref, label]) => (
+                      <button
+                        key={pref}
+                        type="button"
+                        className={themePref === pref ? "on" : ""}
+                        aria-pressed={themePref === pref}
+                        onClick={() => setThemePref(pref)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </span>
+                </span>
+              </div>
+            </ListGroup>
+            <ListGroup label="계정">
+              <ListRow
+                name="계정·동기화"
+                value={
+                  auth.authStatus === "authed"
+                    ? `${auth.email ?? "로그인됨"} · ${
+                        auth.syncStatus === "conflict"
+                          ? "충돌 확인 필요"
+                          : auth.syncStatus === "failed"
+                            ? "동기화 실패"
+                            : "동기화됨"
+                      }`
+                    : "게스트 · 이 기기에만 저장"
+                }
+                onClick={() => {
+                  setSettingsOpen(false);
+                  setMeToolSheet("account");
+                }}
+              />
+            </ListGroup>
+            <ListGroup label="데이터">
+              <ListRow
+                name="처음부터 다시 하기"
+                onClick={() => {
+                  setSettingsOpen(false);
+                  openFlow(1);
+                }}
+              />
+            </ListGroup>
           </Sheet>
         )}
         {meToolSheet === "account" && (
@@ -2291,8 +2323,8 @@ export default function App() {
             <Icon name={t.icon} size={25} className="tab-icon" />
             <span>
               {t.label}
-              {t.id === "find" && (
-                <span className="tab-count">{listCandidates.length}</span>
+              {t.id === "find" && myCandidateCount > 0 && (
+                <span className="tab-count">{myCandidateCount}</span>
               )}
             </span>
           </button>
@@ -2331,7 +2363,10 @@ interface TodayProps {
   onFitAction: (axis: FitAxis) => void;
   onChangeSituation: () => void;
   onChangeRegion: () => void;
-  onRestart: () => void;
+  /** '왜 이 상한인가요' 아래 링크: 금리 유형별 한도 비교(loan 시트) */
+  onOpenLoan: () => void;
+  /** 저축액 바꿔 보기·숫자 바꿔 보기(simulator 시트) */
+  onOpenSimulator: () => void;
   onPath: (path: GuidePath) => void;
   activePath: GuidePath | null;
   /** 내 후보들의 진행 상태(예시 후보 제외). 홈 진행바 계산용. */
@@ -2440,6 +2475,9 @@ function WaysTab(p: {
   onGoFind: () => void;
   onGoJeonse: () => void;
   onGoMe: () => void;
+  /** 저축 후 사기 '저축 계획 넣기' → 한 달 저축 칸으로 바로 */
+  onGoSavingField: () => void;
+  onOpenFactors: () => void;
   guideResetKey: number;
 }) {
   const c = resolveConditions(p.conditions);
@@ -2500,6 +2538,7 @@ function WaysTab(p: {
           conditions={p.conditions}
           conditionsSource={p.conditionsSource}
           marriageRegistered={p.marriageRegistered}
+          onOpenFactors={p.onOpenFactors}
         />
       </Suspense>
     </div>
@@ -2515,7 +2554,7 @@ function WaysTab(p: {
       : recommended?.id === "jeonse"
         ? { label: "전세 단지 찾기", onClick: p.onGoJeonse }
         : recommended?.id === "save"
-          ? { label: "저축 계획 넣기", onClick: p.onGoMe }
+          ? { label: "저축 계획 넣기", onClick: p.onGoSavingField }
           : { label: "자격 정보 채우기", onClick: p.onGoMe };
   const particle = (name: string) =>
     /[가-힣]$/.test(name) && (name.charCodeAt(name.length - 1) - 0xac00) % 28 !== 0
@@ -2621,6 +2660,19 @@ function WaysTab(p: {
   );
 }
 
+/** 다섯 축 접힘 요약: 기호 대신 말로. 예: 막힘: 돈·지역 · 확인 필요: 두 직장·시기 */
+function axesSummary(axes: FitAxis[]): string {
+  const names = (mark: FitAxis["mark"]) =>
+    axes.filter((a) => a.mark === mark).map((a) => a.name);
+  const blocked = names("no");
+  const check = names("q");
+  const parts = [
+    blocked.length ? `막힘: ${blocked.join("·")}` : null,
+    check.length ? `확인 필요: ${check.join("·")}` : null,
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : "다섯 축 모두 통과했어요";
+}
+
 function TodayTab(p: TodayProps) {
   const c = resolveConditions(p.conditions);
   const isExample = p.conditionsSource === "example";
@@ -2673,17 +2725,23 @@ function TodayTab(p: TodayProps) {
             hint: "자격은 공고 원문으로 확인해요.",
             onClick: () => p.onPath("cheongyak"),
           }
-        : p.affordableCount >= 1
-          ? {
-              label: "살 수 있는 집 보기",
-              hint: "실거래보다 얼마나 비싼지부터 보세요.",
-              onClick: p.onSeeCandidates,
-            }
-          : {
-              label: "다른 방법 비교하기",
-              hint: "전세·월세, 저축 후 사기, 청약을 같은 틀로 비교해요.",
-              onClick: p.onSeeWays,
-            };
+        : guide.headlinePath === "save"
+            ? {
+                label: "저축액 바꿔 보기",
+                hint: "바꾸면 닿는 시기가 바로 바뀌어요.",
+                onClick: p.onOpenSimulator,
+              }
+            : p.affordableCount >= 1
+              ? {
+                  label: "살 수 있는 집 보기",
+                  hint: "실거래보다 얼마나 비싼지부터 보세요.",
+                  onClick: p.onSeeCandidates,
+                }
+              : {
+                  label: "다른 방법 비교하기",
+                  hint: "전세·월세, 저축 후 사기, 청약을 같은 틀로 비교해요.",
+                  onClick: p.onSeeWays,
+                };
 
   // 결론 문장에서 핵심 구절만 그린 + 하이라이트 밑줄 (표시 전용, 판정 문구는 그대로)
   const headlineMark =
@@ -2717,12 +2775,7 @@ function TodayTab(p: TodayProps) {
           <span className="ceiling-label">살 수 있는 상한</span>
           <span className="ceiling-num">{formatMan(p.ceiling)}</span>
         </div>
-        <p className="fit-decisive">
-          {guide.decisive}
-          {p.ceilingRangeLow < p.ceiling
-            ? ` 확인이 끝나기 전에는 ${formatMan(p.ceilingRangeLow)}까지만 확실해요.`
-            : ""}
-        </p>
+        <p className="fit-decisive">{guide.decisive}</p>
       </div>
 
       <div className="next-step-card">
@@ -2733,12 +2786,12 @@ function TodayTab(p: TodayProps) {
         >
           {primary.label}
         </button>
+        {guide.headlinePath === "save" && !isExample && (
+          <p className="primary-hint">{primary.hint}</p>
+        )}
       </div>
 
-      <Fold
-        title="왜 이 결론인가요"
-        summary={guide.axes.map((a) => `${a.name} ${a.mark === "ok" ? "✓" : a.mark === "no" ? "✕" : "?"}`).join(" · ")}
-      >
+      <Fold title="왜 이 결론인가요" summary={axesSummary(guide.axes)}>
         {isExample && (
           <p className="example-banner" role="status">
             {exampleBannerText(c.cashMan, c.incomeMan)}
@@ -2805,8 +2858,26 @@ function TodayTab(p: TodayProps) {
         )}
         <LoanWaterfall conditions={p.conditions} isExample={isExample} backLabel="홈으로" />
         {p.ceilingRangeLow < p.ceiling && (
-          <p className="card-meta">구간 사유: {p.ceilingRangeNote}</p>
+          <div className="ceiling-note-box" role="note">
+            <p>
+              확인이 끝나기 전에는 {formatMan(p.ceilingRangeLow)}까지만
+              확실해요.
+            </p>
+            <p>구간 사유: {p.ceilingRangeNote}</p>
+          </div>
         )}
+        <div className="ceiling-links">
+          <button type="button" className="text-btn" onClick={p.onOpenLoan}>
+            금리 유형별 한도 비교 ›
+          </button>
+          <button
+            type="button"
+            className="text-btn"
+            onClick={p.onOpenSimulator}
+          >
+            숫자 바꿔 보기 ›
+          </button>
+        </div>
       <div
         className="buying-progress"
         role="img"
@@ -2827,11 +2898,6 @@ function TodayTab(p: TodayProps) {
           <p className="card-meta">예시 값 기준 진행 단계예요. 내 숫자를 넣으면 달라져요.</p>
         )}
       </div>
-      <p className="restart-row">
-        <button type="button" className="flow-text-btn" onClick={p.onRestart}>
-          처음부터 다시 하기
-        </button>
-      </p>
       </Fold>
 
       <Fold
@@ -2924,6 +2990,8 @@ interface ConditionsProps {
   sheet: MeSheet | null;
   field: string | null;
   onSheetChange: (sheet: MeSheet | null) => void;
+  /** 줄 클릭: 그 칸 주소(#/me/<시트>/<필드>)로 바로 */
+  onFieldChange: (sheet: MeSheet, field: string) => void;
   fitInput: FitInput;
   stations?: StationTuple[];
   onFitChange: (next: FitInput) => void;
@@ -2931,9 +2999,10 @@ interface ConditionsProps {
     next: { conditions: Conditions; prefs: SearchPrefs } | null,
   ) => void;
   onApply: (nextConditions: Conditions, nextPrefs: SearchPrefs) => void;
-  /** 도구·앱 섹션 행들 (App이 시트까지 들고 있다) */
-  tools: React.ReactNode;
-  app: React.ReactNode;
+  /** 맨 아래 '한 문장으로 한 번에 넣기' → consult 시트 */
+  onConsult: () => void;
+  /** '찾는 지역' 줄 → 검색 조건 시트 */
+  onOpenRegion: () => void;
 }
 
 /** 내 정보 요약 행: 한 줄 요약 → 눌러서 시트 입력. */
@@ -2953,17 +3022,6 @@ function MeRow(p: {
       </span>
       <span className="me-row-action">{p.action ? `${p.action} ›` : "›"}</span>
     </button>
-  );
-}
-
-function SheetHead({ title, onClose }: { title: string; onClose: () => void }) {
-  return (
-    <div className="sheet-head">
-      <h2 className="sheet-title">{title}</h2>
-      <button type="button" className="sheet-close" aria-label="닫기" onClick={onClose}>
-        ✕
-      </button>
-    </div>
   );
 }
 
@@ -3113,6 +3171,7 @@ function ConditionsTab(p: ConditionsProps) {
   useEffect(() => {
     if (meSheet && p.field) focusInputField(p.field);
   }, [meSheet, p.field]);
+  const qualTotal = 9;
   const qualEmpty = [
     c.marriageStatus,
     c.ageYears,
@@ -3125,15 +3184,7 @@ function ConditionsTab(p: ConditionsProps) {
     c.dualIncome,
   ].filter((v) => v === undefined).length;
   const applyBar = dirty ? (
-    <div className="apply-bar" role="status">
-      <p>
-        바뀐 조건이 있어요. 아직 적용 안 됐어요.
-        <br />
-        상한 {formatMan(p.ceiling)} → {formatMan(draftDiagnosis.ceilingMan)}
-      </p>
-      <button type="button" className="chip-btn" onClick={() => p.onDraftChange(null)}>
-        되돌리기
-      </button>
+    <div className="apply-cta" role="status">
       <button
         type="button"
         className="btn primary"
@@ -3142,73 +3193,144 @@ function ConditionsTab(p: ConditionsProps) {
           setMeSheet(null);
         }}
       >
-        이 조건 적용하기
+        바꾼 값 적용하기 · 상한 {formatMan(p.ceiling)} →{" "}
+        {formatMan(draftDiagnosis.ceilingMan)}
+      </button>
+      <button
+        type="button"
+        className="apply-cta-undo"
+        onClick={() => p.onDraftChange(null)}
+      >
+        되돌리기
       </button>
     </div>
   ) : null;
 
+  // 줄 목록 표시값은 초안 기준이다. 적용 전 바뀐 줄만 표시한다.
+  const applied = resolveConditions(p.conditions);
+  const changed = (key: "cashMan" | "incomeMan" | "monthlySavingMan" | "existingDebtMan" | "userType") =>
+    c[key] !== applied[key];
+  const regionChanged =
+    JSON.stringify(draftPrefs.districts) !== JSON.stringify(p.prefs.districts) ||
+    draftPrefs.sido !== p.prefs.sido;
+  // 직접 넣지 않은 한 달 저축(예시·미입력 기본값)은 가정이라고 표시한다.
+  const savingAssumed =
+    (isExample || p.conditions.monthlySavingMan === undefined) &&
+    !changed("monthlySavingMan");
+  const workValue =
+    p.fitInput.workMine && p.fitInput.workSpouse
+      ? `${stationDisplayName(p.fitInput.workMine.name)} · ${stationDisplayName(p.fitInput.workSpouse.name)}`
+      : p.fitInput.workMine || p.fitInput.workSpouse
+        ? `${stationDisplayName((p.fitInput.workMine ?? p.fitInput.workSpouse)!.name)} · 한쪽 비어 있음`
+        : "비어 있음";
+  const goField = (sheet: MeSheet, field: string) =>
+    p.onFieldChange(sheet, field);
+
   return (
     <section aria-label="내 정보">
-      <p className="hero-label">지금 보고 있는 숫자는</p>
-      <p className="fit-verdict ways-verdict">
-        {isExample ? "예시 숫자예요" : "내 숫자예요"}
+      <h2 className="me-title-big">내 정보</h2>
+      <p className="me-sub-line">
+        두 분 숫자와 상황이에요. 바꾸면 결론이 바로 바뀌어요.
+        {isExample ? " 지금은 예시 숫자예요." : ""}
       </p>
-      <button
-        type="button"
-        className="me-money me-money-btn"
-        onClick={() => setMeSheet("money")}
-        aria-label="현금·소득 바꾸기"
-      >
-        <span className="me-line">
-          현금 {formatMan(c.cashMan)} · 연소득 {formatMan(c.incomeMan)}
-          <span className="me-money-edit">바꾸기 ›</span>
-        </span>
-        <span className="me-sub">
-          살 수 있는 집 값 최대 {formatMan(draftDiagnosis.ceilingMan)} ·
-          막히는 건 {draftDiagnosis.bottleneckLabel}
-          {dirty ? " · 적용 전 미리보기" : ""}
-        </span>
-      </button>
-      <div className="next-step-card">
-        <button
-          type="button"
-          className="btn primary conclusion-primary"
-          onClick={() => (dirty ? p.onApply(c, draftPrefs) : setMeSheet("money"))}
-        >
-          {dirty
-            ? `바꾼 값 적용하기 · 상한 ${formatMan(p.ceiling)} → ${formatMan(draftDiagnosis.ceilingMan)}`
-            : isExample
-              ? "내 숫자로 바꾸고 적용하기"
-              : "내 현금·소득 바꾸고 적용하기"}
-        </button>
-      </div>
 
-      <Fold
-        title="나에 대해"
-        summary={`${c.userType ? userTypeLabel(c.userType) : "상황 미정"} · 자격 ${qualEmpty > 0 ? `${qualEmpty}개 비어 있음` : "다 채웠어요"}`}
-      >
-        <MeRow
-          title="상황"
-          summary={c.userType ? userTypeLabel(c.userType) : "아직 정하지 않았어요"}
-          action="바꾸기"
-          onClick={() => setMeSheet("situation")}
+      <ListGroup label="돈">
+        <ListRow
+          name="모아둔 현금"
+          value={formatMan(c.cashMan)}
+          changed={changed("cashMan")}
+          onClick={() => goField("money", "cashMan")}
         />
-        <MeRow
-          title="자격 정보"
-          summary={qualEmpty > 0 ? `${qualEmpty}개 비어 있음` : "다 채웠어요"}
-          sub="전세대출·정책대출·청년월세 판정에 써요"
-          action="채우기"
+        <ListRow
+          name="한 해 소득"
+          value={formatMan(c.incomeMan)}
+          changed={changed("incomeMan")}
+          onClick={() => goField("money", "incomeMan")}
+        />
+        <ListRow
+          name="한 달 저축"
+          value={formatMan(c.monthlySavingMan)}
+          tag={
+            savingAssumed ? <StatusChip tone="warn">가정</StatusChip> : undefined
+          }
+          changed={changed("monthlySavingMan")}
+          onClick={() => goField("money", "monthlySavingMan")}
+        />
+        <ListRow
+          name="기존 대출"
+          value={c.existingDebtMan > 0 ? formatMan(c.existingDebtMan) : "없음"}
+          changed={changed("existingDebtMan")}
+          onClick={() => goField("money", "existingDebtMan")}
+        />
+      </ListGroup>
+
+      <ListGroup label="상황">
+        <ListRow
+          name="상황"
+          value={c.userType ? userTypeLabel(c.userType) : "비어 있음"}
+          empty={!c.userType}
+          changed={changed("userType")}
+          onClick={() => goField("situation", "userType")}
+        />
+        <ListRow
+          name="찾는 지역"
+          value={districtLabel(draftPrefs.districts, draftPrefs.sido ?? "seoul")}
+          changed={regionChanged}
+          onClick={p.onOpenRegion}
+        />
+        <ListRow
+          name="두 직장역"
+          value={workValue}
+          empty={!p.fitInput.workMine && !p.fitInput.workSpouse}
+          onClick={() => goField("qual", "workMine")}
+        />
+        <ListRow
+          name="혼인신고"
+          value={
+            p.fitInput.marriageRegistered === true
+              ? "신고 완료"
+              : p.fitInput.marriageRegistered === false
+                ? "아직 전"
+                : "비어 있음"
+          }
+          empty={p.fitInput.marriageRegistered === undefined}
+          onClick={() => goField("qual", "marriageRegistered")}
+        />
+      </ListGroup>
+
+      <ListGroup label="대출 자격">
+        <ListRow
+          name={`${qualTotal}개 중 ${qualTotal - qualEmpty}개 채움`}
+          value={<span className="qual-fill">채우기</span>}
+          sub={
+            <span className="list-row-sub">
+              <span
+                className="qual-bar"
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={qualTotal}
+                aria-valuenow={qualTotal - qualEmpty}
+                aria-label={`대출 자격 ${qualTotal}개 중 ${qualTotal - qualEmpty}개 채움`}
+              >
+                <span
+                  style={{
+                    width: `${((qualTotal - qualEmpty) / qualTotal) * 100}%`,
+                  }}
+                />
+              </span>
+            </span>
+          }
           onClick={() => setMeSheet("qual")}
         />
-      </Fold>
+      </ListGroup>
 
-      <Fold title="도구" summary="대출 한도 비교 · 시뮬레이터 · 요인 검색">
-        {p.tools}
-      </Fold>
-
-      <Fold title="앱" summary="테마 · 계정 · 동기화">
-        {p.app}
-      </Fold>
+      <button
+        type="button"
+        className="text-btn me-consult-link"
+        onClick={p.onConsult}
+      >
+        한 문장으로 한 번에 넣기 ›
+      </button>
 
       {meSheet === "money" && (
         <Sheet label="내 돈 바꾸기" onClose={() => setMeSheet(null)}>

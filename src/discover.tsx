@@ -8,11 +8,11 @@ import { DiscoverDetail } from "./discoverDetail";
 import { districtLabel, geocodeAddress, type SearchPrefs } from "./find";
 import {
   classifyHousingType,
-  housingTypeChipText,
   housingTypeMatches,
 } from "./housingType";
 import { Sheet } from "./ui";
-import { ComplexSpecRows } from "./specRows";
+import { ListGroup, StatusChip } from "./listUi";
+import { Icon } from "./brand/Icon";
 import { groupByComplex } from "./grouping";
 import {
   DISCOVER_SAVING_MONTHS,
@@ -250,7 +250,10 @@ export function DiscoverPanel({
   onShowOnMap?: (groupKey: string) => void;
 }) {
   const [openKey, setOpenKey] = useState<string | null>(null);
-  const [selectedByGroup, setSelectedByGroup] = useState<Record<string, string>>({});
+  const [infoOpen, setInfoOpen] = useState(false);
+  // 기본 거르기: 작은 평형·유형 미확인 단지는 숨기고 끝에 한 줄로 알린다.
+  const [minAreaOn, setMinAreaOn] = useState(true);
+  const [knownTypeOn, setKnownTypeOn] = useState(true);
   const [addingKey, setAddingKey] = useState<string | null>(null);
   // 지도 핀용으로 이미 찾은 좌표가 있으면 재사용하고, 없을 때만
   // 추가 시점에 한 번 지오코딩한다. 실패하면 좌표 없이 추가되고
@@ -281,192 +284,154 @@ export function DiscoverPanel({
     representativeOf,
   } = suggestionGroups(result, prefs, conditions);
   const selectedOf = (group: (typeof groups)[number]) =>
-    group.variants.find((s) => suggestionKey(s) === selectedByGroup[group.key]) ??
     representativeOf(group);
   const isUnknownGroup = (group: (typeof groups)[number]) =>
     group.variants.every(
       (s) => classifyHousingType(s.name, s.areaSqm).type === "unknown",
     );
-  const knownGroups = groups.filter((g) => !isUnknownGroup(g));
-  const unknownGroups = groups.filter(isUnknownGroup);
   const openSuggestion =
     [...sorted, ...farSorted].find((s) => suggestionKey(s) === openKey) ??
     null;
-  const renderGroup = (group: (typeof groups)[number]) => {
-
-            const s = selectedOf(group);
-            const ev = evaluateCandidate(s.latestPriceMan, conditions);
-            const added = existingKeys.has(suggestionKey(s));
-            const cls = classifyHousingType(s.name, s.areaSqm);
-            return (
-              <article
-                className="card card-tappable"
-                key={group.key}
-                onClick={() => setOpenKey(suggestionKey(s))}
-              >
-                <div className="card-head">
-                  <div className="card-title-row">
-                    <h3>
-                      <button
-                        type="button"
-                        className="card-title-btn"
-                        aria-label={`${s.name} 단지 상세 보기`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setOpenKey(suggestionKey(s));
-                        }}
-                      >
-                        {s.name}
-                      </button>
-                    </h3>
-                    <span className="spec-type-chip">{housingTypeChipText(cls)}</span>
-                  </div>
-                  <span className={ev.affordable ? "verdict ok" : "verdict"}>
-                    {ev.affordable
-                      ? "실거래가면 가능"
-                      : ev.verdict === "borderline"
-                        ? "경계 · 확인 필요"
-                        : "현금 부족"}
-                  </span>
-                </div>
-                {(() => {
-                  const coord = coordStates?.[group.key];
-                  return (
-                    <ComplexSpecRows
-                      location={`${s.district} ${s.dong}`.trim()}
-                      areaSqm={s.areaSqm}
-                      buildYear={s.buildYear}
-                      pinNote={
-                        coord?.status === "located"
-                          ? coord.precision === "dong"
-                            ? "동 중심 대략 핀"
-                            : "지도 핀 표시됨"
-                          : null
-                      }
-                      mapAction={
-                        coord?.status === "located"
-                          ? {
-                              label: "지도 →",
-                              onClick: () => onShowOnMap?.(group.key),
-                            }
-                          : null
-                      }
-                      locationStatus={
-                        coord && coord.status !== "located"
-                          ? coord.status === "pending"
-                            ? "위치 확인 중…"
-                            : "위치 미확인"
-                          : null
-                      }
-                    />
-                  );
-                })()}
-                  {group.variants.length > 1 && (
-                    <div className="chip-row variant-row" role="group" aria-label={`${s.name} 면적형 선택`}>
-                      {group.variants.map((v) => (
-                        <button
-                          key={suggestionKey(v)}
-                          type="button"
-                          className={suggestionKey(v) === suggestionKey(s) ? "chip variant-chip on" : "chip variant-chip"}
-                          aria-pressed={suggestionKey(v) === suggestionKey(s)}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedByGroup((prev) => ({ ...prev, [group.key]: suggestionKey(v) }));
-                          }}
-                        >
-                          전용 {v.areaSqm}㎡
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                <div className="stat-3col">
-                  <div>
-                    <p className="stat-label">최근 실거래</p>
-                    <p className="stat-num">{formatMan(s.latestPriceMan)}</p>
-                    <p className="stat-note">{s.latestDate}</p>
-                  </div>
-                  <div>
-                    <p className="stat-label">부족액</p>
-                    <p className={`stat-num${ev.shortfallMan > 0 ? " warn" : ""}`}>{formatMan(ev.shortfallMan)}</p>
-                    <p className="stat-note">필요현금 {formatMan(ev.requiredCashMan)}</p>
-                  </div>
-                  <div>
-                    <p className="stat-label">거래 건수</p>
-                    <p className="stat-num">{s.tradeCount}건</p>
-                    <p className="stat-note">중앙값 {formatMan(s.medianPriceMan)}</p>
-                  </div>
-                </div>
-                <div className="card-actions">
-                  <button
-                    type="button"
-                    className="btn card-open"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setOpenKey(suggestionKey(s));
-                    }}
-                  >
-                    단지 상세
-                  </button>
-                  <button
-                    type="button"
-                    className="btn primary card-open"
-                    disabled={added || addingKey !== null}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void addSuggestion(s, group.key);
-                    }}
-                  >
-                    {added
-                      ? "이미 후보에 있어요"
-                      : addingKey === suggestionKey(s)
-                        ? "좌표 찾는 중…"
-                        : "내 후보로 추가"}
-                  </button>
-                </div>
-              </article>
-            );
+  const verdictChip = (s: DiscoverSuggestion) => {
+    const ev = evaluateCandidate(s.latestPriceMan, conditions);
+    if (ev.affordable) return <StatusChip tone="ok">살 수 있어요</StatusChip>;
+    if (ev.verdict === "borderline")
+      return <StatusChip tone="warn">빠듯해요</StatusChip>;
+    return (
+      <StatusChip tone="bad">{formatMan(ev.shortfallMan)} 부족</StatusChip>
+    );
   };
+  const renderGroup = (group: (typeof groups)[number]) => {
+    const s = selectedOf(group);
+    const added = existingKeys.has(suggestionKey(s));
+    return (
+      <div className="list-row suggest-row" key={group.key}>
+        <div className="suggest-row-main">
+          <button
+            type="button"
+            className="suggest-open"
+            aria-label={`${s.name} 단지 상세 보기`}
+            onClick={() => setOpenKey(suggestionKey(s))}
+          >
+            <span className="suggest-name">{s.name}</span>
+            <span className="suggest-meta">
+              {`${s.district} ${s.dong}`.trim()} · {s.areaSqm}㎡ ·{" "}
+              {s.buildYear ? `${s.buildYear}년` : "준공 미확인"}
+            </span>
+          </button>
+          <span className="suggest-side">
+            <span className="suggest-price">{formatMan(s.latestPriceMan)}</span>
+            {verdictChip(s)}
+          </span>
+          <button
+            type="button"
+            className={`suggest-save${added ? " on" : ""}`}
+            aria-pressed={added}
+            aria-label={
+              added ? `${s.name} 이미 내 후보에 있어요` : `${s.name} 내 후보로 담기`
+            }
+            disabled={added || addingKey !== null}
+            onClick={() => void addSuggestion(s, group.key)}
+          >
+            <Icon name="bookmark" size={22} />
+          </button>
+        </div>
+      </div>
+    );
+  };
+  // 거르기 적용: 대표 면적형이 40㎡ 미만이거나 유형 미확인이면 숨긴다.
+  const hiddenByFilter = (group: (typeof groups)[number]) =>
+    (minAreaOn && representativeOf(group).areaSqm < 40) ||
+    (knownTypeOn && isUnknownGroup(group));
+  const shownGroups = groups.filter((g) => !hiddenByFilter(g));
+  const hiddenCount = groups.length - shownGroups.length;
   const rangeNote =
     shortfallCapMan > 0
       ? `지금 살 수 있거나 부족액이 월 저축 ${DISCOVER_SAVING_MONTHS}개월분(${formatMan(shortfallCapMan)}) 이내인 단지만 제안해요.`
       : "월 저축이 0이라 지금 살 수 있는 단지만 제안해요.";
+  const openGroup = openSuggestion
+    ? [...groups, ...farGroups].find((g) =>
+        g.variants.some(
+          (v) => suggestionKey(v) === suggestionKey(openSuggestion),
+        ),
+      )
+    : undefined;
   return (
     <section aria-label="실거래 단지 제안">
-      <h2 className="section-title">
-        {groups.length > 0
-          ? `실거래 단지 제안 ${groups.length}곳`
-          : farGroups.length > 0
-            ? "닿는 범위 제안은 없어요"
-            : "실거래 단지 제안 0곳"}
-      </h2>
-      <p className="section-note">
-        {result.districts.length ? result.districts.join("·") : districtLabel(prefs.districts, prefs.sido ?? "seoul")} · 최근 {result.months}개월
-        {result.budgetMan > 0 ? ` · 중앙값 ${formatMan(result.budgetMan)} 이하` : ""} ·
-        부족액 적은 순
-        {result.warnings ? ` · 일부 기간 조회 실패 ${result.warnings.failedMonths}건` : ""}
-      </p>
-      <p className="section-note">
-        {prefs.budgetMan > 0
-          ? `찾기 예산 ${formatMan(prefs.budgetMan)} 기준으로 조회했어요. ${rangeNote}`
-          : `예산 무관이어도 무제한으로 보지 않아요. ${rangeNote}`}
-      </p>
-      <p className="section-note">{result.note}</p>
-      <p className="section-note" role="status">
-        {(() => {
-          const states = groups.map((g) => coordStates?.[g.key]);
-          const located = states.filter((c) => c?.status === "located").length;
-          const pending = states.filter((c) => c?.status === "pending").length;
-          const unlocated = states.filter(
-            (c) => c?.status === "unlocated",
-          ).length;
-          return `지도 보기 핀 ${located}곳${pending ? ` · 위치 확인 중 ${pending}곳` : ""}${unlocated ? ` · 위치 미확인 ${unlocated}곳 (핀 없음)` : ""}`;
-        })()}
-      </p>
-      {hiddenByType > 0 && (
-        <p className="section-note" role="status">
-          주거 유형 조건으로 면적형 {hiddenByType}개를 숨겼어요. 유형 미확인 단지는
-          아래 별도 섹션에 모아 보여줘요.
-        </p>
+      <div className="discover-head">
+        <h2>
+          {groups.length > 0
+            ? `닿는 단지 ${shownGroups.length}곳`
+            : farGroups.length > 0
+              ? "닿는 범위 제안은 없어요"
+              : "닿는 단지 0곳"}
+        </h2>
+        <span className="discover-head-meta">
+          최근 {result.months}개월 실거래 · 매물 아님
+          <button
+            type="button"
+            className="discover-info-btn"
+            aria-label="실거래 제안 안내 보기"
+            aria-expanded={infoOpen}
+            onClick={() => setInfoOpen((v) => !v)}
+          >
+            <Icon name="info" size={18} />
+          </button>
+        </span>
+      </div>
+      {infoOpen && (
+        <div className="discover-notes">
+          <p className="section-note">
+            {result.districts.length ? result.districts.join("·") : districtLabel(prefs.districts, prefs.sido ?? "seoul")} · 최근 {result.months}개월
+            {result.budgetMan > 0 ? ` · 중앙값 ${formatMan(result.budgetMan)} 이하` : ""} ·
+            부족액 적은 순
+            {result.warnings ? ` · 일부 기간 조회 실패 ${result.warnings.failedMonths}건` : ""}
+          </p>
+          <p className="section-note">
+            {prefs.budgetMan > 0
+              ? `찾기 예산 ${formatMan(prefs.budgetMan)} 기준으로 조회했어요. ${rangeNote}`
+              : `예산 무관이어도 무제한으로 보지 않아요. ${rangeNote}`}
+          </p>
+          <p className="section-note">{result.note}</p>
+          <p className="section-note" role="status">
+            {(() => {
+              const states = groups.map((g) => coordStates?.[g.key]);
+              const located = states.filter((c) => c?.status === "located").length;
+              const pending = states.filter((c) => c?.status === "pending").length;
+              const unlocated = states.filter(
+                (c) => c?.status === "unlocated",
+              ).length;
+              return `지도 보기 핀 ${located}곳${pending ? ` · 위치 확인 중 ${pending}곳` : ""}${unlocated ? ` · 위치 미확인 ${unlocated}곳 (핀 없음)` : ""}`;
+            })()}
+          </p>
+          {hiddenByType > 0 && (
+            <p className="section-note" role="status">
+              주거 유형 조건으로 면적형 {hiddenByType}개를 숨겼어요.
+            </p>
+          )}
+        </div>
+      )}
+      {groups.length > 0 && (
+        <div className="filter-chips" role="group" aria-label="제안 거르기">
+          <button
+            type="button"
+            className={`filter-chip${minAreaOn ? " on" : ""}`}
+            aria-pressed={minAreaOn}
+            onClick={() => setMinAreaOn((v) => !v)}
+          >
+            {minAreaOn && <Icon name="check" size={16} />}
+            40㎡ 이상
+          </button>
+          <button
+            type="button"
+            className={`filter-chip${knownTypeOn ? " on" : ""}`}
+            aria-pressed={knownTypeOn}
+            onClick={() => setKnownTypeOn((v) => !v)}
+          >
+            {knownTypeOn && <Icon name="check" size={16} />}
+            유형 확인된 곳만
+          </button>
+        </div>
       )}
       {groups.length === 0 && farGroups.length === 0 ? (
         <div className="card" role="status">
@@ -478,15 +443,25 @@ export function DiscoverPanel({
         </div>
       ) : (
         <>
-          {knownGroups.length > 0 && (
-            <div className="card-list">{knownGroups.map(renderGroup)}</div>
+          {shownGroups.length > 0 && (
+            <ListGroup>
+              <div className="suggest-list">{shownGroups.map(renderGroup)}</div>
+            </ListGroup>
           )}
-          {unknownGroups.length > 0 && (
-            <>
-              <h3 className="section-title">유형 미확인 {unknownGroups.length}곳</h3>
-              <p className="section-note">유형 근거가 약해 따로 모았어요.</p>
-              <div className="card-list">{unknownGroups.map(renderGroup)}</div>
-            </>
+          {hiddenCount > 0 && (
+            <p className="hidden-note" role="status">
+              작은 평형·유형 미확인 {hiddenCount}곳 숨겼어요 ·{" "}
+              <button
+                type="button"
+                className="text-btn"
+                onClick={() => {
+                  setMinAreaOn(false);
+                  setKnownTypeOn(false);
+                }}
+              >
+                보기
+              </button>
+            </p>
           )}
           {farGroups.length > 0 &&
             (groups.length > 0 ? (
@@ -505,9 +480,11 @@ export function DiscoverPanel({
                   닿지 않아요. 지역을 넓히거나 찾기 예산·저축 계획을 바꿔
                   보세요.
                 </p>
-                <div className="card-list">
-                  {farGroups.slice(0, 5).map(renderGroup)}
-                </div>
+                <ListGroup>
+                  <div className="suggest-list">
+                    {farGroups.slice(0, 5).map(renderGroup)}
+                  </div>
+                </ListGroup>
                 {farGroups.length > 5 && (
                   <p className="section-note" role="status">
                     나머지 예산 밖 {farGroups.length - 5}곳은 숨겼어요.
@@ -525,19 +502,19 @@ export function DiscoverPanel({
           <DiscoverDetail
             key={suggestionKey(openSuggestion)}
             suggestion={openSuggestion}
+            variants={openGroup?.variants ?? [openSuggestion]}
+            months={result.months}
             conditions={conditions}
             prefs={prefs}
             alreadyAdded={existingKeys.has(suggestionKey(openSuggestion))}
-            onAdd={() => {
+            onShowOnMap={
+              openGroup && coordStates?.[openGroup.key]?.status === "located"
+                ? () => onShowOnMap?.(openGroup.key)
+                : undefined
+            }
+            onAdd={(picked) => {
               setOpenKey(null);
-              void addSuggestion(
-                openSuggestion,
-                [...groups, ...farGroups].find((g) =>
-                  g.variants.some(
-                    (v) => suggestionKey(v) === suggestionKey(openSuggestion),
-                  ),
-                )?.key,
-              );
+              void addSuggestion(picked, openGroup?.key);
             }}
             onClose={() => setOpenKey(null)}
           />

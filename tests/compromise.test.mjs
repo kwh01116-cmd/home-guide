@@ -198,10 +198,10 @@ test("요약 행 핵심 숫자 + 후보 카드 지표 순서 통일", () => {
   assert.match(app, /title="후보 더 찾기"/);
   assert.match(app, /\{listCandidates\.length\}곳 비교표/);
   assert.match(app, /summary=\{`\$\{listCandidates\.length\}곳 복사해서 공유`\}/);
-  // 대출 한도 비교는 내 정보 도구 행
-  assert.match(app, /title="대출 한도 비교" summary="금리 유형 4개 한도 비교"/);
+  // 대출 한도 비교는 홈 '왜 이 상한인가요' 아래 링크 (화면 정리 1단계)
+  assert.match(app, /금리 유형별 한도 비교 ›/);
   const discoverDetail = read("src/discoverDetail.tsx");
-  assert.match(discoverDetail, /summary=\{`부족 \$\{formatMan\(ev\.shortfallMan\)\}/);
+  assert.match(discoverDetail, /label: `\$\{formatMan\(ev\.shortfallMan\)\} 부족`/);
   // 후보 카드: 이름 → 가격·면적·역만 (연식·유형·괴리·필요현금·장단점은 상세로)
   const card = read("src/candidateCard.tsx");
   const order = ["cand-name", "cand-meta"].map((label) => card.indexOf(label));
