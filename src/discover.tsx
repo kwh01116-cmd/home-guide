@@ -14,6 +14,12 @@ import {
 import { Sheet } from "./ui";
 import { ComplexSpecRows } from "./specRows";
 import { groupByComplex } from "./grouping";
+import {
+  DISCOVER_SAVING_MONTHS,
+  discoverBudgetMan,
+  discoverShortfallCapMan,
+  withinDiscoverRange,
+} from "./discoverRange";
 import type { CoordPrecision } from "./transport";
 
 export interface DiscoverSuggestion {
@@ -52,6 +58,7 @@ export interface DiscoverResult {
 
 export async function fetchDiscover(
   prefs: SearchPrefs,
+  conditions: Conditions,
   fetchFn: typeof fetch = fetch,
 ): Promise<DiscoverResult> {
   const res = await fetchFn("/api/discover", {
@@ -60,7 +67,10 @@ export async function fetchDiscover(
     body: JSON.stringify({
       sido: prefs.sido ?? "seoul",
       districts: prefs.districts,
-      budgetMan: prefs.budgetMan,
+      // "예산 무관"(0)을 그대로 보내면 서버 중앙값 필터가 꺼져 부족액이
+      // 수십억인 단지가 거래 건수순으로 올라온다. 내 조건의 닿는 범위
+      // (discoverRange)로 바꿔 보낸다. 직접 정한 찾기 예산은 존중한다.
+      budgetMan: discoverBudgetMan(prefs.budgetMan, conditions),
       months: 6,
     }),
   });
@@ -108,7 +118,13 @@ export function suggestionGeocodeQuery(s: DiscoverSuggestion): string {
 
 /**
  * 집 찾기 제안 목록과 지도 핀이 같은 단지를 보도록 그룹핑을 한 곳에서 한다.
- * 주거 유형 필터 → 부족액순 정렬 → 같은 단지 면적형 묶기.
+ * 주거 유형 필터 → 부족액순 정렬 → 같은 단지 면적형 묶기 → 닿는 범위 분리.
+ *
+ * groups는 지금·저축으로 닿는 범위(부족액 ≤ 월 저축 36개월분)만 담는다.
+ * 지도 핀·제안 개수·기본 목록은 이쪽만 본다. 범위를 넘는 단지는
+ * farGroups로 분리해, 닿는 범위 후보가 없을 때만 "예산 밖" 구간으로
+ * 보여준다(추천이 아님을 명시). 중앙값은 조회 예산 안이어도 최근
+ * 실거래가 튀면 부족액이 범위를 넘을 수 있어 여기서 한 번 더 가른다.
  */
 export function suggestionGroups(
   result: DiscoverResult,
@@ -124,8 +140,8 @@ export function suggestionGroups(
   const byShortfall = (a: DiscoverSuggestion, b: DiscoverSuggestion) =>
     evaluateCandidate(a.latestPriceMan, conditions).shortfallMan -
     evaluateCandidate(b.latestPriceMan, conditions).shortfallMan;
-  const sorted = [...typeFiltered].sort(byShortfall);
-  const groups = groupByComplex(sorted, {
+  const sortedAll = [...typeFiltered].sort(byShortfall);
+  const allGroups = groupByComplex(sortedAll, {
     name: (s) => s.name,
     district: (s) => s.district,
     dong: (s) => s.dong,
@@ -143,12 +159,24 @@ export function suggestionGroups(
         ),
       ),
   );
+  const inRange = (group: (typeof allGroups)[number]) =>
+    group.variants.some((s) =>
+      withinDiscoverRange(s.latestPriceMan, conditions),
+    );
+  const groups = allGroups.filter(inRange);
+  const farGroups = allGroups.filter((g) => !inRange(g));
+  const inRangeKeys = new Set(
+    groups.flatMap((g) => g.variants.map((s) => suggestionKey(s))),
+  );
   return {
     groups,
-    sorted,
+    farGroups,
+    sorted: sortedAll.filter((s) => inRangeKeys.has(suggestionKey(s))),
+    farSorted: sortedAll.filter((s) => !inRangeKeys.has(suggestionKey(s))),
     hiddenByType: result.suggestions.length - typeFiltered.length,
+    shortfallCapMan: discoverShortfallCapMan(conditions),
     /** 그룹 대표 면적형: 부족액이 가장 적은 변형 (카드 기본 선택과 동일) */
-    representativeOf: (group: (typeof groups)[number]) =>
+    representativeOf: (group: (typeof allGroups)[number]) =>
       [...group.variants].sort(byShortfall)[0]!,
   };
 }
@@ -243,11 +271,15 @@ export function DiscoverPanel({
     onAdd(suggestionToCandidate(s, coord));
   };
   // 지도 핀과 같은 그룹핑(suggestionGroups)을 쓴다.
-  const { groups, sorted, hiddenByType, representativeOf } = suggestionGroups(
-    result,
-    prefs,
-    conditions,
-  );
+  const {
+    groups,
+    farGroups,
+    sorted,
+    farSorted,
+    hiddenByType,
+    shortfallCapMan,
+    representativeOf,
+  } = suggestionGroups(result, prefs, conditions);
   const selectedOf = (group: (typeof groups)[number]) =>
     group.variants.find((s) => suggestionKey(s) === selectedByGroup[group.key]) ??
     representativeOf(group);
@@ -258,7 +290,8 @@ export function DiscoverPanel({
   const knownGroups = groups.filter((g) => !isUnknownGroup(g));
   const unknownGroups = groups.filter(isUnknownGroup);
   const openSuggestion =
-    sorted.find((s) => suggestionKey(s) === openKey) ?? null;
+    [...sorted, ...farSorted].find((s) => suggestionKey(s) === openKey) ??
+    null;
   const renderGroup = (group: (typeof groups)[number]) => {
 
             const s = selectedOf(group);
@@ -393,14 +426,29 @@ export function DiscoverPanel({
               </article>
             );
   };
+  const rangeNote =
+    shortfallCapMan > 0
+      ? `지금 살 수 있거나 부족액이 월 저축 ${DISCOVER_SAVING_MONTHS}개월분(${formatMan(shortfallCapMan)}) 이내인 단지만 제안해요.`
+      : "월 저축이 0이라 지금 살 수 있는 단지만 제안해요.";
   return (
     <section aria-label="실거래 단지 제안">
-      <h2 className="section-title">실거래 단지 제안 {groups.length}곳</h2>
+      <h2 className="section-title">
+        {groups.length > 0
+          ? `실거래 단지 제안 ${groups.length}곳`
+          : farGroups.length > 0
+            ? "닿는 범위 제안은 없어요"
+            : "실거래 단지 제안 0곳"}
+      </h2>
       <p className="section-note">
         {result.districts.length ? result.districts.join("·") : districtLabel(prefs.districts, prefs.sido ?? "seoul")} · 최근 {result.months}개월
         {result.budgetMan > 0 ? ` · 중앙값 ${formatMan(result.budgetMan)} 이하` : ""} ·
         부족액 적은 순
         {result.warnings ? ` · 일부 기간 조회 실패 ${result.warnings.failedMonths}건` : ""}
+      </p>
+      <p className="section-note">
+        {prefs.budgetMan > 0
+          ? `찾기 예산 ${formatMan(prefs.budgetMan)} 기준으로 조회했어요. ${rangeNote}`
+          : `예산 무관이어도 무제한으로 보지 않아요. ${rangeNote}`}
       </p>
       <p className="section-note">{result.note}</p>
       <p className="section-note" role="status">
@@ -420,12 +468,12 @@ export function DiscoverPanel({
           아래 별도 섹션에 모아 보여줘요.
         </p>
       )}
-      {sorted.length === 0 ? (
+      {groups.length === 0 && farGroups.length === 0 ? (
         <div className="card" role="status">
           <h3>조건에 맞는 최근 거래 단지가 없어요</h3>
           <p className="card-meta">
-            예산을 올리거나 지역을 넓혀 다시 적용해 보세요. 거래가 드문 지역은
-            제안이 비어 있을 수 있어요.
+            찾기 예산을 올리거나 지역을 넓혀 다시 적용해 보세요. 거래가 드문
+            지역은 제안이 비어 있을 수 있어요.
           </p>
         </div>
       ) : (
@@ -440,6 +488,33 @@ export function DiscoverPanel({
               <div className="card-list">{unknownGroups.map(renderGroup)}</div>
             </>
           )}
+          {farGroups.length > 0 &&
+            (groups.length > 0 ? (
+              <p className="section-note" role="status">
+                예산 밖 {farGroups.length}곳은 추천에서 뺐어요. 부족액이 월
+                저축 {DISCOVER_SAVING_MONTHS}개월분을 넘어요.
+              </p>
+            ) : (
+              <>
+                <h3 className="section-title">
+                  예산 밖 {farGroups.length}곳 (추천 아님)
+                </h3>
+                <p className="section-note">
+                  닿는 범위 단지가 없어 가장 가까운 순으로만 보여줘요. 부족액이
+                  월 저축 {DISCOVER_SAVING_MONTHS}개월분을 넘어 지금 계획으로는
+                  닿지 않아요. 지역을 넓히거나 찾기 예산·저축 계획을 바꿔
+                  보세요.
+                </p>
+                <div className="card-list">
+                  {farGroups.slice(0, 5).map(renderGroup)}
+                </div>
+                {farGroups.length > 5 && (
+                  <p className="section-note" role="status">
+                    나머지 예산 밖 {farGroups.length - 5}곳은 숨겼어요.
+                  </p>
+                )}
+              </>
+            ))}
         </>
       )}
       {openSuggestion && (
@@ -457,7 +532,7 @@ export function DiscoverPanel({
               setOpenKey(null);
               void addSuggestion(
                 openSuggestion,
-                groups.find((g) =>
+                [...groups, ...farGroups].find((g) =>
                   g.variants.some(
                     (v) => suggestionKey(v) === suggestionKey(openSuggestion),
                   ),

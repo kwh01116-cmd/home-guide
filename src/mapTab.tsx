@@ -801,7 +801,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
             {suggestions.length > 0
               ? "제안 단지는 있지만 위치를 확인 중이거나 찾지 못해 핀을 못 찍었어요. 아래 위치 미확인 목록을 보세요."
               : candidates.length === 0
-                ? `${regionLabel ?? "이 지역"}에서 비교할 집을 먼저 모아 보세요. 최근 실거래가 예산권인 단지를 제안해 드려요.`
+                ? `${regionLabel ?? "이 지역"}에서 비교할 집을 먼저 모아 보세요. 지금 살 수 있거나 저축으로 닿는 범위의 단지를 제안해 드려요.`
                 : "후보에 좌표가 없어 핀을 못 찍었어요. 아래 위치 미확인 목록에서 좌표를 찾아 보세요."}
           </p>
           {candidates.length === 0 && suggestions.length === 0 && onEmptyAction && (
