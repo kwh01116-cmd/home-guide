@@ -34,6 +34,8 @@
   --primary-ink: #fdfaf3;
   --map-bg: #221e16;
   --pin-outline: #f3ecdd;
+  --segment-on-bg: #ffffff;
+  --segment-on-ink: #1c1a16;
   --radius: 16px;
   --tabbar-h: 68px;
   color-scheme: dark;
@@ -64,6 +66,8 @@
   --primary-ink: #fdfaf3;
   --map-bg: #ece4d3;
   --pin-outline: #1c1a16;
+  --segment-on-bg: #ffffff;
+  --segment-on-ink: #1c1a16;
   color-scheme: light;
 }
 
@@ -381,7 +385,7 @@ img, svg { max-width: 100%; }
 .chip-btn.danger { color: var(--red); }
 .sheet-backdrop {
   position: fixed; inset: 0; z-index: 1200;
-  background: rgb(0 0 0 / 0.62);
+  background: rgb(0 0 0 / 0.32);
   display: flex; justify-content: center; align-items: flex-end;
 }
 .sheet {
@@ -690,7 +694,7 @@ img, svg { max-width: 100%; }
 .find-head.in-map { padding: 14px 16px 0; margin-bottom: 10px; }
 .segmented { display: flex; background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; padding: 4px; margin-bottom: 10px; }
 .segmented-btn { flex: 1; min-height: 44px; border: none; border-radius: 999px; background: transparent; color: var(--muted); font-size: 16px; font-weight: 800; }
-.segmented-btn.on { background: var(--primary-bg); color: var(--primary-ink); }
+.segmented-btn.on { background: var(--segment-on-bg); color: var(--segment-on-ink); box-shadow: 0 1px 4px rgb(0 0 0 / 0.18); }
 .find-filter-line { display: flex; gap: 8px; margin-bottom: 10px; }
 .filter-btn { flex: 1; min-width: 0; min-height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stage-tabs { display: flex; gap: 6px; margin-bottom: 10px; }
@@ -1038,7 +1042,7 @@ button.list-row { cursor: pointer; }
   font-family: var(--font-title); white-space: nowrap;
 }
 .theme-segmented button.on {
-  background: var(--surface); color: var(--ink);
+  background: var(--segment-on-bg); color: var(--segment-on-ink);
   box-shadow: 0 1px 4px rgb(0 0 0 / 0.18);
 }
 
