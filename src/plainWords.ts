@@ -2,6 +2,7 @@
 // 계산 규칙(calc.ts)은 건드리지 않고, 이미 계산된 문장만 풀어 쓴다.
 
 import { formatMan, type PathVerdict } from "./calc.ts";
+import { HOME_PROGRESS_STAGES } from "./ontology/stages.ts";
 
 /** 개월 수를 사람이 읽는 기간으로. 134개월 → 약 11년, 30개월 → 약 2년 6개월. */
 export function humanizeMonths(months: number): string {
@@ -64,14 +65,8 @@ export function plainPathText(path: PathVerdict): {
   return { numberLabel, reason };
 }
 
-/** 집 사기 순서 5단계. 첫 화면 맨 위에 짧게 보여준다. */
-export const BUYING_STEPS = [
-  "자금 확인",
-  "대출",
-  "지역·집 고르기",
-  "계약",
-  "잔금",
-] as const;
+/** 집 사기 순서 5단계(홈 진행바). 통합 단계 매핑(단계 매핑)에서 가져온다. */
+export const BUYING_STEPS = HOME_PROGRESS_STAGES.map((s) => s.label);
 
 /** 주택형 코드 "059.9960A"를 "59㎡"로. 코드가 아니면 그대로 둔다. */
 export function formatHouseType(code: string): string {

@@ -25,7 +25,7 @@ function guideCardMeta() {
   const guide = read("src/guide.tsx");
   return [
     ...guide.matchAll(
-      /^\s{2}\["([a-z0-9-]+)",[^\n]*\n\s+\[([^\]]*)\], "(money|home|contract|living)",/gm,
+      /^\s{2}\["([a-z0-9-]+)",[^\n]*\n\s+\[([^\]]*)\], "(money|loan|choose|contract|closing|living)",/gm,
     ),
   ].map((m) => ({
     id: m[1],
@@ -197,11 +197,12 @@ test("이어서 대표 사례: 방공제·계약금·상호참조 제외", () =>
     "다음 단계:cheongyak-move-in",
     "다음 단계:four-eok",
   ]);
-  // 입주 잔금 재심사 → 방공제 대표 카드를 '먼저 확인'
+  // 입주 잔금 재심사 → 방공제 대표 카드를 '먼저 확인'.
+  // ⑦ 단계 통합 후 입주 카드는 잔금·입주 단계라 다음 단계는 살면서(하자보수)다.
   assert.deepEqual(fmt(nextCardLinks(cards, "cheongyak-move-in")), [
     "먼저 확인:mci",
     "같은 주제:bank-window",
-    "다음 단계:fund-plan",
+    "다음 단계:cheongyak-inspection",
   ]);
   // 민법 제565조 해약금을 공유하는 두 카드가 서로 이어진다 (브리프 3.6)
   assert.equal(nextCardLinks(cards, "deposit-cash")[0].cardId, "cheongyak-cancel");

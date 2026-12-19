@@ -13,10 +13,11 @@
 // 그만큼 limit을 줄여 전체 '이어서'가 3개를 넘지 않게 한다(guide.tsx).
 
 import { CARD_ABOUT, CONCEPTS } from "./concepts.ts";
+import { GUIDE_STAGE_KEYS, type IntegratedStageKey } from "./stages.ts";
 
-export type CardStage = "money" | "home" | "contract" | "living";
+export type CardStage = IntegratedStageKey;
 
-const STAGE_ORDER: CardStage[] = ["money", "home", "contract", "living"];
+const STAGE_ORDER: CardStage[] = GUIDE_STAGE_KEYS;
 
 /** 링크 계산에 필요한 카드 메타. guide.tsx의 GUIDE_CARDS가 그대로 맞는다. */
 export interface CardLinkMeta {
