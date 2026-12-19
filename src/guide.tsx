@@ -700,11 +700,14 @@ export function GuideCards({
   conditions = DEFAULT_CONDITIONS,
   conditionsSource = "example",
   marriageRegistered,
+  onOpenFactors,
 }: {
   initialPath?: GuidePath | "all";
   conditions?: Conditions;
   conditionsSource?: ConditionsSource;
   marriageRegistered?: boolean;
+  /** 검색창 바로 아래 '요인 219개에서 찾기' 링크 */
+  onOpenFactors?: () => void;
 }) {
   const { cond, isExample, combinedIncome, dynamic } = guideDynamic(
     conditions,
@@ -841,6 +844,15 @@ export function GuideCards({
         placeholder="방공제처럼 검색"
         aria-label="가이드 카드 검색"
       />
+      {onOpenFactors && (
+        <button
+          type="button"
+          className="text-btn"
+          onClick={onOpenFactors}
+        >
+          요인 219개에서 찾기 ›
+        </button>
+      )}
       <div className="chip-row chip-scroll" role="group" aria-label="경로 필터">
         {pathChips.map(([id, label]) => (
           <button
