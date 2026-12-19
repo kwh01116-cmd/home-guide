@@ -31,6 +31,12 @@ export interface Fact {
    * 확정 표기 금지·기존 계산 유지.
    */
   unconfirmed?: boolean;
+  /**
+   * validUntil이 지나면 제도가 끝나 후속 제도로 전환되는 사실.
+   * 끝난 제도라 기한 뒤에도 '재확인 필요'를 붙이지 않는다
+   * (결혼세액공제 → 2027 혼인지원금, step9-fix).
+   */
+  ended?: boolean;
 }
 
 export const FACT_SOURCES: Record<string, FactSource> = {
@@ -742,6 +748,9 @@ export const FACTS = {
     source: ["source:law.special-tax-92"],
     checkedAt: "2026-12-19",
     validUntil: "2026-12-31",
+    // 2026-12-02 국회 통과 세법 개정(의안 2223419)에 제92조 연장 없음.
+    // 2027-01-01부터는 혼인지원금(미확정)으로 전환돼 카드 문구가 바뀐다.
+    ended: true,
   },
   "fact:marriage-grant.amount": {
     id: "fact:marriage-grant.amount",
@@ -906,6 +915,7 @@ export function fillFactPlaceholders(text: string): string {
 
 /** 유효기한이 지난 사실인지. today는 YYYY-MM-DD. */
 export function factNeedsRecheck(fact: Fact, today: string): boolean {
+  if (fact.ended) return false;
   return fact.validUntil !== undefined && fact.validUntil < today;
 }
 
@@ -949,4 +959,19 @@ export function factNeedsOriginalLink(fact: Fact): boolean {
   return fact.source.some(
     (id) => FACT_SOURCES[id]?.needsOriginalLink === true,
   );
+}
+
+/**
+ * 혼인신고 시점 카드 세금 줄(step9-fix). 결혼세액공제는 2026-12-31
+ * 혼인신고분까지고(2026-12-02 국회 통과 세법 개정에 제92조 연장 없음),
+ * 2027-01-01부터는 끝난 제도라 문구가 자동으로 바뀐다. 혼인지원금은
+ * 확정 전이라 '원문 미확인' 표시를 그대로 둔다.
+ */
+export function marriageTaxLine(
+  today: string = new Date().toISOString().slice(0, 10),
+): string {
+  if (today <= FACTS["fact:marriage-tax-credit.amount"].validUntil) {
+    return "세금: 결혼세액공제는 2026-12-31까지 혼인신고하면 1인 {fact:marriage-tax-credit.amount}·생애 1회, 신고한 해 종합소득산출세액에서 빼요. 낼 세금이 적으면 다 못 써요. 2027년 신고분부터는 혼인지원금(개인별 {fact:marriage-grant.amount})이 예산안에 담겼지만 신청 방법은 공고 전이라 확정으로 보지 마세요";
+  }
+  return "세금: 결혼세액공제는 2026년 혼인신고분까지였어요(1인 {fact:marriage-tax-credit.amount}·생애 1회). 2027년 신고분부터는 혼인지원금(개인별 {fact:marriage-grant.amount})이 예산안에 담겼지만 신청 방법은 공고 전이라 확정으로 보지 마세요";
 }

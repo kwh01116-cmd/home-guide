@@ -12,6 +12,7 @@ import {
   factNeedsOriginalLink,
   factNeedsRecheck,
   fillFactPlaceholders,
+  marriageTaxLine,
   unconfirmedFactIds,
 } from '../src/ontology/facts.ts';
 import { SEOUL_ENTRIES, premiseForSelection } from '../src/regions.ts';
@@ -325,4 +326,30 @@ test('⑨ 혼인·증여 사실: 세액공제 유효기한, 공제 금액, 혼�
   ]) {
     assert.ok(guide.includes(`{${id}}`), id);
   }
+});
+
+test('step9-fix: 결혼세액공제 자동 전환, 다른 만료 사실은 재확인 유지 (시계 2027-01-02)', () => {
+  const after = '2027-01-02';
+  assert.match(marriageTaxLine('2026-12-31'), /2026-12-31까지 혼인신고하면/);
+  assert.match(marriageTaxLine(after), /2026년 혼인신고분까지였어요/);
+  assert.match(marriageTaxLine(after), /혼인지원금.*확정으로 보지 마세요/);
+  // 끝난 제도라 이 사실 때문에 재확인 필요가 뜨지 않는다.
+  assert.equal(FACTS['fact:marriage-tax-credit.amount'].ended, true);
+  assert.equal(factNeedsRecheck(FACTS['fact:marriage-tax-credit.amount'], after), false);
+  assert.equal(expiredFactNotice(['fact:marriage-tax-credit.amount'], after), '');
+  // 혼인지원금 미확인 표시는 그대로다.
+  assert.equal(FACTS['fact:marriage-grant.amount'].unconfirmed, true);
+  // 버팀목 순자산·청년월세는 새 공고까지 재확인 필요를 유지한다.
+  for (const id of [
+    'fact:beotimmok.net-asset-cap',
+    'fact:wolse-support.national.monthly-cap',
+    'fact:wolse-support.national.months',
+    'fact:wolse-support.seoul.monthly-cap',
+    'fact:wolse-support.seoul.months',
+  ]) {
+    assert.equal(factNeedsRecheck(FACTS[id], after), true, id);
+    assert.equal(expiredFactNotice([id], after), '2026년 기준 · 재확인 필요', id);
+  }
+  const guide = read('src/guide.tsx');
+  assert.match(guide, /marriageTaxLine\(\)/);
 });

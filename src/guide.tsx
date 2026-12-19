@@ -29,6 +29,7 @@ import {
   factNeedsOriginalLink,
   factNeedsRecheck,
   fillFactPlaceholders,
+  marriageTaxLine,
   type Fact,
 } from "./ontology/facts";
 import { nextCardLinks } from "./ontology/links";
@@ -516,11 +517,23 @@ export const GUIDE_CARDS: GuideCard[] = RAW.map(
     id,
     title: fillFactPlaceholders(title),
     verdict: fillFactPlaceholders(verdict),
-    key: fillFactPlaceholders(key),
+    key: fillFactPlaceholders(
+      id === "marriage-timing" &&
+        new Date().toISOString().slice(0, 10) >
+          FACTS["fact:marriage-tax-credit.amount"].validUntil
+        ? key.replace("세액공제", "혼인지원금(확정 전)")
+        : key,
+    ),
     paths,
     stage,
     source: fillFactPlaceholders(source),
-    detail: detail.map(fillFactPlaceholders),
+    detail: detail
+      .map((line) =>
+        id === "marriage-timing" && line.startsWith("세금:")
+          ? marriageTaxLine()
+          : line,
+      )
+      .map(fillFactPlaceholders),
     sourceUrl: guideSourceUrl(source) ?? undefined,
     validUntil: VALID_UNTIL[id],
     factIds: [title, verdict, key, source, ...detail].flatMap(factIdsInText),
@@ -599,6 +612,8 @@ function guideDynamic(
   const incomeCapMan = Math.min(capTerms.dsrCapMan, capTerms.dtiCapMan);
   const monthlyBase = monthlyRepaymentMan(incomeCapMan);
   const monthlyPlus1 = monthlyRepaymentMan(incomeCapMan, 5.5);
+  // 실제 한도(네 항 최솟값)로 빌릴 때의 월 원리금(step9-fix).
+  const monthlyActual = monthlyRepaymentMan(capTerms.loanMan);
   // 정책대출 카드는 고정 예시 문구 대신 입력 소득으로 판정한다.
   const dynamic: Record<string, { verdict: string; key: string; firstDetail: string }> = {
     "policy-loans": {
@@ -655,7 +670,7 @@ function guideDynamic(
     "monthly-repayment": {
       verdict: `소득 기준 한도 ${formatMan(incomeCapMan)}을 빌리면 월 약 ${Math.round(monthlyBase)}만, 금리 +1%p면 약 ${Math.round(monthlyPlus1)}만이에요`,
       key: `대출 ${formatMan(incomeCapMan)} · 월 약 ${Math.round(monthlyBase)}만 · +1%p 약 ${Math.round(monthlyPlus1)}만 · 월 저축 ${formatMan(cond.monthlySavingMan)}`,
-      firstDetail: `${isExample ? "예시" : "내"} 조건: 소득 기준 한도(DSR·DTI 중 작은 쪽) ${formatMan(incomeCapMan)}을 금리 4.5%·30년으로 빌리면 월 원리금 약 ${Math.round(monthlyBase)}만, 금리 +1%p(5.5%)면 약 ${Math.round(monthlyPlus1)}만이에요. 월 저축액은 ${formatMan(cond.monthlySavingMan)}이에요. 현금·LTV가 먼저 막히면 실제 대출은 이보다 작아요`,
+      firstDetail: `${isExample ? "예시" : "내"} 조건: 소득 기준 한도(DSR·DTI 중 작은 쪽) ${formatMan(incomeCapMan)}을 금리 4.5%·30년으로 빌리면 월 원리금 약 ${Math.round(monthlyBase)}만, 금리 +1%p(5.5%)면 약 ${Math.round(monthlyPlus1)}만이에요. 실제 한도(네 항 중 가장 작은 ${capTerms.bindingLabel}) ${formatMan(capTerms.loanMan)}으로 빌리면 월 약 ${Math.round(monthlyActual)}만이에요. 월 저축액은 ${formatMan(cond.monthlySavingMan)}이에요`,
     },
     ...(bogeum
       ? {
