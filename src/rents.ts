@@ -51,8 +51,12 @@ export interface RentsResult {
   applyUrl: string;
   fetchedAt: string;
   districts: string[];
+  /** 실제로 집계한 시군구 수 — 전역이면 시도 전체 개수. */
+  districtCount?: number;
   budgetMan?: number;
   months: number;
+  /** 요청한 개월 수 — 넓은 지역이면 months가 이보다 짧을 수 있다. */
+  requestedMonths?: number;
   note?: string;
   warnings?: { failedMonths: number };
 }
@@ -110,6 +114,9 @@ export interface FetchRentsInput {
   /** 단지 모드: 단지명. 비우면 구 집계 모드(districts 필요). */
   name?: string;
   district?: string;
+  /** 집계 모드 시도 id. districts가 비면 이 시도 전역으로 집계한다. */
+  sido?: string;
+  /** 집계 모드 시군구 여러 개. 비우면 sido 전역(전체). */
   districts?: string[];
   address?: string;
   months?: number;
@@ -147,8 +154,14 @@ export async function fetchRents(
     districts: Array.isArray(record.districts)
       ? record.districts.filter((d): d is string => typeof d === "string")
       : [],
+    ...(typeof record.districtCount === "number"
+      ? { districtCount: record.districtCount }
+      : {}),
     ...(typeof record.budgetMan === "number" ? { budgetMan: record.budgetMan } : {}),
     months: typeof record.months === "number" ? record.months : 12,
+    ...(typeof record.requestedMonths === "number"
+      ? { requestedMonths: record.requestedMonths }
+      : {}),
     ...(typeof record.note === "string" ? { note: record.note } : {}),
     ...(record.warnings && typeof record.warnings === "object"
       ? { warnings: record.warnings as RentsResult["warnings"] }

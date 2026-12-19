@@ -850,15 +850,6 @@ body { text-wrap: pretty; }
 /* find-grid에 자식이 하나면 반쪽 폭으로 남지 않고 전체 폭 */
 .find-grid > :only-child { grid-column: 1 / -1; }
 
-/* select도 다른 입력과 같은 모양 (전세 시군구 선택이 기본 위젯으로 작게 뜨던 것) */
-.field-input select {
-  flex: 1; min-width: 0; width: 100%; min-height: 52px;
-  font: inherit; font-size: 16px; font-weight: 600;
-  border: 1px solid var(--line); border-radius: 14px; padding: 8px 14px;
-  color: var(--ink); background: var(--surface-2);
-}
-.field-input select:focus { outline: 2px solid var(--blue); outline-offset: 1px; border-color: var(--blue); }
-
 /* 버튼+설명 2열 행: 설명 노트 margin 제거·세로 중앙, 버튼 글자 꺾임 방지 */
 .find-links { align-items: center; }
 .find-links .btn { font-size: 14px; padding: 0 10px; }
@@ -1221,3 +1212,48 @@ button.list-row { cursor: pointer; }
 .detail-actions .btn .icon { display: inline-block; vertical-align: -3px; margin-left: var(--space-1); }
 .suggest-list > .list-row + .list-row { border-top: 1px solid var(--line); }
 section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
+
+/* ---------- 전세 시군구 선택: 바텀시트 칩 선택기 ----------
+   기본 select 대신 앱 시트(Sheet)+칩 문법을 쓴다. 색·간격·모서리는
+   기존 토큰만 — 라이트·다크 모두 토큰이 알아서 바뀐다. */
+.region-picker-btn {
+  width: 100%; min-height: 56px;
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--space-3); text-align: left;
+  border: 1px solid var(--line); border-radius: var(--radius-m);
+  background: var(--surface-2); color: var(--ink);
+  padding: var(--space-2) var(--space-4);
+  font-family: var(--font-title);
+}
+.region-picker-value {
+  min-width: 0; font-size: var(--text-l); font-weight: 800;
+  letter-spacing: -0.01em; word-break: keep-all; line-height: 1.35;
+}
+.region-picker-count {
+  display: block; margin-top: 2px;
+  font-size: var(--text-xs); font-weight: 700; color: var(--muted);
+}
+.region-picker-action {
+  flex: none; font-size: var(--text-s); font-weight: 800; color: var(--blue);
+  border: 1px solid var(--line); border-radius: var(--radius-pill);
+  background: var(--surface); padding: 7px 12px; white-space: nowrap;
+}
+.region-picker-search { display: block; margin-bottom: var(--space-3); }
+.region-picker-search .field-input input {
+  flex: 1; min-width: 0; min-height: 52px;
+  font-size: 16px; font-weight: 600;
+  border: 1px solid var(--line); border-radius: var(--radius-m);
+  padding: var(--space-2) 14px; color: var(--ink); background: var(--surface-2);
+}
+.region-picker-chips { margin-bottom: var(--space-2); }
+.region-picker-chips .region-all-chip {
+  flex: 1 1 100%; min-height: 52px;
+  font-size: var(--text-m); font-weight: 800;
+}
+.region-picker-footer {
+  flex-direction: column; align-items: stretch; gap: var(--space-2);
+  /* 시트 하단 패딩만큼 내려 붙여 아래로 칩이 비치지 않게 한다. */
+  bottom: calc(-28px - env(safe-area-inset-bottom));
+}
+.region-picker-summary { margin: 0; text-align: center; }
+.region-picker-footer .btn { min-height: 52px; }

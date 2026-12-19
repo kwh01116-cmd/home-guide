@@ -227,6 +227,135 @@ test("전월세 API: 단지 모드 성공 + 집계 모드는 구 필수", async 
   assert.equal(noDistrict.status, 400);
 });
 
+test("전세 집계: 시군구 여러 개를 한 번에 병합, 같은 단지명도 구별로 분리", async () => {
+  const byLawd = {
+    // 관악구: 무학 전세 2건 → 중앙값 3.6억
+    "11620": rentXml([
+      rentItemXml({ deposit: "35,000" }),
+      rentItemXml({ deposit: "37,000", dealDay: 10 }),
+    ]),
+    // 동작구: 같은 이름 무학이지만 다른 구 — 따로 집계돼야 한다.
+    "11590": rentXml([
+      rentItemXml({ deposit: "40,000", umdNm: "상도동" }),
+    ]),
+  };
+  let calls = 0;
+  await withFetchStub(
+    async (url) => {
+      calls += 1;
+      const lawd = new URL(String(url)).searchParams.get("LAWD_CD");
+      return new Response(byLawd[lawd] ?? rentXml([]), { status: 200 });
+    },
+    async () => {
+      const res = await handleApiRequest(
+        apiRequest("/api/rents", {
+          sido: "seoul",
+          districts: ["관악구", "동작구", "관악구"],
+          budgetMan: 50_000,
+          months: 1,
+        }),
+        { MOLIT_SERVICE_KEY: "test-key" },
+      );
+      const body = await res.json();
+      assert.equal(body.status, "ok");
+      assert.deepEqual(body.districts, ["관악구", "동작구"]);
+      assert.equal(body.districtCount, 2);
+      assert.equal(body.months, 1);
+      assert.equal(calls, 2); // 중복 제거 후 구 2개 × 1개월
+      assert.equal(body.suggestions.length, 2);
+      const gwanak = body.suggestions.find((s) => s.district === "관악구");
+      const dongjak = body.suggestions.find((s) => s.district === "동작구");
+      assert.equal(gwanak.medianDepositMan, 36_000);
+      assert.equal(gwanak.jeonseCount, 2);
+      assert.equal(dongjak.medianDepositMan, 40_000);
+      assert.equal(dongjak.jeonseCount, 1);
+    },
+  );
+});
+
+test("전세 집계: 전체(서울 전역)는 25개 구를 합치고 개월을 2개월로 줄여 드러낸다", async () => {
+  let calls = 0;
+  const lawds = new Set();
+  await withFetchStub(
+    async (url) => {
+      calls += 1;
+      lawds.add(new URL(String(url)).searchParams.get("LAWD_CD"));
+      return new Response(rentXml([rentItemXml({ deposit: "35,000" })]), {
+        status: 200,
+      });
+    },
+    async () => {
+      const res = await handleApiRequest(
+        apiRequest("/api/rents", {
+          sido: "seoul",
+          districts: [],
+          budgetMan: 50_000,
+          months: 3,
+        }),
+        { MOLIT_SERVICE_KEY: "test-key" },
+      );
+      const body = await res.json();
+      assert.equal(body.status, "ok");
+      assert.deepEqual(body.districts, ["서울 전역"]);
+      assert.equal(body.districtCount, 25);
+      assert.equal(body.requestedMonths, 3);
+      assert.equal(body.months, 2);
+      assert.match(body.note, /최근 2개월만 조회/);
+      assert.equal(lawds.size, 25);
+      assert.equal(calls, 50); // 25개 구 × 2개월, 호출량 상한 안
+      // 구마다 같은 단지명이어도 구별로 분리돼 제안에 남는다.
+      assert.equal(body.suggestions.length, 25);
+      assert.equal(new Set(body.suggestions.map((s) => s.district)).size, 25);
+    },
+  );
+});
+
+test("전세 집계: 잘못된 지역명은 조용히 빼지 않고 400, 부분 실패는 한 번 재시도", async () => {
+  const bad = await handleApiRequest(
+    apiRequest("/api/rents", { districts: ["관악구", "없는구"], months: 1 }),
+    { MOLIT_SERVICE_KEY: "test-key" },
+  );
+  assert.equal(bad.status, 400);
+  const notArray = await handleApiRequest(
+    apiRequest("/api/rents", { districts: "관악구", months: 1 }),
+    { MOLIT_SERVICE_KEY: "test-key" },
+  );
+  assert.equal(notArray.status, 400);
+
+  // 동작구 첫 호출만 실패 → 재시도에서 성공하면 warnings 없이 온전한 결과.
+  let dongjakAttempts = 0;
+  await withFetchStub(
+    async (url) => {
+      const lawd = new URL(String(url)).searchParams.get("LAWD_CD");
+      if (lawd === "11590") {
+        dongjakAttempts += 1;
+        if (dongjakAttempts === 1) throw new Error("network down");
+        return new Response(
+          rentXml([rentItemXml({ deposit: "40,000", umdNm: "상도동" })]),
+          { status: 200 },
+        );
+      }
+      return new Response(rentXml([rentItemXml({ deposit: "35,000" })]), {
+        status: 200,
+      });
+    },
+    async () => {
+      const res = await handleApiRequest(
+        apiRequest("/api/rents", {
+          districts: ["관악구", "동작구"],
+          budgetMan: 50_000,
+          months: 1,
+        }),
+        { MOLIT_SERVICE_KEY: "test-key" },
+      );
+      const body = await res.json();
+      assert.equal(body.status, "ok");
+      assert.equal(body.warnings, undefined);
+      assert.equal(body.suggestions.length, 2);
+    },
+  );
+});
+
 // ── 전세가율·갭 신호 ─────────────────────────────────────────────────────────
 
 test("전세가율 요약: 신규 우선 중앙값, 80% 이상 위험 신호", () => {

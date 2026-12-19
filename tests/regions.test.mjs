@@ -6,7 +6,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  districtSelectionCount,
+  districtSelectionLabel,
   GYEONGGI_ENTRIES,
+  normalizeDistrictSelection,
   SEOUL_ENTRIES,
   entryByName,
   premiseForSelection,
@@ -217,4 +220,24 @@ test("trades/rents 경기 지역 해소 (키 없음 상태까지)", async () => 
   assert.equal(rents.status, 200);
   const body = await rents.json();
   assert.deepEqual(body.districts, ["수원 영통구"]);
+});
+
+test("시군구 다중 선택 정규화: 빈 배열=전체, 중복·시도 밖 제거, 전부 고르면 전체로 접힘", () => {
+  assert.deepEqual(normalizeDistrictSelection("seoul", []), []);
+  assert.equal(districtSelectionLabel("seoul", []), "서울 전역");
+  assert.equal(districtSelectionCount("seoul", []), 25);
+  // 중복·시도 밖 이름은 버리고 시도 표 순서를 따른다.
+  assert.deepEqual(
+    normalizeDistrictSelection("seoul", ["동작구", "관악구", "동작구", "해운대구"]),
+    ["동작구", "관악구"],
+  );
+  assert.equal(
+    districtSelectionLabel("seoul", ["관악구", "동작구", "강남구", "서초구"]),
+    "동작구 외 3개",
+  );
+  assert.equal(districtSelectionCount("seoul", ["관악구", "동작구"]), 2);
+  // 25개를 전부 골라도 전역(빈 배열)과 같은 선택이다.
+  const all = SEOUL_ENTRIES.map((e) => e.name);
+  assert.deepEqual(normalizeDistrictSelection("seoul", all), []);
+  assert.equal(districtSelectionCount("gyeonggi", []), 47);
 });
