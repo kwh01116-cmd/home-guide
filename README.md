@@ -7,11 +7,11 @@
 (현금 5,000만 · 소득 6,000만 · 기존대출 0)이므로 본인 값으로 바꿔 쓰세요.
 
 - 후보: 현재 5곳을 기준으로 검토합니다. 후보가 바뀌면 데이터와 출처·확인일을 함께 갱신합니다.
-- 탭: 4개 — **오늘 · 지도 · 후보 · 내 조건**
-  - 오늘: 결론, 현재 상한, 병목, 다음 행동
-  - 지도: 후보 위치 확인
-  - 후보: 후보별 비교, 실거래와의 차이, 점검 항목, 중개사 확인 질문
-  - 내 조건: 대출·자기자본 계산과 개인 조건 설정
+- 탭: 4개 — **홈 · 집 찾기 · 방법 · 내 정보**
+  - 홈: 결론, 현재 상한, 병목, 다음 행동
+  - 집 찾기: 후보·단지 탐색과 지도, 후보별 비교·실거래와의 차이·점검 항목
+  - 방법: 지금 사기·저축 후·전세·월세·청약 경로별 가이드 카드
+  - 내 정보: 대출·자기자본 계산에 쓰는 개인 조건 설정
 - 호스팅: Cloudflare Workers + D1 (이전 대상). 자세한 배포 절차는
   [`docs/DEPLOY.md`](docs/DEPLOY.md)를 보세요.
 
@@ -24,8 +24,7 @@
 home-guide/
 ├── src/            # 프론트엔드 소스 (계산 로직 포함 예정: src/calc.ts)
 ├── functions/      # Pages Functions API (인증·동기화)
-├── tests/          # node:test 기반 검산 테스트
-│   └── calc.test.mjs
+├── tests/          # node:test 기반 테스트 (계산·지역·가이드·온톨로지 등 30여 파일)
 ├── docs/
 │   └── DEPLOY.md   # GitHub → Cloudflare 배포 절차
 ├── package.json    # 스크립트: dev / build / test / deploy
@@ -45,11 +44,12 @@ home-guide/
 npm install     # 의존성 설치
 npm run dev     # 로컬 개발 서버 실행 (안내되는 localhost 주소로 접속)
 npm run build   # 프로덕션 빌드 (dist/ 등 빌드 산출물 생성)
-npm test        # 계산 검산 테스트 (node:test, tests/calc.test.mjs)
+npm test        # 전체 테스트 (node:test, tests/*.test.mjs — package.json test 스크립트 목록)
 ```
 
 - `npm test`는 네트워크·DB 없이 단독 실행됩니다. 계산 규칙이 바뀌면
-  `tests/calc.test.mjs`의 기대값도 함께 바꾸고, 변경 이유를 커밋 메시지에 남기세요.
+  관련 테스트 기대값도 함께 바꾸고, 변경 이유를 커밋 메시지에 남기세요.
+  새 테스트 파일을 만들면 `package.json`의 test 스크립트 목록에도 넣으세요.
 - 로컬에서 D1이 필요한 기능을 확인할 때는 wrangler의 로컬 모드를 씁니다.
   원격 DB를 건드리는 명령(`--remote`)은 배포 절차에서만 실행합니다.
 

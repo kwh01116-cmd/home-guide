@@ -337,8 +337,8 @@ export const DEFAULT_CONDITIONS: ResolvedConditions = {
   cashMan: EXAMPLE_PERSONA.cashMan,
   incomeMan: EXAMPLE_PERSONA.incomeMan,
   existingDebtMan: EXAMPLE_PERSONA.existingDebtMan,
-  // 카드 예시 월 저축(400만)과 불일치 — 결정 필요라 현행 200만 유지(facts.ts).
-  monthlySavingMan: EXAMPLE_PERSONA.appMonthlySavingMan,
+  // 카드 예시와 공통 월 저축 200만(Kim 결정 2026-12-19, facts.ts).
+  monthlySavingMan: EXAMPLE_PERSONA.monthlySavingMan,
   region: "seoul",
   regulated: true,
   districtName: undefined,

@@ -7,6 +7,12 @@ export interface FactSource {
   name: string;
   url: string;
   checkedAt: string;
+  /**
+   * 값이 적힌 공고·안내 원문 주소를 확인하지 못한 출처. true면 화면에
+   * "원문 링크 확인 필요"를 표시하고, url은 기관 첫 화면 등 임시 주소다.
+   * 원문을 확인해 url을 교체하면 이 필드를 지운다.
+   */
+  needsOriginalLink?: boolean;
 }
 
 export interface Fact {
@@ -19,6 +25,12 @@ export interface Fact {
   checkedAt: string;
   validUntil?: string;
   supersedes?: string;
+  /**
+   * 공식 원문으로 확인되지 않은 사실. when 문장이 아니라 이 필드가
+   * 단일 표시라 테스트가 목록을 고정할 수 있다. 원문 확인 전까지
+   * 확정 표기 금지·기존 계산 유지.
+   */
+  unconfirmed?: boolean;
 }
 
 export const FACT_SOURCES: Record<string, FactSource> = {
@@ -84,51 +96,57 @@ export const FACT_SOURCES: Record<string, FactSource> = {
   },
   "source:hf.bogeumjari-guide": {
     id: "source:hf.bogeumjari-guide",
-    name: "한국주택금융공사 보금자리론 업무처리기준(2026-07-20 개정)·신혼소득특례 발표(2026-09-28)",
-    url: "https://www.hf.go.kr",
-    checkedAt: "2026-12-16",
+    name: "한국주택금융공사 보금자리론 상품소개(업무처리기준 2026-07-20 개정·신혼소득특례 2026-09-28 발표 반영)",
+    url: "https://www.hf.go.kr/ko/sub01/sub01_02_01.do",
+    checkedAt: "2026-12-19",
   },
   "source:nhuf.didimdol": {
     id: "source:nhuf.didimdol",
-    name: "주택도시기금 디딤돌대출 안내(신혼 1인 소득특례 포함)",
-    url: "https://nhuf.molit.go.kr",
-    checkedAt: "2026-12-16",
+    name: "마이홈포털 내집마련 디딤돌대출 안내(주택도시기금 상품, 신혼 1인 소득특례 포함)",
+    url: "https://m.myhome.go.kr/hws/portal/cont/selectSteppingStoneLoanView.do",
+    checkedAt: "2026-12-19",
   },
   "source:nhuf.newborn": {
     id: "source:nhuf.newborn",
-    name: "마이홈포털·주택도시기금 신생아 특례 디딤돌 안내",
-    url: "https://nhuf.molit.go.kr",
-    checkedAt: "2026-12-14",
+    name: "마이홈포털 신생아 특례 디딤돌대출 안내",
+    url: "https://www.myhome.go.kr/hws/portal/cont/selectBabySpecialCaseStepStoneLoneView.do",
+    checkedAt: "2026-12-19",
   },
   "source:nhuf.youth-dream": {
     id: "source:nhuf.youth-dream",
-    name: "주택도시기금 청년 주택드림대출 안내",
-    url: "https://nhuf.molit.go.kr",
-    checkedAt: "2026-12-14",
+    name: "마이홈포털 청년 주택드림 디딤돌대출 안내",
+    url: "https://m.myhome.go.kr/hws/mbl/cont/selectYouthHousingStepStoneLoanView.do",
+    checkedAt: "2026-12-19",
   },
   "source:seoul.newlywed-interest": {
     id: "source:seoul.newlywed-interest",
-    name: "서울시 신혼부부 임차보증금 이자지원 공고 제2025-3067호",
-    url: "https://housing.seoul.go.kr",
-    checkedAt: "2026-12-15",
+    name: "서울특별시공고 제2025-3067호 신혼부부 임차보증금 이자지원사업 변경계획 공고(2025-10-31)",
+    url: "https://housing.seoul.go.kr/site/main/file/download/uu/dd2ac64daadb47af88d851d41105b2b1",
+    checkedAt: "2026-12-19",
   },
   "source:nhuf.beotimmok": {
     id: "source:nhuf.beotimmok",
-    name: "주택도시기금 버팀목 전세자금대출 안내",
-    url: "https://nhuf.molit.go.kr",
-    checkedAt: "2026-12-15",
+    name: "마이홈포털 버팀목 전세자금대출 안내(2026년 순자산 기준)",
+    url: "https://m.myhome.go.kr/hws/mbl/cont/selectYouthPolicyCrutchLoanView.do",
+    checkedAt: "2026-12-19",
   },
   "source:wolse-support.2026": {
     id: "source:wolse-support.2026",
-    name: "국토교통부 청년월세 지원사업·서울주거포털 청년월세지원 2026년 공고",
-    url: "https://www.bokjiro.go.kr",
-    checkedAt: "2026-12-15",
+    name: "복지로 2026년 청년월세 지원 신청 안내(국토교통부, 신청 2026-03-30~05-29)",
+    url: "https://www.bokjiro.go.kr/ssis-tbu/cms/pc/customer/notice/1309500_1141.html",
+    checkedAt: "2026-12-19",
+  },
+  "source:wolse-support.seoul-2026": {
+    id: "source:wolse-support.seoul-2026",
+    name: "서울특별시공고 제2026-1440호 2026년 서울시 청년월세지원 사업 공고(신청 2026-05-06~05-19)",
+    url: "https://www.seoul.go.kr/news/news_notice.do?nttNo=457234&tr_code=snews",
+    checkedAt: "2026-12-19",
   },
   "source:molit.land-permit": {
     id: "source:molit.land-permit",
-    name: "국토교통부 토지거래허가구역 지정 공고 제2025-1219호",
-    url: "https://www.law.go.kr",
-    checkedAt: "2026-12-14",
+    name: "국토교통부 서울 전역·경기 12곳 토지거래허가구역 지정 6개월 연장 발표(2026-12-18, 정책브리핑 전재). 종전 지정 공고 제2025-1219호의 연장·재지정이며 새 공고 번호는 원문에서 확인되지 않음",
+    url: "https://www.korea.kr/news/policyNewsView.do?newsId=148978329",
+    checkedAt: "2026-12-19",
   },
 };
 
@@ -169,6 +187,7 @@ export const FACTS = {
     },
     source: ["source:law.bank-supervision-appendix6", "source:fsc.regulated-area-credit-loan"],
     checkedAt: "2026-12-17",
+    unconfirmed: true,
   },
   // 등기·채권 등 부대비용 추정 구간. 하단은 카드 상세 구성 항목 합계로
   // 다시 계산한 값이다: 4.5억 예시 이전등기 채권 즉시매도 부담 하단 109만 +
@@ -427,7 +446,8 @@ export const FACTS = {
       when: "신혼·2자녀 평가액 상향은 공식 원문 미확인이라 확정 표기 금지·재확인 필요",
     },
     source: ["source:nhuf.didimdol"],
-    checkedAt: "2026-12-16",
+    checkedAt: "2026-12-19",
+    unconfirmed: true,
   },
   "fact:newborn.income-cap.base": {
     id: "fact:newborn.income-cap.base",
@@ -608,10 +628,11 @@ export const FACTS = {
     about: ["concept:beotimmok", "concept:net-assets"],
     scope: {
       product: "product:jeonse.beotimmok",
-      when: "순자산 상한. 청년안심주택 순자산 기준과 값이 같아도 별개 사실",
+      when: "2026년 순자산 상한. 청년안심주택 순자산 기준과 값이 같아도 별개 사실. 연도 기준이라 해가 바뀌면 재확인",
     },
     source: ["source:nhuf.beotimmok"],
-    checkedAt: "2026-12-15",
+    checkedAt: "2026-12-19",
+    validUntil: "2026-12-31",
   },
   "fact:wolse-support.national.monthly-cap": {
     id: "fact:wolse-support.national.monthly-cap",
@@ -622,7 +643,8 @@ export const FACTS = {
       when: "국토부 청년월세 월 지원 상한",
     },
     source: ["source:wolse-support.2026"],
-    checkedAt: "2026-12-15",
+    checkedAt: "2026-12-19",
+    validUntil: "2026-12-31",
   },
   "fact:wolse-support.national.months": {
     id: "fact:wolse-support.national.months",
@@ -633,7 +655,8 @@ export const FACTS = {
       when: "국토부 청년월세 지원 기간",
     },
     source: ["source:wolse-support.2026"],
-    checkedAt: "2026-12-15",
+    checkedAt: "2026-12-19",
+    validUntil: "2026-12-31",
   },
   "fact:wolse-support.seoul.monthly-cap": {
     id: "fact:wolse-support.seoul.monthly-cap",
@@ -643,8 +666,9 @@ export const FACTS = {
     scope: {
       when: "서울시 청년월세 월 지원 상한. 국토부와 값이 같아도 별개 사실",
     },
-    source: ["source:wolse-support.2026"],
-    checkedAt: "2026-12-15",
+    source: ["source:wolse-support.seoul-2026"],
+    checkedAt: "2026-12-19",
+    validUntil: "2026-12-31",
   },
   "fact:wolse-support.seoul.months": {
     id: "fact:wolse-support.seoul.months",
@@ -654,21 +678,22 @@ export const FACTS = {
     scope: {
       when: "서울시 청년월세 지원 기간",
     },
-    source: ["source:wolse-support.2026"],
-    checkedAt: "2026-12-15",
+    source: ["source:wolse-support.seoul-2026"],
+    checkedAt: "2026-12-19",
+    validUntil: "2026-12-31",
   },
   "fact:land-permit.seoul.valid-until": {
     id: "fact:land-permit.seoul.valid-until",
-    value: 2026,
+    value: 2027,
     unit: "년",
     about: ["concept:land-permit"],
     scope: {
       region: ["region:sido.seoul"],
-      when: "서울 전역 지정 2025-10-20~2026-12-31, 연장 미확정. 기한이 지나면 재확인 필요 표시",
+      when: "서울 전역·경기 12곳 2027-01-01~2027-06-30 연장·재지정(국토부 2026-12-18 발표), 투기과열지구·조정대상지역 유지. 화성 동탄·용인 기흥·구리는 2027-12-31까지. 기한이 지나면 재확인 필요 표시",
     },
     source: ["source:molit.land-permit"],
-    checkedAt: "2026-12-14",
-    validUntil: "2026-12-31",
+    checkedAt: "2026-12-19",
+    validUntil: "2027-06-30",
   },
 } as const satisfies Record<string, Fact>;
 
@@ -676,19 +701,16 @@ export type FactId = keyof typeof FACTS;
 
 /**
  * 예시 인물(persona:example). 앱 기본값과 가이드 카드 예시가 함께 쓴다.
- * 결정 필요: 앱 기본 월 저축 200만과 카드 예시 월 저축 400만이 다르다.
- * 어느 쪽으로 맞추든 계산 결과가 바뀌므로 현행 유지하고 두 값을 분리해
- * 등록한다. Kim 결정 전에는 하나로 합치지 않는다.
+ * 월 저축은 Kim 결정(2026-12-19)으로 앱 기본값 월 200만 하나로 통일했다.
+ * 종전 카드 예시 월 400만 기준 개월 수는 전부 다시 계산했다.
  */
 export const EXAMPLE_PERSONA = {
   id: "persona:example",
   cashMan: 5_000,
   incomeMan: 6_000,
   existingDebtMan: 0,
-  /** 앱 기본값(DEFAULT_CONDITIONS.monthlySavingMan) */
-  appMonthlySavingMan: 200,
-  /** 가이드 카드 저축 시나리오 예시값. 앱 기본값과 불일치 — 결정 필요 */
-  cardMonthlySavingMan: 400,
+  /** 앱 기본값(DEFAULT_CONDITIONS.monthlySavingMan)과 카드 예시 공통 */
+  monthlySavingMan: 200,
 } as const;
 
 function formatManValue(man: number): string {
@@ -724,13 +746,12 @@ export function formatFactValue(fact: Fact, decimals?: number): string {
 }
 
 const FACT_PLACEHOLDER = /\{(fact:[a-z0-9.-]+)(?::(\d))?\}/g;
-const PERSONA_PLACEHOLDER = /\{persona:(cash|income|appMonthlySaving|cardMonthlySaving)\}/g;
+const PERSONA_PLACEHOLDER = /\{persona:(cash|income|monthlySaving)\}/g;
 
 const PERSONA_VALUES: Record<string, number> = {
   cash: EXAMPLE_PERSONA.cashMan,
   income: EXAMPLE_PERSONA.incomeMan,
-  appMonthlySaving: EXAMPLE_PERSONA.appMonthlySavingMan,
-  cardMonthlySaving: EXAMPLE_PERSONA.cardMonthlySavingMan,
+  monthlySaving: EXAMPLE_PERSONA.monthlySavingMan,
 };
 
 /** 문구 속 사실 ID 목록(자리표시자 기준). 만료 표시 판정에 쓴다. */
@@ -759,4 +780,18 @@ export function fillFactPlaceholders(text: string): string {
 /** 유효기한이 지난 사실인지. today는 YYYY-MM-DD. */
 export function factNeedsRecheck(fact: Fact, today: string): boolean {
   return fact.validUntil !== undefined && fact.validUntil < today;
+}
+
+/** 공식 원문 미확인으로 표시된 사실 ID 목록. 테스트가 목록을 고정한다. */
+export function unconfirmedFactIds(): string[] {
+  return Object.values(FACTS)
+    .filter((fact) => (fact as Fact).unconfirmed === true)
+    .map((fact) => fact.id);
+}
+
+/** 사실의 출처 중 원문 링크 미확인 출처가 있는지. 화면 표시 판정용. */
+export function factNeedsOriginalLink(fact: Fact): boolean {
+  return fact.source.some(
+    (id) => FACT_SOURCES[id]?.needsOriginalLink === true,
+  );
 }

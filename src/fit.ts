@@ -17,6 +17,7 @@ import {
   type PathRecommendation,
   type PathVerdict,
 } from "./calc.ts";
+import { FACTS } from "./ontology/facts.ts";
 import {
   canComputeStationDistance,
   formatDistanceM,
@@ -500,9 +501,16 @@ function fitTriggers(
 
   // 절벽 타이밍: 정책대출 소득 경계·혼인 7년 경계 근처
   const combined = combinedIncomeOf(c);
+  // 정책대출 소득 경계는 사실 레지스트리 값을 쓴다(보금자리 기본·
+  // 디딤돌 신혼 상향·신생아 특례 기본). 숫자 사본 금지.
+  const cliffBoundaries = [
+    FACTS["fact:bogeumjari.income-cap.base"].value,
+    FACTS["fact:didimdol.income-cap.raised"].value,
+    FACTS["fact:newborn.income-cap.base"].value,
+  ];
   const cliffLimit =
     combined !== undefined
-      ? [7_000, 8_500, 13_000].find(
+      ? cliffBoundaries.find(
           (limit) => Math.abs(combined - limit) <= limit * 0.07,
         )
       : undefined;

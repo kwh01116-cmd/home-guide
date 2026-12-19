@@ -8,8 +8,10 @@ import {
   FACTS,
   FACT_SOURCES,
   factIdsInText,
+  factNeedsOriginalLink,
   factNeedsRecheck,
   fillFactPlaceholders,
+  unconfirmedFactIds,
 } from '../src/ontology/facts.ts';
 import { SEOUL_ENTRIES, premiseForSelection } from '../src/regions.ts';
 
@@ -131,7 +133,7 @@ test('⑥ 카드 자리표시자는 사실 값으로 채워지고 옛 표기와 
   assert.equal(fillFactPlaceholders('{fact:newborn.rate-range}'), '1.8~4.5%');
   assert.equal(fillFactPlaceholders('{fact:youth-dream.rate-range.newlywed:2}'), '2.40~4.15%');
   assert.equal(fillFactPlaceholders('약 {fact:closing-costs.range}'), '약 253~380만');
-  assert.equal(fillFactPlaceholders('월 {persona:cardMonthlySaving}'), '월 400만');
+  assert.equal(fillFactPlaceholders('월 {persona:monthlySaving}'), '월 200만');
   // 등록되지 않은 사실은 지어내지 않는다.
   assert.equal(fillFactPlaceholders('{fact:nope}'), '{fact:nope}');
   // 가이드·대출·앱 문구의 자리표시자는 모두 등록된 사실이다.
@@ -153,22 +155,102 @@ test('⑥ 중복 숫자는 사실 참조로 바뀌고 가이드 카드 기준 �
   assert.match(guide, /재확인 필요 \(유효기간 지남\)/);
 });
 
-test('⑥ 예시 인물 등록: 앱 기본값과 같고 월 저축 불일치는 분리 유지', () => {
+test('예시 인물 등록: 앱 기본값과 카드 예시 월 저축이 200만 하나로 통일', () => {
   assert.equal(EXAMPLE_PERSONA.id, 'persona:example');
   assert.equal(DEFAULT_CONDITIONS.cashMan, EXAMPLE_PERSONA.cashMan);
   assert.equal(DEFAULT_CONDITIONS.incomeMan, EXAMPLE_PERSONA.incomeMan);
   assert.equal(DEFAULT_CONDITIONS.monthlySavingMan, 200);
-  assert.equal(EXAMPLE_PERSONA.appMonthlySavingMan, 200);
-  assert.equal(EXAMPLE_PERSONA.cardMonthlySavingMan, 400);
+  assert.equal(EXAMPLE_PERSONA.monthlySavingMan, 200);
+  assert.equal(EXAMPLE_PERSONA.appMonthlySavingMan, undefined);
+  assert.equal(EXAMPLE_PERSONA.cardMonthlySavingMan, undefined);
 });
 
 test('⑥ 만료된 사실은 재확인 필요로 판정된다', () => {
   const land = FACTS['fact:land-permit.seoul.valid-until'];
-  assert.equal(land.validUntil, '2026-12-31');
-  assert.equal(factNeedsRecheck(land, '2026-12-19'), false);
-  assert.equal(factNeedsRecheck(land, '2027-01-01'), true);
+  // 국토부 2026-12-18 발표로 2027-06-30까지 연장·재지정.
+  assert.equal(land.validUntil, '2027-06-30');
+  assert.equal(factNeedsRecheck(land, '2026-12-31'), false);
+  assert.equal(factNeedsRecheck(land, '2027-07-01'), true);
   assert.equal(factNeedsRecheck(FACTS['fact:bang-gongje.seoul'], '2027-01-01'), false);
   // scope: 방공제 영향 없음은 조건부라는 범위가 붙어 있다.
   assert.match(FACTS['fact:bang-gongje.seoul'].scope.when, /DSR/);
   assert.deepEqual(FACTS['fact:bang-gongje.seoul'].scope.region, ['region:sido.seoul']);
+});
+
+test('step6-fix: 출처는 기관 첫 화면이 아니라 원문 주소이고, 미확인 출처는 필드로 표시', () => {
+  const homepages = new Set([
+    'https://www.hf.go.kr',
+    'https://nhuf.molit.go.kr',
+    'https://housing.seoul.go.kr',
+    'https://www.bokjiro.go.kr',
+    'https://www.law.go.kr',
+  ]);
+  for (const source of Object.values(FACT_SOURCES)) {
+    if (homepages.has(source.url)) {
+      assert.equal(source.needsOriginalLink, true, `${source.id} 첫 화면 주소면 원문 확인 필요 표시가 있어야 한다`);
+    }
+  }
+  // 2026-12-19 원문 대조한 8개 출처(월세는 국토부·서울시 분리).
+  for (const id of [
+    'source:hf.bogeumjari-guide',
+    'source:nhuf.didimdol',
+    'source:nhuf.newborn',
+    'source:nhuf.youth-dream',
+    'source:seoul.newlywed-interest',
+    'source:nhuf.beotimmok',
+    'source:wolse-support.2026',
+    'source:wolse-support.seoul-2026',
+    'source:molit.land-permit',
+  ]) {
+    assert.equal(FACT_SOURCES[id].checkedAt, '2026-12-19', id);
+    assert.ok(!homepages.has(FACT_SOURCES[id].url), id);
+  }
+  assert.equal(factNeedsOriginalLink(FACTS['fact:bang-gongje.seoul']), false);
+  const guide = read('src/guide.tsx');
+  assert.match(guide, /needsOriginalLink/);
+  assert.match(guide, /원문 링크 확인 필요/);
+});
+
+test('step6-fix: 공식 원문 미확인 사실은 필드로 정확히 2건', () => {
+  assert.deepEqual(unconfirmedFactIds().sort(), [
+    'fact:credit-over-1eok.threshold',
+    'fact:didimdol.price-cap.raised-unconfirmed',
+  ]);
+});
+
+test('step6-fix: 연도 공고 사실은 validUntil이 있다', () => {
+  for (const id of [
+    'fact:wolse-support.national.monthly-cap',
+    'fact:wolse-support.national.months',
+    'fact:wolse-support.seoul.monthly-cap',
+    'fact:wolse-support.seoul.months',
+    'fact:beotimmok.net-asset-cap',
+  ]) assert.equal(FACTS[id].validUntil, '2026-12-31', id);
+  assert.equal(FACTS['fact:wolse-support.seoul.months'].source[0], 'source:wolse-support.seoul-2026');
+});
+
+test('step6-fix: 숫자 사본 제거 — fit 절벽 경계와 regions 방공제', () => {
+  const fit = read('src/fit.ts');
+  assert.doesNotMatch(fit, /\[7_000, 8_500, 13_000\]/);
+  assert.match(fit, /fact:bogeumjari\.income-cap\.base/);
+  assert.match(fit, /fact:didimdol\.income-cap\.raised/);
+  assert.match(fit, /fact:newborn\.income-cap\.base/);
+  const regions = read('src/regions.ts');
+  assert.doesNotMatch(regions, /, 4800[,\]]/);
+  assert.doesNotMatch(regions, /, 2800[,\]]/);
+  assert.doesNotMatch(regions, /, 2500[,\]]/);
+  assert.match(regions, /fact:bang-gongje\.overcrowded/);
+  assert.match(regions, /fact:bang-gongje\.metro/);
+  assert.match(regions, /fact:bang-gongje\.other/);
+  // 값 자체는 그대로다.
+  assert.equal(FACTS['fact:bang-gongje.overcrowded'].value, 4800);
+  assert.equal(FACTS['fact:bang-gongje.metro'].value, 2800);
+  assert.equal(FACTS['fact:bang-gongje.other'].value, 2500);
+});
+
+test('step6-fix: 토허 카드 유효기간은 사실 레지스트리에서 가져온다', () => {
+  const guide = read('src/guide.tsx');
+  assert.match(guide, /"land-permit": FACTS\["fact:land-permit\.seoul\.valid-until"\]\.validUntil/);
+  assert.doesNotMatch(guide, /연장 발표 대기|현재 미발표/);
+  assert.match(guide, /2027-01-01~2027-06-30 연장·재지정/);
 });
