@@ -518,6 +518,53 @@ img, svg { max-width: 100%; }
   position: sticky; left: 0; z-index: 1; background: var(--surface);
   box-shadow: 8px 0 8px -8px rgb(0 0 0 / 0.45);
 }
+
+/* 후보 비교표: 행 라벨 열 고정 + 후보 열 고정 너비.
+   스크롤 상자에 좌우 패딩을 주면 고정 열 왼쪽에 비치는 틈이 생겨
+   밀린 셀 글자가 라벨과 포개져 보이므로, 여백은 셀 패딩으로만 준다.
+   border-collapse: collapse에서는 sticky 셀 배경·테두리가 브라우저마다
+   깨져 separate + 간격 0으로 둔다. */
+.compare-scroll {
+  overflow-x: auto; overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x pan-y;
+  background: var(--surface);
+  border: 1px solid var(--line); border-radius: var(--radius);
+}
+.compare-table {
+  border-collapse: separate; border-spacing: 0;
+  table-layout: fixed; width: max-content;
+}
+.compare-col-label { width: 104px; }
+.compare-col-candidate { width: 160px; }
+.compare-label, .compare-cell {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top; text-align: left;
+  word-break: keep-all; overflow-wrap: break-word;
+}
+.compare-table tbody tr:last-child .compare-label,
+.compare-table tbody tr:last-child .compare-cell { border-bottom: none; padding-bottom: 14px; }
+.compare-label {
+  position: sticky; left: 0; z-index: 2;
+  padding-left: 16px; padding-right: 10px;
+  background: var(--surface);
+  box-shadow: 1px 0 0 var(--line), 10px 0 12px -10px rgb(0 0 0 / 0.35);
+  font-size: 13px; font-weight: 600; color: var(--muted);
+}
+.compare-cell { background: var(--surface); font-size: 14px; line-height: 1.5; }
+.compare-table .compare-cell:last-child { padding-right: 16px; }
+.compare-head-label { padding-top: 14px; font-size: 12px; }
+.compare-head { padding-top: 14px; font-size: 15px; font-weight: 800; letter-spacing: -0.01em; }
+.compare-name { overflow-wrap: break-word; }
+.compare-head .compare-expired { display: block; width: fit-content; margin-top: 4px; }
+.compare-best { background: var(--ok-soft); }
+.compare-price { font-size: 17px; }
+.compare-gap { color: var(--red); font-weight: 700; }
+.compare-warn { color: var(--warn); font-weight: 700; }
+.compare-sub { display: block; font-size: 12px; color: var(--muted); }
+.compare-source { color: var(--muted); font-size: 13px; }
 /* 면적형 칩: 카드 전체 폭에서 가로로 흐른다 */
 .variant-row { flex-wrap: wrap; margin: 10px 0 0; }
 .variant-chip { min-height: 40px; padding: 6px 12px; font-size: 13px; white-space: nowrap; }

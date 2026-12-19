@@ -66,33 +66,6 @@ interface Row {
   bestId?: string;
 }
 
-const FIRST_COL: CSSProperties = {
-  position: "sticky",
-  left: 0,
-  zIndex: 1,
-  background: "var(--surface)",
-  minWidth: 92,
-  maxWidth: 92,
-  textAlign: "left",
-  fontSize: 13,
-  fontWeight: 600,
-  color: "var(--muted)",
-  padding: "10px 12px 10px 0",
-  borderBottom: "1px solid var(--line)",
-  verticalAlign: "top",
-  wordBreak: "keep-all",
-};
-
-const CELL: CSSProperties = {
-  minWidth: 148,
-  fontSize: 14,
-  lineHeight: 1.5,
-  padding: "10px 12px 10px 0",
-  borderBottom: "1px solid var(--line)",
-  verticalAlign: "top",
-  wordBreak: "keep-all",
-};
-
 export interface CompareTableProps {
   candidates: Candidate[];
   /** 생략하면 예시 프로필(DEFAULT_CONDITIONS)로 계산한다. */
@@ -137,16 +110,16 @@ export function CompareTable({ candidates, conditions }: CompareTableProps) {
     {
       label: "호가",
       bestId: minBy((c) => c.priceMan)?.id,
-      cell: (c) => <strong style={{ fontSize: 17 }}>{formatMan(c.priceMan)}</strong>,
+      cell: (c) => <strong className="compare-price">{formatMan(c.priceMan)}</strong>,
     },
     {
       label: "실거래 괴리",
       bestId: bestGap?.id,
       cell: (c) => (
         <>
-          <span style={{ color: "var(--red)", fontWeight: 700 }}>{c.lastTradeMan > 0 ? `${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "미입력"}</span>
+          <span className="compare-gap">{c.lastTradeMan > 0 ? `${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "미입력"}</span>
           {c.gapNote && (
-            <span style={{ display: "block", fontSize: 12, color: "var(--muted)" }}>
+            <span className="compare-sub">
               {c.gapNote}
             </span>
           )}
@@ -162,7 +135,7 @@ export function CompareTable({ candidates, conditions }: CompareTableProps) {
       label: "부족액",
       bestId: bestShortfall?.id,
       cell: (c) => (
-        <span style={{ color: "var(--warn)", fontWeight: 700 }}>
+        <span className="compare-warn">
           {formatMan(evOf(c).shortfallMan)}
         </span>
       ),
@@ -180,7 +153,7 @@ export function CompareTable({ candidates, conditions }: CompareTableProps) {
       cell: (c) => (
         <>
           {c.lastTradeMan > 0 ? formatMan(c.lastTradeMan) : "미입력"}
-          <span style={{ display: "block", fontSize: 12, color: "var(--muted)" }}>
+          <span className="compare-sub">
             {c.lastTradeDate}
           </span>
         </>
@@ -202,7 +175,7 @@ export function CompareTable({ candidates, conditions }: CompareTableProps) {
     {
       label: "출처·확인일",
       cell: (c) => (
-        <span style={{ color: "var(--muted)", fontSize: 13 }}>
+        <span className="compare-source">
           {candidateSourceLine(c)}
           {c.coordApprox ? " · 좌표 근사" : ""}
         </span>
@@ -213,32 +186,22 @@ export function CompareTable({ candidates, conditions }: CompareTableProps) {
   const renderTable = (rows: Row[], headLabel: string) => (
     <>
     <p className="scroll-hint">표는 옆으로 밀어 볼 수 있어요 →</p>
-    <div
-      style={{
-        background: "var(--surface)",
-        border: "1px solid var(--line)",
-        borderRadius: "var(--radius)",
-        padding: "4px 0 8px 16px",
-        overflowX: "auto",
-      }}
-    >
-      <table style={{ borderCollapse: "collapse" }}>
+    <div className="compare-scroll" tabIndex={0} role="region" aria-label={`${headLabel} 비교표, 옆으로 밀어 보기`}>
+      <table className="compare-table">
+        <colgroup>
+          <col className="compare-col-label" />
+          {candidates.map((c) => (
+            <col key={c.id} className="compare-col-candidate" />
+          ))}
+        </colgroup>
         <thead>
           <tr>
-            <th style={{ ...FIRST_COL, fontSize: 12 }}>{headLabel}</th>
+            <th scope="col" className="compare-label compare-head-label">{headLabel}</th>
             {candidates.map((c) => (
-              <th
-                key={c.id}
-                style={{ ...CELL, fontSize: 15, fontWeight: 800, letterSpacing: "-0.01em" }}
-              >
-                {c.name}
+              <th key={c.id} scope="col" className="compare-cell compare-head">
+                <span className="compare-name">{c.name}</span>
                 {isCandidateExpired(c) && (
-                  <span
-                    className="verdict expired-badge"
-                    style={{ display: "inline-block", marginLeft: 6 }}
-                  >
-                    만료
-                  </span>
+                  <span className="verdict expired-badge compare-expired">만료</span>
                 )}
               </th>
             ))}
@@ -247,11 +210,11 @@ export function CompareTable({ candidates, conditions }: CompareTableProps) {
         <tbody>
           {rows.map((row) => (
             <tr key={row.label}>
-              <th style={FIRST_COL}>{row.label}</th>
+              <th scope="row" className="compare-label">{row.label}</th>
               {candidates.map((c) => (
                 <td
                   key={c.id}
-                  style={row.bestId === c.id ? { ...CELL, background: "var(--ok-soft)" } : CELL}
+                  className={row.bestId === c.id ? "compare-cell compare-best" : "compare-cell"}
                 >
                   {row.cell(c)}
                 </td>
