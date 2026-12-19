@@ -1743,8 +1743,8 @@ export const PAINS: Pain[] = [
     ],
     "answer": {
       "kind": "route",
-      "route": "#/ways/jeonse",
-      "label": "전세·월세 경로"
+      "route": "#/find/jeonse",
+      "label": "전세 단지 찾기"
     },
     "reviewed": true
   },

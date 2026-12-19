@@ -1628,6 +1628,7 @@ export default function App() {
             compare={compare}
             fitInput={fitInput}
             onSeeCandidates={() => navigate("find", null, { findView: "list" })}
+            onGoJeonse={() => navigate("find", null, { findView: "jeonse" })}
             onSeeWays={() => navigate("ways")}
             onEditConditions={() => navigate("me")}
             onFitAction={onFitAxisAction}
@@ -1657,6 +1658,7 @@ export default function App() {
                 })
               }
               onGoFind={() => navigate("find", null, { findView: "list" })}
+              onGoJeonse={() => navigate("find", null, { findView: "jeonse" })}
               onGoMe={() => navigate("me")}
               guideResetKey={guideResetKey}
             />
@@ -1664,11 +1666,12 @@ export default function App() {
         )}
         {!flowOpen && tab === "find" && (
           <div className={`find-head${findView === "map" ? " in-map" : ""}`}>
-            <div className="segmented" role="group" aria-label="목록 또는 지도">
+            <div className="segmented" role="group" aria-label="집 찾기 보기">
               {(
                 [
                   ["list", "목록"],
                   ["map", "지도"],
+                  ["jeonse", "전세"],
                 ] as [FindView, string][]
               ).map(([view, label]) => (
                 <button
@@ -1693,9 +1696,11 @@ export default function App() {
               >
                 {districtLabel(prefs.districts, prefs.sido ?? "seoul")} ▾
               </button>
-              <button type="button" className="filter-btn" onClick={() => setSortSheet(true)}>
-                정렬 ▾
-              </button>
+              {findView !== "jeonse" && (
+                <button type="button" className="filter-btn" onClick={() => setSortSheet(true)}>
+                  정렬 ▾
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -1735,6 +1740,14 @@ export default function App() {
               />
             </Suspense>
           </>
+        )}
+
+        {!flowOpen && tab === "find" && findView === "jeonse" && (
+          <section aria-label="전세 단지 찾기">
+            <Suspense fallback={<LazyFallback />}>
+              <JeonseSupplyPanel prefs={prefs} conditions={conditions} />
+            </Suspense>
+          </section>
         )}
 
         {!flowOpen && tab === "find" && findView === "list" && (
@@ -2306,6 +2319,7 @@ interface TodayProps {
   compare: ReturnType<typeof regionCompare>;
   fitInput: FitInput;
   onSeeCandidates: () => void;
+  onGoJeonse: () => void;
   onSeeWays: () => void;
   onEditConditions: () => void;
   /** 상황 축 '?' 칩: 축이 가리키는 입력칸으로 이동 */
@@ -2419,6 +2433,7 @@ function WaysTab(p: {
   activePath: GuidePath | null;
   onPath: (path: GuidePath) => void;
   onGoFind: () => void;
+  onGoJeonse: () => void;
   onGoMe: () => void;
   guideResetKey: number;
 }) {
@@ -2449,9 +2464,14 @@ function WaysTab(p: {
         </div>
       )}
       {pathId === "jeonse" && (
-        <Suspense fallback={<LazyFallback />}>
-          <JeonseSupplyPanel prefs={p.prefs} conditions={p.conditions} />
-        </Suspense>
+        <button type="button" className="way-card" onClick={p.onGoJeonse}>
+          <span className="path-name">전세 단지 찾기</span>
+          <span className="path-reason">
+            최근 3개월 전세 계약으로 보증금 예산 안의 단지를 봐요. 집 찾기
+            탭 &lsquo;전세&rsquo;에 있어요.
+          </span>
+          <span className="path-next">열기 ›</span>
+        </button>
       )}
       {pathId === "cheongyak" && (
         <Suspense fallback={<LazyFallback />}>
@@ -2487,9 +2507,11 @@ function WaysTab(p: {
     ? { label: "자격 정보 채우기", onClick: p.onGoMe }
     : recommended?.id === "now"
       ? { label: "후보 집 보기", onClick: p.onGoFind }
-      : recommended?.id === "save"
-        ? { label: "저축 계획 넣기", onClick: p.onGoMe }
-        : { label: "자격 정보 채우기", onClick: p.onGoMe };
+      : recommended?.id === "jeonse"
+        ? { label: "전세 단지 찾기", onClick: p.onGoJeonse }
+        : recommended?.id === "save"
+          ? { label: "저축 계획 넣기", onClick: p.onGoMe }
+          : { label: "자격 정보 채우기", onClick: p.onGoMe };
   const particle = (name: string) =>
     /[가-힣]$/.test(name) && (name.charCodeAt(name.length - 1) - 0xac00) % 28 !== 0
       ? "이"
@@ -2529,6 +2551,16 @@ function WaysTab(p: {
         >
           {cta.label}
         </button>
+        {recommendation.uncertain && recommended?.id === "jeonse" && (
+          <button
+            type="button"
+            className="text-btn"
+            style={{ display: "block", margin: "4px auto 0" }}
+            onClick={p.onGoJeonse}
+          >
+            전세 단지 먼저 보기 ›
+          </button>
+        )}
       </div>
 
       <Fold
@@ -2574,7 +2606,7 @@ function WaysTab(p: {
         <Fold
           key={`basis-${p.activePath ?? "none"}`}
           title="판정 전제와 출처"
-          summary={`${recommended.name} ${recommended.id === "jeonse" ? "전세 공급 · " : recommended.id === "cheongyak" ? "청약 공고 · " : ""}전제·출처·확인일`}
+          summary={`${recommended.name} ${recommended.id === "cheongyak" ? "청약 공고 · " : ""}전제·출처·확인일`}
           defaultOpen={p.activePath === recommended.id}
         >
           {detailFor(recommended.id)}
@@ -2628,7 +2660,7 @@ function TodayTab(p: TodayProps) {
       ? {
           label: "전세로 볼 지역부터 좁히기",
           hint: "두 직장 사이에서, 전세금 상한 안으로요.",
-          onClick: () => p.onPath("jeonse"),
+          onClick: p.onGoJeonse,
         }
       : guide.headlinePath === "cheongyak"
         ? {

@@ -36,8 +36,13 @@ test("기존 주소는 그대로 왕복한다", () => {
   const cases = [
     ["#/home", { tab: "home" }],
     ["#/find", { tab: "find", findView: "list" }],
-    ["#/find/map", { tab: "find", findView: "map" }],
+    ["#/find/map", { tab: "find", findView: "map", candidateId: null }],
+    ["#/find/jeonse", { tab: "find", findView: "jeonse", candidateId: null }],
     ["#/find/custom-1", { tab: "find", candidateId: "custom-1" }],
+    [
+      "#/find/custom-1/areaSqm",
+      { tab: "find", candidateId: "custom-1", candidateField: "areaSqm" },
+    ],
     ["#/ways", { tab: "ways", waysPath: null, cardId: null }],
     ["#/ways/jeonse", { tab: "ways", waysPath: "jeonse", cardId: null }],
     ["#/me", { tab: "me" }],
@@ -48,6 +53,26 @@ test("기존 주소는 그대로 왕복한다", () => {
     for (const [k, v] of Object.entries(expect)) assert.equal(route[k], v, `${hash} ${k}`);
     if (hash) assert.equal(routeHash(route.tab, route.candidateId, route), hash);
   }
+});
+
+test("집 찾기 전세 보기: 예약어라 후보 id로 읽지 않고 왕복한다", () => {
+  const route = parseRoute("#/find/jeonse");
+  assert.equal(route.tab, "find");
+  assert.equal(route.findView, "jeonse");
+  assert.equal(route.candidateId, null);
+  assert.equal(routeHash("find", null, { findView: "jeonse" }), "#/find/jeonse");
+  assert.equal(routeHash(route.tab, route.candidateId, route), "#/find/jeonse");
+  // 지도·후보 상세·전용면적 주소는 전과 같다
+  assert.equal(routeHash("find", null, { findView: "map" }), "#/find/map");
+  assert.equal(parseRoute("#/find/map").candidateId, null);
+  assert.equal(routeHash("find", "custom-1"), "#/find/custom-1");
+  assert.equal(
+    routeHash("find", "custom-1", { candidateField: "areaSqm" }),
+    "#/find/custom-1/areaSqm",
+  );
+  // 전세 보기에서 연 후보 상세를 닫으면 전세 보기로 돌아온다
+  // (closeCandidate가 findView를 그대로 routeHash에 넘긴다)
+  assert.equal(routeHash("find", null, { findView: route.findView }), "#/find/jeonse");
 });
 
 test("옛 주소 리다이렉트 유지", () => {

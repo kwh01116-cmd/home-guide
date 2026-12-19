@@ -322,7 +322,7 @@ const CURATED = {
   "pain:b-011": "route:#/ways|방법 경로 비교",
   "pain:b-012": "route:#/home|홈 지역 비교?",
   "pain:b-013": "next:두 직장 거리 읽는 법",
-  "pain:b-014": "route:#/ways/jeonse|전세·월세 경로", // ⑨ 검수 수정: 범위 밖 아님
+  "pain:b-014": "route:#/find/jeonse|전세 단지 찾기", // ⑨ 검수 수정: 범위 밖 아님
   "pain:b-015": "next:두 직장 거리 읽는 법",
   "pain:b-016": "route:#/home|홈 상한 판정?",
   "pain:b-017": "route:#/home|홈 지역 비교",

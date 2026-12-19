@@ -37,6 +37,15 @@ function assertRouteExists(route, context) {
   if (parts[0] === 'ways' && parts[1]) {
     assert.equal(parsed.waysPath, parts[1], `${context} 경로: ${route}`);
   }
+  if (parts[0] === 'find' && parts[1]) {
+    // 보기 주소(map·jeonse)는 예약어라 후보 id로 읽히면 안 된다.
+    if (['map', 'jeonse'].includes(parts[1])) {
+      assert.equal(parsed.findView, parts[1], `${context} 집 찾기 보기: ${route}`);
+      assert.equal(parsed.candidateId, null, `${context} 후보 id 아님: ${route}`);
+    } else {
+      assert.equal(parsed.candidateId, parts[1], `${context} 후보: ${route}`);
+    }
+  }
   if (parts[0] === 'me' && parts[1]) {
     assert.equal(parsed.meSheet, parts[1], `${context} 시트: ${route}`);
     if (parts[2]) {
@@ -221,9 +230,11 @@ test('⑨ 검수표 수정: A1·B5·B14·C26·C18·C30 답할 곳', () => {
   assert.deepEqual(byId['pain:b-005'].answer, { kind: 'card', cardId: 'monthly-repayment' });
   assert.deepEqual(byId['pain:b-014'].answer, {
     kind: 'route',
-    route: '#/ways/jeonse',
-    label: '전세·월세 경로',
+    route: '#/find/jeonse',
+    label: '전세 단지 찾기',
   });
+  // b-008은 비용을 묻는 고민이라 전세·월세 경로 그대로다.
+  assert.equal(byId['pain:b-008'].answer.route, '#/ways/jeonse');
   assert.deepEqual(byId['pain:c-026'].answer, { kind: 'card', cardId: 'joint-name' });
   for (const id of ['pain:c-018', 'pain:c-030']) {
     assert.deepEqual(byId[id].answer, {
@@ -258,7 +269,7 @@ test('⑨ 완료: 준비 중 고민 0개, 카드 없는 개념은 전부 처분�
   }
 });
 
-test('step9-fix: 전세 공급 별칭은 전세·월세 경로로 잇는다', () => {
+test('step9-fix: 전세 공급 별칭은 집 찾기 전세 보기로 잇는다', () => {
   for (const q of ['전세 매물', '전세 물량', '매물 없음', '전세 매물 없어']) {
     const found = searchGuide(q, CARDS, 'all');
     const route = found.pains.find((r) => r.kind === 'route');
@@ -266,8 +277,8 @@ test('step9-fix: 전세 공급 별칭은 전세·월세 경로로 잇는다', ()
     assert.equal(route.title, '전세 공급', q);
     assert.deepEqual(route.related, {
       kind: 'route',
-      target: '#/ways/jeonse',
-      label: '전세·월세 경로',
+      target: '#/find/jeonse',
+      label: '전세 단지 찾기',
     }, q);
     assert.match(route.reason, /별칭 일치/, q);
   }
