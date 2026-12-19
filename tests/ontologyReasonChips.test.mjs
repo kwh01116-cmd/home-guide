@@ -73,7 +73,7 @@ test("계산이 낸 사유 줄에는 전부 칩이 붙을 수 있다", () => {
   }
 });
 
-test("병목 줄에만 왜? 칩: 방공제는 mci, DSR은 고정금리·기존대출", () => {
+test("병목 줄에만 왜? 칩: 방공제는 mci, DSR은 고정금리·기존대출, 현금·LTV는 네 항", () => {
   // 예시 조건: 방공제 차감 줄이 병목
   const example = loanWaterfall(DEFAULT_CONDITIONS);
   const bang = example.rows.find((r) => r.id === "bang");
@@ -101,18 +101,16 @@ test("병목 줄에만 왜? 칩: 방공제는 mci, DSR은 고정금리·기존�
     assert.deepEqual(bottleneckWhyCards(row), [], `${row.id} 병목 아님`);
   }
 
-  // 현금·LTV 병목은 '대출 네 항' 카드(⑨) 전까지 칩이 없다
-  assert.deepEqual(
-    bottleneckWhyCards({ id: "cash", label: "내 현금", man: 1, binding: true }),
-    [],
-  );
-  assert.deepEqual(
-    bottleneckWhyCards({ id: "ltv", label: "LTV", man: 1, binding: true }),
-    [],
-  );
+  // 현금·LTV 병목은 대출 한도 네 항 카드로 간다(⑨).
+  for (const id of ["cash", "ltv"]) {
+    assert.deepEqual(
+      bottleneckWhyCards({ id, label: id, man: 1, binding: true }),
+      [{ cardId: "loan-four-caps", label: "대출 한도 네 항" }],
+    );
+  }
   // 칩 카드가 실제로 있는 카드인지
   const guide = read("src/guide.tsx");
-  for (const id of ["mci", "fixed-rate", "existing-debt"]) {
+  for (const id of ["mci", "fixed-rate", "existing-debt", "loan-four-caps"]) {
     assert.match(guide, new RegExp(`^\\s{2}\\["${id}",`, "m"), id);
   }
 });

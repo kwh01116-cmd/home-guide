@@ -56,38 +56,6 @@ export const PLANNED_CARDS: {
     }
   },
   {
-    "label": "두 직장 거리 읽는 법",
-    "related": {
-      "kind": "route",
-      "target": "#/me/qual/workMine",
-      "label": "내 정보 직장 입력"
-    }
-  },
-  {
-    "label": "월 원리금 감당",
-    "related": {
-      "kind": "card",
-      "target": "loan-rank",
-      "label": "대출 방식 순위 카드"
-    }
-  },
-  {
-    "label": "실거래 괴리 읽는 법",
-    "related": {
-      "kind": "route",
-      "target": "#/find",
-      "label": "집 찾기 후보 실거래 괴리"
-    }
-  },
-  {
-    "label": "대출 한도 네 항",
-    "related": {
-      "kind": "route",
-      "target": "#/home",
-      "label": "홈 왜 이 상한인가요"
-    }
-  },
-  {
     "label": "전세대출 보유자 취득 제한",
     "related": {
       "kind": "route",
@@ -96,11 +64,11 @@ export const PLANNED_CARDS: {
     }
   },
   {
-    "label": "부모 근처·육아 거리",
+    "label": "두 직장과 부모 집, 거리 읽는 법",
     "related": {
       "kind": "route",
-      "target": "#/home",
-      "label": "홈 상황 판정"
+      "target": "#/me/qual/workMine",
+      "label": "내 정보 직장 입력"
     }
   }
 ];
@@ -116,7 +84,7 @@ export const PAINS: Pain[] = [
     ],
     "answer": {
       "kind": "card",
-      "cardId": "existing-debt"
+      "cardId": "loan-four-caps"
     },
     "reviewed": true
   },
@@ -161,8 +129,8 @@ export const PAINS: Pain[] = [
       "concept:axis-money"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "월 원리금 감당"
+      "kind": "card",
+      "cardId": "monthly-repayment"
     },
     "reviewed": true
   },
@@ -1000,8 +968,8 @@ export const PAINS: Pain[] = [
       "concept:didimdol"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "대출 한도 네 항"
+      "kind": "card",
+      "cardId": "loan-four-caps"
     },
     "reviewed": false
   },
@@ -1048,8 +1016,8 @@ export const PAINS: Pain[] = [
       "concept:monthly-repayment"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "월 원리금 감당"
+      "kind": "card",
+      "cardId": "monthly-repayment"
     },
     "reviewed": false
   },
@@ -1062,8 +1030,8 @@ export const PAINS: Pain[] = [
       "concept:monthly-repayment"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "월 원리금 감당"
+      "kind": "card",
+      "cardId": "monthly-repayment"
     },
     "reviewed": false
   },
@@ -1092,8 +1060,8 @@ export const PAINS: Pain[] = [
       "concept:monthly-repayment"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "월 원리금 감당"
+      "kind": "card",
+      "cardId": "monthly-repayment"
     },
     "reviewed": false
   },
@@ -1562,8 +1530,8 @@ export const PAINS: Pain[] = [
       "concept:loan-cap-by-price"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "대출 한도 네 항"
+      "kind": "card",
+      "cardId": "loan-four-caps"
     },
     "reviewed": false
   },
@@ -1578,8 +1546,8 @@ export const PAINS: Pain[] = [
       "concept:required-cash"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "대출 한도 네 항"
+      "kind": "card",
+      "cardId": "loan-four-caps"
     },
     "reviewed": false
   },
@@ -1668,9 +1636,11 @@ export const PAINS: Pain[] = [
       "concept:axis-money"
     ],
     "answer": {
-      "kind": "out-of-scope"
+      "kind": "card",
+      "cardId": "monthly-repayment"
     },
-    "reviewed": true
+    "reviewed": true,
+    "uncertain": true
   },
   {
     "id": "pain:b-006",
@@ -1698,8 +1668,8 @@ export const PAINS: Pain[] = [
       "concept:axis-money"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "월 원리금 감당"
+      "kind": "card",
+      "cardId": "monthly-repayment"
     },
     "reviewed": true
   },
@@ -1792,7 +1762,7 @@ export const PAINS: Pain[] = [
     ],
     "answer": {
       "kind": "next-step",
-      "planned": "두 직장 거리 읽는 법"
+      "planned": "두 직장과 부모 집, 거리 읽는 법"
     },
     "reviewed": true
   },
@@ -1805,10 +1775,11 @@ export const PAINS: Pain[] = [
       "concept:axis-path"
     ],
     "answer": {
-      "kind": "out-of-scope"
+      "kind": "route",
+      "route": "#/ways/jeonse",
+      "label": "전세·월세 경로"
     },
-    "reviewed": true,
-    "uncertain": true
+    "reviewed": true
   },
   {
     "id": "pain:b-015",
@@ -1820,7 +1791,7 @@ export const PAINS: Pain[] = [
     ],
     "answer": {
       "kind": "next-step",
-      "planned": "두 직장 거리 읽는 법"
+      "planned": "두 직장과 부모 집, 거리 읽는 법"
     },
     "reviewed": true
   },
@@ -1916,7 +1887,7 @@ export const PAINS: Pain[] = [
     ],
     "answer": {
       "kind": "next-step",
-      "planned": "두 직장 거리 읽는 법"
+      "planned": "두 직장과 부모 집, 거리 읽는 법"
     },
     "reviewed": true
   },
@@ -1962,7 +1933,7 @@ export const PAINS: Pain[] = [
     ],
     "answer": {
       "kind": "next-step",
-      "planned": "두 직장 거리 읽는 법"
+      "planned": "두 직장과 부모 집, 거리 읽는 법"
     },
     "reviewed": true
   },
@@ -2023,7 +1994,7 @@ export const PAINS: Pain[] = [
     ],
     "answer": {
       "kind": "next-step",
-      "planned": "두 직장 거리 읽는 법"
+      "planned": "두 직장과 부모 집, 거리 읽는 법"
     },
     "reviewed": true
   },
@@ -2117,7 +2088,7 @@ export const PAINS: Pain[] = [
     ],
     "answer": {
       "kind": "next-step",
-      "planned": "두 직장 거리 읽는 법"
+      "planned": "두 직장과 부모 집, 거리 읽는 법"
     },
     "reviewed": false
   },
@@ -2286,7 +2257,7 @@ export const PAINS: Pain[] = [
     ],
     "answer": {
       "kind": "next-step",
-      "planned": "두 직장 거리 읽는 법"
+      "planned": "두 직장과 부모 집, 거리 읽는 법"
     },
     "reviewed": false
   },
@@ -2347,7 +2318,7 @@ export const PAINS: Pain[] = [
     ],
     "answer": {
       "kind": "next-step",
-      "planned": "두 직장 거리 읽는 법"
+      "planned": "두 직장과 부모 집, 거리 읽는 법"
     },
     "reviewed": false
   },
@@ -2424,7 +2395,7 @@ export const PAINS: Pain[] = [
     ],
     "answer": {
       "kind": "next-step",
-      "planned": "두 직장 거리 읽는 법"
+      "planned": "두 직장과 부모 집, 거리 읽는 법"
     },
     "reviewed": false
   },
@@ -2513,7 +2484,7 @@ export const PAINS: Pain[] = [
     ],
     "answer": {
       "kind": "next-step",
-      "planned": "두 직장 거리 읽는 법"
+      "planned": "두 직장과 부모 집, 거리 읽는 법"
     },
     "reviewed": false
   },
@@ -2572,7 +2543,7 @@ export const PAINS: Pain[] = [
     ],
     "answer": {
       "kind": "next-step",
-      "planned": "두 직장 거리 읽는 법"
+      "planned": "두 직장과 부모 집, 거리 읽는 법"
     },
     "reviewed": false
   },
@@ -2617,7 +2588,7 @@ export const PAINS: Pain[] = [
     ],
     "answer": {
       "kind": "next-step",
-      "planned": "부모 근처·육아 거리"
+      "planned": "두 직장과 부모 집, 거리 읽는 법"
     },
     "reviewed": false
   },
@@ -2700,7 +2671,7 @@ export const PAINS: Pain[] = [
     ],
     "answer": {
       "kind": "next-step",
-      "planned": "두 직장 거리 읽는 법"
+      "planned": "두 직장과 부모 집, 거리 읽는 법"
     },
     "reviewed": false
   },
@@ -2757,7 +2728,7 @@ export const PAINS: Pain[] = [
     ],
     "answer": {
       "kind": "next-step",
-      "planned": "두 직장 거리 읽는 법"
+      "planned": "두 직장과 부모 집, 거리 읽는 법"
     },
     "reviewed": false
   },
@@ -2815,7 +2786,7 @@ export const PAINS: Pain[] = [
     ],
     "answer": {
       "kind": "next-step",
-      "planned": "두 직장 거리 읽는 법"
+      "planned": "두 직장과 부모 집, 거리 읽는 법"
     },
     "reviewed": false
   },
@@ -2874,7 +2845,7 @@ export const PAINS: Pain[] = [
     ],
     "answer": {
       "kind": "next-step",
-      "planned": "부모 근처·육아 거리"
+      "planned": "두 직장과 부모 집, 거리 읽는 법"
     },
     "reviewed": false
   },
@@ -2934,7 +2905,7 @@ export const PAINS: Pain[] = [
     ],
     "answer": {
       "kind": "next-step",
-      "planned": "부모 근처·육아 거리"
+      "planned": "두 직장과 부모 집, 거리 읽는 법"
     },
     "reviewed": false
   },
@@ -2991,7 +2962,7 @@ export const PAINS: Pain[] = [
     ],
     "answer": {
       "kind": "next-step",
-      "planned": "두 직장 거리 읽는 법"
+      "planned": "두 직장과 부모 집, 거리 읽는 법"
     },
     "reviewed": false
   },
@@ -3033,8 +3004,8 @@ export const PAINS: Pain[] = [
       "concept:monthly-repayment"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "월 원리금 감당"
+      "kind": "card",
+      "cardId": "monthly-repayment"
     },
     "reviewed": false
   },
@@ -3365,7 +3336,7 @@ export const PAINS: Pain[] = [
     ],
     "answer": {
       "kind": "next-step",
-      "planned": "부모 근처·육아 거리"
+      "planned": "두 직장과 부모 집, 거리 읽는 법"
     },
     "reviewed": true,
     "uncertain": true
@@ -3485,8 +3456,8 @@ export const PAINS: Pain[] = [
       "concept:gift-family-loan"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "부모 지원(증여·차용)"
+      "kind": "card",
+      "cardId": "joint-name"
     },
     "reviewed": true,
     "uncertain": true
@@ -3549,7 +3520,7 @@ export const PAINS: Pain[] = [
     ],
     "answer": {
       "kind": "next-step",
-      "planned": "두 직장 거리 읽는 법"
+      "planned": "두 직장과 부모 집, 거리 읽는 법"
     },
     "reviewed": true,
     "uncertain": true
@@ -4027,7 +3998,7 @@ export const PAINS: Pain[] = [
     ],
     "answer": {
       "kind": "next-step",
-      "planned": "부모 근처·육아 거리"
+      "planned": "두 직장과 부모 집, 거리 읽는 법"
     },
     "reviewed": false
   },
@@ -4171,7 +4142,7 @@ export const PAINS: Pain[] = [
     ],
     "answer": {
       "kind": "next-step",
-      "planned": "부모 근처·육아 거리"
+      "planned": "두 직장과 부모 집, 거리 읽는 법"
     },
     "reviewed": false
   },
@@ -4299,7 +4270,7 @@ export const PAINS: Pain[] = [
     ],
     "answer": {
       "kind": "next-step",
-      "planned": "부모 근처·육아 거리"
+      "planned": "두 직장과 부모 집, 거리 읽는 법"
     },
     "reviewed": false
   },
@@ -4553,7 +4524,7 @@ export const PAINS: Pain[] = [
     ],
     "answer": {
       "kind": "next-step",
-      "planned": "부모 근처·육아 거리"
+      "planned": "두 직장과 부모 집, 거리 읽는 법"
     },
     "reviewed": false
   }

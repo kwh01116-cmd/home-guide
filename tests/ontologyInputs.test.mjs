@@ -204,7 +204,7 @@ test("jeonse-alt '해결' 칩은 자격 시트 주소로 간다", () => {
   assert.equal(ref.sheet, "qual");
   assert.ok(ME_SHEETS.includes(ref.sheet));
   assert.equal(routeHash("me", null, { meSheet: ref.sheet }), "#/me/qual");
-  assert.equal(GUIDE_CROSS_REFS.length, 5);
+  assert.equal(GUIDE_CROSS_REFS.length, 6);
   // TODO 잔재 없이 App이 시트 주소로 이동한다
   const app = read("src/App.tsx");
   assert.ok(!app.includes("TODO(④"), "App TODO(④) 잔존");

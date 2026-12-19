@@ -2,8 +2,12 @@
 // 고민 문장으로도 찾는다. 결과마다 왜 나왔는지 한 줄(reason)을 붙인다.
 //
 // - 별칭 일치: 개념 이름·별칭으로 찾으면 그 개념의 대표 카드가 앞에 온다.
+//   짧은 검색어가 긴 개념 이름 안에 있다는 것만으로는 걸리지 않는다
+//   (⑨: "전세 매물 없어"가 전세대출 보유자 취득 제한에 걸리던 오탐).
 // - 고민 일치: 수요 조사 고민 문장이 검색어와 맞으면 그 고민의 답할
-//   카드가 앞에 온다. 예: "LTV만 보고 계산했는데" → 기존대출과 DSR.
+//   카드가 앞에 온다. 예: "LTV만 보고 계산했는데" → 대출 한도 네 항.
+// - 경로 범위(⑨): 지금 경로 카드를 먼저 보여주고, 다른 경로 카드도
+//   경로 표시를 달아 아래에 보여준다. 경로 칩 때문에 0개가 되지 않는다.
 // - ⑨에서 만들 카드에 해당하는 고민은 '준비 중' 항목으로 보여주고
 //   지금 있는 관련 화면으로 잇는다.
 // - 집값 전망처럼 앱 범위 밖인 고민은 범위 밖이라고 알려준다.
@@ -29,6 +33,10 @@ export interface CardSearchResult {
   score: number;
   /** 왜 나왔는지 한 줄 */
   reason: string;
+  /** 카드가 속한 경로들. 다른 경로 표시용 */
+  paths: string[];
+  /** 지금 보고 있는 경로의 카드인가. 다른 경로 카드는 아래에 따로 보여준다 */
+  inCurrentPath: boolean;
 }
 
 /** 카드가 아닌 검색 결과: ⑨ 준비 중 카드 또는 범위 밖 고민. */
@@ -69,15 +77,39 @@ const CONCEPT_TO_PLANNED: Record<string, string> = {
   "concept:marriage-registration": "혼인신고 시점",
   "concept:parent-support": "부모 지원(증여·차용)",
   "concept:gift-family-loan": "부모 지원(증여·차용)",
-  "concept:couple-work-distance": "두 직장 거리 읽는 법",
-  "concept:monthly-repayment": "월 원리금 감당",
-  "concept:transaction-gap": "실거래 괴리 읽는 법",
-  "concept:ltv": "대출 한도 네 항",
-  "concept:dti": "대출 한도 네 항",
-  "concept:loan-cap-by-price": "대출 한도 네 항",
+  "concept:couple-work-distance": "두 직장과 부모 집, 거리 읽는 법",
   "concept:jeonse-loan-holder-restriction": "전세대출 보유자 취득 제한",
-  "concept:childcare-distance": "부모 근처·육아 거리",
+  "concept:childcare-distance": "두 직장과 부모 집, 거리 읽는 법",
 };
+
+/**
+ * 개념 이름·별칭과 검색어가 맞는가(⑨ 오탐 방지).
+ * 이름이 검색어 안에 통째로 들어 있거나(부모 증여→증여, LTV만→LTV),
+ * 검색어가 이름과 같거나 이름의 대부분일 때만 맞는다. 짧은 토큰이
+ * 긴 이름 안에 있다는 것만으로는 맞지 않는다(전세→전세대출 보유자
+ * 취득 제한, 거리→역 도보 거리, 등기→등기부등본).
+ */
+function conceptNameMatches(
+  queryNorm: string,
+  tokenNorms: string[],
+  name: string,
+): boolean {
+  const nameNorm = normalize(name);
+  if (nameNorm.length === 0) return false;
+  const partOfName = (part: string) =>
+    part.length >= 3 &&
+    nameNorm.includes(part) &&
+    part.length / nameNorm.length >= 0.6;
+  if (queryNorm === nameNorm) return true;
+  if (nameNorm.length >= 2 && queryNorm.includes(nameNorm)) return true;
+  if (partOfName(queryNorm)) return true;
+  return tokenNorms.some(
+    (token) =>
+      token === nameNorm ||
+      (nameNorm.length >= 2 && token.includes(nameNorm)) ||
+      partOfName(token),
+  );
+}
 
 interface Scored {
   score: number;
@@ -165,24 +197,14 @@ export function searchGuide(
 
   // 2) 개념 이름·별칭 일치. 대표 카드가 있으면 그 카드를, 없으면
   //    ⑨ 준비 중 항목을 만든다(고민이 이미 답한 경우 중복하지 않는다).
+  const queryNorm = normalize(query);
+  const tokenNorms = tokens.map(normalize);
   for (const concept of Object.values(CONCEPTS)) {
     const names = [concept.label, ...concept.aliases];
     const matchedName = names.find((name) =>
-      tokens.some(
-        (token) =>
-          normalize(name).includes(normalize(token)) ||
-          normalize(token).includes(normalize(name)),
-      ),
+      conceptNameMatches(queryNorm, tokenNorms, name),
     );
     if (!matchedName) continue;
-    // 토큰이 개념 이름보다 훨씬 길면 우연한 부분일치로 보지 않는다.
-    if (
-      tokens.every(
-        (token) => normalize(token).length > normalize(matchedName).length + 2,
-      )
-    ) {
-      continue;
-    }
     const reason =
       matchedName === concept.label
         ? `개념 일치: ${concept.label}`
@@ -191,11 +213,9 @@ export function searchGuide(
       bump(concept.card.replace(/^card:/, ""), 60, reason, 2);
     } else {
       const planned = CONCEPT_TO_PLANNED[concept.id];
-      if (
-        planned &&
-        matchedPains.length === 0 &&
-        !seenPainTitles.has(planned)
-      ) {
+      // 고민이 이미 답한 준비 중 카드와 같은 이름이면 중복하지 않는다.
+      // 다른 이름이면 같이 보여준다(시댁 → 부모 지원·거리 둘 다).
+      if (planned && !seenPainTitles.has(planned)) {
         seenPainTitles.add(planned);
         painResults.push({
           kind: "next-step",
@@ -225,15 +245,25 @@ export function searchGuide(
   }
 
   const cardOrder = new Map(cards.map((card, i) => [card.id, i]));
+  // 경로 범위(⑨): 다른 경로 카드도 버리지 않는다. 지금 경로 결과를
+  // 먼저, 다른 경로 카드는 경로 표시를 달아 아래에 보여준다.
   const cardResults = [...scored.entries()]
-    .filter(([cardId]) => {
+    .flatMap(([cardId, s]) => {
       const card = cards.find((c) => c.id === cardId);
-      if (!card) return false;
-      return path === "all" || card.paths.includes(path);
+      if (!card) return [];
+      return [
+        {
+          cardId,
+          score: s.score,
+          reason: s.reason,
+          paths: card.paths,
+          inCurrentPath: path === "all" || card.paths.includes(path),
+        },
+      ];
     })
-    .map(([cardId, s]) => ({ cardId, score: s.score, reason: s.reason }))
     .sort(
       (a, b) =>
+        Number(b.inCurrentPath) - Number(a.inCurrentPath) ||
         b.score - a.score ||
         (cardOrder.get(a.cardId) ?? 0) - (cardOrder.get(b.cardId) ?? 0),
     );

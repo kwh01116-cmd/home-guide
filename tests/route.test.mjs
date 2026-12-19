@@ -87,12 +87,12 @@ test("없는 카드 id도 라우트로는 읽힌다 (화면이 안내 후 경로
   assert.equal(routeHash("ways", null, { waysPath: null }), "#/ways");
 });
 
-test("상호참조 5건의 출발·도착 카드가 실제로 있다", () => {
+test("상호참조 6건의 출발·도착 카드가 실제로 있다", () => {
   // guide.tsx RAW의 카드 id를 소스에서 읽어 대조한다(.tsx는 node가 import 못 함)
   const src = readFileSync(new URL("../src/guide.tsx", import.meta.url), "utf8");
   const ids = new Set([...src.matchAll(/^\s*\["([a-z0-9-]+)",/gm)].map((m) => m[1]));
   assert.ok(ids.size >= 50, `카드 id ${ids.size}개`);
-  assert.equal(GUIDE_CROSS_REFS.length, 5);
+  assert.equal(GUIDE_CROSS_REFS.length, 6);
   for (const ref of GUIDE_CROSS_REFS) {
     assert.ok(ids.has(ref.from), `출발 카드 없음: ${ref.from}`);
     if (ref.kind === "card") assert.ok(ids.has(ref.to), `도착 카드 없음: ${ref.to}`);
@@ -106,6 +106,10 @@ test("상호참조 5건의 출발·도착 카드가 실제로 있다", () => {
   assert.equal(crossRefsFor("jeonse-alt")[0].kind, "me-qual");
   assert.equal(crossRefsFor("wolse-compare")[0].kind, "wolse-panel");
   assert.equal(crossRefsFor("wolse-support")[0].kind, "wolse-panel");
+  // ⑨ 실거래 괴리 카드는 집 찾기 후보로 잇는다.
+  assert.deepEqual(crossRefsFor("transaction-gap"), [
+    { kind: "route", from: "transaction-gap", route: "#/find", label: "집 찾기 후보에서 괴리 % 보기" },
+  ]);
   // 본문에 매달린 참조 문구가 남지 않는다
   for (const dangling of ["총 필요현금 카드 참고", "빌라 대출 카드)", "위 월세 계산 패널"]) {
     assert.ok(!src.includes(dangling), `매달린 문구 잔존: ${dangling}`);

@@ -107,8 +107,8 @@ test('⑧ 대표 검색어 10개: 기대한 카드·항목이 맨 위에 온다'
   // 별칭 일치: 최우선변제금 = 방공제 대표 카드
   assert.equal(topCard('최우선변제금').cardId, 'mci');
   assert.match(topCard('최우선변제금').reason, /별칭 일치/);
-  // 고민 일치: LTV만 보고 계산했는데 → DSR·기존대출 카드
-  assert.equal(topCard('LTV만 보고 계산했는데').cardId, 'existing-debt');
+  // 고민 일치: LTV만 보고 계산했는데 → 대출 한도 네 항 카드(⑨ 검수 수정)
+  assert.equal(topCard('LTV만 보고 계산했는데').cardId, 'loan-four-caps');
   assert.match(topCard('LTV만 보고 계산했는데').reason, /고민 일치/);
   // 준비 중: 혼인신고 시점 카드는 ⑨, 지금은 홈 순서 경고로 잇는다
   assert.equal(topPain('혼인신고').kind, 'next-step');
@@ -118,9 +118,8 @@ test('⑧ 대표 검색어 10개: 기대한 카드·항목이 맨 위에 온다'
   assert.equal(topPain('집값 전망').kind, 'out-of-scope');
   assert.match(topPain('집값 전망').reason, /범위 밖/);
   assert.equal(searchGuide('집값 전망', CARDS, 'all').cards.length, 0);
-  // 준비 중: 월 원리금 감당
-  assert.equal(topPain('월 원리금').kind, 'next-step');
-  assert.equal(topPain('월 원리금').title, '월 원리금 감당');
+  // 월 원리금 감당 카드(⑨)
+  assert.equal(topCard('월 원리금').cardId, 'monthly-repayment');
   // 별칭 일치: 장충금 = 장기수선충당금
   assert.equal(topCard('장충금').cardId, 'repair-fund');
   // 별칭·제목 일치: 줍줍 = 무순위
@@ -139,16 +138,101 @@ test('⑧ 검색: 결과마다 이유 한 줄, 경로 칩은 카드에만 적용
   assert.equal(all.cards[0].cardId, 'mci');
   for (const result of all.cards) assert.ok(result.reason.length > 0);
 
-  // 지금 사기 경로에서 버팀목을 찾아도 전세 카드는 빠지지만,
-  // 준비 중 고민 항목은 경로와 무관하게 보인다.
+  // 지금 사기 경로에서 버팀목을 찾으면 전세 카드도 다른 경로로 보인다(⑨).
   const now = searchGuide('버팀목', CARDS, 'now');
-  assert.ok(!now.cards.some((r) => r.cardId === 'jeonse-alt'));
+  const jeonseAlt = now.cards.find((r) => r.cardId === 'jeonse-alt');
+  assert.ok(jeonseAlt, '다른 경로 카드도 결과에 있다');
+  assert.equal(jeonseAlt.inCurrentPath, false);
+  assert.deepEqual(jeonseAlt.paths, ['jeonse']);
   const marriage = searchGuide('혼인신고', CARDS, 'now');
   assert.equal(marriage.pains[0].kind, 'next-step');
 
-  // 개념 이름만으로 찾아도 ⑨ 준비 중 항목이 뜬다.
+  // 실거래 괴리 카드(⑨)가 개념 이름으로 바로 뜬다.
   const gap = searchGuide('실거래 괴리', CARDS, 'all');
-  assert.equal(gap.pains[0].kind, 'next-step');
-  assert.equal(gap.pains[0].title, '실거래 괴리 읽는 법');
-  assert.equal(gap.pains[0].related.target, '#/find');
+  assert.equal(gap.cards[0].cardId, 'transaction-gap');
+});
+
+test('⑨ 검색 범위: 지금 경로 먼저, 다른 경로 카드는 표시 달아 아래', () => {
+  // '지금 사기'에서 전세사기를 찾아도 0개가 아니다.
+  const now = searchGuide('전세사기', CARDS, 'now');
+  const hug = now.cards.find((r) => r.cardId === 'hug');
+  assert.ok(hug, '전세·월세 경로 카드가 보인다');
+  assert.equal(hug.inCurrentPath, false);
+  assert.deepEqual(hug.paths, ['jeonse']);
+  // 지금 경로 카드가 다른 경로 카드보다 앞에 온다.
+  const firstOther = now.cards.findIndex((r) => !r.inCurrentPath);
+  assert.ok(
+    now.cards.slice(firstOther).every((r) => !r.inCurrentPath),
+    '다른 경로 카드는 뒤에 모인다',
+  );
+  // 전세·월세 경로에서는 같은 카드가 지금 경로 결과다.
+  const jeonse = searchGuide('전세사기', CARDS, 'jeonse');
+  assert.equal(jeonse.cards[0].cardId, 'hug');
+  assert.equal(jeonse.cards[0].inCurrentPath, true);
+});
+
+test('⑨ 별칭 보강: 시댁·갭투자·깡통전세·역전세', () => {
+  // 시댁은 부모 지원과 거리(부모 근처) 준비 중 항목 둘 다 뜬다.
+  const inLaw = searchGuide('시댁', CARDS, 'all');
+  const titles = inLaw.pains.map((p) => p.title);
+  assert.ok(titles.includes('부모 지원(증여·차용)'), titles.join(','));
+  assert.ok(titles.includes('두 직장과 부모 집, 거리 읽는 법'), titles.join(','));
+  for (const q of ['시가', '시부모']) {
+    const found = searchGuide(q, CARDS, 'all').pains.map((p) => p.title);
+    assert.ok(found.includes('부모 지원(증여·차용)'), q);
+    assert.ok(found.includes('두 직장과 부모 집, 거리 읽는 법'), q);
+  }
+  // 갭투자 → 토지거래허가구역 카드.
+  assert.equal(searchGuide('갭투자', CARDS, 'all').cards[0].cardId, 'land-permit');
+  // 깡통전세·역전세 → HUG 반환보증 카드.
+  assert.equal(searchGuide('깡통전세', CARDS, 'all').cards[0].cardId, 'hug');
+  assert.equal(searchGuide('역전세', CARDS, 'all').cards[0].cardId, 'hug');
+});
+
+test('⑨ 부분일치 오탐 반대 사례 셋', () => {
+  // 짧은 토큰이 긴 개념 이름 안에 있다는 것만으로 걸리지 않는다.
+  const noJeonse = searchGuide('전세 매물 없어', CARDS, 'all');
+  assert.ok(
+    !noJeonse.pains.some((p) => p.title === '전세대출 보유자 취득 제한'),
+    '전세 매물 없어 → 전세대출 보유자 취득 제한 아님',
+  );
+  const work = searchGuide('직장 거리', CARDS, 'all');
+  assert.ok(
+    !work.cards.some((r) => ['four-eok', 'apt-jeonse'].includes(r.cardId)),
+    '직장 거리 → 역 도보 거리 카드 아님',
+  );
+  assert.ok(
+    work.pains.some((p) => p.title === '두 직장과 부모 집, 거리 읽는 법'),
+    '직장 거리 → 거리 카드 준비 중',
+  );
+  const registry = searchGuide('등기 비용', CARDS, 'all');
+  assert.equal(registry.cards[0].cardId, 'closing-costs');
+  assert.ok(
+    !registry.cards.some((r) => r.cardId === 'joint-name'),
+    '등기 비용 → 공동명의(등기부) 아님',
+  );
+});
+
+test('⑨ 검수표 수정: A1·B5·B14·C26·C18·C30 답할 곳', () => {
+  const byId = Object.fromEntries(PAINS.map((p) => [p.id, p]));
+  assert.deepEqual(byId['pain:a-001'].answer, { kind: 'card', cardId: 'loan-four-caps' });
+  assert.deepEqual(byId['pain:b-005'].answer, { kind: 'card', cardId: 'monthly-repayment' });
+  assert.deepEqual(byId['pain:b-014'].answer, {
+    kind: 'route',
+    route: '#/ways/jeonse',
+    label: '전세·월세 경로',
+  });
+  assert.deepEqual(byId['pain:c-026'].answer, { kind: 'card', cardId: 'joint-name' });
+  for (const id of ['pain:c-018', 'pain:c-030']) {
+    assert.deepEqual(byId[id].answer, {
+      kind: 'next-step',
+      planned: '두 직장과 부모 집, 거리 읽는 법',
+    });
+  }
+  // 옛 거리 카드 이름은 남지 않는다.
+  assert.ok(
+    !PLANNED_CARDS.some((p) =>
+      ['두 직장 거리 읽는 법', '부모 근처·육아 거리'].includes(p.label),
+    ),
+  );
 });

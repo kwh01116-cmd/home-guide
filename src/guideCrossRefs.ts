@@ -8,7 +8,9 @@ export type GuideCrossRef =
   /** 내 정보 자격 정보 시트(#/me/qual, 정보 연결층 ④). */
   | { kind: "me-qual"; from: string; label: string; sheet: "qual" }
   /** 전세·월세 경로의 월세 계산 패널. 패널이 없는 보기에서도 맞는 링크다. */
-  | { kind: "wolse-panel"; from: string; label: string };
+  | { kind: "wolse-panel"; from: string; label: string }
+  /** 앱 화면 주소로 가는 링크(⑨ 실거래 괴리 카드 → 집 찾기 후보). */
+  | { kind: "route"; from: string; route: string; label: string };
 
 export const GUIDE_CROSS_REFS: GuideCrossRef[] = [
   { kind: "card", from: "price-cash", to: "total-cash" },
@@ -16,6 +18,7 @@ export const GUIDE_CROSS_REFS: GuideCrossRef[] = [
   { kind: "me-qual", from: "jeonse-alt", label: "내 정보 자격 정보에서 개인별 판정", sheet: "qual" },
   { kind: "wolse-panel", from: "wolse-compare", label: "월세 계산 패널에서 자금비용률 바꿔 비교" },
   { kind: "wolse-panel", from: "wolse-support", label: "월세 계산 패널에서 간이 판정" },
+  { kind: "route", from: "transaction-gap", route: "#/find", label: "집 찾기 후보에서 괴리 % 보기" },
 ];
 
 export function crossRefsFor(cardId: string): GuideCrossRef[] {
