@@ -87,12 +87,12 @@ test("없는 카드 id도 라우트로는 읽힌다 (화면이 안내 후 경로
   assert.equal(routeHash("ways", null, { waysPath: null }), "#/ways");
 });
 
-test("상호참조 9건의 출발·도착 카드가 실제로 있다", () => {
+test("상호참조 10건의 출발·도착 카드가 실제로 있다", () => {
   // guide.tsx RAW의 카드 id를 소스에서 읽어 대조한다(.tsx는 node가 import 못 함)
   const src = readFileSync(new URL("../src/guide.tsx", import.meta.url), "utf8");
   const ids = new Set([...src.matchAll(/^\s*\["([a-z0-9-]+)",/gm)].map((m) => m[1]));
   assert.ok(ids.size >= 50, `카드 id ${ids.size}개`);
-  assert.equal(GUIDE_CROSS_REFS.length, 9);
+  assert.equal(GUIDE_CROSS_REFS.length, 10);
   for (const ref of GUIDE_CROSS_REFS) {
     assert.ok(ids.has(ref.from), `출발 카드 없음: ${ref.from}`);
     if (ref.kind === "card") assert.ok(ids.has(ref.to), `도착 카드 없음: ${ref.to}`);

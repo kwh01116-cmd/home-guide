@@ -38,16 +38,7 @@ export interface Pain {
 export const PLANNED_CARDS: {
   label: string;
   related: { kind: "card" | "route"; target: string; label: string };
-}[] = [
-  {
-    "label": "두 직장과 부모 집, 거리 읽는 법",
-    "related": {
-      "kind": "route",
-      "target": "#/me/qual/workMine",
-      "label": "내 정보 직장 입력"
-    }
-  }
-];
+}[] = [];
 
 export const PAINS: Pain[] = [
   {
@@ -1737,8 +1728,8 @@ export const PAINS: Pain[] = [
       "concept:region-choice"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "두 직장과 부모 집, 거리 읽는 법"
+      "kind": "card",
+      "cardId": "work-parent-distance"
     },
     "reviewed": true
   },
@@ -1766,8 +1757,8 @@ export const PAINS: Pain[] = [
       "concept:couple-work-distance"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "두 직장과 부모 집, 거리 읽는 법"
+      "kind": "card",
+      "cardId": "work-parent-distance"
     },
     "reviewed": true
   },
@@ -1862,8 +1853,8 @@ export const PAINS: Pain[] = [
       "concept:axis-work"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "두 직장과 부모 집, 거리 읽는 법"
+      "kind": "card",
+      "cardId": "work-parent-distance"
     },
     "reviewed": true
   },
@@ -1908,8 +1899,8 @@ export const PAINS: Pain[] = [
       "concept:region-choice"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "두 직장과 부모 집, 거리 읽는 법"
+      "kind": "card",
+      "cardId": "work-parent-distance"
     },
     "reviewed": true
   },
@@ -1969,8 +1960,8 @@ export const PAINS: Pain[] = [
       "concept:couple-work-distance"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "두 직장과 부모 집, 거리 읽는 법"
+      "kind": "card",
+      "cardId": "work-parent-distance"
     },
     "reviewed": true
   },
@@ -2063,8 +2054,8 @@ export const PAINS: Pain[] = [
       "concept:childcare-distance"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "두 직장과 부모 집, 거리 읽는 법"
+      "kind": "card",
+      "cardId": "work-parent-distance"
     },
     "reviewed": false
   },
@@ -2232,8 +2223,8 @@ export const PAINS: Pain[] = [
       "concept:couple-work-distance"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "두 직장과 부모 집, 거리 읽는 법"
+      "kind": "card",
+      "cardId": "work-parent-distance"
     },
     "reviewed": false
   },
@@ -2293,8 +2284,8 @@ export const PAINS: Pain[] = [
       "concept:axis-work"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "두 직장과 부모 집, 거리 읽는 법"
+      "kind": "card",
+      "cardId": "work-parent-distance"
     },
     "reviewed": false
   },
@@ -2370,8 +2361,8 @@ export const PAINS: Pain[] = [
       "concept:axis-work"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "두 직장과 부모 집, 거리 읽는 법"
+      "kind": "card",
+      "cardId": "work-parent-distance"
     },
     "reviewed": false
   },
@@ -2459,8 +2450,8 @@ export const PAINS: Pain[] = [
       "concept:region-choice"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "두 직장과 부모 집, 거리 읽는 법"
+      "kind": "card",
+      "cardId": "work-parent-distance"
     },
     "reviewed": false
   },
@@ -2518,8 +2509,8 @@ export const PAINS: Pain[] = [
       "concept:axis-region"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "두 직장과 부모 집, 거리 읽는 법"
+      "kind": "card",
+      "cardId": "work-parent-distance"
     },
     "reviewed": false
   },
@@ -2563,8 +2554,8 @@ export const PAINS: Pain[] = [
       "concept:childcare-distance"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "두 직장과 부모 집, 거리 읽는 법"
+      "kind": "card",
+      "cardId": "work-parent-distance"
     },
     "reviewed": false
   },
@@ -2646,8 +2637,8 @@ export const PAINS: Pain[] = [
       "concept:region-choice"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "두 직장과 부모 집, 거리 읽는 법"
+      "kind": "card",
+      "cardId": "work-parent-distance"
     },
     "reviewed": false
   },
@@ -2703,8 +2694,8 @@ export const PAINS: Pain[] = [
       "concept:couple-work-distance"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "두 직장과 부모 집, 거리 읽는 법"
+      "kind": "card",
+      "cardId": "work-parent-distance"
     },
     "reviewed": false
   },
@@ -2761,8 +2752,8 @@ export const PAINS: Pain[] = [
       "concept:axis-work"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "두 직장과 부모 집, 거리 읽는 법"
+      "kind": "card",
+      "cardId": "work-parent-distance"
     },
     "reviewed": false
   },
@@ -2820,8 +2811,8 @@ export const PAINS: Pain[] = [
       "concept:axis-region"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "두 직장과 부모 집, 거리 읽는 법"
+      "kind": "card",
+      "cardId": "work-parent-distance"
     },
     "reviewed": false
   },
@@ -2880,8 +2871,8 @@ export const PAINS: Pain[] = [
       "concept:childcare-distance"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "두 직장과 부모 집, 거리 읽는 법"
+      "kind": "card",
+      "cardId": "work-parent-distance"
     },
     "reviewed": false
   },
@@ -2937,8 +2928,8 @@ export const PAINS: Pain[] = [
       "concept:couple-work-distance"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "두 직장과 부모 집, 거리 읽는 법"
+      "kind": "card",
+      "cardId": "work-parent-distance"
     },
     "reviewed": false
   },
@@ -3311,8 +3302,8 @@ export const PAINS: Pain[] = [
       "concept:childcare-distance"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "두 직장과 부모 집, 거리 읽는 법"
+      "kind": "card",
+      "cardId": "work-parent-distance"
     },
     "reviewed": true,
     "uncertain": true
@@ -3494,8 +3485,8 @@ export const PAINS: Pain[] = [
       "concept:order"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "두 직장과 부모 집, 거리 읽는 법"
+      "kind": "card",
+      "cardId": "work-parent-distance"
     },
     "reviewed": true,
     "uncertain": true
@@ -3972,8 +3963,8 @@ export const PAINS: Pain[] = [
       "concept:parent-support"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "두 직장과 부모 집, 거리 읽는 법"
+      "kind": "card",
+      "cardId": "work-parent-distance"
     },
     "reviewed": false
   },
@@ -4116,8 +4107,8 @@ export const PAINS: Pain[] = [
       "concept:childcare-distance"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "두 직장과 부모 집, 거리 읽는 법"
+      "kind": "card",
+      "cardId": "work-parent-distance"
     },
     "reviewed": false
   },
@@ -4244,8 +4235,8 @@ export const PAINS: Pain[] = [
       "concept:parent-support"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "두 직장과 부모 집, 거리 읽는 법"
+      "kind": "card",
+      "cardId": "work-parent-distance"
     },
     "reviewed": false
   },
@@ -4498,8 +4489,8 @@ export const PAINS: Pain[] = [
       "concept:parent-support"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "두 직장과 부모 집, 거리 읽는 법"
+      "kind": "card",
+      "cardId": "work-parent-distance"
     },
     "reviewed": false
   }

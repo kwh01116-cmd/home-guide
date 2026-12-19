@@ -56,10 +56,9 @@ for (const part of ["a", "b", "c"]) {
 // ---------- ⑨에서 만들 카드 ----------
 // 브리프 5장 ⑨ 목록 + 육아 거리(파트 C 상위권이라 검수 대상으로 추가 제안).
 // related는 카드가 생기기 전까지 검색에서 이어줄 지금 있는 화면이다.
-const PLANNED = [
-  // 부모 근처 카드는 따로 두지 않고 거리 카드 하나로 합쳤다(⑨ 검수 수정).
-  ["두 직장과 부모 집, 거리 읽는 법", "route", "#/me/qual/workMine", "내 정보 직장 입력"],
-];
+// ⑨ 카드가 전부 생겨 준비 중 목록은 비었다. 새 카드 계획이 생기면
+// 여기에 [이름, 종류, 대상, 이름표]로 다시 넣는다.
+const PLANNED = [];
 const PLANNED_LABELS = new Set(PLANNED.map(([label]) => label));
 
 // ⑨에서 이미 만든 카드. 검수 표·규칙의 next: 표기가 이 이름이면
@@ -71,6 +70,8 @@ const COMPLETED_CARDS = {
   "혼인신고 시점": "marriage-timing",
   "부모 지원(증여·차용)": "parent-support",
   "전세대출 보유자 취득 제한": "jeonse-loan-holder",
+  // 부모 근처 카드는 따로 두지 않고 거리 카드 하나로 합쳤다(⑨ 검수 수정).
+  "두 직장과 부모 집, 거리 읽는 법": "work-parent-distance",
 };
 // 합쳐진 카드의 옛 이름.
 const PLANNED_LABEL_ALIASES = {
@@ -79,10 +80,7 @@ const PLANNED_LABEL_ALIASES = {
 };
 
 // 개념 → ⑨ 카드. 개념 대표 카드가 없는 빈칸 중 ⑨에서 채울 것만 잇는다.
-const CONCEPT_TO_PLANNED = {
-  "concept:couple-work-distance": "두 직장과 부모 집, 거리 읽는 법",
-  "concept:childcare-distance": "두 직장과 부모 집, 거리 읽는 법",
-};
+const CONCEPT_TO_PLANNED = {};
 
 // ---------- 개념 자동 태깅 ----------
 // 개념 이름·별칭 부분일치 + 아래 추가 키워드. 짧거나 흔한 이름(돈·나이·

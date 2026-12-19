@@ -152,6 +152,8 @@ export interface FitAxis {
   actionLabel?: string;
   /** 칩이 가리키는 입력칸 ID(ontology/inputs.ts). 문구로 분기하지 않는다. */
   actionInput?: string;
+  /** 왜? 칩이 여는 대표 카드(⑨ 두 직장 거리). 거리를 잰 상태일 때만 */
+  whyCard?: { cardId: string; label: string };
 }
 
 export interface FitTrigger {
@@ -258,6 +260,7 @@ function workAxis(
     ...base,
     mark: far ? "no" : "ok",
     line: far ? `${text} — 한쪽이 멀어요` : text,
+    whyCard: { cardId: "work-parent-distance", label: "거리 읽는 법" },
   };
 }
 
@@ -539,6 +542,7 @@ function fitTriggers(
     triggers.push({
       id: "veto",
       line: "한쪽 출퇴근이 길면 배우자가 반대할 수 있어요. 두 직장 거리를 같이 보세요.",
+      whyCard: { cardId: "work-parent-distance", label: "거리 읽는 법" },
     });
   }
 
