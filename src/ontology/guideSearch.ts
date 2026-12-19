@@ -176,7 +176,7 @@ export function searchGuide(
     // 그 고민의 개념 별칭·본문 일치가 카드를 끌어올 수 있다.
   }
 
-  // 전세 공급 별칭(step9-fix): 카드가 아니라 전세·월세 경로로 잇는다.
+  // 전세 공급 별칭(step9-fix): 카드가 아니라 집 찾기 '전세' 보기로 잇는다.
   const jeonseSupplyAliases = ["전세 매물", "전세 물량", "매물 없음"];
   const queryNormForRoute = normalize(query);
   const matchedSupplyAlias = jeonseSupplyAliases.find((alias) =>
@@ -190,8 +190,8 @@ export function searchGuide(
       reason: `별칭 일치: '${matchedSupplyAlias}' (전세 공급)`,
       related: {
         kind: "route",
-        target: "#/ways/jeonse",
-        label: "전세·월세 경로",
+        target: "#/find/jeonse",
+        label: "전세 단지 찾기",
       },
     });
   }

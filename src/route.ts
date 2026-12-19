@@ -2,7 +2,9 @@
 // App.tsx에서 떼어낸 순수 모듈이라 node 테스트가 직접 import할 수 있다.
 //
 // 주소 형식:
-//   #/home · #/find(/map|/<후보 id>) · #/ways(/<경로>) · #/me
+//   #/home · #/find(/map|/jeonse|/<후보 id>) · #/ways(/<경로>) · #/me
+//     - 집 찾기 보기: 목록(#/find)·지도(#/find/map)·전세(#/find/jeonse).
+//       "map"·"jeonse"는 예약어라 후보 id로 읽지 않는다.
 //   카드 시트: #/ways/<경로>/<카드 id>
 //     - 경로 맥락이 있으면 그 경로를 그대로 쓴다(검색·'전체' 칩에서 열어도
 //       지금 보고 있는 경로 화면으로 닫힌다).
@@ -25,7 +27,7 @@ import {
 
 export type { MeSheet };
 export type Tab = "home" | "find" | "ways" | "me";
-export type FindView = "list" | "map";
+export type FindView = "list" | "map" | "jeonse";
 export type GuidePath = "now" | "save" | "jeonse" | "cheongyak";
 /** 카드 주소의 경로 자리. "all"은 경로 맥락 없음(전체 보기)이다. */
 export type CardRoutePath = GuidePath | "all";
@@ -89,7 +91,8 @@ export function parseRoute(hash: string): Route {
   if (head === "conditions")
     return { ...base(candidateId ? "find" : "me"), candidateId };
   if (head === "find") {
-    if (second === "map") return { ...base("find"), findView: "map" };
+    if (second === "map" || second === "jeonse")
+      return { ...base("find"), findView: second };
     return {
       ...base("find"),
       candidateId,
@@ -153,7 +156,8 @@ export function routeHash(
       : "";
     return `#/me/${opts.meSheet}${field}`;
   }
-  if (tab === "find" && opts?.findView === "map") return "#/find/map";
+  if (tab === "find" && (opts?.findView === "map" || opts?.findView === "jeonse"))
+    return `#/find/${opts.findView}`;
   if (tab === "ways" && opts?.waysPath) return `#/ways/${opts.waysPath}`;
   return `#/${tab}`;
 }
