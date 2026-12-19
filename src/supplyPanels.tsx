@@ -409,7 +409,13 @@ export function JeonseSupplyPanel({
               ? ` (시군구 ${result.districtCount}개)`
               : ""}{" "}
             · 최근 {result.months}개월 · 면적형 {result.suggestions.length}개
-            {result.warnings ? ` · 일부 기간 조회 실패 ${result.warnings.failedMonths}건` : ""}
+            {result.warnings
+              ? ` · 일부 조회 실패 ${result.warnings.failedMonths}건${
+                  result.warnings.failedDistricts?.length
+                    ? ` (${result.warnings.failedDistricts.join("·")} 빠짐)`
+                    : ""
+                }`
+              : ""}
           </p>
           {result.note && <p className="section-note">{result.note}</p>}
           {result.suggestions.length === 0 ? (

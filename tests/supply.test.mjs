@@ -356,6 +356,34 @@ test("전세 집계: 잘못된 지역명은 조용히 빼지 않고 400, 부분 
   );
 });
 
+test("전세 집계: 재시도 후에도 빠진 구는 warnings에 이름으로 드러난다", async () => {
+  await withFetchStub(
+    async (url) => {
+      const lawd = new URL(String(url)).searchParams.get("LAWD_CD");
+      if (lawd === "11590") throw new Error("network down");
+      return new Response(rentXml([rentItemXml({ deposit: "35,000" })]), {
+        status: 200,
+      });
+    },
+    async () => {
+      const res = await handleApiRequest(
+        apiRequest("/api/rents", {
+          districts: ["관악구", "동작구"],
+          budgetMan: 50_000,
+          months: 1,
+        }),
+        { MOLIT_SERVICE_KEY: "test-key" },
+      );
+      const body = await res.json();
+      assert.equal(body.status, "ok");
+      assert.equal(body.warnings.failedMonths, 1);
+      assert.deepEqual(body.warnings.failedDistricts, ["동작구"]);
+      assert.equal(body.suggestions.length, 1);
+      assert.equal(body.suggestions[0].district, "관악구");
+    },
+  );
+});
+
 // ── 전세가율·갭 신호 ─────────────────────────────────────────────────────────
 
 test("전세가율 요약: 신규 우선 중앙값, 80% 이상 위험 신호", () => {
