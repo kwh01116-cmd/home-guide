@@ -157,6 +157,8 @@ export interface FitAxis {
 export interface FitTrigger {
   id: "cliff" | "order" | "veto" | "total-cost" | "exit";
   line: string;
+  /** 왜? 칩이 여는 대표 카드(⑨ 혼인신고 순서 경고). 해당 상태일 때만 */
+  whyCard?: { cardId: string; label: string };
 }
 
 export interface WorkLeg {
@@ -496,6 +498,7 @@ function fitTriggers(
     triggers.push({
       id: "order",
       line: "혼인신고 순서가 자격을 바꿔요. 신고 전에 신혼특공·신혼 대출 자격부터 확인하세요.",
+      whyCard: { cardId: "marriage-timing", label: "혼인신고 시점" },
     });
   }
 

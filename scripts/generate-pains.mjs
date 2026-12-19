@@ -57,9 +57,6 @@ for (const part of ["a", "b", "c"]) {
 // 브리프 5장 ⑨ 목록 + 육아 거리(파트 C 상위권이라 검수 대상으로 추가 제안).
 // related는 카드가 생기기 전까지 검색에서 이어줄 지금 있는 화면이다.
 const PLANNED = [
-  ["혼인신고 시점", "route", "#/home", "홈 순서 경고"],
-  ["부모 지원(증여·차용)", "card", "fund-plan", "자금조달계획서 카드"],
-  ["전세대출 보유자 취득 제한", "route", "#/me/money/hasJeonseLoan", "내 정보 전세대출 보유 입력"],
   // 부모 근처 카드는 따로 두지 않고 거리 카드 하나로 합쳤다(⑨ 검수 수정).
   ["두 직장과 부모 집, 거리 읽는 법", "route", "#/me/qual/workMine", "내 정보 직장 입력"],
 ];
@@ -71,6 +68,9 @@ const COMPLETED_CARDS = {
   "대출 한도 네 항": "loan-four-caps",
   "월 원리금 감당": "monthly-repayment",
   "실거래 괴리 읽는 법": "transaction-gap",
+  "혼인신고 시점": "marriage-timing",
+  "부모 지원(증여·차용)": "parent-support",
+  "전세대출 보유자 취득 제한": "jeonse-loan-holder",
 };
 // 합쳐진 카드의 옛 이름.
 const PLANNED_LABEL_ALIASES = {
@@ -80,11 +80,7 @@ const PLANNED_LABEL_ALIASES = {
 
 // 개념 → ⑨ 카드. 개념 대표 카드가 없는 빈칸 중 ⑨에서 채울 것만 잇는다.
 const CONCEPT_TO_PLANNED = {
-  "concept:marriage-registration": "혼인신고 시점",
-  "concept:parent-support": "부모 지원(증여·차용)",
-  "concept:gift-family-loan": "부모 지원(증여·차용)",
   "concept:couple-work-distance": "두 직장과 부모 집, 거리 읽는 법",
-  "concept:jeonse-loan-holder-restriction": "전세대출 보유자 취득 제한",
   "concept:childcare-distance": "두 직장과 부모 집, 거리 읽는 법",
 };
 
@@ -371,7 +367,7 @@ const CURATED = {
   "pain:c-023": "out",
   "pain:c-024": "out?",
   "pain:c-025": "card:cheongyak-couple-duplicate",
-  "pain:c-026": "card:joint-name?", // ⑨ 검수 수정: 공동명의 카드 + 혼인신고 시점(9b 연결)
+  "pain:c-026": "card:joint-name", // ⑨ 검수 수정: 공동명의 카드 + 혼인신고 시점 이어서 칩
   "pain:c-027": "next:혼인신고 시점?",
   "pain:c-028": "out",
   "pain:c-029": "next:부모 지원(증여·차용)",

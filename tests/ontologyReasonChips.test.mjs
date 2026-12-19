@@ -41,13 +41,13 @@ test("사유마다 왜? 카드·해결 입력칸이 레지스트리 그대로 �
     // 칩이 하나도 없는 사유는 없다(왜?나 해결 중 하나는 항상 있다)
     assert.ok(chips.whyCardId || chips.solveInputId, code);
   }
-  // 대표 사례 고정: 토허는 왜?만, 전세대출 보유는 해결만(카드 ⑨ 신설)
+  // 대표 사례 고정: 토허는 왜?만, 전세대출 보유는 왜?+해결(⑨ 카드 신설)
   assert.deepEqual(reasonChips("reason:land-permit"), {
     whyCardId: "land-permit",
     solveInputId: null,
   });
   assert.deepEqual(reasonChips("reason:jeonse-loan-holder"), {
-    whyCardId: null,
+    whyCardId: "jeonse-loan-holder",
     solveInputId: "input:hasJeonseLoan",
   });
   assert.deepEqual(reasonChips("reason:bang-unconfirmed"), {

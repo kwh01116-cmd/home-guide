@@ -214,10 +214,12 @@ test('step6-fix: 출처는 기관 첫 화면이 아니라 원문 주소이고, �
   assert.match(guide, /원문 링크 확인 필요/);
 });
 
-test('step6-fix: 공식 원문 미확인 사실은 필드로 정확히 2건', () => {
+test('공식 원문 미확인 사실은 필드로 정확히 3건 (⑨ 혼인지원금 추가)', () => {
   assert.deepEqual(unconfirmedFactIds().sort(), [
     'fact:credit-over-1eok.threshold',
     'fact:didimdol.price-cap.raised-unconfirmed',
+    // 2027 혼인지원금은 예산안 안내라 신청 방법·최종 확정이 공고 전이다.
+    'fact:marriage-grant.amount',
   ]);
 });
 
@@ -302,4 +304,25 @@ test('⑧ 만료 표시는 카드 밖 판정·패널·안내 줄에도 붙는다
   assert.match(app, /withExpiredFactNotice\(fillFactPlaceholders\("버팀목 상한/);
   const panel = read('src/wolsePanel.tsx');
   assert.match(panel, /r\.expiredNotice/);
+});
+
+test('⑨ 혼인·증여 사실: 세액공제 유효기한, 공제 금액, 혼인지원금 미확정', () => {
+  assert.equal(FACTS['fact:marriage-tax-credit.amount'].value, 50);
+  assert.equal(FACTS['fact:marriage-tax-credit.amount'].validUntil, '2026-12-31');
+  assert.equal(FACTS['fact:marriage-grant.amount'].unconfirmed, true);
+  assert.equal(FACTS['fact:gift-deduction.parent'].value, 5000);
+  assert.equal(FACTS['fact:gift-deduction.marriage-birth'].value, 10000);
+  assert.equal(FACTS['fact:gift-deduction.spouse'].value, 60000);
+  assert.equal(FACTS['fact:family-loan.appropriate-rate'].value, 4.6);
+  assert.equal(FACTS['fact:jeonse-loan-holder.price-threshold'].value, 30000);
+  // 카드 문구는 자리표시자로 사실을 참조한다.
+  const guide = read('src/guide.tsx');
+  for (const id of [
+    'fact:marriage-tax-credit.amount',
+    'fact:gift-deduction.marriage-birth',
+    'fact:gift-deduction.spouse',
+    'fact:jeonse-loan-holder.price-threshold',
+  ]) {
+    assert.ok(guide.includes(`{${id}}`), id);
+  }
 });

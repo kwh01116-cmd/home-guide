@@ -88,7 +88,7 @@ test("개념 레지스트리: 부록 B 94개 + 농어촌특별세, ID 중복 없
 
 test("모든 카드에 about 1–2개(네 항 카드만 3개), 태깅과 실제 카드 목록이 일치한다", () => {
   const cards = guideCardMeta();
-  assert.equal(cards.length, 55, `카드 메타 추출 ${cards.length}장`);
+  assert.equal(cards.length, 58, `카드 메타 추출 ${cards.length}장`);
   assert.deepEqual(
     Object.keys(CARD_ABOUT).sort(),
     cards.map((c) => c.id).sort(),
@@ -144,16 +144,13 @@ test("카드도 사유도 없는 개념 목록 (⑨·⑩·관련 연결로 남�
   assert.deepEqual(orphans, [
     "concept:move-in-obligation",
     "concept:brokerage-fee",
-    "concept:marriage-registration", // ⑨ 혼인신고 카드
     "concept:net-assets",
     "concept:pre-screening",
     "concept:hill", // ⑩ 요인 연결
     "concept:parking", // ⑩ 요인 연결
     "concept:school", // ⑩ 요인 연결
     "concept:couple-work-distance", // ⑨ 두 직장 거리 카드
-    "concept:parent-support", // ⑨ 부모 지원 카드
     "concept:region-choice",
-    "concept:marriage-tax-credit",
     "concept:childcare-distance",
     "concept:cliff", // 위험 패턴: 관련 개념 카드로 연결
     "concept:veto", // 위험 패턴: 관련 개념 카드로 연결
