@@ -32,11 +32,11 @@ test("경과 연수: 준공연도를 현재 연도 기준 경과로 번역", () 
 });
 
 test("메타 나열 카드 전부 스펙 행 사용, 옛 나열식 제거", () => {
+  // 화면 정리 1단계: 제안 카드·단지 상세는 한 줄 메타 + 판정 칩으로 바뀌어
+  // 스펙 행을 쓰지 않는다. 나머지 카드는 스펙 행 유지.
   for (const file of [
-    "src/discover.tsx",
     "src/supplyPanels.tsx",
     "src/mapTab.tsx",
-    "src/discoverDetail.tsx",
     "src/detail.tsx",
   ]) {
     assert.match(read(file), /ComplexSpecRows/, file);
@@ -46,11 +46,12 @@ test("메타 나열 카드 전부 스펙 행 사용, 옛 나열식 제거", () =
   for (const file of ["src/discover.tsx", "src/supplyPanels.tsx", "src/mapTab.tsx"]) {
     assert.doesNotMatch(read(file), /· 전용 \$\{[^}]*areaSqm\}㎡/, file);
   }
-  // 지도 링크는 위치 행 끝, 핀 정확도는 준공 행 끝 표기로 유지
+  // 제안 카드는 이름·동·면적·준공 한 줄 + 값 + 판정 칩 + 담기만
   const discover = read("src/discover.tsx");
-  assert.match(discover, /label: "지도 →"/);
-  assert.match(discover, /동 중심 대략 핀/);
-  assert.match(discover, /위치 확인 중…/);
+  assert.match(discover, /살 수 있어요/);
+  assert.match(discover, /빠듯해요/);
+  assert.match(discover, /40㎡ 이상/);
+  assert.match(discover, /유형 확인된 곳만/);
   // 상세 전용면적 착지 앵커 유지
   assert.match(read("src/detail.tsx"), /data-input-field": "areaSqm"/);
 });
