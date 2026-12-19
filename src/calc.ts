@@ -671,6 +671,19 @@ function annuityFactor(ratePct: number, termYears: number = ASSUMPTIONS.termYear
 }
 
 /**
+ * 원리금균등 월 원리금(만원). 월 원리금 감당 카드(⑨)가 쓴다.
+ * 기본 가정은 약정금리 4.5%·30년으로 다른 한도 계산과 같다.
+ */
+export function monthlyRepaymentMan(
+  principalMan: number,
+  ratePct: number = ASSUMPTIONS.contractRatePct,
+  termYears: number = ASSUMPTIONS.termYears,
+): number {
+  if (!Number.isFinite(principalMan) || principalMan <= 0) return 0;
+  return principalMan / annuityFactor(ratePct, termYears);
+}
+
+/**
  * 소득 기준 DSR 대출상한(만원, 기존대출 차감 전).
  * 변동(스트레스 +3.00%p) 기준 보수 환산값을 소득 비례로 스케일하고,
  * 다른 금리 유형은 원리금균등 환산 비율로 조정한다.

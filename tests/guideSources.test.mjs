@@ -49,3 +49,23 @@ test("가이드 카드 문구에 내부 파일명이 노출되지 않는다", ()
   // 카드 본문 문자열에 calc.ts 같은 개발 파일명이 들어가면 안 된다.
   assert.doesNotMatch(guide, /\b[\w-]+\.tsx?\b/);
 });
+
+test("⑨ 대출 한도 네 항: 홈 도식과 같은 숫자, 월 원리금 계산", async () => {
+  const { loanCapTerms } = await import("../src/waterfall.ts");
+  const { monthlyRepaymentMan } = await import("../src/calc.ts");
+  const wf = loanWaterfall(DEFAULT_CONDITIONS);
+  const terms = loanCapTerms(DEFAULT_CONDITIONS);
+  // LTV 항은 도식 방공제 차감 줄과 같다.
+  assert.equal(terms.ltvAfterBangMan, wf.rows.find((r) => r.id === "bang").man);
+  // 예시: 방공제 뺀 LTV 약 6,167만이 가장 작고 DSR 상한은 2.538억.
+  assert.ok(Math.abs(terms.ltvAfterBangMan - 6167) <= 1);
+  assert.equal(terms.dsrCapMan, 25380);
+  assert.ok(terms.dtiCapMan > terms.dsrCapMan);
+  assert.equal(terms.priceCapMan, 60000);
+  assert.equal(terms.loanMan, terms.ltvAfterBangMan);
+  assert.equal(terms.bindingLabel, "방공제 뺀 LTV 여력");
+  // 월 원리금: 2.538억·4.5%·30년 약 129만, +1%p 약 144만.
+  assert.ok(Math.abs(monthlyRepaymentMan(25380) - 129) < 1);
+  assert.ok(Math.abs(monthlyRepaymentMan(25380, 5.5) - 144) < 1);
+  assert.equal(monthlyRepaymentMan(0), 0);
+});

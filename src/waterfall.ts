@@ -5,6 +5,7 @@ import {
   bangGongjeTotalManFor,
   diagnose,
   effectiveCashMan,
+  priceLoanCapMan,
   resolveConditions,
   type Conditions,
 } from "./calc.ts";
@@ -27,8 +28,8 @@ export interface BottleneckWhyCard {
 /**
  * 대출 도식 병목 줄의 '왜?' 칩 (브리프 4.7).
  * 방공제 병목은 mci, DSR 병목은 fixed-rate·existing-debt 카드로 간다.
- * 현금·LTV 줄은 '대출 네 항' 카드가 ⑨에서 생기기 전까지 칩이 없고,
- * 병목이 아닌 줄에도 칩을 띄우지 않는다(해당 상태일 때만).
+ * 현금·LTV 병목은 대출 한도 네 항 카드(⑨)로 가고, 병목이 아닌 줄에는
+ * 칩을 띄우지 않는다(해당 상태일 때만).
  */
 export function bottleneckWhyCards(row: WaterfallRow): BottleneckWhyCard[] {
   if (!row.binding) return [];
@@ -39,7 +40,7 @@ export function bottleneckWhyCards(row: WaterfallRow): BottleneckWhyCard[] {
       { cardId: "existing-debt", label: "기존대출" },
     ];
   }
-  return [];
+  return [{ cardId: "loan-four-caps", label: "대출 한도 네 항" }];
 }
 
 export interface LoanWaterfall {
@@ -86,4 +87,50 @@ export function loanWaterfall(conditions: Conditions): LoanWaterfall {
     binding: bindingId === "dsr",
   });
   return { rows, bottleneckLabel: d.bottleneckLabel, bangUnconfirmed };
+}
+
+/** 대출 한도 네 항(⑨ 카드). 홈 대출 도식과 같은 숫자를 쓴다. */
+export interface LoanCapTerms {
+  /** 방공제 뺀 LTV 여력(만원). 방공제 금액을 확정 못 하면 null */
+  ltvAfterBangMan: number | null;
+  /** DSR 상한(만원, 기존대출 차감 후 실효값) */
+  dsrCapMan: number;
+  /** DTI 상한(만원) */
+  dtiCapMan: number;
+  /** 주택가격별 상한(만원). 상한 없는 지역은 Infinity */
+  priceCapMan: number;
+  /** 네 항 중 가장 작은 값(만원) */
+  loanMan: number;
+  /** 가장 작은 항의 이름 */
+  bindingLabel: string;
+}
+
+/**
+ * 네 항을 한곳에서 계산한다. LTV 항은 도식의 방공제 차감 줄과 같고,
+ * 가격별 상한은 현금+LTV 여력 가격을 기준으로 본다(도식과 같은 전제).
+ */
+export function loanCapTerms(conditions: Conditions): LoanCapTerms {
+  const c = resolveConditions(conditions);
+  const d = diagnose(c);
+  const wf = loanWaterfall(c);
+  const ltvRow = wf.rows.find((r) => r.id === "ltv");
+  const bangRow = wf.rows.find((r) => r.id === "bang");
+  const ltvAfterBangMan = bangRow ? bangRow.man : (ltvRow?.man ?? null);
+  const priceBasisMan = effectiveCashMan(c) + (ltvRow?.man ?? 0);
+  const priceCapMan = priceLoanCapMan(priceBasisMan, c.regulated, c.region);
+  const terms: [string, number][] = [
+    ["방공제 뺀 LTV 여력", ltvAfterBangMan ?? Infinity],
+    ["DSR 상한", d.effectiveCapMan],
+    ["DTI 상한", d.dtiCapMan],
+    ["주택가격별 상한", priceCapMan],
+  ];
+  const [bindingLabel, loanMan] = terms.reduce((a, b) => (b[1] < a[1] ? b : a));
+  return {
+    ltvAfterBangMan,
+    dsrCapMan: d.effectiveCapMan,
+    dtiCapMan: d.dtiCapMan,
+    priceCapMan,
+    loanMan,
+    bindingLabel,
+  };
 }

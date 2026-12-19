@@ -59,28 +59,33 @@ for (const part of ["a", "b", "c"]) {
 const PLANNED = [
   ["혼인신고 시점", "route", "#/home", "홈 순서 경고"],
   ["부모 지원(증여·차용)", "card", "fund-plan", "자금조달계획서 카드"],
-  ["두 직장 거리 읽는 법", "route", "#/me/qual/workMine", "내 정보 직장 입력"],
-  ["월 원리금 감당", "card", "loan-rank", "대출 방식 순위 카드"],
-  ["실거래 괴리 읽는 법", "route", "#/find", "집 찾기 후보 실거래 괴리"],
-  ["대출 한도 네 항", "route", "#/home", "홈 왜 이 상한인가요"],
   ["전세대출 보유자 취득 제한", "route", "#/me/money/hasJeonseLoan", "내 정보 전세대출 보유 입력"],
-  ["부모 근처·육아 거리", "route", "#/home", "홈 상황 판정"],
+  // 부모 근처 카드는 따로 두지 않고 거리 카드 하나로 합쳤다(⑨ 검수 수정).
+  ["두 직장과 부모 집, 거리 읽는 법", "route", "#/me/qual/workMine", "내 정보 직장 입력"],
 ];
 const PLANNED_LABELS = new Set(PLANNED.map(([label]) => label));
+
+// ⑨에서 이미 만든 카드. 검수 표·규칙의 next: 표기가 이 이름이면
+// 카드 답할 곳으로 바꾼다. 카드가 생길 때마다 여기에 옮긴다.
+const COMPLETED_CARDS = {
+  "대출 한도 네 항": "loan-four-caps",
+  "월 원리금 감당": "monthly-repayment",
+  "실거래 괴리 읽는 법": "transaction-gap",
+};
+// 합쳐진 카드의 옛 이름.
+const PLANNED_LABEL_ALIASES = {
+  "두 직장 거리 읽는 법": "두 직장과 부모 집, 거리 읽는 법",
+  "부모 근처·육아 거리": "두 직장과 부모 집, 거리 읽는 법",
+};
 
 // 개념 → ⑨ 카드. 개념 대표 카드가 없는 빈칸 중 ⑨에서 채울 것만 잇는다.
 const CONCEPT_TO_PLANNED = {
   "concept:marriage-registration": "혼인신고 시점",
   "concept:parent-support": "부모 지원(증여·차용)",
   "concept:gift-family-loan": "부모 지원(증여·차용)",
-  "concept:couple-work-distance": "두 직장 거리 읽는 법",
-  "concept:monthly-repayment": "월 원리금 감당",
-  "concept:transaction-gap": "실거래 괴리 읽는 법",
-  "concept:ltv": "대출 한도 네 항",
-  "concept:dti": "대출 한도 네 항",
-  "concept:loan-cap-by-price": "대출 한도 네 항",
+  "concept:couple-work-distance": "두 직장과 부모 집, 거리 읽는 법",
   "concept:jeonse-loan-holder-restriction": "전세대출 보유자 취득 제한",
-  "concept:childcare-distance": "부모 근처·육아 거리",
+  "concept:childcare-distance": "두 직장과 부모 집, 거리 읽는 법",
 };
 
 // ---------- 개념 자동 태깅 ----------
@@ -257,7 +262,13 @@ function parseAnswer(shorthand) {
   let answer;
   if (body === "out") answer = { kind: "out-of-scope" };
   else if (body.startsWith("card:")) answer = { kind: "card", cardId: body.slice(5) };
-  else if (body.startsWith("next:")) answer = { kind: "next-step", planned: body.slice(5) };
+  else if (body.startsWith("next:")) {
+    const label = PLANNED_LABEL_ALIASES[body.slice(5)] ?? body.slice(5);
+    // 이미 만든 카드는 카드 답할 곳으로 바꾼다(⑨).
+    answer = COMPLETED_CARDS[label]
+      ? { kind: "card", cardId: COMPLETED_CARDS[label] }
+      : { kind: "next-step", planned: label };
+  }
   else if (body.startsWith("route:")) {
     const [route, label] = body.slice(6).split("|");
     answer = { kind: "route", route, label };
@@ -273,7 +284,7 @@ function parseAnswer(shorthand) {
 // 두고, 비슷해 보이는 카드로 보내지 않는다.
 const CURATED = {
   // 파트 A 1~30
-  "pain:a-001": "card:existing-debt",
+  "pain:a-001": "card:loan-four-caps", // ⑨ 검수 수정: LTV만 본 계산은 네 항 카드
   "pain:a-002": "card:existing-debt",
   "pain:a-003": "route:#/ways|방법 경로 비교",
   "pain:a-004": "next:월 원리금 감당",
@@ -308,7 +319,7 @@ const CURATED = {
   "pain:b-002": "route:#/ways|방법 경로 비교?",
   "pain:b-003": "route:#/home|홈 지역 비교?",
   "pain:b-004": "out",
-  "pain:b-005": "out",
+  "pain:b-005": "next:월 원리금 감당?", // ⑨ 검수 수정: 전망은 답하지 않되 버틸 수 있는지는 월 원리금
   "pain:b-006": "route:#/home|홈 지역 비교?",
   "pain:b-007": "next:월 원리금 감당",
   "pain:b-008": "route:#/ways/jeonse|전세·월세 경로?",
@@ -317,7 +328,7 @@ const CURATED = {
   "pain:b-011": "route:#/ways|방법 경로 비교",
   "pain:b-012": "route:#/home|홈 지역 비교?",
   "pain:b-013": "next:두 직장 거리 읽는 법",
-  "pain:b-014": "out?",
+  "pain:b-014": "route:#/ways/jeonse|전세·월세 경로", // ⑨ 검수 수정: 범위 밖 아님
   "pain:b-015": "next:두 직장 거리 읽는 법",
   "pain:b-016": "route:#/home|홈 상한 판정?",
   "pain:b-017": "route:#/home|홈 지역 비교",
@@ -352,7 +363,7 @@ const CURATED = {
   "pain:c-015": "next:혼인신고 시점?",
   "pain:c-016": "next:부모 지원(증여·차용)",
   "pain:c-017": "out?",
-  "pain:c-018": "next:부모 근처·육아 거리?",
+  "pain:c-018": "next:두 직장과 부모 집, 거리 읽는 법?", // ⑨ 검수 수정: 거리 카드로 합침
   "pain:c-019": "next:혼인신고 시점?",
   "pain:c-020": "card:joint-name?",
   "pain:c-021": "next:부모 지원(증여·차용)?",
@@ -360,11 +371,11 @@ const CURATED = {
   "pain:c-023": "out",
   "pain:c-024": "out?",
   "pain:c-025": "card:cheongyak-couple-duplicate",
-  "pain:c-026": "next:부모 지원(증여·차용)?",
+  "pain:c-026": "card:joint-name?", // ⑨ 검수 수정: 공동명의 카드 + 혼인신고 시점(9b 연결)
   "pain:c-027": "next:혼인신고 시점?",
   "pain:c-028": "out",
   "pain:c-029": "next:부모 지원(증여·차용)",
-  "pain:c-030": "next:두 직장 거리 읽는 법?",
+  "pain:c-030": "next:두 직장과 부모 집, 거리 읽는 법?", // ⑨ 검수 수정: 거리 카드로 합침
 };
 
 // 상위 90개 밖 210개의 자동 답할 곳 규칙. 위에서부터 먼저 걸리는 규칙을 쓴다.

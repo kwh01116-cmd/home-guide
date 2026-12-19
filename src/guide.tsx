@@ -12,10 +12,12 @@ import {
   evaluatePolicyLoans,
   formatMan,
   jeonseInputFromConditions,
+  monthlyRepaymentMan,
   resolveConditions,
   type Conditions,
   type ConditionsSource,
 } from "./calc";
+import { loanCapTerms } from "./waterfall";
 import { evaluateJeonseLoans } from "./jeonse";
 import { Fold, Sheet, useOpenCard } from "./ui";
 import type { CardRoutePath, GuidePath } from "./route";
@@ -151,6 +153,21 @@ const RAW: Raw[] = [
     "신용대출 갈아타기: 취급 후 6개월부터 가능, 절감액은 잔액과 금리 차이에 비례",
     "누적 1억 초과 상태로 받은 신용대출은 실행일부터 1년간 규제지역 구입 제한, 그 안에 갚아도 유지돼요 — 실행일을 확인하세요(일반 신용대출은 잔액, 마이너스통장은 약정한도 기준)",
     "결론: 기존대출 종류·만기·상환방식을 먼저 확인하고 선상환과 현금 보유를 비교"],
+  ["loan-four-caps", "대출 한도 네 항", "네 항 중 가장 작은 값이 한도예요", "예시: 방공제 뺀 LTV 여력 약 6,167만 · DSR 상한 2.538억",
+    ["now", "save"], "loan", "앱 계산 기준 · 2026-12-19 (연소득 6,000만·현금 5,000만 예시)",
+    "대출 한도는 네 항 중 가장 작은 값이에요: 방공제 뺀 LTV 한도, DSR 상한, DTI 상한, 주택가격별 상한. LTV만 보고 계산하면 실제보다 크게 나와요",
+    "LTV 항: 집값(시세·감정가 기준)에 LTV 비율을 곱한 값에서 방공제(서울 {fact:bang-gongje.seoul})를 빼요. 홈 대출 도식의 LTV·방공제 줄과 같은 숫자예요",
+    "DSR 항: 소득 대비 전체 대출 원리금 비율 상한이에요. 기존대출이 있으면 그만큼 줄어요",
+    "DTI 항: 소득 대비 주택담보대출 원리금과 기타대출 이자를 합친 비율 상한이에요",
+    "주택가격별 상한: 집값 구간마다 대출 상한이 따로 있어요. 비싼 집은 LTV 비율보다 이 상한이 먼저 막을 수 있어요",
+    "결론: 홈 '왜 이 상한인가요' 도식에서 가장 작은 줄이 내 병목이에요. 병목 항부터 푸세요"],
+  ["monthly-repayment", "월 원리금 감당", "한도까지 빌리면 매달 얼마인지 먼저 봐요", "예시 대출 2.538억 · 월 약 129만 (금리 +1%p면 약 144만)",
+    ["now", "save"], "loan", "앱 계산 기준 · 2026-12-19 (금리 4.5%·30년 원리금균등 가정)",
+    "월 원리금은 대출액과 금리·만기로 정해져요. 앱 기본 가정은 금리 4.5%·30년 원리금균등이라 실제 약정금리와 만기가 다르면 달라져요",
+    "금리 +1%p 시나리오를 같이 봐요. 변동금리면 금리가 오른 뒤에도 감당되는지가 기준이에요",
+    "월 저축액과 나란히 놓고 봐요. 원리금이 저축을 다 먹으면 집을 산 뒤 모으는 속도가 멈춰요",
+    "집값이 오를지 내릴지는 이 카드가 답하지 않아요. 떨어져도 버틸 수 있는 월 부담인지가 먼저예요",
+    "결론: 월 원리금과 관리비를 더한 값이 월 저축액을 넘으면 대출을 줄이거나 가격을 낮추세요"],
   ["villa-loan", "빌라 대출, 방공제가 현금을 바꾼다", "빌라는 감정가·방공제가 현금을 더 요구해요", "4.2억 필요현금 약 1.85억",
     ["now", "save"], "loan", "금융위원회 10.15 대책 FAQ(2025-10-17)·주택임대차보호법 시행령 제10조·한국주택금융공사 디딤돌 업무처리기준 · 2026-12-14 확인",
     "서울 규제지역 생애최초 LTV 70%(일반 40%), 방공제(서울 최우선변제) {fact:bang-gongje.seoul}은 LTV 한도에서 차감, 담보가치는 시가(시세·감정가 중 낮은 쪽)가 기준이에요",
@@ -173,6 +190,13 @@ const RAW: Raw[] = [
     "1983년 아파트·전용 57㎡·실거래 4억(2026-04-23)·역 약 9분·방수 미확인",
     "4.2억 필요현금은 방공제 반영 시 약 1.85억(LTV 병목 전제), 빌라 감정가 대출 축소 주의",
     "결론: 4억대 방3은 빌라·다세대·노후소형뿐, 조건 다 맞는 아파트 없음"],
+  ["transaction-gap", "실거래 괴리 읽는 법", "호가가 최근 실거래보다 얼마나 높은지 봐요", "괴리 = (호가-최근 실거래)÷최근 실거래×100",
+    ["now", "save"], "choose", "앱 계산 기준 · 2026-12-19",
+    "계산식: (매물 호가 - 같은 단지 최근 실거래가) ÷ 최근 실거래가 × 100. +10%면 최근 거래보다 10% 비싸게 나온 매물이에요",
+    "괴리가 크면 협상 여지가 있거나 급매가 아닌 매물일 수 있어요. 층·향·수리 상태가 다르면 같은 단지도 가격 차가 나요",
+    "괴리가 음수(호가가 실거래보다 낮음)면 급매일 수도, 하자나 권리 문제가 있을 수도 있어요. 싸다고 바로 계약하지 말고 이유를 확인하세요",
+    "최근 실거래가 없거나 오래됐으면 괴리를 계산할 수 없어요. 그때는 인근 단지 실거래와 비교하세요",
+    "결론: 집 찾기 후보 카드의 괴리 %를 보고, 큰 후보부터 중개사에게 가격 근거를 물어보세요"],
   ["candidate-fees", "후보 단지 관리비 실측 예시", "관리비 차이는 후보를 가르지 않아요", "예시 단지 월 16.2만 · 공개 2곳뿐",
     ["now", "save"], "living", "공동주택 관리비 공개 자료·K-apt 공개대상 기준 · 2026-12-14 확인",
     "공개 대상 100세대 이상(2024-10-25 확대)이라 예시 후보 중 277세대·107세대 단지만 해당, 83세대·19세대는 공개의무 밖",
@@ -531,6 +555,14 @@ function guideDynamic(conditions: Conditions, conditionsSource: ConditionsSource
   const jBank = jeonseRows.find((x) => x.id === "bank")!;
   const jSeoul = jeonseRows.find((x) => x.id === "seoul")!;
   const didimdol = policy.find((x) => x.id === "didimdol");
+  // 대출 한도 네 항(⑨): 홈 대출 도식과 같은 숫자를 쓴다.
+  const capTerms = loanCapTerms(cond);
+  const capTermText = (label: string, man: number | null) =>
+    `${label} ${man === null ? "확인 필요" : Number.isFinite(man) ? formatMan(man) : "상한 없음"}`;
+  // 월 원리금 감당(⑨): 소득 기준 한도(DSR·DTI 중 작은 쪽)를 빌렸을 때.
+  const incomeCapMan = Math.min(capTerms.dsrCapMan, capTerms.dtiCapMan);
+  const monthlyBase = monthlyRepaymentMan(incomeCapMan);
+  const monthlyPlus1 = monthlyRepaymentMan(incomeCapMan, 5.5);
   // 정책대출 카드는 고정 예시 문구 대신 입력 소득으로 판정한다.
   const dynamic: Record<string, { verdict: string; key: string; firstDetail: string }> = {
     "policy-loans": {
@@ -553,6 +585,26 @@ function guideDynamic(conditions: Conditions, conditionsSource: ConditionsSource
           .map((x) => `${x.name} ${x.statusLabel}(${x.reasons.join(" · ")})`)
           .join(" / ") +
         " — 은행 금리는 예시 구간",
+    },
+    "loan-four-caps": {
+      verdict: `${isExample ? "예시" : "내"} 조건에선 ${capTerms.bindingLabel} ${formatMan(capTerms.loanMan)}이 가장 작아 그게 한도예요`,
+      key: [
+        capTermText("방공제 뺀 LTV", capTerms.ltvAfterBangMan),
+        capTermText("DSR", capTerms.dsrCapMan),
+        capTermText("DTI", capTerms.dtiCapMan),
+        capTermText("가격별 상한", capTerms.priceCapMan),
+      ].join(" · "),
+      firstDetail: `네 항: ${[
+        capTermText("방공제 뺀 LTV 여력", capTerms.ltvAfterBangMan),
+        capTermText("DSR 상한", capTerms.dsrCapMan),
+        capTermText("DTI 상한", capTerms.dtiCapMan),
+        capTermText("주택가격별 상한", capTerms.priceCapMan),
+      ].join(" / ")} — 가장 작은 ${capTerms.bindingLabel}이 한도예요. 홈 대출 도식과 같은 숫자예요`,
+    },
+    "monthly-repayment": {
+      verdict: `소득 기준 한도 ${formatMan(incomeCapMan)}을 빌리면 월 약 ${Math.round(monthlyBase)}만, 금리 +1%p면 약 ${Math.round(monthlyPlus1)}만이에요`,
+      key: `대출 ${formatMan(incomeCapMan)} · 월 약 ${Math.round(monthlyBase)}만 · +1%p 약 ${Math.round(monthlyPlus1)}만 · 월 저축 ${formatMan(cond.monthlySavingMan)}`,
+      firstDetail: `${isExample ? "예시" : "내"} 조건: 소득 기준 한도(DSR·DTI 중 작은 쪽) ${formatMan(incomeCapMan)}을 금리 4.5%·30년으로 빌리면 월 원리금 약 ${Math.round(monthlyBase)}만, 금리 +1%p(5.5%)면 약 ${Math.round(monthlyPlus1)}만이에요. 월 저축액은 ${formatMan(cond.monthlySavingMan)}이에요. 현금·LTV가 먼저 막히면 실제 대출은 이보다 작아요`,
     },
     ...(bogeum
       ? {
@@ -602,9 +654,9 @@ export function GuideCards({
       ),
     [path],
   );
-  // 검색(⑧): 제목·본문에 더해 개념 별칭과 고민 문장으로도 찾는다.
-  // 카드 결과는 경로 칩을 따르고, 준비 중·범위 밖 고민 항목은
-  // 경로와 무관하게 보여준다.
+  // 검색(⑧·⑨): 제목·본문에 더해 개념 별칭과 고민 문장으로도 찾는다.
+  // 지금 경로 카드를 먼저 보여주고, 다른 경로 카드도 경로 표시를 달아
+  // 아래에 보여준다. 준비 중·범위 밖 고민 항목은 경로와 무관하다.
   const searchResults = useMemo(
     () =>
       query.trim()
@@ -626,7 +678,7 @@ export function GuideCards({
   // 목록은 제목 + 핵심숫자만(스캔). 누르면 주소가 있는 카드 시트가 열린다.
   // 검색·'전체' 칩에서 열어도 주소의 경로는 지금 보고 있는 경로(initialPath)를
   // 유지해, 닫으면 보던 화면으로 돌아온다. 경로 맥락이 없으면 all이다.
-  const renderCard = (raw: GuideCard, reason?: string) => {
+  const renderCard = (raw: GuideCard, reason?: string, pathLabel?: string) => {
     const c = withDynamic(raw, dynamic);
     return (
       <article key={c.id} className="card guide-card">
@@ -642,6 +694,11 @@ export function GuideCards({
             {c.title}
             {SEOUL_ONLY_CARD_IDS.has(c.id) && (
               <span className="signal-chip" style={{ marginLeft: 6 }}>서울 전용</span>
+            )}
+            {pathLabel && (
+              <span className="signal-chip" style={{ marginLeft: 6 }}>
+                {pathLabel} 경로
+              </span>
             )}
           </span>
           <span className="guide-card-key">
@@ -754,10 +811,28 @@ export function GuideCards({
         ) : (
           <div className="card-list">
             {searchResults.pains.map(renderPainResult)}
-            {searchResults.cards.map((result) => {
-              const card = GUIDE_CARDS.find((c) => c.id === result.cardId);
-              return card ? renderCard(card, result.reason) : null;
-            })}
+            {searchResults.cards
+              .filter((result) => result.inCurrentPath)
+              .map((result) => {
+                const card = GUIDE_CARDS.find((c) => c.id === result.cardId);
+                return card ? renderCard(card, result.reason) : null;
+              })}
+            {searchResults.cards.some((result) => !result.inCurrentPath) && (
+              <p className="section-note" style={{ margin: "6px 0 0" }}>
+                다른 경로 카드
+              </p>
+            )}
+            {searchResults.cards
+              .filter((result) => !result.inCurrentPath)
+              .map((result) => {
+                const card = GUIDE_CARDS.find((c) => c.id === result.cardId);
+                if (!card) return null;
+                const label = result.paths
+                  .filter((p) => p !== path)
+                  .map((p) => PATH_LABEL[p as GuidePath] ?? p)
+                  .join("·");
+                return renderCard(card, result.reason, label);
+              })}
           </div>
         )
       ) : filtered.length === 0 ? (
@@ -897,6 +972,8 @@ export function GuideCardSheet({
                     openCard(ref.to, { path: cardPath, backLabel: `${c.title}으로` });
                   } else if (ref.kind === "me-qual") {
                     onGoMeQual();
+                  } else if (ref.kind === "route") {
+                    window.location.hash = ref.route;
                   } else {
                     onGoWolsePanel();
                   }

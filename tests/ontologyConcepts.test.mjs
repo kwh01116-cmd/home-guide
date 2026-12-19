@@ -34,7 +34,7 @@ function guideCardMeta() {
   }));
 }
 
-test("개념 레지스트리: 부록 B 94개 + 농어촌특별세, ID·별칭 중복 없음", () => {
+test("개념 레지스트리: 부록 B 94개 + 농어촌특별세, ID 중복 없음·별칭은 공유 허용 목록만", () => {
   assert.equal(CONCEPT_IDS.length, 95);
   const kinds = {};
   const aliasOwner = new Map();
@@ -46,12 +46,30 @@ test("개념 레지스트리: 부록 B 94개 + 농어촌특별세, ID·별칭 �
     assert.ok(c.aliases.length > 0, `${id} 별칭`);
     kinds[c.kind] = (kinds[c.kind] ?? 0) + 1;
     for (const alias of c.aliases) {
-      assert.ok(!aliasOwner.has(alias), `별칭 중복 ${alias}: ${aliasOwner.get(alias)} / ${id}`);
-      aliasOwner.set(alias, id);
+      const owners = aliasOwner.get(alias) ?? [];
+      owners.push(id);
+      aliasOwner.set(alias, owners);
     }
     // 대표 카드가 없으면 이유(gap)가 있어야 한다
     if (c.card === null) assert.ok(c.gap, `${id} gap`);
     else assert.match(c.card, /^card:[a-z0-9-]+$/, id);
+  }
+  // 별칭 공유는 뜻이 실제로 겹치는 것만 허용한다(⑨): 시댁·시가·시부모는
+  // 부모 지원과 육아 거리, 갭투자는 토허와 실거주 의무, 깡통전세·역전세는
+  // HUG 반환보증과 전세사기 양쪽이다. 그 밖의 별칭 중복은 오탐의 씨앗이다.
+  const sharedAliases = Object.fromEntries(
+    [...aliasOwner.entries()].filter(([, owners]) => owners.length > 1),
+  );
+  assert.deepEqual(Object.keys(sharedAliases).sort(), [
+    "갭투자",
+    "깡통전세",
+    "시가",
+    "시댁",
+    "시부모",
+    "역전세",
+  ]);
+  for (const owners of Object.values(sharedAliases)) {
+    assert.equal(owners.length, 2);
   }
   // 부록 B 종류별 개수 (측정값만 농어촌특별세가 더해져 18)
   assert.deepEqual(kinds, {
@@ -68,9 +86,9 @@ test("개념 레지스트리: 부록 B 94개 + 농어촌특별세, ID·별칭 �
   });
 });
 
-test("모든 카드에 about 1–2개, 태깅과 실제 카드 목록이 일치한다", () => {
+test("모든 카드에 about 1–2개(네 항 카드만 3개), 태깅과 실제 카드 목록이 일치한다", () => {
   const cards = guideCardMeta();
-  assert.equal(cards.length, 52, `카드 메타 추출 ${cards.length}장`);
+  assert.equal(cards.length, 55, `카드 메타 추출 ${cards.length}장`);
   assert.deepEqual(
     Object.keys(CARD_ABOUT).sort(),
     cards.map((c) => c.id).sort(),
@@ -78,7 +96,9 @@ test("모든 카드에 about 1–2개, 태깅과 실제 카드 목록이 일치�
   );
   for (const card of cards) {
     const about = CARD_ABOUT[card.id];
-    assert.ok(about.length >= 1 && about.length <= 2, `${card.id} about ${about.length}개`);
+    // 대출 한도 네 항 카드는 카드 없는 상한 개념 셋을 한 장이 맡는다(⑨).
+    const maxAbout = card.id === "loan-four-caps" ? 3 : 2;
+    assert.ok(about.length >= 1 && about.length <= maxAbout, `${card.id} about ${about.length}개`);
     assert.equal(new Set(about).size, about.length, `${card.id} about 중복`);
     for (const conceptId of about) {
       assert.ok(CONCEPTS[conceptId], `${card.id}의 ${conceptId}가 레지스트리에 있어야 한다`);
@@ -122,11 +142,8 @@ test("카드도 사유도 없는 개념 목록 (⑨·⑩·관련 연결로 남�
   // 새 고립 개념이 생기거나 기존 고립이 해소되면 여기서 드러난다.
   // 해소할 때는 이 목록과 함께 개념의 gap을 갱신한다.
   assert.deepEqual(orphans, [
-    "concept:dti", // ⑨ 대출 네 항 카드
-    "concept:loan-cap-by-price", // ⑨ 대출 네 항 카드
     "concept:move-in-obligation",
     "concept:brokerage-fee",
-    "concept:transaction-gap", // ⑨ 실거래 괴리 카드
     "concept:marriage-registration", // ⑨ 혼인신고 카드
     "concept:net-assets",
     "concept:pre-screening",

@@ -48,16 +48,16 @@ const GAP_NO_CARD = "주제 카드 없음";
 
 const ROWS: ConceptRow[] = [
   // 규칙 10
-  ["concept:ltv", "LTV", "rule", null, ["담보인정비율", "LTV 한도"], "⑨ 대출 네 항 카드"],
+  ["concept:ltv", "LTV", "rule", "card:loan-four-caps", ["담보인정비율", "LTV 한도"]],
   ["concept:dsr", "DSR·스트레스 DSR", "rule", "card:fixed-rate", ["총부채원리금상환비율", "스트레스 DSR"]],
-  ["concept:dti", "DTI", "rule", null, ["총부채상환비율"], "⑨ 대출 네 항 카드"],
-  ["concept:loan-cap-by-price", "주택가격별 대출상한", "rule", null, ["주택가격별 상한", "가격별 대출상한"], "⑨ 대출 네 항 카드"],
+  ["concept:dti", "DTI", "rule", "card:loan-four-caps", ["총부채상환비율"]],
+  ["concept:loan-cap-by-price", "주택가격별 대출상한", "rule", "card:loan-four-caps", ["주택가격별 상한", "가격별 대출상한"]],
   ["concept:bang-gongje", "방공제", "rule", "card:mci", ["최우선변제금 차감", "최우선변제금"]],
   ["concept:regulated-area", "규제지역", "rule", null, ["투기과열지구", "조정대상지역"], GAP_NO_CARD],
-  ["concept:land-permit", "토지거래허가구역", "rule", "card:land-permit", ["토허제", "토지거래허가"]],
+  ["concept:land-permit", "토지거래허가구역", "rule", "card:land-permit", ["토허제", "토지거래허가", "갭투자"]],
   ["concept:credit-over-1eok", "신용대출 1억 초과 구입 제한", "rule", "card:existing-debt", ["신용대출 1억 제한", "1억 초과 신용대출"]],
   ["concept:jeonse-loan-holder-restriction", "전세대출 보유자 취득 제한", "rule", null, ["전세대출 보유자 제한"], GAP_NEXT_CARD],
-  ["concept:move-in-obligation", "대출 실행 후 전입 의무", "rule", null, ["전입 의무", "실거주 전입"], GAP_NO_CARD],
+  ["concept:move-in-obligation", "대출 실행 후 전입 의무", "rule", null, ["전입 의무", "실거주 전입", "실거주 의무", "갭투자"], GAP_RELATED],
   // 측정값 17 + 농어촌특별세(① 사유가 이미 가리키는 개념)
   ["concept:required-cash", "필요현금", "measure", "card:total-cash", ["필요 현금", "총 필요현금"]],
   ["concept:purchase-ceiling", "매수 상한", "measure", "card:price-cash", ["매수 가능 상한", "살 수 있는 집값 상한"]],
@@ -76,7 +76,7 @@ const ROWS: ConceptRow[] = [
   ["concept:prepayment-fee", "중도상환수수료", "measure", "card:prepay", ["중도상환 수수료", "조기상환수수료"]],
   ["concept:jeonse-wolse-conversion", "전월세전환율", "measure", "card:wolse-compare", ["전월세 전환율", "전환율"]],
   ["concept:jeonse-ratio", "전세가율", "measure", null, ["보증금 비율"], GAP_NO_CARD],
-  ["concept:transaction-gap", "실거래 괴리", "measure", null, ["호가 괴리", "실거래가 차이"], GAP_NEXT_CARD],
+  ["concept:transaction-gap", "실거래 괴리", "measure", "card:transaction-gap", ["호가 괴리", "실거래가 차이"]],
   // 상품·제도 13
   ["concept:policy-loan", "정책대출", "product", "card:policy-loans", ["정책 대출", "기금 대출"]],
   ["concept:didimdol", "디딤돌", "product", "card:policy-loans", ["디딤돌대출", "내집마련 디딤돌"]],
@@ -87,7 +87,7 @@ const ROWS: ConceptRow[] = [
   ["concept:seoul-newlywed-interest", "서울시 신혼 이자지원", "product", "card:jeonse-33", ["서울시 이자지원", "신혼부부 임차보증금 이자지원"]],
   ["concept:bank-jeonse-loan", "은행 전세대출", "product", "card:jeonse-alt", ["은행 전세자금대출"]],
   ["concept:mci-mcg", "MCI·MCG", "product", "card:mci", ["MCI", "MCG", "방공제 면제 보증"]],
-  ["concept:hug-guarantee", "HUG 반환보증", "product", "card:hug", ["반환보증", "전세보증금 반환보증", "HUG 보증"]],
+  ["concept:hug-guarantee", "HUG 반환보증", "product", "card:hug", ["반환보증", "전세보증금 반환보증", "HUG 보증", "깡통전세", "역전세"]],
   ["concept:interest-rate-type", "금리 유형", "product", "card:fixed-rate", ["고정금리", "변동금리", "주기형", "혼합형"]],
   ["concept:credit-loan", "신용대출·마이너스통장", "product", "card:loan-rank", ["마이너스통장", "신용대출 잔액"]],
   ["concept:youth-wolse-support", "청년 월세 지원", "product", "card:wolse-support", ["청년월세지원", "월세 지원금"]],
@@ -124,7 +124,7 @@ const ROWS: ConceptRow[] = [
   ["concept:site-visit", "임장", "procedure", null, ["임장 체크", "현장 확인"], GAP_NO_CARD],
   // 집 속성 10
   ["concept:non-apartment", "비아파트", "home-attr", "card:villa-loan", ["빌라", "다세대", "연립주택"]],
-  ["concept:valuation-price", "시세·감정가", "home-attr", "card:villa-loan", ["감정가", "시가", "담보평가액"]],
+  ["concept:valuation-price", "시세·감정가", "home-attr", "card:villa-loan", ["감정가", "담보평가액"]],
   ["concept:station-walk", "역 도보", "home-attr", null, ["역세권", "역 도보 거리"], GAP_FACTOR],
   ["concept:hill", "언덕", "home-attr", null, ["언덕길", "경사"], GAP_FACTOR],
   ["concept:parking", "주차", "home-attr", null, ["주차대수", "세대당 주차"], GAP_FACTOR],
@@ -134,12 +134,12 @@ const ROWS: ConceptRow[] = [
   ["concept:defect", "하자", "home-attr", "card:cheongyak-inspection", ["하자보수", "사전점검"]],
   ["concept:jeonse-expiry", "전세 만기·갱신", "home-attr", "card:jeonse-switch", ["전세 만기", "갱신청구권", "계약갱신"]],
   // 고민에서 나온 개념 6
-  ["concept:monthly-repayment", "월 원리금 감당", "pain", null, ["월 원리금", "월 상환액"], GAP_NEXT_CARD],
-  ["concept:parent-support", "부모 지원", "pain", null, ["부모 도움", "부모 지원금"], GAP_NEXT_CARD],
+  ["concept:monthly-repayment", "월 원리금 감당", "pain", "card:monthly-repayment", ["월 원리금", "월 상환액"]],
+  ["concept:parent-support", "부모 지원", "pain", null, ["부모 도움", "부모 지원금", "시댁", "시가", "시부모"], GAP_NEXT_CARD],
   ["concept:region-choice", "지역 선택", "pain", null, ["어디에 살지"], GAP_NO_CARD],
   ["concept:marriage-tax-credit", "결혼세액공제·혼인지원금", "pain", null, ["혼인 세액공제"], GAP_NO_CARD],
-  ["concept:childcare-distance", "육아 거리", "pain", null, ["부모님 댁 거리"], GAP_NO_CARD],
-  ["concept:jeonse-fraud", "전세사기·역전세", "pain", "card:hug", ["전세사기", "역전세", "보증금 미반환"]],
+  ["concept:childcare-distance", "육아 거리", "pain", null, ["부모님 댁 거리", "시댁", "시가", "시부모", "친정"], GAP_NEXT_CARD],
+  ["concept:jeonse-fraud", "전세사기·역전세", "pain", "card:hug", ["전세사기", "역전세", "보증금 미반환", "깡통전세"]],
   // 위험 패턴 5 (fit.ts 경고 트리거, 카드 대신 관련 개념의 카드로 연결)
   ["concept:cliff", "절벽", "risk", null, ["소득 절벽", "자격 절벽"], GAP_RELATED],
   ["concept:order", "순서", "risk", null, ["순서 경고", "먼저 할 일"], GAP_RELATED],
@@ -168,7 +168,9 @@ export function concept(id: string): Concept | null {
 }
 
 /**
- * 카드 태깅: 카드 id → 대표 개념(about) 1–2개.
+ * 카드 태깅: 카드 id → 대표 개념(about) 1–2개. 예외는 대출 한도 네 항
+ * 카드 하나로, 카드 없는 대출 상한 개념 셋(LTV·DTI·가격별 상한)을
+ * 한 장이 맡아 3개를 태깅한다(⑨).
  * 순서는 guide.tsx RAW 순서와 같다. 모든 카드가 1개 이상이어야 하고,
  * 없는 카드·개념을 가리키면 테스트가 잡는다.
  */
@@ -184,9 +186,12 @@ export const CARD_ABOUT: Record<string, string[]> = {
   "fixed-rate": ["concept:interest-rate-type", "concept:dsr"],
   "loan-rank": ["concept:ltv", "concept:credit-loan"],
   "existing-debt": ["concept:existing-debt", "concept:credit-over-1eok"],
+  "loan-four-caps": ["concept:ltv", "concept:dti", "concept:loan-cap-by-price"],
+  "monthly-repayment": ["concept:monthly-repayment", "concept:interest-rate-type"],
   "villa-loan": ["concept:non-apartment", "concept:valuation-price"],
   baby: ["concept:baby-special", "concept:childbirth"],
   "four-eok": ["concept:non-apartment", "concept:station-walk"],
+  "transaction-gap": ["concept:transaction-gap", "concept:valuation-price"],
   "candidate-fees": ["concept:maintenance-fee", "concept:household-count"],
   "monthly-fees": ["concept:maintenance-fee", "concept:total-cost"],
   "repair-fund": ["concept:repair-fund", "concept:maintenance-fee"],
