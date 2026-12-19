@@ -88,7 +88,7 @@ button { font: inherit; cursor: pointer; color: inherit; }
 .topbar { position: sticky; top: 0; z-index: 20; background: var(--bar-bg); backdrop-filter: blur(12px); }
 .topbar-inner { display: flex; align-items: center; justify-content: space-between; padding: 18px 20px 6px; }
 .topbar h1 { font-size: 23px; font-weight: 800; margin: 0; letter-spacing: -0.02em; }
-.brand-dot { color: var(--blue); }
+.brand-title { display: flex; }
 .source-badge { font-size: 12px; color: var(--muted); background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 5px 11px; font-weight: 600; }
 
 .main { padding: 10px 20px calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 36px); }
@@ -105,7 +105,8 @@ button { font: inherit; cursor: pointer; color: inherit; }
   font-size: 12px; font-weight: 600; color: var(--muted);
 }
 .tab.active { color: var(--blue); }
-.tab-icon { width: 25px; height: 25px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tab-icon { width: 25px; height: 25px; --icon-fill: 0.14; }
+.tab.active .tab-icon { --icon-fill: 0.45; }
 .tab-count { font-size: 11px; background: var(--surface-3); color: var(--ink); border-radius: 999px; padding: 0 6px; margin-left: 4px; }
 .tab.active .tab-count { background: var(--blue-soft); color: var(--blue); }
 
@@ -718,8 +719,7 @@ img, svg { max-width: 100%; }
 .cand-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .save-icon { width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 50%; background: var(--surface-2); color: var(--muted); }
 .save-icon.on { color: var(--blue); border-color: var(--blue); background: var(--blue-soft); }
-.save-icon-svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linejoin: round; }
-.save-icon.on .save-icon-svg { fill: currentColor; }
+.save-icon.on .icon { --icon-fill: 1; }
 .map-mini-card { margin: 12px 16px 0; }
 
 /* 후보 상세: 탭 5개 + 하단 고정 바 */
@@ -945,3 +945,23 @@ body { text-wrap: pretty; }
 .cand-grid .save-icon { margin-top: 6px; }
 .cand-grid { row-gap: 2px; }
 .cand-grid > .cand-main:first-child { min-height: 0; }
+
+/* ---------- 브랜드 B 글꼴: 제목·결론·큰 숫자·버튼·칩·탭·세그먼트만 나눔스퀘어라운드.
+   본문·설명·목록 줄·입력칸은 시스템 글꼴 그대로. 사양 숫자(.spec-value)는
+   brand.css의 오르빗 숫자(--font-num)가 맡는다. ---------- */
+h1, h2, h3, h4,
+.conclusion, .fit-verdict, .find-verdict, .sheet-verdict, .fit-cmp-conclusion,
+.me-line, .flow-question, .flow-brand,
+.hero-big, .ceiling-num, .stat-num, .way-number, .way-key-num,
+.section-title, .sheet-title, .card-head h3, .path-head h3, .find-title,
+.account-title, .fold-title, .guide-card-title, .cand-name, .me-row-title,
+.discover-entry-title, .flow-option-label, .flow-district-label,
+.btn, .chip-btn, .expand-btn, .text-btn, .filter-btn, .map-layer,
+.map-fit-btn, .pin-detail, .conclusion-chip, .fit-path, .fit-action-chip,
+.reason-chip, .example-chip, .flow-sido, .flow-text-btn, .exclude-text-btn,
+.spec-map-link, .compare-float, .card-title-btn,
+.chip, .verdict, .signal-chip, .unverified-badge, .source-badge,
+.spec-type-chip, .me-example-tag, .flow-example-tag, .tab-count,
+.tab, .segmented-btn, .stage-tab {
+  font-family: var(--font-title);
+}

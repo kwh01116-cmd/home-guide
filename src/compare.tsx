@@ -3,6 +3,7 @@
 // 개인 정보를 넣지 않는다.
 
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { Icon } from "./brand/Icon";
 import {
   candidateSourceLine,
   isCandidateExpired,
@@ -375,9 +376,7 @@ export function SaveIconButton({
         onChange?.(value);
       }}
     >
-      <svg viewBox="0 0 24 24" aria-hidden="true" className="save-icon-svg">
-        <path d="M6 3.5h12V21l-6-4.2L6 21Z" />
-      </svg>
+      <Icon name="bookmark" size={22} />
     </button>
   );
 }
