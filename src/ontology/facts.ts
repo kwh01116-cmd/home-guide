@@ -782,6 +782,34 @@ export function factNeedsRecheck(fact: Fact, today: string): boolean {
   return fact.validUntil !== undefined && fact.validUntil < today;
 }
 
+/**
+ * 만료된 사실을 쓰는 줄 뒤에 붙일 표시(⑧). 카드 시트 밖의 판정·패널·
+ * 안내 줄도 같은 표시를 쓴다. 만료된 사실이 없으면 빈 문자열이다.
+ * 예: validUntil 2026-12-31인 사실을 2027-01-02에 쓰면
+ * "2026년 기준 · 재확인 필요".
+ */
+export function expiredFactNotice(
+  factIds: string[],
+  today: string = new Date().toISOString().slice(0, 10),
+): string {
+  const expiredYears = factIds
+    .map((id) => (FACTS as Record<string, Fact>)[id])
+    .filter((fact) => fact !== undefined && factNeedsRecheck(fact, today))
+    .map((fact) => (fact.validUntil as string).slice(0, 4));
+  if (expiredYears.length === 0) return "";
+  return `${expiredYears.sort()[0]}년 기준 · 재확인 필요`;
+}
+
+/** 문장 뒤에 만료 표시를 괄호로 붙인다. 만료가 없으면 문장 그대로다. */
+export function withExpiredFactNotice(
+  text: string,
+  factIds: string[],
+  today?: string,
+): string {
+  const notice = expiredFactNotice(factIds, today);
+  return notice ? `${text} (${notice})` : text;
+}
+
 /** 공식 원문 미확인으로 표시된 사실 ID 목록. 테스트가 목록을 고정한다. */
 export function unconfirmedFactIds(): string[] {
   return Object.values(FACTS)

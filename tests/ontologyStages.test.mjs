@@ -6,6 +6,7 @@ import {
   CANDIDATE_STAGE_MAP,
   GUIDE_STAGE_KEYS,
   HOME_PROGRESS_STAGES,
+  STAGE_LABEL,
   INTEGRATED_STAGES,
   LOAN_SCHEDULE_STAGE_MAP,
   OLD_GUIDE_STAGE_MAP,
@@ -75,7 +76,7 @@ test('⑦ 모든 가이드 카드에 통합 단계가 있고 집 단계가 남�
 
 test('⑦ 홈 진행바: 후보 상태 조합마다 가장 앞선 단계', () => {
   const p = (candidateStages, hasOwnValues = true) => homeProgress({ candidateStages, hasOwnValues });
-  // 후보 없음: 예시 값이면 자금 확인+예시, 내 값이면 대출 설계.
+  // 후보 없음: 예시 값이면 자금+예시, 내 값이면 대출.
   assert.deepEqual(p([], false), { key: 'money', step: 1, isExample: true });
   assert.deepEqual(p([], true), { key: 'loan', step: 2, isExample: false });
   // 포기만 있으면 후보 없는 것과 같다.
@@ -96,4 +97,18 @@ test('⑦ 홈 진행바: 후보 상태 조합마다 가장 앞선 단계', () =>
   assert.equal(p(['unknown-stage'], true).key, 'loan');
   // 예시 값이어도 후보가 있으면 그 단계 + 예시 표시
   assert.deepEqual(p(['contract-review'], false), { key: 'contract', step: 4, isExample: true });
+});
+
+test('⑧ 단계 이름은 한 벌: 진행바와 가이드 묶음이 같은 이름을 쓴다', () => {
+  assert.deepEqual(
+    GUIDE_STAGE_KEYS.map((key) => STAGE_LABEL[key]),
+    ['자금', '대출', '집 고르기', '계약', '잔금·입주', '살면서'],
+  );
+  assert.deepEqual(
+    HOME_PROGRESS_STAGES.map((s) => s.label),
+    GUIDE_STAGE_KEYS.slice(0, 5).map((key) => STAGE_LABEL[key]),
+  );
+  // 390px 한 줄을 위한 짧은 이름: 다섯 칸 합쳐 16자 이내(390px 한 줄 실측은 스크린샷으로 확인).
+  const total = HOME_PROGRESS_STAGES.reduce((n, s) => n + s.label.length, 0);
+  assert.ok(total <= 16, `진행바 이름 합계 ${total}자`);
 });

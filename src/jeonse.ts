@@ -14,7 +14,11 @@
 // 입력이 없으면 확정하지 않고 "확인 필요"로 둔다. 알려진 탈락 사유가
 // 있으면 입력 누락보다 "불가"를 우선한다.
 
-import { FACTS, fillFactPlaceholders } from "./ontology/facts.ts";
+import {
+  FACTS,
+  fillFactPlaceholders,
+  withExpiredFactNotice,
+} from "./ontology/facts.ts";
 
 export const JEONSE_AS_OF = "2026-12-15";
 export const JEONSE_SOURCE =
@@ -186,8 +190,16 @@ function specsFor(region: JeonseRegion): ProductSpec[] {
   ];
 }
 
-/** 상품별 자격 판정 + 대출액·필요현금·월이자·보증료 추정. */
-export function evaluateJeonseLoans(input: JeonseInput): JeonseProductVerdict[] {
+/**
+ * 상품별 자격 판정 + 대출액·필요현금·월이자·보증료 추정.
+ * today는 만료 사실 표시 판정용 시계다(기본 오늘). 순자산 상한처럼
+ * 유효기한이 있는 사실을 쓰는 판정 줄에는 기한이 지나면
+ * '2026년 기준 · 재확인 필요'가 붙는다(⑧). 계산값은 바뀌지 않는다.
+ */
+export function evaluateJeonseLoans(
+  input: JeonseInput,
+  today?: string,
+): JeonseProductVerdict[] {
   const region = input.region ?? "seoul";
   const capital = region !== "other";
   return specsFor(region).map((spec) => {
@@ -211,11 +223,17 @@ export function evaluateJeonseLoans(input: JeonseInput): JeonseProductVerdict[] 
       if (!valid(input.homeCount)) checks.push("주택 수 미입력(무주택 요건)");
       else if (input.homeCount > 0) fails.push(`주택 ${input.homeCount}채 보유 — 무주택 요건 탈락`);
       else oks.push("무주택");
-      // 순자산
-      if (!valid(input.netAssetsMan)) checks.push(fillFactPlaceholders("순자산 미입력(상한 {fact:beotimmok.net-asset-cap})"));
+      // 순자산 (상한 사실에 유효기한이 있어 만료 시 표시가 붙는다)
+      const netAssetLine = (text: string) =>
+        withExpiredFactNotice(
+          fillFactPlaceholders(text),
+          ["fact:beotimmok.net-asset-cap"],
+          today,
+        );
+      if (!valid(input.netAssetsMan)) checks.push(netAssetLine("순자산 미입력(상한 {fact:beotimmok.net-asset-cap})"));
       else if (input.netAssetsMan > NET_ASSET_LIMIT_MAN)
-        fails.push(fillFactPlaceholders(`순자산 ${fmtMan(input.netAssetsMan)}이 상한 {fact:beotimmok.net-asset-cap} 초과`));
-      else oks.push(fillFactPlaceholders("순자산 {fact:beotimmok.net-asset-cap} 이하"));
+        fails.push(netAssetLine(`순자산 ${fmtMan(input.netAssetsMan)}이 상한 {fact:beotimmok.net-asset-cap} 초과`));
+      else oks.push(netAssetLine("순자산 {fact:beotimmok.net-asset-cap} 이하"));
     }
 
     if (spec.id === "general" || spec.id === "youth") {

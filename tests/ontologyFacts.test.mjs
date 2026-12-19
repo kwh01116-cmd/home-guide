@@ -7,6 +7,7 @@ import {
   EXAMPLE_PERSONA,
   FACTS,
   FACT_SOURCES,
+  expiredFactNotice,
   factIdsInText,
   factNeedsOriginalLink,
   factNeedsRecheck,
@@ -14,6 +15,8 @@ import {
   unconfirmedFactIds,
 } from '../src/ontology/facts.ts';
 import { SEOUL_ENTRIES, premiseForSelection } from '../src/regions.ts';
+import { evaluateJeonseLoans } from '../src/jeonse.ts';
+import { evaluateWolseSupport } from '../src/wolseCalc.ts';
 
 const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
 
@@ -253,4 +256,50 @@ test('step6-fix: 토허 카드 유효기간은 사실 레지스트리에서 가�
   assert.match(guide, /"land-permit": FACTS\["fact:land-permit\.seoul\.valid-until"\]\.validUntil/);
   assert.doesNotMatch(guide, /연장 발표 대기|현재 미발표/);
   assert.match(guide, /2027-01-01~2027-06-30 연장·재지정/);
+});
+
+test('⑧ 만료 표시는 카드 밖 판정·패널·안내 줄에도 붙는다 (시계 2027-01-02)', () => {
+  const expired = '2027-01-02';
+  const alive = '2026-12-19';
+  // 버팀목 순자산 상한(validUntil 2026-12-31)
+  assert.equal(
+    expiredFactNotice(['fact:beotimmok.net-asset-cap'], expired),
+    '2026년 기준 · 재확인 필요',
+  );
+  assert.equal(expiredFactNotice(['fact:beotimmok.net-asset-cap'], alive), '');
+
+  // jeonse.ts 판정 줄
+  const input = {
+    region: 'seoul',
+    marriageStatus: 'married',
+    marriageYears: 3,
+    combinedIncomeMan: 6000,
+    netAssetsMan: 30000,
+    homeCount: 0,
+    depositMan: 30000,
+  };
+  const after = evaluateJeonseLoans(input, expired).find((r) => r.id === 'newlywed');
+  assert.ok(
+    after.reasons.some((r) => r.includes('2026년 기준 · 재확인 필요')),
+    after.reasons.join(' / '),
+  );
+  const before = evaluateJeonseLoans(input, alive).find((r) => r.id === 'newlywed');
+  assert.ok(!before.reasons.some((r) => r.includes('재확인 필요')));
+  // 계산값은 시계와 무관하게 같다.
+  assert.equal(after.loanMan, before.loanMan);
+  assert.equal(after.status, before.status);
+
+  // wolseCalc.ts 패널 줄(지원액)
+  for (const row of evaluateWolseSupport({}, expired)) {
+    assert.equal(row.expiredNotice, '2026년 기준 · 재확인 필요', row.id);
+  }
+  for (const row of evaluateWolseSupport({}, alive)) {
+    assert.equal(row.expiredNotice, '', row.id);
+  }
+
+  // App.tsx 순자산 안내 줄도 같은 표시를 쓴다.
+  const app = read('src/App.tsx');
+  assert.match(app, /withExpiredFactNotice\(fillFactPlaceholders\("버팀목 상한/);
+  const panel = read('src/wolsePanel.tsx');
+  assert.match(panel, /r\.expiredNotice/);
 });
