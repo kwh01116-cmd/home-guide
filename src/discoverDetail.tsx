@@ -33,6 +33,7 @@ import {
   TradesError,
   type TradesResult,
 } from "./trades";
+import { discoverBudgetMan, withinDiscoverRange } from "./discoverRange";
 import { Fold } from "./ui";
 import { ComplexSpecRows } from "./specRows";
 import { RentLookup } from "./rentLookup";
@@ -146,8 +147,11 @@ export function DiscoverDetail({
     load.kind === "done"
       ? tradeMatchWarnings({ result: load.result, name: s.name, areaSqm: s.areaSqm })
       : [];
-  const budgetOk =
-    prefs.budgetMan > 0 ? s.medianPriceMan <= prefs.budgetMan : null;
+  // 찾기 예산이 "무관"이어도 제안 조회는 닿는 범위 상한으로 좁혀진다
+  // (discoverRange). 상세에서도 같은 기준을 보여준다.
+  const effectiveBudgetMan = discoverBudgetMan(prefs.budgetMan, conditions);
+  const budgetOk = s.medianPriceMan <= effectiveBudgetMan;
+  const inRange = withinDiscoverRange(s.latestPriceMan, conditions);
   // 단지 정보 조회 입력: 실거래에 실린 지번 코드를 먼저 쓰고, 없으면 제안의 코드.
   const lotInput = lotInputFrom(s.name, [...trades, s]);
   const lotKey = lotInput ? JSON.stringify(lotInput) : "";
@@ -434,14 +438,14 @@ export function DiscoverDetail({
 
       <Fold
         title="내 정보"
-        summary={`부족 ${formatMan(ev.shortfallMan)}${budgetOk === null ? "" : budgetOk ? " · 예산 안" : " · 예산 초과"}`}
+        summary={`부족 ${formatMan(ev.shortfallMan)}${inRange ? " · 닿는 범위" : " · 예산 밖"}`}
       >
         <ul className="check-list">
           <li>
-            예산:{" "}
-            {budgetOk === null
-              ? "무관으로 설정됨"
-              : `중앙값 ${formatMan(s.medianPriceMan)} ${budgetOk ? "≤" : ">"} 예산 ${formatMan(prefs.budgetMan)}`}
+            {prefs.budgetMan > 0 ? "찾기 예산" : "닿는 범위 상한"}: 중앙값{" "}
+            {formatMan(s.medianPriceMan)} {budgetOk ? "≤" : ">"}{" "}
+            {formatMan(effectiveBudgetMan)}
+            {prefs.budgetMan > 0 ? "" : " (예산 무관이어도 이 범위만 제안해요)"}
           </li>
           <li>
             대출 {formatMan(ev.loanMan)} · 필요현금 {formatMan(ev.requiredCashMan)}{" "}

@@ -1192,7 +1192,7 @@ export default function App() {
     const key = settingKey(conditions, forPrefs);
     setDiscover({ status: "loading", forKey: key });
     try {
-      const result = await fetchDiscover(forPrefs);
+      const result = await fetchDiscover(forPrefs, conditions);
       setDiscover({ status: "done", result, forKey: key });
     } catch (err) {
       setDiscover({
@@ -1891,14 +1891,18 @@ export default function App() {
                   {discover.status === "loading"
                     ? "실거래 조회 중…"
                     : discover.status === "done" && !discoverStale
-                      ? `실거래 단지 제안 ${discoverGrouping?.groups.length ?? 0}곳`
+                      ? (discoverGrouping?.groups.length ?? 0) > 0
+                        ? `실거래 단지 제안 ${discoverGrouping?.groups.length}곳`
+                        : (discoverGrouping?.farGroups.length ?? 0) > 0
+                          ? "닿는 범위 제안 없음 · 예산 밖만 있어요"
+                          : "실거래 단지 제안 0곳"
                       : discoverStale
                         ? "조건이 바뀌었어요 — 새 실거래 제안 받기"
                         : "실거래 단지 제안 받기"}
                 </span>
                 <span className="discover-entry-sub">
-                  최근 실거래가 예산권인 단지예요. 지금 매물이 있다는 뜻은 아니고,
-                  방·역도보·언덕은 실거래로 알 수 없어요.
+                  지금 살 수 있거나 저축으로 닿는 범위의 단지예요. 지금 매물이
+                  있다는 뜻은 아니고, 방·역도보·언덕은 실거래로 알 수 없어요.
                   {prefs.districts.length === 0
                     ? ` ${SIDO_LABEL[prefs.sido ?? "seoul"]} 전역은 최근 ${queryMonthsCap(
                         entriesForSido(prefs.sido ?? "seoul").length,
