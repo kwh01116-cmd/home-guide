@@ -30,7 +30,17 @@ import { evaluateReturnGuarantee } from "./jeonse";
 import { Fold, Sheet } from "./ui";
 import { ComplexSpecRows } from "./specRows";
 import { districtLabel, parsePriceMan, type SearchPrefs } from "./find";
-import { addressMatchesEntry, entriesForSido, entryByName, SIDO_LABEL } from "./regions";
+import {
+  addressMatchesEntry,
+  districtSelectionCount,
+  districtSelectionLabel,
+  entriesForSido,
+  entryByName,
+  normalizeDistrictSelection,
+  queryMonthsCap,
+  SIDO_LABEL,
+  type Sido,
+} from "./regions";
 import { groupByComplex } from "./grouping";
 import { formatHouseType } from "./plainWords";
 import { classifyHousingType, housingTypeChipText } from "./housingType";
@@ -78,6 +88,127 @@ type LoadState<T> =
   | { kind: "done"; result: T }
   | { kind: "error"; message: string };
 
+/**
+ * 전세 조회 시군구 선택 바텀시트 — 전체(전역) 또는 여러 개 동시 선택.
+ * 빈 배열이 전역이라는 규칙은 normalizeDistrictSelection이 단일 원천이고,
+ * 검색 조건 칩(searchPrefs)과 같은 방식이다: 전체를 켜면 개별 칩은
+ * 꺼진 채 전부 포함되고, 개별 칩을 누르면 그 지역부터 골라진다.
+ * 시트 안에서는 초안만 바꾸고, 하단 버튼을 눌러야 조회에 반영된다.
+ */
+function JeonseDistrictPicker({
+  sido,
+  selected,
+  onApply,
+  onClose,
+}: {
+  sido: Sido;
+  selected: string[];
+  onApply: (next: string[]) => void;
+  onClose: () => void;
+}) {
+  const [draft, setDraft] = useState<string[]>(() =>
+    normalizeDistrictSelection(sido, selected),
+  );
+  const [query, setQuery] = useState("");
+  const entries = entriesForSido(sido);
+  const visibleEntries = query.trim()
+    ? entries.filter(
+        (e) => e.name.includes(query.trim()) || draft.includes(e.name),
+      )
+    : entries;
+  const count = districtSelectionCount(sido, draft);
+  const months = queryMonthsCap(count, 3);
+  const label = districtSelectionLabel(sido, draft);
+
+  const toggle = (name: string) =>
+    setDraft((prev) =>
+      normalizeDistrictSelection(
+        sido,
+        prev.includes(name)
+          ? prev.filter((d) => d !== name)
+          : [...prev, name],
+      ),
+    );
+
+  return (
+    <Sheet label={`${SIDO_LABEL[sido]} 시군구 고르기`} onClose={onClose}>
+      <div className="sheet-head">
+        <h2 className="sheet-title">{SIDO_LABEL[sido]} 시군구 고르기</h2>
+        <button
+          type="button"
+          className="sheet-close"
+          aria-label="닫기"
+          onClick={onClose}
+        >
+          ✕
+        </button>
+      </div>
+      <p className="section-note" style={{ marginTop: 0 }}>
+        전체를 고르거나 여러 개를 함께 골라도 한 번에 합쳐 조회해요. 이
+        조회에만 써요 — 검색 조건은 바뀌지 않아요.
+      </p>
+      {entries.length > 12 && (
+        <label className="find-field region-picker-search">
+          <span>시군구 검색</span>
+          <span className="field-input">
+            <input
+              type="search"
+              value={query}
+              placeholder="예: 관악, 해운대, 분당"
+              aria-label="시군구 검색"
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </span>
+        </label>
+      )}
+      <div
+        className="chip-row region-picker-chips"
+        role="group"
+        aria-label="전세 조회 시군구 선택"
+      >
+        <button
+          type="button"
+          className={draft.length === 0 ? "chip region-all-chip on" : "chip region-all-chip"}
+          aria-pressed={draft.length === 0}
+          onClick={() => setDraft([])}
+        >
+          {SIDO_LABEL[sido]} 전체 · {entries.length}개
+        </button>
+        {visibleEntries.map((entry) => (
+          <button
+            key={entry.name}
+            type="button"
+            className={draft.includes(entry.name) ? "chip on" : "chip"}
+            aria-pressed={draft.includes(entry.name)}
+            onClick={() => toggle(entry.name)}
+          >
+            {entry.name}
+            {entry.regulated ? " · 규제" : ""}
+          </button>
+        ))}
+        {visibleEntries.length === 0 && (
+          <p className="section-note" role="status">
+            검색에 맞는 시군구가 없어요.
+          </p>
+        )}
+      </div>
+      <div className="sheet-footer region-picker-footer">
+        <p className="section-note region-picker-summary" role="status">
+          {label} · 시군구 {count}개 · 최근 {months}개월로 조회
+          {months < 3 ? " (넓어서 기간을 줄여요)" : ""}
+        </p>
+        <button
+          type="button"
+          className="btn primary"
+          onClick={() => onApply(normalizeDistrictSelection(sido, draft))}
+        >
+          {label}로 조회하기
+        </button>
+      </div>
+    </Sheet>
+  );
+}
+
 export function JeonseSupplyPanel({
   prefs,
   conditions,
@@ -87,12 +218,27 @@ export function JeonseSupplyPanel({
 }) {
   const cond = resolveConditions(conditions);
   const capMan = jeonseDepositCapMan(cond.cashMan);
-  const [district, setDistrict] = useState(prefs.districts[0] ?? "");
+  const sido = prefs.sido ?? "seoul";
+  // 빈 배열 = 시도 전역(전체). 검색 조건 지역을 처음값으로만 가져오고,
+  // 여기서 바꾼 선택은 이 조회에만 쓴다(검색 조건은 그대로).
+  const [selected, setSelected] = useState<string[]>(() =>
+    normalizeDistrictSelection(sido, prefs.districts),
+  );
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [budgetText, setBudgetText] = useState(capMan > 0 ? String(capMan) : "");
   const [state, setState] = useState<LoadState<RentsResult>>({ kind: "idle" });
   const [selectedByGroup, setSelectedByGroup] = useState<Record<string, string>>({});
 
-  const districts = prefs.districts.length > 0 ? prefs.districts.slice(0, 3) : district ? [district] : [];
+  // 검색 조건의 시도·지역이 바뀌면 처음값으로 다시 맞춘다.
+  const prefsDistrictsKey = prefs.districts.join("|");
+  useEffect(() => {
+    setSelected(normalizeDistrictSelection(sido, prefsDistrictsKey ? prefsDistrictsKey.split("|") : []));
+  }, [sido, prefsDistrictsKey]);
+
+  const districts = selected;
+  const districtCount = districtSelectionCount(sido, districts);
+  const expectedMonths = queryMonthsCap(districtCount, 3);
+  const selectionLabel = districtSelectionLabel(sido, districts);
   const budgetMan = parsePriceMan(budgetText);
   const newlywedCapMan = jeonseDepositCapMan(
     cond.cashMan, 0.8, cond.region === "other" ? 16_000 : 25_000, cond.region === "other" ? 30_000 : 40_000,
@@ -105,11 +251,16 @@ export function JeonseSupplyPanel({
     seniorDebtMan: cond.jeonseSeniorDebtMan,
   });
 
-  const lookup = async () => {
-    if (districts.length === 0) return;
+  const lookup = async (nextDistricts: string[] = districts) => {
     setState({ kind: "loading" });
     try {
-      const result = await fetchRents({ districts, budgetMan, months: 3 });
+      // 빈 배열이면 서버가 sido 전역(전체)으로 집계한다.
+      const result = await fetchRents({
+        sido,
+        districts: nextDistricts,
+        budgetMan,
+        months: 3,
+      });
       setState({ kind: "done", result });
     } catch (err) {
       setState({
@@ -127,7 +278,8 @@ export function JeonseSupplyPanel({
     <section aria-label="전세 실거래 단지 제안" className="card" style={{ marginBottom: 12 }}>
       <h3 style={{ marginTop: 0 }}>전세 실거래로 단지 찾기</h3>
       <p className="section-note">
-        최근 3개월 전세 계약 집계예요 — 지금 전세 매물이 있다는 뜻은 아니에요.
+        최근 전세 계약 집계예요 — 지역이 넓으면 최근 1~2개월만 봐요. 지금
+        전세 매물이 있다는 뜻은 아니에요.
       </p>
       {topGuarantee.status === "ineligible" && (
         <ReturnGuaranteeBadge
@@ -136,24 +288,37 @@ export function JeonseSupplyPanel({
           seniorDebtMan={cond.jeonseSeniorDebtMan}
         />
       )}
-      {prefs.districts.length > 0 ? (
-        <p className="section-note">지역: {districtLabel(prefs.districts.slice(0, 3), prefs.sido ?? "seoul")} (검색 조건)</p>
-      ) : (
-        <label className="find-field">
-          <span>시군구 선택</span>
-          <span className="field-input">
-            <select
-              aria-label="전세 조회 시군구"
-              value={district}
-              onChange={(e) => setDistrict(e.target.value)}
-            >
-              <option value="">시군구를 골라 주세요</option>
-              {entriesForSido(prefs.sido ?? "seoul").map((e) => (
-                <option key={e.name} value={e.name}>{e.name}</option>
-              ))}
-            </select>
+      <div className="find-field">
+        <span>시군구</span>
+        <button
+          type="button"
+          className="region-picker-btn"
+          aria-haspopup="dialog"
+          aria-label={`전세 조회 시군구 고르기, 지금 ${selectionLabel}`}
+          onClick={() => setPickerOpen(true)}
+        >
+          <span className="region-picker-value">
+            {selectionLabel}
+            <span className="region-picker-count">
+              시군구 {districtCount}개 · 최근 {expectedMonths}개월
+            </span>
           </span>
-        </label>
+          <span className="region-picker-action" aria-hidden="true">
+            고르기 ▾
+          </span>
+        </button>
+      </div>
+      {pickerOpen && (
+        <JeonseDistrictPicker
+          sido={sido}
+          selected={districts}
+          onClose={() => setPickerOpen(false)}
+          onApply={(next) => {
+            setSelected(next);
+            setPickerOpen(false);
+            void lookup(next);
+          }}
+        />
       )}
       <div className="find-grid">
         <label className="find-field">
@@ -174,17 +339,16 @@ export function JeonseSupplyPanel({
         <button
           type="button"
           className="btn"
-          disabled={districts.length === 0 || state.kind === "loading"}
-          onClick={lookup}
+          disabled={state.kind === "loading"}
+          onClick={() => void lookup()}
         >
           {state.kind === "loading" ? "전세 실거래 조회 중…" : "전세 단지 제안 받기"}
         </button>
         <span className="section-note" role="status">
-          {districts.length === 0
-            ? "시군구를 먼저 골라 주세요 (전역 집계는 호출량이 커서 받지 않아요)"
-            : budgetMan > 0
-              ? `보증금 중앙값 ${formatMan(budgetMan)} 이하`
-              : "예산 무관"}
+          {selectionLabel} · 최근 {expectedMonths}개월
+          {budgetMan > 0
+            ? ` · 보증금 중앙값 ${formatMan(budgetMan)} 이하`
+            : " · 예산 무관"}
         </span>
       </div>
       <Fold
@@ -192,7 +356,9 @@ export function JeonseSupplyPanel({
         summary={cond.cashMan > 0 ? `상한 최대 약 ${formatMan(maxCapMan)}` : "중앙값 기준"}
       >
         <p className="section-note">
-          최근 3개월 전세 중앙값 기준이에요. 지금 매물이 있다는 뜻은 아니에요.
+          전세 중앙값 기준이에요. 시군구 3개까지는 최근 3개월, 그보다
+          넓으면 호출량을 줄이려 최근 1~2개월만 조회해요. 지금 매물이
+          있다는 뜻은 아니에요.
         </p>
         {cond.cashMan > 0 && (
           <p className="section-note">
@@ -236,7 +402,13 @@ export function JeonseSupplyPanel({
       {result && result.status === "ok" && (
         <>
           <p className="section-note" role="status">
-            {result.districts.join("·")} · 최근 {result.months}개월 · 면적형 {result.suggestions.length}개
+            {result.districts.length <= 2
+              ? result.districts.join("·")
+              : `${result.districts[0]} 외 ${result.districts.length - 1}개`}
+            {result.districtCount !== undefined && result.districtCount > 2
+              ? ` (시군구 ${result.districtCount}개)`
+              : ""}{" "}
+            · 최근 {result.months}개월 · 면적형 {result.suggestions.length}개
             {result.warnings ? ` · 일부 기간 조회 실패 ${result.warnings.failedMonths}건` : ""}
           </p>
           {result.note && <p className="section-note">{result.note}</p>}

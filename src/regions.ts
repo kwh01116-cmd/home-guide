@@ -466,6 +466,45 @@ export function regionLabel(sido: Sido, districts: string[]): string {
 }
 
 /**
+ * 시군구 다중 선택 정규화 — 전세 조회 선택기의 단일 규칙.
+ * 빈 배열 = 시도 전역(전체). 시도 밖 이름·중복은 버리고, 전부를
+ * 골랐으면 전역(빈 배열)으로 접는다. 순서는 시도 표 순서를 따른다.
+ */
+export function normalizeDistrictSelection(
+  sido: Sido,
+  selected: string[],
+): string[] {
+  const entries = entriesForSido(sido);
+  const picked = new Set(selected);
+  const normalized = entries
+    .filter((entry) => picked.has(entry.name))
+    .map((entry) => entry.name);
+  return normalized.length === entries.length ? [] : normalized;
+}
+
+/** 선택 요약 라벨 — 전역이면 "서울 전역", 많으면 "관악구 외 4개". */
+export function districtSelectionLabel(
+  sido: Sido,
+  selected: string[],
+): string {
+  const normalized = normalizeDistrictSelection(sido, selected);
+  if (normalized.length === 0) return `${SIDO_LABEL[sido]} 전역`;
+  if (normalized.length <= 2) return normalized.join("·");
+  return `${normalized[0]} 외 ${normalized.length - 1}개`;
+}
+
+/** 선택에 실제로 포함되는 시군구 수 — 전역이면 시도 전체 개수. */
+export function districtSelectionCount(
+  sido: Sido,
+  selected: string[],
+): number {
+  const normalized = normalizeDistrictSelection(sido, selected);
+  return normalized.length === 0
+    ? entriesForSido(sido).length
+    : normalized.length;
+}
+
+/**
  * 넓은 지역 조회 개월 상한. 시군구·월 호출 총량을 약 50 이내로 묶는다
  * (서울 전역 25×2, 경기 전역 47×1). 3개 이하 지역은 상한을 그대로 쓴다.
  */

@@ -1703,9 +1703,12 @@ async function handleTrades(request: Request, env: Env): Promise<Response> {
 //
 // 두 가지 모드:
 // - 단지 모드(name 있음): 같은 단지 전월세 계약 목록 → 전세가율·갭 신호.
-// - 구 집계 모드(name 없음, districts 1~3개): 단지·면적형별 전세 보증금
-//   중앙값이 예산권인 단지를 제안한다(전세 경로 공급). 현재 전세 매물이
-//   있다는 뜻은 아니다.
+// - 구 집계 모드(name 없음): 시군구 여러 개(districts) 또는 시도 전역
+//   (sido + districts 비움, "서울 전역" 표기도 가능)을 한 번에 집계해
+//   단지·면적형별 전세 보증금 중앙값이 예산권인 단지를 제안한다(전세
+//   경로 공급). 현재 전세 매물이 있다는 뜻은 아니다. 넓은 지역은
+//   월세·discover와 같은 호출량 규칙(queryMonthsCap, 시군구·월 약 50
+//   이내)으로 개월을 줄이고 months·requestedMonths·note로 드러낸다.
 
 const MOLIT_RENT_ENDPOINT =
   "https://apis.data.go.kr/1613000/RTMSDataSvcAptRent/getRTMSDataSvcAptRent";
@@ -1715,7 +1718,9 @@ const RENT_DEFAULT_MONTHS = 12;
 const RENT_AGGREGATE_DEFAULT_MONTHS = 3;
 const RENT_MAX_RESULTS = 30;
 const RENT_SUGGESTION_LIMIT = 30;
-const RENT_MAX_DISTRICTS = 3;
+// 개별 선택 상한 — 가장 큰 시도(경기 47개)를 전부 골라도 받는 값.
+const RENT_MAX_DISTRICTS = 50;
+const RENT_CONCURRENCY = 4;
 
 export interface MolitRent {
   date: string; // 계약일 YYYY-MM-DD
@@ -1945,9 +1950,14 @@ interface RentsPayload {
   /** 활용신청 안내 링크 (미신청·키 없음 상태에서 화면이 그대로 쓴다) */
   applyUrl: string;
   fetchedAt: string;
+  /** 표시용 지역. 전역이면 ["서울 전역"]처럼 시도 전역 라벨 하나. */
   districts: string[];
+  /** 실제로 집계한 시군구 수 — 전역이면 시도 전체 개수. */
+  districtCount?: number;
   budgetMan?: number;
   months: number;
+  /** 요청한 개월 수 — 넓은 지역이면 months가 이보다 짧을 수 있다. */
+  requestedMonths?: number;
   note?: string;
   warnings?: { failedMonths: number };
 }
@@ -1967,6 +1977,8 @@ function rentsStatusPayload(
   mode: "complex" | "aggregate",
   districts: string[],
   months: number,
+  districtCount?: number,
+  requestedMonths?: number,
 ): RentsPayload {
   return {
     ok: true,
@@ -1978,7 +1990,9 @@ function rentsStatusPayload(
     applyUrl: MOLIT_RENT_APPLY_URL,
     fetchedAt: new Date().toISOString(),
     districts,
+    ...(districtCount !== undefined ? { districtCount } : {}),
     months,
+    ...(requestedMonths !== undefined ? { requestedMonths } : {}),
     note:
       status === "not_registered"
         ? "아파트 전월세 실거래는 공공데이터 활용신청이 필요해요. 신청이 끝나면 이 자리에 바로 표시돼요."
@@ -1996,7 +2010,7 @@ async function handleRents(request: Request, env: Env): Promise<Response> {
     return errorResponse(400, "VALIDATION_ERROR", "단지명을 입력해 주세요. 예: 무학아파트");
   }
   const monthsRaw = body.value.months;
-  const months =
+  const requestedMonths =
     monthsRaw === undefined
       ? mode === "complex"
         ? RENT_DEFAULT_MONTHS
@@ -2005,10 +2019,10 @@ async function handleRents(request: Request, env: Env): Promise<Response> {
         ? Number.parseInt(monthsRaw, 10)
         : monthsRaw;
   if (
-    typeof months !== "number" ||
-    !Number.isInteger(months) ||
-    months < 1 ||
-    months > TRADE_MAX_MONTHS
+    typeof requestedMonths !== "number" ||
+    !Number.isInteger(requestedMonths) ||
+    requestedMonths < 1 ||
+    requestedMonths > TRADE_MAX_MONTHS
   ) {
     return errorResponse(
       400,
@@ -2022,9 +2036,12 @@ async function handleRents(request: Request, env: Env): Promise<Response> {
       ? Math.max(0, Math.min(1_000_000, Math.round(budgetRaw)))
       : 0;
 
-  // 지역 확정: 단지 모드는 구 1개, 집계 모드는 districts 배열(최대 3개).
-  // 전역 집계는 호출량이 커서 받지 않는다 — 시군구를 골라야 한다.
+  // 지역 확정: 단지 모드는 구 1개. 집계 모드는 시군구 여러 개 또는
+  // 시도 전역 전체(sido + districts 비움 / "서울 전역"·"서울 전체").
+  // 잘못된 이름은 조용히 빼지 않고 400으로 드러낸다 — 일부 지역만
+  // 집계된 결과를 전체인 것처럼 보여주지 않기 위해서다.
   const resolved: { lawdCd: string; district: string }[] = [];
+  let wholeSido: Sido | null = null;
   if (mode === "complex") {
     const hit = resolveLawdCd(body.value.district, body.value.address);
     if (!hit) {
@@ -2036,35 +2053,96 @@ async function handleRents(request: Request, env: Env): Promise<Response> {
     }
     resolved.push(hit);
   } else {
-    const rawDistricts = Array.isArray(body.value.districts) ? body.value.districts : [];
-    for (const raw of rawDistricts) {
-      const hit = resolveLawdCd(raw);
-      if (hit && !resolved.some((r) => r.lawdCd === hit.lawdCd)) resolved.push(hit);
+    if (body.value.districts !== undefined && !Array.isArray(body.value.districts)) {
+      return errorResponse(
+        400,
+        "VALIDATION_ERROR",
+        "districts는 지역 이름 배열이어야 합니다. 예: [\"관악구\", \"동작구\"]",
+      );
     }
-    if (resolved.length === 0) {
+    const rawDistricts = Array.isArray(body.value.districts)
+      ? body.value.districts
+      : [];
+    for (const raw of rawDistricts) {
+      if (typeof raw !== "string") continue;
+      const label = raw.trim().replace(/\s*(전체)$/, " 전역");
+      const sido = sidoFromRegionLabel(label);
+      if (sido) {
+        wholeSido = sido;
+        break;
+      }
+    }
+    if (!wholeSido && rawDistricts.length === 0 && isSido(body.value.sido)) {
+      wholeSido = body.value.sido;
+    }
+    if (wholeSido) {
+      for (const entry of entriesForSido(wholeSido)) {
+        resolved.push({ district: entry.name, lawdCd: entry.code });
+      }
+    } else if (rawDistricts.length === 0) {
       return errorResponse(
         400,
         "DISTRICT_NOT_FOUND",
-        "전세 집계는 지역을 골라야 해요. 시군구 중 1~3개를 알려주세요. 예: 관악구, 부산 해운대구, 성남 분당구",
+        "전세 집계는 지역을 골라야 해요. 시군구를 여러 개 고르거나 시도 전역으로 알려주세요. 예: 관악구·동작구, 서울 전역",
       );
+    } else {
+      for (const raw of rawDistricts) {
+        const hit = resolveLawdCd(raw);
+        if (!hit) {
+          return errorResponse(
+            400,
+            "DISTRICT_NOT_FOUND",
+            "지역 이름이 맞는지 확인해 주세요. 예: 관악구, 부산 해운대구, 성남 분당구",
+          );
+        }
+        if (!resolved.some((r) => r.lawdCd === hit.lawdCd)) resolved.push(hit);
+      }
+      if (resolved.length > RENT_MAX_DISTRICTS) {
+        return errorResponse(
+          400,
+          "VALIDATION_ERROR",
+          `지역은 최대 ${RENT_MAX_DISTRICTS}개까지 조회할 수 있습니다.`,
+        );
+      }
     }
-    if (resolved.length > RENT_MAX_DISTRICTS) resolved.length = RENT_MAX_DISTRICTS;
   }
   const districtNames = resolved.map((r) => r.district);
+  const displayDistricts = wholeSido
+    ? [`${SIDO_LABEL[wholeSido]} 전역`]
+    : districtNames;
+  // 넓은 집계는 개월을 줄여 시군구·월 호출 총량을 약 50 이내로 묶는다.
+  const months =
+    mode === "aggregate"
+      ? Math.min(requestedMonths, queryMonthsCap(resolved.length, requestedMonths))
+      : requestedMonths;
   const requestedDong =
     typeof body.value.dong === "string" && body.value.dong.trim()
       ? body.value.dong.trim()
       : dongFromAddress(body.value.address);
+  const scopeKey = wholeSido
+    ? `${wholeSido}-all`
+    : resolved.map((r) => r.lawdCd).join(",");
   const cacheKey =
     mode === "complex"
       ? `rents:${resolved[0]?.lawdCd}:${normalizeAptName(name)}:${months}:${requestedDong}`
-      : `rents-agg:${resolved.map((r) => r.lawdCd).join(",")}:${budgetMan}:${months}`;
+      : `rents-agg:v2:${scopeKey}:${budgetMan}:${months}`;
   const cached = await readPayloadCache(env, cacheKey, isRentsPayload);
-  if (cached) return jsonResponse(200, cached);
+  // requestedMonths는 이번 요청 기준이라 캐시 값으로 덮지 않는다.
+  if (cached) return jsonResponse(200, { ...cached, requestedMonths });
 
   const serviceKey = env.MOLIT_SERVICE_KEY?.trim();
   if (!serviceKey) {
-    return jsonResponse(200, rentsStatusPayload("key_not_set", mode, districtNames, months));
+    return jsonResponse(
+      200,
+      rentsStatusPayload(
+        "key_not_set",
+        mode,
+        displayDistricts,
+        months,
+        resolved.length,
+        requestedMonths,
+      ),
+    );
   }
   const normalizedKey = normalizeServiceKey(serviceKey);
   const dealYmds = recentDealYmds(months);
@@ -2072,47 +2150,74 @@ async function handleRents(request: Request, env: Env): Promise<Response> {
     dealYmds.map((dealYmd) => ({ district, dealYmd })),
   );
   const rows: { district: string; rents: MolitRent[] }[] = [];
-  const failures: TradeUpstreamDiagnostic[] = [];
+  let failures: {
+    diagnostic: TradeUpstreamDiagnostic;
+    task: (typeof tasks)[number];
+  }[] = [];
+  let succeededTasks = 0;
   let authFailed = false;
-  let cursor = 0;
-  const worker = async () => {
-    while (!authFailed) {
-      const task = tasks[cursor];
-      cursor += 1;
-      if (!task) return;
-      try {
-        const rents = await fetchMolitMonth(
-          normalizedKey,
-          task.district.lawdCd,
-          task.dealYmd,
-          MOLIT_RENT_ENDPOINT,
-          parseMolitRentsXml,
-        );
-        rows.push({ district: task.district.district, rents });
-      } catch (err) {
-        const diagnostic =
-          err instanceof TradeUpstreamError
-            ? err.diagnostic
-            : upstreamDiagnostic(
-                { lawdCd: task.district.lawdCd, dealYmd: task.dealYmd, pageNo: 1 },
-                { stage: "network" },
-                normalizedKey,
-              );
-        failures.push(diagnostic);
-        if (diagnostic.stage === "auth") authFailed = true;
+  const runTasks = async (
+    taskList: typeof tasks,
+    concurrency: number,
+  ): Promise<void> => {
+    let cursor = 0;
+    const worker = async () => {
+      while (!authFailed) {
+        const task = taskList[cursor];
+        cursor += 1;
+        if (!task) return;
+        try {
+          const rents = await fetchMolitMonth(
+            normalizedKey,
+            task.district.lawdCd,
+            task.dealYmd,
+            MOLIT_RENT_ENDPOINT,
+            parseMolitRentsXml,
+          );
+          rows.push({ district: task.district.district, rents });
+          succeededTasks += 1;
+        } catch (err) {
+          const diagnostic =
+            err instanceof TradeUpstreamError
+              ? err.diagnostic
+              : upstreamDiagnostic(
+                  { lawdCd: task.district.lawdCd, dealYmd: task.dealYmd, pageNo: 1 },
+                  { stage: "network" },
+                  normalizedKey,
+                );
+          failures.push({ diagnostic, task });
+          if (diagnostic.stage === "auth") authFailed = true;
+        }
       }
-    }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(concurrency, taskList.length) }, worker),
+    );
   };
-  await Promise.all(Array.from({ length: Math.min(4, tasks.length) }, worker));
+  await runTasks(tasks, RENT_CONCURRENCY);
+  // 넓은 지역은 일부 구·월만 빠지기 쉬워, 빠진 것만 동시 2개로 한 번
+  // 다시 시도한다(월세 집계와 같은 규칙). 그래도 빠지면 warnings로 드러낸다.
+  if (!authFailed && failures.length > 0 && succeededTasks > 0) {
+    const retryTasks = failures.map((f) => f.task);
+    failures = [];
+    await runTasks(retryTasks, 2);
+  }
 
   if (rows.length === 0) {
-    const diagnostic = failures[0] as TradeUpstreamDiagnostic;
+    const diagnostic = failures[0]?.diagnostic as TradeUpstreamDiagnostic;
     console.error("rent upstream failed", diagnostic);
     // 키 거부 = 이 API 활용신청 미완료로 보고 신청 안내를 돌려준다.
     if (diagnostic.stage === "auth" || diagnostic.returnReasonCode === "30") {
       return jsonResponse(
         200,
-        rentsStatusPayload("not_registered", mode, districtNames, months),
+        rentsStatusPayload(
+          "not_registered",
+          mode,
+          displayDistricts,
+          months,
+          resolved.length,
+          requestedMonths,
+        ),
       );
     }
     return errorResponse(
@@ -2143,30 +2248,43 @@ async function handleRents(request: Request, env: Env): Promise<Response> {
             applyUrl: MOLIT_RENT_APPLY_URL,
             fetchedAt: new Date().toISOString(),
             districts: districtNames,
+            districtCount: resolved.length,
             months,
+            requestedMonths,
             ...(failures.length > 0
               ? { warnings: { failedMonths: failures.length } }
               : {}),
           };
         })()
-      : {
-          ok: true as const,
-          status: "ok" as const,
-          mode,
-          rents: [],
-          suggestions: aggregateRentSuggestions(rows, budgetMan),
-          source: MOLIT_RENT_SOURCE,
-          applyUrl: MOLIT_RENT_APPLY_URL,
-          fetchedAt: new Date().toISOString(),
-          districts: districtNames,
-          budgetMan,
-          months,
-          note:
-            "최근 전세 계약이 있는 단지 제안이에요. 지금 전세 매물이 있다는 뜻은 아니에요. 매물은 플랫폼에서 확인해 붙여넣어 주세요.",
-          ...(failures.length > 0
-            ? { warnings: { failedMonths: failures.length } }
-            : {}),
-        };
+      : (() => {
+          const suggestions = aggregateRentSuggestions(rows, budgetMan);
+          return {
+            ok: true as const,
+            status: "ok" as const,
+            mode,
+            rents: [],
+            suggestions,
+            source: MOLIT_RENT_SOURCE,
+            applyUrl: MOLIT_RENT_APPLY_URL,
+            fetchedAt: new Date().toISOString(),
+            districts: displayDistricts,
+            districtCount: resolved.length,
+            budgetMan,
+            months,
+            requestedMonths,
+            note:
+              "최근 전세 계약이 있는 단지 제안이에요. 지금 전세 매물이 있다는 뜻은 아니에요. 매물은 플랫폼에서 확인해 붙여넣어 주세요." +
+              (months < requestedMonths
+                ? ` 지역이 넓어 호출량을 줄이려 최근 ${months}개월만 조회했어요.`
+                : "") +
+              (suggestions.length >= RENT_SUGGESTION_LIMIT
+                ? ` 전세 계약이 많은 순으로 ${RENT_SUGGESTION_LIMIT}개 면적형까지만 보여줘요.`
+                : ""),
+            ...(failures.length > 0
+              ? { warnings: { failedMonths: failures.length } }
+              : {}),
+          };
+        })();
   if (failures.length > 0) {
     console.error("rent upstream partial failure", {
       failedMonths: failures.length,
