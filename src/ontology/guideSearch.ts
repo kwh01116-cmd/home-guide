@@ -73,10 +73,9 @@ function matchesAll(haystack: string, tokens: string[]): boolean {
 const plannedByLabel = new Map(PLANNED_CARDS.map((p) => [p.label, p]));
 
 /** 개념 → ⑨ 카드 이름. 대표 카드가 없는 빈칸 중 ⑨에서 채울 것만. */
-const CONCEPT_TO_PLANNED: Record<string, string> = {
-  "concept:couple-work-distance": "두 직장과 부모 집, 거리 읽는 법",
-  "concept:childcare-distance": "두 직장과 부모 집, 거리 읽는 법",
-};
+// ⑨ 카드가 전부 생겨 준비 중 개념은 없다. 새 카드 계획이 생기면
+// 개념 → 준비 중 카드 이름을 여기에 다시 넣는다.
+const CONCEPT_TO_PLANNED: Record<string, string> = {};
 
 /**
  * 개념 이름·별칭과 검색어가 맞는가(⑨ 오탐 방지).

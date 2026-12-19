@@ -169,17 +169,17 @@ test('⑨ 검색 범위: 지금 경로 먼저, 다른 경로 카드는 표시 �
 });
 
 test('⑨ 별칭 보강: 시댁·갭투자·깡통전세·역전세', () => {
-  // 시댁은 부모 지원 카드와 거리(부모 근처) 준비 중 항목 둘 다 뜬다.
+  // 시댁은 부모 지원 카드와 거리(부모 근처) 카드 둘 다 뜬다.
   const inLaw = searchGuide('시댁', CARDS, 'all');
-  assert.equal(inLaw.cards[0].cardId, 'parent-support');
-  assert.ok(
-    inLaw.pains.some((p) => p.title === '두 직장과 부모 집, 거리 읽는 법'),
+  assert.deepEqual(
+    inLaw.cards.slice(0, 2).map((r) => r.cardId).sort(),
+    ['parent-support', 'work-parent-distance'],
   );
   for (const q of ['시가', '시부모']) {
     const found = searchGuide(q, CARDS, 'all');
     assert.equal(found.cards[0].cardId, 'parent-support', q);
     assert.ok(
-      found.pains.some((p) => p.title === '두 직장과 부모 집, 거리 읽는 법'),
+      found.cards.some((r) => r.cardId === 'work-parent-distance'),
       q,
     );
   }
@@ -202,9 +202,10 @@ test('⑨ 부분일치 오탐 반대 사례 셋', () => {
     !work.cards.some((r) => ['four-eok', 'apt-jeonse'].includes(r.cardId)),
     '직장 거리 → 역 도보 거리 카드 아님',
   );
-  assert.ok(
-    work.pains.some((p) => p.title === '두 직장과 부모 집, 거리 읽는 법'),
-    '직장 거리 → 거리 카드 준비 중',
+  assert.equal(
+    work.cards[0].cardId,
+    'work-parent-distance',
+    '직장 거리 → 거리 카드',
   );
   const registry = searchGuide('등기 비용', CARDS, 'all');
   assert.equal(registry.cards[0].cardId, 'closing-costs');
@@ -226,8 +227,8 @@ test('⑨ 검수표 수정: A1·B5·B14·C26·C18·C30 답할 곳', () => {
   assert.deepEqual(byId['pain:c-026'].answer, { kind: 'card', cardId: 'joint-name' });
   for (const id of ['pain:c-018', 'pain:c-030']) {
     assert.deepEqual(byId[id].answer, {
-      kind: 'next-step',
-      planned: '두 직장과 부모 집, 거리 읽는 법',
+      kind: 'card',
+      cardId: 'work-parent-distance',
     });
   }
   // 옛 거리 카드 이름은 남지 않는다.
@@ -236,4 +237,23 @@ test('⑨ 검수표 수정: A1·B5·B14·C26·C18·C30 답할 곳', () => {
       ['두 직장 거리 읽는 법', '부모 근처·육아 거리'].includes(p.label),
     ),
   );
+});
+
+test('⑨ 완료: 준비 중 고민 0개, 카드 없는 개념은 전부 처분이 있다', () => {
+  assert.deepEqual(PLANNED_CARDS, []);
+  assert.equal(
+    PAINS.filter((p) => p.answer.kind === 'next-step').length,
+    0,
+    "'⑨로' 고민이 남지 않는다",
+  );
+  // 수요 상위 개념 중 카드 없는 개념이 처분 없이 남지 않는다.
+  for (const concept of Object.values(CONCEPTS)) {
+    if (concept.card) continue;
+    assert.ok(concept.gap, `${concept.id} gap`);
+    assert.match(
+      concept.gap,
+      /연결|범위 밖/,
+      `${concept.id} 처분: ${concept.gap}`,
+    );
+  }
 });

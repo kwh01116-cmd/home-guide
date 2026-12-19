@@ -10,6 +10,7 @@ import {
   type WorkStation,
 } from "./fit";
 import { stationDisplayName, type StationTuple } from "./transport";
+import { WhyCardChips } from "./reasonChips";
 
 let stationsPromise: Promise<StationTuple[]> | null = null;
 
@@ -41,10 +42,13 @@ const MARK_TEXT = { ok: "✓", no: "✕", q: "?" } as const;
 export function AxesList({
   axes,
   onAction,
+  backLabel = "홈으로",
 }: {
   axes: FitAxis[];
   /** "?" 축 입력 유도 칩을 눌렀을 때 */
   onAction?: (axis: FitAxis) => void;
+  /** 왜? 카드 시트 뒤로가기 문구 */
+  backLabel?: string;
 }) {
   return (
     <ul className="fit-axes">
@@ -61,6 +65,9 @@ export function AxesList({
               >
                 {axis.actionLabel}
               </button>
+            )}
+            {axis.whyCard && (
+              <WhyCardChips cards={[axis.whyCard]} backLabel={backLabel} path="all" />
             )}
           </span>
           <span className={`fit-mark ${axis.mark}`} aria-hidden="true">

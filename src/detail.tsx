@@ -489,6 +489,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
             regionLabel: regionLabel ?? "고른 지역",
           })}
           onAction={onFitAction}
+          backLabel="상세로"
         />
       </Fold>
 

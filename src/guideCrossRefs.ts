@@ -24,6 +24,7 @@ export const GUIDE_CROSS_REFS: GuideCrossRef[] = [
   { kind: "me-qual", from: "marriage-timing", label: "내 정보에서 혼인신고 여부 넣기", sheet: "qual" },
   { kind: "card", from: "joint-name", to: "marriage-timing" },
   { kind: "solve-route", from: "jeonse-loan-holder", route: "#/me/money/hasJeonseLoan", label: "내 정보에서 전세대출 보유 입력" },
+  { kind: "solve-route", from: "work-parent-distance", route: "#/me/qual/workMine", label: "내 정보에서 직장역 입력" },
 ];
 
 export function crossRefsFor(cardId: string): GuideCrossRef[] {

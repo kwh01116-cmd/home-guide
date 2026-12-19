@@ -54,7 +54,7 @@ test('⑦ 기존 단계 값이 빠짐없이 통합 단계 하나로 간다', () 
 test('⑦ 모든 가이드 카드에 통합 단계가 있고 집 단계가 남지 않았다', () => {
   const guide = read('src/guide.tsx');
   const cards = [...guide.matchAll(/\["([a-z0-9-]+)", "[^"]*", "[^"]*", "[^"]*",\s*\[[^\]]*\], "([a-z]+)"/g)];
-  assert.equal(cards.length, 58);
+  assert.equal(cards.length, 59);
   for (const [, id, stage] of cards) {
     assert.ok(KEYS.includes(stage), `${id} 단계 ${stage}`);
     assert.notEqual(stage, 'home', id);
