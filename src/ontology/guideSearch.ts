@@ -1,0 +1,245 @@
+// 정보 연결층 ⑧: 가이드 검색. 카드 제목·본문에 더해 개념 별칭과
+// 고민 문장으로도 찾는다. 결과마다 왜 나왔는지 한 줄(reason)을 붙인다.
+//
+// - 별칭 일치: 개념 이름·별칭으로 찾으면 그 개념의 대표 카드가 앞에 온다.
+// - 고민 일치: 수요 조사 고민 문장이 검색어와 맞으면 그 고민의 답할
+//   카드가 앞에 온다. 예: "LTV만 보고 계산했는데" → 기존대출과 DSR.
+// - ⑨에서 만들 카드에 해당하는 고민은 '준비 중' 항목으로 보여주고
+//   지금 있는 관련 화면으로 잇는다.
+// - 집값 전망처럼 앱 범위 밖인 고민은 범위 밖이라고 알려준다.
+//   비슷해 보이는 아무 카드로 보내지 않는다.
+//
+// JSX 없는 순수 모듈이라 node 테스트가 직접 import한다. 카드 데이터는
+// guide.tsx가 넘긴다(제목·결론·핵심 숫자·본문·경로).
+
+import { CARD_ABOUT, CONCEPTS } from "./concepts.ts";
+import { PAINS, PLANNED_CARDS, type Pain } from "./pains.ts";
+
+export interface SearchableCard {
+  id: string;
+  title: string;
+  verdict: string;
+  key: string;
+  detail: string[];
+  paths: string[];
+}
+
+export interface CardSearchResult {
+  cardId: string;
+  score: number;
+  /** 왜 나왔는지 한 줄 */
+  reason: string;
+}
+
+/** 카드가 아닌 검색 결과: ⑨ 준비 중 카드 또는 범위 밖 고민. */
+export interface PainSearchResult {
+  kind: "next-step" | "out-of-scope";
+  /** 준비 중 카드 이름 또는 "범위 밖" */
+  title: string;
+  /** 왜 나왔는지 한 줄(맞은 고민 문장) */
+  reason: string;
+  /** 지금 있는 관련 화면. 범위 밖이면 null */
+  related: { kind: "card" | "route"; target: string; label: string } | null;
+}
+
+export interface GuideSearchResults {
+  cards: CardSearchResult[];
+  pains: PainSearchResult[];
+}
+
+/** 공백·구두점을 지운 비교용 문자열. "혼인 신고"와 "혼인신고"를 같게 본다. */
+function normalize(text: string): string {
+  return text.toLowerCase().replace(/[\s·.,!?()[\]{}'"“”‘’~+\-/]/g, "");
+}
+
+function tokensOf(query: string): string[] {
+  return query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+/** 검색어 토큰이 모두 들어 있는지(공백 무시). */
+function matchesAll(haystack: string, tokens: string[]): boolean {
+  const normalized = normalize(haystack);
+  return tokens.every((token) => normalized.includes(normalize(token)));
+}
+
+const plannedByLabel = new Map(PLANNED_CARDS.map((p) => [p.label, p]));
+
+/** 개념 → ⑨ 카드 이름. 대표 카드가 없는 빈칸 중 ⑨에서 채울 것만. */
+const CONCEPT_TO_PLANNED: Record<string, string> = {
+  "concept:marriage-registration": "혼인신고 시점",
+  "concept:parent-support": "부모 지원(증여·차용)",
+  "concept:gift-family-loan": "부모 지원(증여·차용)",
+  "concept:couple-work-distance": "두 직장 거리 읽는 법",
+  "concept:monthly-repayment": "월 원리금 감당",
+  "concept:transaction-gap": "실거래 괴리 읽는 법",
+  "concept:ltv": "대출 한도 네 항",
+  "concept:dti": "대출 한도 네 항",
+  "concept:loan-cap-by-price": "대출 한도 네 항",
+  "concept:jeonse-loan-holder-restriction": "전세대출 보유자 취득 제한",
+  "concept:childcare-distance": "부모 근처·육아 거리",
+};
+
+interface Scored {
+  score: number;
+  reason: string;
+  reasonRank: number;
+}
+
+export function searchGuide(
+  query: string,
+  cards: SearchableCard[],
+  path: string = "all",
+): GuideSearchResults {
+  const tokens = tokensOf(query);
+  if (tokens.length === 0) return { cards: [], pains: [] };
+
+  const scored = new Map<string, Scored>();
+  const bump = (cardId: string, score: number, reason: string, rank: number) => {
+    const prev = scored.get(cardId);
+    if (!prev) {
+      scored.set(cardId, { score, reason, reasonRank: rank });
+      return;
+    }
+    prev.score += score;
+    if (rank > prev.reasonRank) {
+      prev.reason = reason;
+      prev.reasonRank = rank;
+    }
+  };
+
+  // 1) 고민 문장 일치. 답할 곳이 카드면 그 카드를, ⑨면 준비 중 항목을,
+  //    범위 밖이면 범위 밖 항목을 만든다. 검수된 상위 고민을 먼저 본다.
+  const painResults: PainSearchResult[] = [];
+  const seenPainTitles = new Set<string>();
+  const painBoostedCards = new Set<string>();
+  const matchedPains: Pain[] = PAINS.filter((pain) =>
+    matchesAll(pain.text, tokens),
+  ).sort(
+    (a, b) =>
+      Number(b.reviewed) - Number(a.reviewed) || a.rank - b.rank,
+  );
+  for (const pain of matchedPains) {
+    const answer = pain.answer;
+    if (answer.kind === "card") {
+      // 같은 카드를 가리키는 고민이 여럿이어도 한 번만 끌어올린다.
+      if (!painBoostedCards.has(answer.cardId)) {
+        painBoostedCards.add(answer.cardId);
+        bump(answer.cardId, 45, `고민 일치: "${pain.text}"`, 3);
+      }
+    } else if (answer.kind === "next-step") {
+      if (seenPainTitles.has(answer.planned)) continue;
+      seenPainTitles.add(answer.planned);
+      painResults.push({
+        kind: "next-step",
+        title: answer.planned,
+        reason: `고민 일치: "${pain.text}"`,
+        related: plannedByLabel.get(answer.planned)?.related ?? null,
+      });
+    } else if (answer.kind === "out-of-scope") {
+      if (seenPainTitles.has("out-of-scope")) continue;
+      seenPainTitles.add("out-of-scope");
+      painResults.push({
+        kind: "out-of-scope",
+        title: "범위 밖",
+        reason: `고민 일치: "${pain.text}" — 이 앱에서는 답하지 않아요`,
+        related: null,
+      });
+    }
+    // route 답할 곳은 카드 결과가 아니라서 검색 항목으로 만들지 않는다.
+    // 그 고민의 개념 별칭·본문 일치가 카드를 끌어올 수 있다.
+  }
+
+  // 집값 전망 질의는 맞는 고민 문장이 없어도 범위 밖이라고 알려주고,
+  // 비슷해 보이는 카드로 보내지 않도록 카드 결과를 내지 않는다.
+  const forecastQuery =
+    /(전망|오를까|떨어질까|상승할까|하락할까|집값.*(오르|내리|떨어))/.test(query);
+  if (!seenPainTitles.has("out-of-scope") && forecastQuery) {
+    seenPainTitles.add("out-of-scope");
+    painResults.push({
+      kind: "out-of-scope",
+      title: "범위 밖",
+      reason: "집값 전망은 이 앱 범위 밖이에요 — 지금 숫자로 살 수 있는지만 계산해요",
+      related: null,
+    });
+  }
+
+  // 2) 개념 이름·별칭 일치. 대표 카드가 있으면 그 카드를, 없으면
+  //    ⑨ 준비 중 항목을 만든다(고민이 이미 답한 경우 중복하지 않는다).
+  for (const concept of Object.values(CONCEPTS)) {
+    const names = [concept.label, ...concept.aliases];
+    const matchedName = names.find((name) =>
+      tokens.some(
+        (token) =>
+          normalize(name).includes(normalize(token)) ||
+          normalize(token).includes(normalize(name)),
+      ),
+    );
+    if (!matchedName) continue;
+    // 토큰이 개념 이름보다 훨씬 길면 우연한 부분일치로 보지 않는다.
+    if (
+      tokens.every(
+        (token) => normalize(token).length > normalize(matchedName).length + 2,
+      )
+    ) {
+      continue;
+    }
+    const reason =
+      matchedName === concept.label
+        ? `개념 일치: ${concept.label}`
+        : `별칭 일치: '${matchedName}' (${concept.label})`;
+    if (concept.card) {
+      bump(concept.card.replace(/^card:/, ""), 60, reason, 2);
+    } else {
+      const planned = CONCEPT_TO_PLANNED[concept.id];
+      if (
+        planned &&
+        matchedPains.length === 0 &&
+        !seenPainTitles.has(planned)
+      ) {
+        seenPainTitles.add(planned);
+        painResults.push({
+          kind: "next-step",
+          title: planned,
+          reason,
+          related: plannedByLabel.get(planned)?.related ?? null,
+        });
+      }
+    }
+    // 대표 개념으로 태깅된 다른 카드는 약하게 끌어올린다.
+    for (const [cardId, about] of Object.entries(CARD_ABOUT)) {
+      if (!about.includes(concept.id)) continue;
+      if (concept.card === `card:${cardId}`) continue;
+      bump(cardId, 25, reason, 1);
+    }
+  }
+
+  // 3) 카드 제목·본문 일치(기존 검색).
+  for (const card of cards) {
+    if (matchesAll(card.title, tokens)) {
+      bump(card.id, 50, "제목 일치", 1);
+    } else if (matchesAll(`${card.verdict} ${card.key}`, tokens)) {
+      bump(card.id, 20, "핵심 숫자·결론 일치", 0);
+    } else if (matchesAll(card.detail.join(" "), tokens)) {
+      bump(card.id, 8, "본문 일치", 0);
+    }
+  }
+
+  const cardOrder = new Map(cards.map((card, i) => [card.id, i]));
+  const cardResults = [...scored.entries()]
+    .filter(([cardId]) => {
+      const card = cards.find((c) => c.id === cardId);
+      if (!card) return false;
+      return path === "all" || card.paths.includes(path);
+    })
+    .map(([cardId, s]) => ({ cardId, score: s.score, reason: s.reason }))
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        (cardOrder.get(a.cardId) ?? 0) - (cardOrder.get(b.cardId) ?? 0),
+    );
+
+  return {
+    cards: forecastQuery ? [] : cardResults,
+    pains: painResults.slice(0, 5),
+  };
+}

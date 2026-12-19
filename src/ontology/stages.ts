@@ -5,9 +5,12 @@
 // 종착 상태라 통합 단계에 넣지 않는다. '살면서'는 가이드 묶음에만
 // 쓰고 홈 진행바에는 넣지 않는다.
 
+// 단계 이름은 한 벌만 둔다(⑧). 홈 진행바와 가이드 묶음이 같은 이름을
+// 쓴다. 진행바 다섯 칸이 390px에서 줄바꿈되지 않도록 짧은 이름으로
+// 정했다: 자금·대출·집 고르기·계약·잔금·입주(+가이드 전용 살면서).
 export const INTEGRATED_STAGES = [
-  { id: "stage:money", key: "money", label: "자금 확인" },
-  { id: "stage:loan", key: "loan", label: "대출 설계" },
+  { id: "stage:money", key: "money", label: "자금" },
+  { id: "stage:loan", key: "loan", label: "대출" },
   { id: "stage:choose", key: "choose", label: "집 고르기" },
   { id: "stage:contract", key: "contract", label: "계약" },
   { id: "stage:closing", key: "closing", label: "잔금·입주" },
@@ -17,14 +20,12 @@ export const INTEGRATED_STAGES = [
 export type IntegratedStageId = (typeof INTEGRATED_STAGES)[number]["id"];
 export type IntegratedStageKey = (typeof INTEGRATED_STAGES)[number]["key"];
 
-export const STAGE_LABEL: Record<IntegratedStageKey, string> = {
-  money: "자금 확인",
-  loan: "대출 설계",
-  choose: "집 고르기",
-  contract: "계약",
-  closing: "잔금·입주",
-  living: "살면서",
-};
+/** 단계 표시 이름 단일 원천. 가이드 묶음과 홈 진행바가 함께 쓴다. */
+export const STAGE_LABEL: Record<IntegratedStageKey, string> =
+  Object.fromEntries(INTEGRATED_STAGES.map((s) => [s.key, s.label])) as Record<
+    IntegratedStageKey,
+    string
+  >;
 
 /** 가이드 카드 단계 순서(여섯 칸 전부). */
 export const GUIDE_STAGE_KEYS: IntegratedStageKey[] = [
@@ -37,23 +38,19 @@ export const GUIDE_STAGE_KEYS: IntegratedStageKey[] = [
 ];
 
 /**
- * 홈 진행바 다섯 칸(살면서 제외). 표시 이름은 기존 진행바 표기를
- * 유지한다: 대출 설계→"대출", 집 고르기→"지역·집 고르기",
- * 잔금·입주→"잔금".
+ * 홈 진행바 다섯 칸(살면서 제외). 이름은 가이드 묶음과 같은
+ * STAGE_LABEL 한 벌을 그대로 쓴다(⑧ 단계 이름 통일).
  */
 export const HOME_PROGRESS_STAGES: {
   key: IntegratedStageKey;
   label: string;
-}[] = [
-  { key: "money", label: "자금 확인" },
-  { key: "loan", label: "대출" },
-  { key: "choose", label: "지역·집 고르기" },
-  { key: "contract", label: "계약" },
-  { key: "closing", label: "잔금" },
-];
+}[] = GUIDE_STAGE_KEYS.filter((key) => key !== "living").map((key) => ({
+  key,
+  label: STAGE_LABEL[key],
+}));
 
 /** 기존 가이드 단계(돈·집·계약·살면서) → 통합 단계.
- *  돈은 카드 내용으로 자금 확인/대출 설계로 갈리고, 집은 풀어서
+ *  돈은 카드 내용으로 자금/대출로 갈리고, 집은 풀어서
  *  내용대로 재배치하므로 옛 값 자체는 대표 칸으로만 남긴다. */
 export const OLD_GUIDE_STAGE_MAP: Record<string, IntegratedStageKey> = {
   money: "money", // 현금·저축 카드. 대출 상품·규칙 카드는 loan으로 재배치
@@ -115,7 +112,7 @@ export interface HomeProgress {
  * 홈 진행바 위치를 순수 함수로 계산한다.
  * 포기를 뺀 후보 중 가장 앞선 상태가 기준이다(검토·임장→집 고르기,
  * 계약 검토→계약, 계약 완료→잔금·입주). 후보가 없으면 내 값을
- * 넣었는지로 자금 확인(예시 값)/대출 설계(내 값)를 가른다.
+ * 넣었는지로 자금(예시 값)/대출(내 값)를 가른다.
  */
 export function homeProgress(input: {
   candidateStages: string[];

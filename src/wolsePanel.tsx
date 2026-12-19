@@ -262,6 +262,9 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
                 <td style={td}>
                   월 {r.supportMonthlyMan}만 × {r.supportMonths}개월
                   <div style={small}>총 {formatMan(r.supportTotalMan)} · 생애 1회</div>
+                  {r.expiredNotice && (
+                    <div style={small}>{r.expiredNotice}</div>
+                  )}
                 </td>
                 <td style={{ ...td, whiteSpace: "normal" }}>{r.windowLabel}</td>
               </tr>

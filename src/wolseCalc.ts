@@ -15,7 +15,7 @@
 // - 전월세전환율 법정 상한(주택임대차보호법 제7조의2·시행령 제9조)은
 //   기존 계약 전환에만 적용된다. 신규 계약 비교에서는 참고선일 뿐이다.
 
-import { FACTS } from "./ontology/facts.ts";
+import { FACTS, expiredFactNotice } from "./ontology/facts.ts";
 
 export const WOLSE_AS_OF = "2026-12-15";
 export const WOLSE_SOURCE =
@@ -167,6 +167,12 @@ export interface WolseSupportVerdict {
   supportTotalMan: number;
   /** 신청 시기 한 줄 — 마감·미확정을 숨기지 않는다 */
   windowLabel: string;
+  /**
+   * 지원액 사실(월 상한·개월 수)의 유효기한이 지났으면
+   * '2026년 기준 · 재확인 필요', 아니면 빈 문자열(⑧). 패널의
+   * 지원액 줄이 이 표시를 함께 보여준다.
+   */
+  expiredNotice: string;
   reasons: string[];
 }
 
@@ -193,7 +199,14 @@ function householdIncomeMonthlyMan(input: WolseSupportInput): {
   };
 }
 
-export function evaluateWolseSupport(input: WolseSupportInput): WolseSupportVerdict[] {
+/**
+ * 청년 월세 지원 간이 판정. today는 만료 사실 표시 판정용 시계다
+ * (기본 오늘). 계산값은 바뀌지 않고 표시만 붙는다.
+ */
+export function evaluateWolseSupport(
+  input: WolseSupportInput,
+  today?: string,
+): WolseSupportVerdict[] {
   const rent = input.monthlyRentMan ?? 0;
   // 국토부·서울시 월 상한은 값이 같아도 별개 사실이라 각각 참조한다.
   const nationalMonthlyCap = FACTS["fact:wolse-support.national.monthly-cap"].value;
@@ -303,6 +316,13 @@ export function evaluateWolseSupport(input: WolseSupportInput): WolseSupportVerd
       supportMonths: FACTS["fact:wolse-support.national.months"].value,
       supportTotalMan: supportMonthly * FACTS["fact:wolse-support.national.months"].value,
       windowLabel: "2026년 신청 마감(03-30~05-29) · 2027년 공고 미확정",
+      expiredNotice: expiredFactNotice(
+        [
+          "fact:wolse-support.national.monthly-cap",
+          "fact:wolse-support.national.months",
+        ],
+        today,
+      ),
       reasons: nReasons,
     },
     {
@@ -315,6 +335,13 @@ export function evaluateWolseSupport(input: WolseSupportInput): WolseSupportVerd
       supportMonths: FACTS["fact:wolse-support.seoul.months"].value,
       supportTotalMan: seoulSupportMonthly * FACTS["fact:wolse-support.seoul.months"].value,
       windowLabel: "2026년 신청 마감(05-06~05-19) · 2027년 공고 미확정",
+      expiredNotice: expiredFactNotice(
+        [
+          "fact:wolse-support.seoul.monthly-cap",
+          "fact:wolse-support.seoul.months",
+        ],
+        today,
+      ),
       reasons: sReasons,
     },
   ];

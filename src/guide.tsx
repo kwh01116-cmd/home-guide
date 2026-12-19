@@ -31,6 +31,10 @@ import {
 } from "./ontology/facts";
 import { nextCardLinks } from "./ontology/links";
 import {
+  searchGuide,
+  type PainSearchResult,
+} from "./ontology/guideSearch";
+import {
   GUIDE_STAGE_KEYS,
   STAGE_LABEL as INTEGRATED_STAGE_LABEL,
   type IntegratedStageKey,
@@ -591,15 +595,23 @@ export function GuideCards({
   const [query, setQuery] = useState("");
   const [openStage, setOpenStage] = useState<GuideStage | null>(null);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return GUIDE_CARDS.filter((c) => {
-      if (path !== "all" && !c.paths.includes(path)) return false;
-      if (!q) return true;
-      const hay = [c.title, c.verdict, c.key, ...c.detail].join(" ").toLowerCase();
-      return q.split(/\s+/).every((w) => hay.includes(w));
-    });
-  }, [path, query]);
+  const filtered = useMemo(
+    () =>
+      GUIDE_CARDS.filter(
+        (c) => path === "all" || c.paths.includes(path),
+      ),
+    [path],
+  );
+  // 검색(⑧): 제목·본문에 더해 개념 별칭과 고민 문장으로도 찾는다.
+  // 카드 결과는 경로 칩을 따르고, 준비 중·범위 밖 고민 항목은
+  // 경로와 무관하게 보여준다.
+  const searchResults = useMemo(
+    () =>
+      query.trim()
+        ? searchGuide(query, GUIDE_CARDS, path)
+        : { cards: [], pains: [] },
+    [query, path],
+  );
 
   const pathChips: [GuidePath | "all", string][] = [
     ["all", "전체"],
@@ -614,7 +626,7 @@ export function GuideCards({
   // 목록은 제목 + 핵심숫자만(스캔). 누르면 주소가 있는 카드 시트가 열린다.
   // 검색·'전체' 칩에서 열어도 주소의 경로는 지금 보고 있는 경로(initialPath)를
   // 유지해, 닫으면 보던 화면으로 돌아온다. 경로 맥락이 없으면 all이다.
-  const renderCard = (raw: GuideCard) => {
+  const renderCard = (raw: GuideCard, reason?: string) => {
     const c = withDynamic(raw, dynamic);
     return (
       <article key={c.id} className="card guide-card">
@@ -641,9 +653,57 @@ export function GuideCards({
           </span>
           <span className="fold-chevron" aria-hidden="true">열기</span>
         </button>
+        {reason && (
+          <p className="section-note" style={{ margin: "8px 0 0" }}>
+            {reason}
+          </p>
+        )}
       </article>
     );
   };
+
+  // 준비 중·범위 밖 고민 항목(⑧). 준비 중은 지금 있는 관련 화면으로 잇고,
+  // 범위 밖은 카드로 보내지 않고 그렇다고만 알려준다.
+  const renderPainResult = (result: PainSearchResult) => (
+    <article
+      key={`${result.kind}-${result.title}`}
+      className="card guide-card"
+    >
+      <span className="guide-card-title">
+        {result.kind === "next-step" ? `${result.title} 카드` : result.title}
+        {result.kind === "next-step" && (
+          <span className="signal-chip" style={{ marginLeft: 6 }}>
+            준비 중
+          </span>
+        )}
+      </span>
+      <p className="section-note" style={{ margin: "8px 0 0" }}>
+        {result.reason}
+      </p>
+      {result.related && (
+        <div className="chip-row" style={{ marginTop: 10 }}>
+          <button
+            type="button"
+            className="chip"
+            onClick={() => {
+              const related = result.related;
+              if (!related) return;
+              if (related.kind === "card") {
+                openCard(related.target, {
+                  path: initialPath,
+                  backLabel: "방법으로",
+                });
+              } else {
+                window.location.hash = related.target;
+              }
+            }}
+          >
+            지금은 여기서 · {result.related.label} ›
+          </button>
+        </div>
+      )}
+    </article>
+  );
 
   return (
     <section aria-label="가이드 카드">
@@ -687,10 +747,21 @@ export function GuideCards({
           <WolsePanel conditions={conditions} />
         </div>
       )}
-      {filtered.length === 0 ? (
+      {searching ? (
+        searchResults.cards.length === 0 &&
+        searchResults.pains.length === 0 ? (
+          <p className="section-note">없어요. 검색어를 줄여보세요.</p>
+        ) : (
+          <div className="card-list">
+            {searchResults.pains.map(renderPainResult)}
+            {searchResults.cards.map((result) => {
+              const card = GUIDE_CARDS.find((c) => c.id === result.cardId);
+              return card ? renderCard(card, result.reason) : null;
+            })}
+          </div>
+        )
+      ) : filtered.length === 0 ? (
         <p className="section-note">없어요. 검색어를 줄여보세요.</p>
-      ) : searching ? (
-        <div className="card-list">{filtered.map(renderCard)}</div>
       ) : (
         stages.map((stage) => {
           const cards = filtered.filter((c) => c.stage === stage);
@@ -708,7 +779,7 @@ export function GuideCards({
                 <span className="fold-summary">{cards.length}개</span>
                 <span className="fold-chevron" aria-hidden="true">{isOpen ? "접기" : "열기"}</span>
               </button>
-              {isOpen && <div className="fold-body card-list">{cards.map(renderCard)}</div>}
+              {isOpen && <div className="fold-body card-list">{cards.map((card) => renderCard(card))}</div>}
             </section>
           );
         })
