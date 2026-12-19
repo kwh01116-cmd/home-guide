@@ -74,11 +74,7 @@ const plannedByLabel = new Map(PLANNED_CARDS.map((p) => [p.label, p]));
 
 /** 개념 → ⑨ 카드 이름. 대표 카드가 없는 빈칸 중 ⑨에서 채울 것만. */
 const CONCEPT_TO_PLANNED: Record<string, string> = {
-  "concept:marriage-registration": "혼인신고 시점",
-  "concept:parent-support": "부모 지원(증여·차용)",
-  "concept:gift-family-loan": "부모 지원(증여·차용)",
   "concept:couple-work-distance": "두 직장과 부모 집, 거리 읽는 법",
-  "concept:jeonse-loan-holder-restriction": "전세대출 보유자 취득 제한",
   "concept:childcare-distance": "두 직장과 부모 집, 거리 읽는 법",
 };
 

@@ -103,6 +103,22 @@ const RAW: Raw[] = [
     "방공제를 차감해도 도달 개월은 위와 같아요 — 이 예시는 DSR 병목이라 LTV 한도에서 {fact:bang-gongje.seoul}을 빼도 대출이 줄지 않아요. LTV 병목 조건에서는 최대 {fact:bang-gongje.seoul}÷월 저축액만큼 늦어져요",
     "기존대출이 있으면 선상환액만큼 도달이 늦어짐",
     "결론: 월 {persona:monthlySaving}이면 5.5억은 127개월(방공제 차감 여부와 무관), 그 전엔 전세+청약 병행"],
+  ["marriage-timing", "혼인신고 시점", "신고 전후로 대출·청약·세금·증여가 갈려요", "세액공제 {fact:marriage-tax-credit.amount} · 혼인 증여공제 {fact:gift-deduction.marriage-birth}",
+    ["now", "save", "jeonse", "cheongyak"], "money", "조세특례제한법 제92조·상속세 및 증여세법 제53조·제53조의2·마이홈포털 디딤돌 안내 · 2026-12-19 확인",
+    "대출: 정책대출은 부부합산 소득으로 봐요. 디딤돌 신혼 합산 {fact:didimdol.income-cap.raised} 이하, 혼인 7년 이내(결혼 예정 3개월 이내 포함)가 신혼 기준이에요. 신고하면 합산으로 바뀌어 문이 닫힐 수도, 신혼 기준이 열릴 수도 있어요",
+    "청약: 신혼특공은 혼인신고일부터 7년이에요. 신고일이 늦으면 7년 시계도 늦게 시작해요. 부부 중복청약 규칙은 따로 확인하세요",
+    "세금: 결혼세액공제는 2026-12-31까지 혼인신고하면 1인 {fact:marriage-tax-credit.amount}·생애 1회, 신고한 해 종합소득산출세액에서 빼요. 낼 세금이 적으면 다 못 써요. 2027년 신고분부터는 혼인지원금(개인별 {fact:marriage-grant.amount})이 예산안에 담겼지만 신청 방법은 공고 전이라 확정으로 보지 마세요",
+    "증여: 부모에게 받으면 혼인신고 전후 2년 안에 {fact:gift-deduction.marriage-birth}을 기본 {fact:gift-deduction.parent}과 별개로 공제받아요. 배우자 사이 증여공제 {fact:gift-deduction.spouse}은 혼인신고한 배우자만 쓸 수 있어요 — 신고 전 공동명의 지분 차액은 이 공제를 못 써요",
+    "결론: 신고 전에 정책대출 합산 소득과 신혼특공 7년 시계, 증여 시점을 같이 놓고 순서를 정하세요"],
+  ["parent-support", "부모 지원(증여·차용)", "증여인지 빌린 돈인지 먼저 갈라요", "기본공제 {fact:gift-deduction.parent} + 혼인공제 {fact:gift-deduction.marriage-birth}",
+    ["now", "save", "cheongyak"], "money", "상속세 및 증여세법 제53조·제53조의2·제41조의4·제68조·국세청 증여재산공제 안내 · 2026-12-19 확인",
+    "증여: 자기 부모·조부모(직계존속)에게 받으면 10년 합산 {fact:gift-deduction.parent}까지 공제, 혼인신고 전후 2년 안이면 {fact:gift-deduction.marriage-birth}을 별개로 더 공제받아요. 출산 공제와 합쳐 {fact:gift-deduction.marriage-birth} 한도예요",
+    "각자 자기 부모 기준이에요. 배우자 부모(시댁·처가)에게 받는 돈은 내 직계존속이 아니라 같은 공제를 못 받고, 기타 친족 공제 {fact:gift-deduction.other-relatives}만 해당해요",
+    "신고: 증여세는 받은 날이 속한 달 말일부터 3개월 안에 신고해요. 공제 범위 안이어도 신고해 두면 자금 출처 증빙이 돼요",
+    "차용: 빌린 돈이면 차용증만으로 부족해요. 이체 기록, 이자 지급, 상환 기록이 같이 있어야 빌린 돈으로 봐요",
+    "무이자·저리: 적정 이자율 연 {fact:family-loan.appropriate-rate:1}로 계산한 이익이 연 {fact:family-loan.benefit-threshold} 미만이면 증여로 보지 않아요. 무이자면 원금 약 2.17억까지가 그 경계예요(계산값)",
+    "자금조달계획서에는 증여·차입을 구분해 적어요. 금액이 크면 계약 전에 세무 확인을 받으세요",
+    "결론: 받을 돈이 증여인지 차용인지, 누구 부모에게 받는지를 먼저 정하고 신고 기한을 달력에 넣으세요"],
   ["mci", "방공제 면제 MCI·MCG", "LTV 병목일 때만 한도를 바꿔요", "LTV 병목 시 최대 {fact:bang-gongje.seoul} 복원 · 비용 사실상 0원",
     ["now", "save"], "loan", "한국주택금융공사 보증료 운용규정·주택도시기금 디딤돌 FAQ·주택임대차보호법 시행령 제10조 · 2026-12-17 확인",
     "MCI(SGI서울보증, 일반 주담대): 보험료 은행 부담·차주 0원·인당 2건·실거주 아파트 유리. 제한: 복수담보·가압류·3순위. 은행 총량관리로 취급 변동, 가산금리 여부 은행별 확인",
@@ -168,6 +184,14 @@ const RAW: Raw[] = [
     "월 저축액과 나란히 놓고 봐요. 원리금이 저축을 다 먹으면 집을 산 뒤 모으는 속도가 멈춰요",
     "집값이 오를지 내릴지는 이 카드가 답하지 않아요. 떨어져도 버틸 수 있는 월 부담인지가 먼저예요",
     "결론: 월 원리금과 관리비를 더한 값이 월 저축액을 넘으면 대출을 줄이거나 가격을 낮추세요"],
+  ["jeonse-loan-holder", "전세대출 보유자 취득 제한", "투기과열지구 3억 초과 아파트를 사면 전세대출이 회수돼요", "시가 {fact:jeonse-loan-holder.price-threshold} 초과 아파트 · 배우자 포함",
+    ["now", "save"], "loan", "금융위원회 주요정책문답 전세대출 규제 세부내용 · 2026-12-19 확인",
+    "전세대출을 가진 사람이 투기지역·투기과열지구에서 시가 {fact:jeonse-loan-holder.price-threshold} 초과 아파트(분양권·입주권 포함)를 취득하면 전세대출이 회수돼요. 배우자가 취득해도 같아요",
+    "반대로 그런 아파트를 취득한 사람은 전세대출을 새로 받을 수 없어요. 상속으로 취득한 경우는 예외예요",
+    "회수 시점은 계약일이 아니라 소유권 이전등기 완료일이에요. 산 집에 세입자가 살고 있으면 전세대출 만기와 세입자 임대차 만기 중 먼저 오는 때까지 유예돼요",
+    "예외: 지역 지정 효력 발생일 전에 계약하고 계약금을 낸 경우, 직장이동·자녀교육·부모봉양 등 실수요 사유와 시·군 간 이동, 양쪽 집 세대원 실거주를 모두 갖추면 전세대출이 허용돼요",
+    "앱 판정은 규제지역으로 입력된 지역과 {fact:jeonse-loan-holder.price-threshold} 초과, 전세대출 보유 여부로 경고해요. 경계가 애매하면 은행에 먼저 확인하세요",
+    "결론: 전세대출이 있으면 계약 전에 은행에 회수 여부와 시점을 확인하고, 내 정보 전세대출 보유 입력을 맞춰 두세요"],
   ["villa-loan", "빌라 대출, 방공제가 현금을 바꾼다", "빌라는 감정가·방공제가 현금을 더 요구해요", "4.2억 필요현금 약 1.85억",
     ["now", "save"], "loan", "금융위원회 10.15 대책 FAQ(2025-10-17)·주택임대차보호법 시행령 제10조·한국주택금융공사 디딤돌 업무처리기준 · 2026-12-14 확인",
     "서울 규제지역 생애최초 LTV 70%(일반 40%), 방공제(서울 최우선변제) {fact:bang-gongje.seoul}은 LTV 한도에서 차감, 담보가치는 시가(시세·감정가 중 낮은 쪽)가 기준이에요",
@@ -246,6 +270,7 @@ const RAW: Raw[] = [
     "양도세 12억 이하 비과세는 세대 기준(공동 24억 아님), 12억 초과 시 차익 분산+기본공제 각 250만",
     "이자공제: 공동명의+한쪽 단독대출 전액(연 절세 약 505만 예시), 공동채무 절반만(약 252만, 연 약 253만 손해), 배우자 단독대출이면 본인 공제 0원",
     "단독→공동 사후 변경 시 증여공제 6억 안 증여세 0 가능하나 증여 취득세 약 3.5~4%, 5.5억 절반 약 960만~1,100만",
+    "혼인신고 전이면 배우자 증여공제 {fact:gift-deduction.spouse}을 못 써요. 지분과 실제 부담이 다르면 차액을 증여로 볼 수 있어요",
     "결론: 처음부터 공동명의 50:50 + 대출은 소득 있는 쪽 단독명의 — 자금 전액 한쪽 부담 시 배우자 지분 증여 신고 세무 확인"],
   ["first-tax", "생애최초·출산 취득세 감면·추징", "출산 시 최대 300만 더 절감, 유지선은 3년이에요", "생애최초 200만 · 출산 500만 중복 불가",
     ["now", "save"], "closing", "지방세특례제한법 제36조의3·제36조의5·제180조 · 2026-12-14 확인",
@@ -534,7 +559,11 @@ const s = {
 
 /** 개인화 카드 3장(policy-loans·jeonse-alt·bogeum)의 내 숫자 판정.
  *  목록의 핵심 숫자와 카드 시트가 같은 값을 쓰도록 한곳에서 계산한다. */
-function guideDynamic(conditions: Conditions, conditionsSource: ConditionsSource) {
+function guideDynamic(
+  conditions: Conditions,
+  conditionsSource: ConditionsSource,
+  marriageRegistered?: boolean,
+) {
   const cond = resolveConditions(conditions);
   const isExample = conditionsSource === "example";
   const policy = evaluatePolicyLoans(cond);
@@ -601,6 +630,21 @@ function guideDynamic(conditions: Conditions, conditionsSource: ConditionsSource
         capTermText("주택가격별 상한", capTerms.priceCapMan),
       ].join(" / ")} — 가장 작은 ${capTerms.bindingLabel}이 한도예요. 홈 대출 도식과 같은 숫자예요`,
     },
+    "marriage-timing": {
+      verdict:
+        marriageRegistered === true
+          ? "혼인신고 완료로 입력돼 있어요 — 신혼 기준 시계는 신고일부터예요"
+          : marriageRegistered === false
+            ? "아직 혼인신고 전으로 입력돼 있어요 — 신고 순서가 자격을 바꿔요"
+            : "혼인신고 여부를 입력하면 내 상태로 판정해요",
+      key: "세액공제 50만 · 혼인 증여공제 1억 · 배우자 공제 6억",
+      firstDetail:
+        marriageRegistered === true
+          ? "입력 기준: 혼인신고 완료. 신혼특공·신혼 대출의 7년 시계와 증여공제 전후 2년 구간은 신고일 기준으로 세요"
+          : marriageRegistered === false
+            ? "입력 기준: 혼인신고 전. 정책대출 합산 소득, 신혼특공 7년 시계, 배우자 증여공제가 신고 전후로 갈리니 신고 전에 순서를 정하세요"
+            : "내 정보 자격 정보에서 혼인신고 여부를 넣으면 이 카드가 내 상태로 판정해요",
+    },
     "monthly-repayment": {
       verdict: `소득 기준 한도 ${formatMan(incomeCapMan)}을 빌리면 월 약 ${Math.round(monthlyBase)}만, 금리 +1%p면 약 ${Math.round(monthlyPlus1)}만이에요`,
       key: `대출 ${formatMan(incomeCapMan)} · 월 약 ${Math.round(monthlyBase)}만 · +1%p 약 ${Math.round(monthlyPlus1)}만 · 월 저축 ${formatMan(cond.monthlySavingMan)}`,
@@ -633,14 +677,17 @@ export function GuideCards({
   initialPath = "all",
   conditions = DEFAULT_CONDITIONS,
   conditionsSource = "example",
+  marriageRegistered,
 }: {
   initialPath?: GuidePath | "all";
   conditions?: Conditions;
   conditionsSource?: ConditionsSource;
+  marriageRegistered?: boolean;
 }) {
   const { cond, isExample, combinedIncome, dynamic } = guideDynamic(
     conditions,
     conditionsSource,
+    marriageRegistered,
   );
   const openCard = useOpenCard();
   const [path, setPath] = useState<GuidePath | "all">(initialPath);
@@ -874,6 +921,7 @@ export function GuideCardSheet({
   cardPath,
   conditions = DEFAULT_CONDITIONS,
   conditionsSource = "example",
+  marriageRegistered,
   backLabel,
   onBack,
   onClose,
@@ -885,6 +933,7 @@ export function GuideCardSheet({
   cardPath: CardRoutePath;
   conditions?: Conditions;
   conditionsSource?: ConditionsSource;
+  marriageRegistered?: boolean;
   backLabel: string;
   onBack: () => void;
   onClose: () => void;
@@ -893,7 +942,7 @@ export function GuideCardSheet({
   onGoWolsePanel: () => void;
 }) {
   const openCard = useOpenCard();
-  const { dynamic } = guideDynamic(conditions, conditionsSource);
+  const { dynamic } = guideDynamic(conditions, conditionsSource, marriageRegistered);
   const raw = GUIDE_CARDS.find((c) => c.id === cardId);
   useEffect(() => {
     if (!raw) onUnknownCard(cardId);
@@ -972,7 +1021,7 @@ export function GuideCardSheet({
                     openCard(ref.to, { path: cardPath, backLabel: `${c.title}으로` });
                   } else if (ref.kind === "me-qual") {
                     onGoMeQual();
-                  } else if (ref.kind === "route") {
+                  } else if (ref.kind === "route" || ref.kind === "solve-route") {
                     window.location.hash = ref.route;
                   } else {
                     onGoWolsePanel();

@@ -1647,6 +1647,7 @@ export default function App() {
               key={currentSettingKey}
               conditions={conditions}
               conditionsSource={conditionsSource}
+              marriageRegistered={fitInput.marriageRegistered}
               prefs={prefs}
               candidatePricesMan={focusCandidates.map((c) => c.priceMan)}
               activePath={guidePath}
@@ -2231,6 +2232,7 @@ export default function App() {
             cardPath={cardPath ?? "all"}
             conditions={conditions}
             conditionsSource={conditionsSource}
+            marriageRegistered={fitInput.marriageRegistered}
             backLabel={cardBackLabel}
             onBack={backFromCard}
             onClose={closeCard}
@@ -2411,6 +2413,7 @@ export function LoanWaterfall({
 function WaysTab(p: {
   conditions: Conditions;
   conditionsSource: ConditionsSource;
+  marriageRegistered?: boolean;
   prefs: SearchPrefs;
   candidatePricesMan: number[];
   activePath: GuidePath | null;
@@ -2471,6 +2474,7 @@ function WaysTab(p: {
           initialPath={pathId}
           conditions={p.conditions}
           conditionsSource={p.conditionsSource}
+          marriageRegistered={p.marriageRegistered}
         />
       </Suspense>
     </div>
@@ -2711,6 +2715,13 @@ function TodayTab(p: TodayProps) {
         {guide.triggers.map((trigger) => (
           <p key={trigger.id} className="fit-trigger" role="note">
             {trigger.line}
+            {trigger.whyCard && (
+              <WhyCardChips
+                cards={[trigger.whyCard]}
+                backLabel="홈으로"
+                path="all"
+              />
+            )}
           </p>
         ))}
         <div className="conclusion-chips">

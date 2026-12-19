@@ -110,10 +110,8 @@ test('⑧ 대표 검색어 10개: 기대한 카드·항목이 맨 위에 온다'
   // 고민 일치: LTV만 보고 계산했는데 → 대출 한도 네 항 카드(⑨ 검수 수정)
   assert.equal(topCard('LTV만 보고 계산했는데').cardId, 'loan-four-caps');
   assert.match(topCard('LTV만 보고 계산했는데').reason, /고민 일치/);
-  // 준비 중: 혼인신고 시점 카드는 ⑨, 지금은 홈 순서 경고로 잇는다
-  assert.equal(topPain('혼인신고').kind, 'next-step');
-  assert.equal(topPain('혼인신고').title, '혼인신고 시점');
-  assert.equal(topPain('혼인신고').related.target, '#/home');
+  // 혼인신고 시점 카드(⑨)
+  assert.equal(topCard('혼인신고').cardId, 'marriage-timing');
   // 범위 밖: 집값 전망은 카드로 보내지 않는다
   assert.equal(topPain('집값 전망').kind, 'out-of-scope');
   assert.match(topPain('집값 전망').reason, /범위 밖/);
@@ -126,9 +124,8 @@ test('⑧ 대표 검색어 10개: 기대한 카드·항목이 맨 위에 온다'
   assert.equal(topCard('줍줍').cardId, 'cheongyak-no-rank');
   // 전세사기 → HUG 반환보증
   assert.equal(topCard('전세사기').cardId, 'hug');
-  // 준비 중: 부모 증여
-  assert.equal(topPain('부모 증여').kind, 'next-step');
-  assert.equal(topPain('부모 증여').title, '부모 지원(증여·차용)');
+  // 부모 지원 카드(⑨)
+  assert.equal(topCard('부모 증여').cardId, 'parent-support');
   // 가점 → 청약 가점 카드
   assert.equal(topCard('가점').cardId, 'cheongyak-points');
 });
@@ -145,7 +142,7 @@ test('⑧ 검색: 결과마다 이유 한 줄, 경로 칩은 카드에만 적용
   assert.equal(jeonseAlt.inCurrentPath, false);
   assert.deepEqual(jeonseAlt.paths, ['jeonse']);
   const marriage = searchGuide('혼인신고', CARDS, 'now');
-  assert.equal(marriage.pains[0].kind, 'next-step');
+  assert.equal(marriage.cards[0].cardId, 'marriage-timing');
 
   // 실거래 괴리 카드(⑨)가 개념 이름으로 바로 뜬다.
   const gap = searchGuide('실거래 괴리', CARDS, 'all');
@@ -172,15 +169,19 @@ test('⑨ 검색 범위: 지금 경로 먼저, 다른 경로 카드는 표시 �
 });
 
 test('⑨ 별칭 보강: 시댁·갭투자·깡통전세·역전세', () => {
-  // 시댁은 부모 지원과 거리(부모 근처) 준비 중 항목 둘 다 뜬다.
+  // 시댁은 부모 지원 카드와 거리(부모 근처) 준비 중 항목 둘 다 뜬다.
   const inLaw = searchGuide('시댁', CARDS, 'all');
-  const titles = inLaw.pains.map((p) => p.title);
-  assert.ok(titles.includes('부모 지원(증여·차용)'), titles.join(','));
-  assert.ok(titles.includes('두 직장과 부모 집, 거리 읽는 법'), titles.join(','));
+  assert.equal(inLaw.cards[0].cardId, 'parent-support');
+  assert.ok(
+    inLaw.pains.some((p) => p.title === '두 직장과 부모 집, 거리 읽는 법'),
+  );
   for (const q of ['시가', '시부모']) {
-    const found = searchGuide(q, CARDS, 'all').pains.map((p) => p.title);
-    assert.ok(found.includes('부모 지원(증여·차용)'), q);
-    assert.ok(found.includes('두 직장과 부모 집, 거리 읽는 법'), q);
+    const found = searchGuide(q, CARDS, 'all');
+    assert.equal(found.cards[0].cardId, 'parent-support', q);
+    assert.ok(
+      found.pains.some((p) => p.title === '두 직장과 부모 집, 거리 읽는 법'),
+      q,
+    );
   }
   // 갭투자 → 토지거래허가구역 카드.
   assert.equal(searchGuide('갭투자', CARDS, 'all').cards[0].cardId, 'land-permit');

@@ -47,8 +47,7 @@ export const REASON_LINKS: Record<ReasonCode, ReasonLink> = {
   "reason:jeonse-loan-holder": {
     code: "reason:jeonse-loan-holder",
     concept: "concept:jeonse-loan-holder-restriction",
-    card: null,
-    cardPlannedStep: "⑨",
+    card: "card:jeonse-loan-holder",
     inputs: ["input:hasJeonseLoan"],
   },
   "reason:land-permit": {

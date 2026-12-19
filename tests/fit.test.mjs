@@ -119,9 +119,11 @@ test("트리거는 해당 상태일 때만: 기본 상태에선 순서·절벽 �
   assert.ok(fit.triggers.some((t) => t.id === "exit"));
 });
 
-test("혼인신고 전이면 순서 트리거 + 시기 ?", () => {
+test("혼인신고 전이면 순서 트리거 + 시기 ? + 왜? 칩은 혼인신고 시점 카드", () => {
   const fit = guideFit(baseArgs({ fit: { marriageRegistered: false } }));
-  assert.ok(fit.triggers.some((t) => t.id === "order"));
+  const order = fit.triggers.find((t) => t.id === "order");
+  assert.ok(order);
+  assert.deepEqual(order.whyCard, { cardId: "marriage-timing", label: "혼인신고 시점" });
   const timing = fit.axes.find((a) => a.id === "timing");
   assert.equal(timing.mark, "q");
   assert.match(timing.line, /혼인신고 전/);

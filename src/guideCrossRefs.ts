@@ -10,7 +10,9 @@ export type GuideCrossRef =
   /** 전세·월세 경로의 월세 계산 패널. 패널이 없는 보기에서도 맞는 링크다. */
   | { kind: "wolse-panel"; from: string; label: string }
   /** 앱 화면 주소로 가는 링크(⑨ 실거래 괴리 카드 → 집 찾기 후보). */
-  | { kind: "route"; from: string; route: string; label: string };
+  | { kind: "route"; from: string; route: string; label: string }
+  /** 입력칸 주소로 가는 '해결' 링크(⑨ 전세대출 보유 입력). */
+  | { kind: "solve-route"; from: string; route: string; label: string };
 
 export const GUIDE_CROSS_REFS: GuideCrossRef[] = [
   { kind: "card", from: "price-cash", to: "total-cash" },
@@ -19,6 +21,9 @@ export const GUIDE_CROSS_REFS: GuideCrossRef[] = [
   { kind: "wolse-panel", from: "wolse-compare", label: "월세 계산 패널에서 자금비용률 바꿔 비교" },
   { kind: "wolse-panel", from: "wolse-support", label: "월세 계산 패널에서 간이 판정" },
   { kind: "route", from: "transaction-gap", route: "#/find", label: "집 찾기 후보에서 괴리 % 보기" },
+  { kind: "me-qual", from: "marriage-timing", label: "내 정보에서 혼인신고 여부 넣기", sheet: "qual" },
+  { kind: "card", from: "joint-name", to: "marriage-timing" },
+  { kind: "solve-route", from: "jeonse-loan-holder", route: "#/me/money/hasJeonseLoan", label: "내 정보에서 전세대출 보유 입력" },
 ];
 
 export function crossRefsFor(cardId: string): GuideCrossRef[] {
@@ -27,5 +32,7 @@ export function crossRefsFor(cardId: string): GuideCrossRef[] {
 
 /** 칩 앞머리말. 카드·패널은 '이어서', 입력으로 푸는 것은 '해결'. */
 export function crossRefChipKind(ref: GuideCrossRef): "이어서" | "해결" {
-  return ref.kind === "me-qual" ? "해결" : "이어서";
+  return ref.kind === "me-qual" || ref.kind === "solve-route"
+    ? "해결"
+    : "이어서";
 }

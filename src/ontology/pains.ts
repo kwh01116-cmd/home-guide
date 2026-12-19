@@ -40,30 +40,6 @@ export const PLANNED_CARDS: {
   related: { kind: "card" | "route"; target: string; label: string };
 }[] = [
   {
-    "label": "혼인신고 시점",
-    "related": {
-      "kind": "route",
-      "target": "#/home",
-      "label": "홈 순서 경고"
-    }
-  },
-  {
-    "label": "부모 지원(증여·차용)",
-    "related": {
-      "kind": "card",
-      "target": "fund-plan",
-      "label": "자금조달계획서 카드"
-    }
-  },
-  {
-    "label": "전세대출 보유자 취득 제한",
-    "related": {
-      "kind": "route",
-      "target": "#/me/money/hasJeonseLoan",
-      "label": "내 정보 전세대출 보유 입력"
-    }
-  },
-  {
     "label": "두 직장과 부모 집, 거리 읽는 법",
     "related": {
       "kind": "route",
@@ -160,8 +136,8 @@ export const PAINS: Pain[] = [
       "concept:combined-income"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "혼인신고 시점"
+      "kind": "card",
+      "cardId": "marriage-timing"
     },
     "reviewed": true,
     "uncertain": true
@@ -176,8 +152,8 @@ export const PAINS: Pain[] = [
       "concept:marriage-registration"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "혼인신고 시점"
+      "kind": "card",
+      "cardId": "marriage-timing"
     },
     "reviewed": true
   },
@@ -437,8 +413,8 @@ export const PAINS: Pain[] = [
       "concept:parent-support"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "부모 지원(증여·차용)"
+      "kind": "card",
+      "cardId": "parent-support"
     },
     "reviewed": true
   },
@@ -1192,8 +1168,8 @@ export const PAINS: Pain[] = [
       "concept:gift-family-loan"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "부모 지원(증여·차용)"
+      "kind": "card",
+      "cardId": "parent-support"
     },
     "reviewed": false
   },
@@ -1354,8 +1330,8 @@ export const PAINS: Pain[] = [
       "concept:marriage-registration"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "혼인신고 시점"
+      "kind": "card",
+      "cardId": "marriage-timing"
     },
     "reviewed": false
   },
@@ -2165,8 +2141,8 @@ export const PAINS: Pain[] = [
       "concept:childcare-distance"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "부모 지원(증여·차용)"
+      "kind": "card",
+      "cardId": "parent-support"
     },
     "reviewed": false
   },
@@ -2195,8 +2171,8 @@ export const PAINS: Pain[] = [
       "concept:childcare-distance"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "부모 지원(증여·차용)"
+      "kind": "card",
+      "cardId": "parent-support"
     },
     "reviewed": false
   },
@@ -3018,8 +2994,8 @@ export const PAINS: Pain[] = [
       "concept:parent-support"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "부모 지원(증여·차용)"
+      "kind": "card",
+      "cardId": "parent-support"
     },
     "reviewed": false
   },
@@ -3078,8 +3054,8 @@ export const PAINS: Pain[] = [
       "concept:combined-income"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "혼인신고 시점"
+      "kind": "card",
+      "cardId": "marriage-timing"
     },
     "reviewed": true
   },
@@ -3106,8 +3082,8 @@ export const PAINS: Pain[] = [
       "concept:marriage-registration"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "혼인신고 시점"
+      "kind": "card",
+      "cardId": "marriage-timing"
     },
     "reviewed": true
   },
@@ -3136,8 +3112,8 @@ export const PAINS: Pain[] = [
       "concept:marriage-tax-credit"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "혼인신고 시점"
+      "kind": "card",
+      "cardId": "marriage-timing"
     },
     "reviewed": true,
     "uncertain": true
@@ -3152,8 +3128,8 @@ export const PAINS: Pain[] = [
       "concept:parent-support"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "부모 지원(증여·차용)"
+      "kind": "card",
+      "cardId": "parent-support"
     },
     "reviewed": true,
     "uncertain": true
@@ -3184,8 +3160,8 @@ export const PAINS: Pain[] = [
       "concept:parent-support"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "부모 지원(증여·차용)"
+      "kind": "card",
+      "cardId": "parent-support"
     },
     "reviewed": true,
     "uncertain": true
@@ -3260,8 +3236,8 @@ export const PAINS: Pain[] = [
       "concept:marriage-registration"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "혼인신고 시점"
+      "kind": "card",
+      "cardId": "marriage-timing"
     },
     "reviewed": true
   },
@@ -3288,8 +3264,8 @@ export const PAINS: Pain[] = [
       "concept:marriage-registration"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "혼인신고 시점"
+      "kind": "card",
+      "cardId": "marriage-timing"
     },
     "reviewed": true,
     "uncertain": true
@@ -3304,8 +3280,8 @@ export const PAINS: Pain[] = [
       "concept:parent-support"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "부모 지원(증여·차용)"
+      "kind": "card",
+      "cardId": "parent-support"
     },
     "reviewed": true
   },
@@ -3350,8 +3326,8 @@ export const PAINS: Pain[] = [
       "concept:marriage-tax-credit"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "혼인신고 시점"
+      "kind": "card",
+      "cardId": "marriage-timing"
     },
     "reviewed": true,
     "uncertain": true
@@ -3382,8 +3358,8 @@ export const PAINS: Pain[] = [
       "concept:parent-support"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "부모 지원(증여·차용)"
+      "kind": "card",
+      "cardId": "parent-support"
     },
     "reviewed": true,
     "uncertain": true
@@ -3459,8 +3435,7 @@ export const PAINS: Pain[] = [
       "kind": "card",
       "cardId": "joint-name"
     },
-    "reviewed": true,
-    "uncertain": true
+    "reviewed": true
   },
   {
     "id": "pain:c-027",
@@ -3472,8 +3447,8 @@ export const PAINS: Pain[] = [
       "concept:marriage-registration"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "혼인신고 시점"
+      "kind": "card",
+      "cardId": "marriage-timing"
     },
     "reviewed": true,
     "uncertain": true
@@ -3502,8 +3477,8 @@ export const PAINS: Pain[] = [
       "concept:parent-support"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "부모 지원(증여·차용)"
+      "kind": "card",
+      "cardId": "parent-support"
     },
     "reviewed": true
   },
@@ -3565,8 +3540,8 @@ export const PAINS: Pain[] = [
       "concept:no-home"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "혼인신고 시점"
+      "kind": "card",
+      "cardId": "marriage-timing"
     },
     "reviewed": false
   },
@@ -3608,8 +3583,8 @@ export const PAINS: Pain[] = [
       "concept:parent-support"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "부모 지원(증여·차용)"
+      "kind": "card",
+      "cardId": "parent-support"
     },
     "reviewed": false
   },
@@ -3637,8 +3612,8 @@ export const PAINS: Pain[] = [
       "concept:marriage-registration"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "혼인신고 시점"
+      "kind": "card",
+      "cardId": "marriage-timing"
     },
     "reviewed": false
   },
@@ -3665,8 +3640,8 @@ export const PAINS: Pain[] = [
       "concept:parent-support"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "부모 지원(증여·차용)"
+      "kind": "card",
+      "cardId": "parent-support"
     },
     "reviewed": false
   },
@@ -3708,8 +3683,8 @@ export const PAINS: Pain[] = [
       "concept:newlywed"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "혼인신고 시점"
+      "kind": "card",
+      "cardId": "marriage-timing"
     },
     "reviewed": false
   },
@@ -3736,8 +3711,8 @@ export const PAINS: Pain[] = [
       "concept:parent-support"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "부모 지원(증여·차용)"
+      "kind": "card",
+      "cardId": "parent-support"
     },
     "reviewed": false
   },
@@ -3752,8 +3727,8 @@ export const PAINS: Pain[] = [
       "concept:parent-support"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "부모 지원(증여·차용)"
+      "kind": "card",
+      "cardId": "parent-support"
     },
     "reviewed": false
   },
@@ -3767,8 +3742,8 @@ export const PAINS: Pain[] = [
       "concept:no-home"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "혼인신고 시점"
+      "kind": "card",
+      "cardId": "marriage-timing"
     },
     "reviewed": false
   },
@@ -3811,8 +3786,8 @@ export const PAINS: Pain[] = [
       "concept:parent-support"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "부모 지원(증여·차용)"
+      "kind": "card",
+      "cardId": "parent-support"
     },
     "reviewed": false
   },
@@ -3825,8 +3800,8 @@ export const PAINS: Pain[] = [
       "concept:gift-family-loan"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "부모 지원(증여·차용)"
+      "kind": "card",
+      "cardId": "parent-support"
     },
     "reviewed": false
   },
@@ -3867,8 +3842,8 @@ export const PAINS: Pain[] = [
       "concept:childcare-distance"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "부모 지원(증여·차용)"
+      "kind": "card",
+      "cardId": "parent-support"
     },
     "reviewed": false
   },
@@ -4026,8 +4001,8 @@ export const PAINS: Pain[] = [
       "concept:marriage-tax-credit"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "혼인신고 시점"
+      "kind": "card",
+      "cardId": "marriage-timing"
     },
     "reviewed": false
   },
@@ -4041,8 +4016,8 @@ export const PAINS: Pain[] = [
       "concept:parent-support"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "부모 지원(증여·차용)"
+      "kind": "card",
+      "cardId": "parent-support"
     },
     "reviewed": false
   },
@@ -4069,8 +4044,8 @@ export const PAINS: Pain[] = [
       "concept:marriage-registration"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "혼인신고 시점"
+      "kind": "card",
+      "cardId": "marriage-timing"
     },
     "reviewed": false
   },
@@ -4084,8 +4059,8 @@ export const PAINS: Pain[] = [
       "concept:gift-family-loan"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "부모 지원(증여·차용)"
+      "kind": "card",
+      "cardId": "parent-support"
     },
     "reviewed": false
   },
@@ -4156,8 +4131,8 @@ export const PAINS: Pain[] = [
       "concept:marriage-registration"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "혼인신고 시점"
+      "kind": "card",
+      "cardId": "marriage-timing"
     },
     "reviewed": false
   },
@@ -4171,8 +4146,8 @@ export const PAINS: Pain[] = [
       "concept:parent-support"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "부모 지원(증여·차용)"
+      "kind": "card",
+      "cardId": "parent-support"
     },
     "reviewed": false
   },
@@ -4186,8 +4161,8 @@ export const PAINS: Pain[] = [
       "concept:parent-support"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "부모 지원(증여·차용)"
+      "kind": "card",
+      "cardId": "parent-support"
     },
     "reviewed": false
   },
@@ -4214,8 +4189,8 @@ export const PAINS: Pain[] = [
       "concept:marriage-tax-credit"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "혼인신고 시점"
+      "kind": "card",
+      "cardId": "marriage-timing"
     },
     "reviewed": false
   },
@@ -4327,8 +4302,8 @@ export const PAINS: Pain[] = [
       "concept:order"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "혼인신고 시점"
+      "kind": "card",
+      "cardId": "marriage-timing"
     },
     "reviewed": false
   },
@@ -4367,8 +4342,8 @@ export const PAINS: Pain[] = [
       "concept:parent-support"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "부모 지원(증여·차용)"
+      "kind": "card",
+      "cardId": "parent-support"
     },
     "reviewed": false
   },
@@ -4397,8 +4372,8 @@ export const PAINS: Pain[] = [
       "concept:marriage-registration"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "혼인신고 시점"
+      "kind": "card",
+      "cardId": "marriage-timing"
     },
     "reviewed": false
   },
@@ -4439,8 +4414,8 @@ export const PAINS: Pain[] = [
       "concept:childbirth"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "혼인신고 시점"
+      "kind": "card",
+      "cardId": "marriage-timing"
     },
     "reviewed": false
   },
@@ -4453,8 +4428,8 @@ export const PAINS: Pain[] = [
       "concept:gift-family-loan"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "부모 지원(증여·차용)"
+      "kind": "card",
+      "cardId": "parent-support"
     },
     "reviewed": false
   },
@@ -4482,8 +4457,8 @@ export const PAINS: Pain[] = [
       "concept:parent-support"
     ],
     "answer": {
-      "kind": "next-step",
-      "planned": "부모 지원(증여·차용)"
+      "kind": "card",
+      "cardId": "parent-support"
     },
     "reviewed": false
   },
