@@ -58,7 +58,7 @@ export interface RentsResult {
   /** 요청한 개월 수 — 넓은 지역이면 months가 이보다 짧을 수 있다. */
   requestedMonths?: number;
   note?: string;
-  warnings?: { failedMonths: number };
+  warnings?: { failedMonths: number; failedDistricts?: string[] };
 }
 
 export class SupplyError extends Error {

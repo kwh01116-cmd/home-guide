@@ -1959,7 +1959,8 @@ interface RentsPayload {
   /** 요청한 개월 수 — 넓은 지역이면 months가 이보다 짧을 수 있다. */
   requestedMonths?: number;
   note?: string;
-  warnings?: { failedMonths: number };
+  /** 부분 실패 시 빠진 시군구명까지 — 전체 조회에서 어디가 비었는지 드러낸다. */
+  warnings?: { failedMonths: number; failedDistricts?: string[] };
 }
 
 function isRentsPayload(value: unknown): value is RentsPayload {
@@ -2229,6 +2230,15 @@ async function handleRents(request: Request, env: Env): Promise<Response> {
     );
   }
 
+  const warnings =
+    failures.length > 0
+      ? {
+          failedMonths: failures.length,
+          failedDistricts: [
+            ...new Set(failures.map((f) => f.task.district.district)),
+          ],
+        }
+      : undefined;
   const payload: RentsPayload =
     mode === "complex"
       ? (() => {
@@ -2251,9 +2261,7 @@ async function handleRents(request: Request, env: Env): Promise<Response> {
             districtCount: resolved.length,
             months,
             requestedMonths,
-            ...(failures.length > 0
-              ? { warnings: { failedMonths: failures.length } }
-              : {}),
+            ...(warnings ? { warnings } : {}),
           };
         })()
       : (() => {
@@ -2280,9 +2288,7 @@ async function handleRents(request: Request, env: Env): Promise<Response> {
               (suggestions.length >= RENT_SUGGESTION_LIMIT
                 ? ` 전세 계약이 많은 순으로 ${RENT_SUGGESTION_LIMIT}개 면적형까지만 보여줘요.`
                 : ""),
-            ...(failures.length > 0
-              ? { warnings: { failedMonths: failures.length } }
-              : {}),
+            ...(warnings ? { warnings } : {}),
           };
         })();
   if (failures.length > 0) {
