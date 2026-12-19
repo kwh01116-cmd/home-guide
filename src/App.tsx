@@ -1,4 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { BrandLogo } from "./brand/BrandLogo";
+import { Icon } from "./brand/Icon";
+import type { IconName } from "./brand/icons";
 import {
   applyUserTypeDefaults,
   cashBreakdown,
@@ -174,11 +177,11 @@ import {
   type UserStatePayload,
 } from "./auth";
 
-const TABS: { id: Tab; label: string; icon: string }[] = [
-  { id: "home", label: "홈", icon: "M3 11.5 12 4l9 7.5M5.5 10v9h13v-9M9.5 19v-5h5v5" },
-  { id: "find", label: "집 찾기", icon: "M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12Zm4.5 10.5L21 21" },
-  { id: "ways", label: "방법", icon: "M4 19c4-1 4-6 8-7s4-5 8-6M4 19h.01M20 6h.01M12 12h.01" },
-  { id: "me", label: "내 정보", icon: "M12 12.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8c.8-3.2 3.6-5 7-5s6.2 1.8 7 5" },
+const TABS: { id: Tab; label: string; icon: IconName }[] = [
+  { id: "home", label: "홈", icon: "home" },
+  { id: "find", label: "집 찾기", icon: "search" },
+  { id: "ways", label: "방법", icon: "route" },
+  { id: "me", label: "내 정보", icon: "me" },
 ];
 
 const STORAGE_KEY = "home-guide:v1";
@@ -1511,7 +1514,7 @@ export default function App() {
       {!flowOpen && (
         <header className="topbar">
           <div className="topbar-inner">
-            <h1>우리살집<span className="brand-dot" aria-hidden="true">.</span></h1>
+            <h1 className="brand-title"><BrandLogo height={26} /></h1>
             {conditionsSource === "example" && (
               <button
                 type="button"
@@ -2285,9 +2288,7 @@ export default function App() {
             aria-current={tab === t.id ? "page" : undefined}
             onClick={() => navigate(t.id)}
           >
-            <svg viewBox="0 0 24 24" aria-hidden="true" className="tab-icon">
-              <path d={t.icon} />
-            </svg>
+            <Icon name={t.icon} size={25} className="tab-icon" />
             <span>
               {t.label}
               {t.id === "find" && (

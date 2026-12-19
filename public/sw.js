@@ -5,12 +5,13 @@
    - /api/ 는 절대 캐시하지 않는다(계정·개인 데이터).
    - 업데이트: 새 워커는 대기하다가 사용자가 배너에서 새로고침을 누를 때 교체된다.
      배포할 때 CACHE 버전을 올리면 옛 캐시가 정리된다. */
-const CACHE = "home-guide-v2";
+const CACHE = "home-guide-v3";
 const SHELL = [
   "/",
   "/index.html",
   "/manifest.webmanifest",
-  "/icons/icon.svg",
+  "/icons/favicon.svg",
+  "/icons/icon-192.png",
 ];
 
 self.addEventListener("install", (event) => {
