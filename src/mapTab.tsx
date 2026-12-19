@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { evaluateCandidate, formatMan, type Conditions } from "./calc";
-import { isCandidateExpired, type Candidate } from "./data";
+import { isCandidateExpired, isExampleCandidateId, type Candidate } from "./data";
 import { geocodeAddress } from "./find";
 import { SIDO_MAP_VIEW, type Sido } from "./regions";
 import {
@@ -129,6 +129,14 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
   const unlocatedSuggestions = suggestions.filter(
     (item) => item.coord.status !== "located",
   );
+  // 예시 후보 핀은 내 후보 핀과 따로 세어 표시한다(내 후보로 오인 방지).
+  const examplePinCount = located.filter((c) =>
+    isExampleCandidateId(c.id),
+  ).length;
+  const myPinCount = located.length - examplePinCount;
+  const exampleUnlocatedCount = unlocated.filter((c) =>
+    isExampleCandidateId(c.id),
+  ).length;
   const representativeOf = (item: SuggestionMapItem) =>
     [...item.variants].sort(
       (a, b) =>
@@ -331,14 +339,20 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
       const item = group[0];
       const selected = !isCluster && isSelected(item);
       const minPrice = Math.min(...group.map((g) => g.priceMan));
+      const examplePin =
+        item.kind === "candidate" && isExampleCandidateId(item.candidate.id);
       const singleHtml =
         item.kind === "candidate"
-          ? `<div class="price-pin${selected ? " selected" : ""}" aria-label="${escapeHtml(item.candidate.name)} ${formatEok(item.priceMan)}"><span class="price-pin-price">${formatEok(item.priceMan)}</span><span class="price-pin-meta">${item.candidate.lastTradeMan > 0 ? `괴리 ${item.candidate.gapPct >= 0 ? "+" : ""}${item.candidate.gapPct}%` : "괴리 미입력"} · 역 ${item.candidate.stationWalkMin > 0 ? `${item.candidate.stationWalkMin}분` : "도보 미입력"}${item.candidate.coordApprox ? " (대략)" : ""}</span></div>`
+          ? `<div class="price-pin${examplePin ? " example" : ""}${selected ? " selected" : ""}" aria-label="${examplePin ? "예시 후보 " : ""}${escapeHtml(item.candidate.name)} ${formatEok(item.priceMan)}"><span class="price-pin-price">${formatEok(item.priceMan)}</span><span class="price-pin-meta">${examplePin ? "예시 · " : ""}${item.candidate.lastTradeMan > 0 ? `괴리 ${item.candidate.gapPct >= 0 ? "+" : ""}${item.candidate.gapPct}%` : "괴리 미입력"}${examplePin ? "" : ` · 역 ${item.candidate.stationWalkMin > 0 ? `${item.candidate.stationWalkMin}분` : "도보 미입력"}${item.candidate.coordApprox ? " (대략)" : ""}`}</span></div>`
           : `<div class="price-pin suggestion${selected ? " selected" : ""}" aria-label="제안 단지 ${escapeHtml(item.item.name)} 최근 실거래 ${formatEok(item.priceMan)}${item.item.coord.status === "located" && item.item.coord.precision === "dong" ? ", 동 중심 대략 위치" : ""}"><span class="price-pin-price">${formatEok(item.priceMan)}</span><span class="price-pin-meta">제안${item.item.coord.status === "located" && item.item.coord.precision === "dong" ? "(대략)" : ""} · ${escapeHtml(item.item.name)}</span></div>`;
+      const clusterExampleCount = group.filter(
+        (g) => g.kind === "candidate" && isExampleCandidateId(g.candidate.id),
+      ).length;
+      const clusterAllExample = clusterExampleCount === group.length;
       const icon = L.divIcon({
         className: "price-pin-wrap",
         html: isCluster
-          ? `<div class="price-pin cluster${group.some(isSelected) ? " selected" : ""}" aria-label="${group.length}곳 묶음, 최저 ${formatEok(minPrice)}, 눌러서 펼치기"><span class="price-pin-price">${group.length}곳</span><span class="price-pin-meta">최저 ${formatEok(minPrice)}</span></div>`
+          ? `<div class="price-pin cluster${clusterAllExample ? " example" : ""}${group.some(isSelected) ? " selected" : ""}" aria-label="${clusterAllExample ? "예시 후보 " : clusterExampleCount > 0 ? `예시 후보 ${clusterExampleCount}곳 포함 ` : ""}${group.length}곳 묶음, 최저 ${formatEok(minPrice)}, 눌러서 펼치기"><span class="price-pin-price">${clusterAllExample ? "예시 " : ""}${group.length}곳</span><span class="price-pin-meta">${!clusterAllExample && clusterExampleCount > 0 ? `예시 ${clusterExampleCount}곳 포함 · ` : ""}최저 ${formatEok(minPrice)}</span></div>`
           : singleHtml,
         iconSize: selected ? [144, 54] : [132, 48],
         iconAnchor: selected ? [72, 27] : [66, 24],
@@ -355,9 +369,9 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
           L.marker(center, {
             icon,
             title: isCluster
-              ? `${group.length}곳`
+              ? `${clusterAllExample ? "예시 후보 " : ""}${group.length}곳`
               : item.kind === "candidate"
-                ? item.candidate.name
+                ? `${examplePin ? "예시 후보 · " : ""}${item.candidate.name}`
                 : `제안 · ${item.item.name}`,
             zIndexOffset: selected ? 1000 : isCluster ? 500 : 0,
           }).addTo(map),
@@ -672,6 +686,13 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
         <button type="button" className="map-fit-btn" onClick={fitAll}>
           전체 보기
         </button>
+        {examplePinCount > 0 && (
+          <p className="map-example-note" role="status">
+            {myPinCount === 0
+              ? `핀 ${examplePinCount}곳은 예시 후보예요. 아직 담은 집이 없어요.`
+              : `예시 후보 핀 ${examplePinCount}곳도 함께 보여요.`}
+          </p>
+        )}
         {tileFailed && (
           <div className="map-tile-error" role="status">
             <p>지도를 불러오지 못했어요. 아래 목록에서 후보를 볼 수 있어요.</p>
@@ -691,7 +712,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
       <div style={{ margin: "12px 16px 0" }}>
       <Fold
         title="지도 정보"
-        summary={`후보 핀 ${located.length}곳 · 교통·상권·학교${layers.transport || layers.commerce || layers.school ? " 켜짐" : ""}`}
+        summary={`${myPinCount > 0 ? `내 후보 핀 ${myPinCount}곳` : "내 후보 핀 0곳"}${examplePinCount > 0 ? ` · 예시 후보 핀 ${examplePinCount}곳` : ""} · 교통·상권·학교${layers.transport || layers.commerce || layers.school ? " 켜짐" : ""}`}
       >
         <div className="chip-row" role="group" aria-label="지도 레이어">
           {(
@@ -718,11 +739,14 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
           )}
         </div>
       <p className="section-note" style={{ margin: 0 }} role="status">
-        후보 핀 {located.length}곳
+        내 후보 핀 {myPinCount}곳
+        {examplePinCount > 0 ? ` · 예시 후보 핀 ${examplePinCount}곳` : ""}
         {suggestions.length > 0
           ? ` · 제안 핀 ${locatedSuggestions.length}곳${locatedSuggestions.some((item) => item.coord.status === "located" && item.coord.precision === "dong") ? ` (동 중심 대략 ${locatedSuggestions.filter((item) => item.coord.status === "located" && item.coord.precision === "dong").length}곳 포함)` : ""}`
           : ""}
-        {unlocated.length > 0 ? ` · 위치 미확인 후보 ${unlocated.length}곳` : ""}
+        {unlocated.length > 0
+          ? ` · 위치 미확인 후보 ${unlocated.length}곳${exampleUnlocatedCount > 0 ? ` (예시 후보 ${exampleUnlocatedCount}곳 포함)` : ""}`
+          : ""}
         {unlocatedSuggestions.some((item) => item.coord.status === "pending")
           ? ` · 제안 위치 확인 중 ${unlocatedSuggestions.filter((item) => item.coord.status === "pending").length}곳`
           : ""}
@@ -943,6 +967,9 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
                   <span className="pin-badge">{i + 1}</span>
                   <span className="pin-name">
                     {c.name}
+                    {isExampleCandidateId(c.id) && (
+                      <span className="example-tag">예시 후보</span>
+                    )}
                     <span className="pin-approx"> 역 {c.stationWalkMin > 0 ? `${c.stationWalkMin}분` : "도보 미입력"}{c.coordApprox ? " · 좌표 근사" : ""}</span>
                   </span>
                   <span className="pin-price">{formatMan(c.priceMan)}</span>
@@ -992,7 +1019,10 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
               <>
                 <p className="unlocated-note">
                   <span className="unverified-badge">위치 미확인</span>{" "}
-                  좌표가 없어 핀을 못 찍은 후보 {unlocated.length}곳
+                  좌표가 없어 핀을 못 찍은{" "}
+                  {exampleUnlocatedCount === unlocated.length
+                    ? `예시 후보 ${unlocated.length}곳`
+                    : `후보 ${unlocated.length}곳${exampleUnlocatedCount > 0 ? ` (예시 후보 ${exampleUnlocatedCount}곳 포함)` : ""}`}
                 </p>
                 <ul className="pin-list">
                   {unlocated.map((c) => (
@@ -1002,6 +1032,9 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
                           <span className="pin-badge muted">?</span>
                           <span className="pin-name">
                             {c.name}
+                            {isExampleCandidateId(c.id) && (
+                              <span className="example-tag">예시 후보</span>
+                            )}
                             <span className="pin-approx">
                               {" "}
                               {c.address || "주소 미입력"}

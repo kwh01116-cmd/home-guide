@@ -17,6 +17,7 @@ import { groupByComplex } from "./grouping";
 import {
   DISCOVER_SAVING_MONTHS,
   discoverBudgetMan,
+  discoverHeadline,
   discoverShortfallCapMan,
   withinDiscoverRange,
 } from "./discoverRange";
@@ -315,8 +316,11 @@ export function DiscoverPanel({
           >
             <span className="suggest-name">{s.name}</span>
             <span className="suggest-meta">
-              {`${s.district} ${s.dong}`.trim()} · {s.areaSqm}㎡ ·{" "}
-              {s.buildYear ? `${s.buildYear}년` : "준공 미확인"}
+              <span>{`${s.district} ${s.dong}`.trim()}</span>
+              <span aria-hidden="true">·</span>
+              <span>{s.areaSqm}㎡</span>
+              <span aria-hidden="true">·</span>
+              <span>{s.buildYear ? `${s.buildYear}년` : "준공 미확인"}</span>
             </span>
           </button>
           <span className="suggest-side">
@@ -356,12 +360,21 @@ export function DiscoverPanel({
         ),
       )
     : undefined;
+  // 제목은 보이는 단지의 실제 판정 구성대로(전부 부족이면 "닿는 단지" 아님).
+  const shownEvals = shownGroups.map((g) =>
+    evaluateCandidate(selectedOf(g).latestPriceMan, conditions),
+  );
+  const headline = discoverHeadline({
+    shown: shownGroups.length,
+    affordable: shownEvals.filter((ev) => ev.affordable).length,
+    borderline: shownEvals.filter((ev) => ev.verdict === "borderline").length,
+  });
   return (
     <section aria-label="실거래 단지 제안">
       <div className="discover-head">
         <h2>
           {groups.length > 0
-            ? `닿는 단지 ${shownGroups.length}곳`
+            ? headline.title
             : farGroups.length > 0
               ? "닿는 범위 제안은 없어요"
               : "닿는 단지 0곳"}
@@ -379,6 +392,11 @@ export function DiscoverPanel({
           </button>
         </span>
       </div>
+      {groups.length > 0 && headline.note && (
+        <p className="section-note discover-head-note" role="status">
+          {headline.note}
+        </p>
+      )}
       {infoOpen && (
         <div className="discover-notes">
           <p className="section-note">

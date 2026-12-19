@@ -5,7 +5,7 @@
 // 배지는 최대 2개(부족액/살 수 있음 + 만료 임박). 출처·조건 근거는 상세에서 본다.
 import { formatMan, type AffordabilityVerdict } from "./calc";
 import type { PrefsMatchItem } from "./find";
-import { isCandidateExpired, type Candidate } from "./data";
+import { isCandidateExpired, isExampleCandidateId, type Candidate } from "./data";
 import { SaveIconButton } from "./compare";
 import { SpecRows } from "./specRows";
 import { pyeongText } from "./specMeta";
@@ -45,6 +45,9 @@ export function CandidateCard(p: CandidateCardProps) {
           aria-label={`${c.name} 상세 보기`}
         >
           <span className="cand-name">{c.name}</span>
+          {isExampleCandidateId(c.id) && (
+            <span className="example-tag">예시 후보</span>
+          )}
         </button>
         <div className="cand-badges">
           <span

@@ -73,3 +73,10 @@ test('기본 검색 조건은 지역만 걸린다', async () => {
   assert.equal(p.walkMin, 0);
   assert.deepEqual(p.avoids, []);
 });
+
+test('예시 후보 판정: 시드만 예시, 직접 담은 후보는 아니다', async () => {
+  const { isExampleCandidateId } = await import('../src/data.ts');
+  assert.ok(SEED_CANDIDATES.every((c) => isExampleCandidateId(c.id)));
+  assert.equal(isExampleCandidateId('custom-123'), false);
+  assert.equal(isExampleCandidateId('custom-discover-1-ab'), false);
+});
