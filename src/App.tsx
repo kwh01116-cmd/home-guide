@@ -62,6 +62,7 @@ import {
 } from "./firstFlow";
 import { candidateInChosenRegion, selectHomeFocus } from "./homeFocus";
 import { BUYING_STEPS, plainPathText } from "./plainWords";
+import { homeProgress } from "./ontology/stages";
 import { bottleneckWhyCards, loanWaterfall } from "./waterfall";
 import { WhyCardChips } from "./reasonChips";
 import {
@@ -1632,6 +1633,9 @@ export default function App() {
             onRestart={() => openFlow(1)}
             onPath={(path) => navigate("ways", null, { waysPath: path })}
             activePath={guidePath}
+            candidateStages={visibleCandidates
+              .filter((c) => c.id.startsWith("custom-"))
+              .map((c) => journeyOf(c.id).stage)}
           />
         )}
         {!flowOpen && tab === "ways" && (
@@ -2306,6 +2310,8 @@ interface TodayProps {
   onRestart: () => void;
   onPath: (path: GuidePath) => void;
   activePath: GuidePath | null;
+  /** 내 후보들의 진행 상태(예시 후보 제외). 홈 진행바 계산용. */
+  candidateStages: string[];
 }
 
 /** 대출 waterfall: 각 항이 허용하는 대출액, 가장 작은 항(병목)만 강조.
@@ -2598,7 +2604,11 @@ function TodayTab(p: TodayProps) {
   ]
     .filter(Boolean)
     .join(" · ");
-  const nowStep = isExample ? 1 : 3;
+  const progress = homeProgress({
+    candidateStages: p.candidateStages,
+    hasOwnValues: !isExample,
+  });
+  const nowStep = progress.step;
 
   // 지금 할 일 하나: 예시면 내 숫자 넣기, 아니면 판정 경로의 다음 행동.
   const primary = isExample
@@ -2749,7 +2759,7 @@ function TodayTab(p: TodayProps) {
       <div
         className="buying-progress"
         role="img"
-        aria-label={`집 사기 순서 ${BUYING_STEPS.length}단계 중 ${nowStep}단계 ${BUYING_STEPS[nowStep - 1]}`}
+        aria-label={`집 사기 순서 ${BUYING_STEPS.length}단계 중 ${nowStep}단계 ${BUYING_STEPS[nowStep - 1]}${progress.isExample ? " (예시 값 기준)" : ""}`}
       >
         <div className="buying-progress-bar" aria-hidden="true">
           <span style={{ width: `${(nowStep / BUYING_STEPS.length) * 100}%` }} />
@@ -2762,6 +2772,9 @@ function TodayTab(p: TodayProps) {
             </li>
           ))}
         </ol>
+        {progress.isExample && (
+          <p className="card-meta">예시 값 기준 진행 단계예요. 내 숫자를 넣으면 달라져요.</p>
+        )}
       </div>
       <p className="restart-row">
         <button type="button" className="flow-text-btn" onClick={p.onRestart}>
