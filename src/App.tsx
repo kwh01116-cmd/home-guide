@@ -2185,6 +2185,7 @@ export default function App() {
             prefs={prefs}
             ceiling={ceiling}
             guideHeadline={guide.headline}
+            guideHeadlinePath={guide.headlinePath}
             guideDecisive={guide.decisive}
             affordableCount={affordableCount}
             borderlineCount={borderlineCount}
@@ -2901,6 +2902,32 @@ function axesSummary(axes: FitAxis[]): string {
   return parts.length ? parts.join(" · ") : "다섯 축 모두 통과했어요";
 }
 
+/**
+ * 결론 문장에서 핵심 구절만 하이라이트 밑줄 (표시 전용, 판정 문구는 그대로).
+ * 홈 히어로와 내 정보 오른쪽 결론 카드가 같은 구절·같은 표시를 쓴다.
+ */
+function MarkedHeadline(p: { headline: string; path: GuidePath | null }) {
+  const mark =
+    p.path === "now"
+      ? "지금 사도"
+      : p.path === "save"
+        ? "저축 후 사기"
+        : p.path === "jeonse"
+          ? "전세 먼저"
+          : p.path === "cheongyak"
+            ? "청약을 병행"
+            : null;
+  const at = mark ? p.headline.indexOf(mark) : -1;
+  if (!mark || at < 0) return <>{p.headline}</>;
+  return (
+    <>
+      {p.headline.slice(0, at)}
+      <mark className="verdict-mark">{mark}</mark>
+      {p.headline.slice(at + mark.length)}
+    </>
+  );
+}
+
 function TodayTab(p: TodayProps) {
   const isDesktop = useMediaQuery();
   const c = resolveConditions(p.conditions);
@@ -2972,33 +2999,67 @@ function TodayTab(p: TodayProps) {
                   onClick: p.onSeeWays,
                 };
 
-  // 결론 문장에서 핵심 구절만 그린 + 하이라이트 밑줄 (표시 전용, 판정 문구는 그대로)
-  const headlineMark =
-    guide.headlinePath === "now"
-      ? "지금 사도"
-      : guide.headlinePath === "save"
-        ? "저축 후 사기"
-        : guide.headlinePath === "jeonse"
-          ? "전세 먼저"
-          : guide.headlinePath === "cheongyak"
-            ? "청약을 병행"
-            : null;
-  const markAt = headlineMark ? guide.headline.indexOf(headlineMark) : -1;
+  // 오른쪽 경로 카드 본문: 모바일 접힘·데스크톱 고정 카드가 같이 쓴다.
+  const pathsSummary = guide.paths
+    .filter((path) => path.id !== guide.recommendation.pathId)
+    .map((path) => `${path.name} ${path.verdict.text}`)
+    .join(" · ");
+  const pathsBody = (
+    <div className="fit-paths" role="group" aria-label="경로 판정">
+      <span className="fit-paths-label">경로 판정</span>
+      {guide.paths.map((path) => {
+        const recommended = guide.recommendation.pathId === path.id;
+        const off =
+          path.verdict.code === "verdict:impossible" ||
+          path.verdict.code === "verdict:no-cash" ||
+          path.verdict.code === "verdict:no-candidate";
+        // 데스크톱 배지 색: 추천 초록, 불가·현금 없음 빨강, 나머지 주황.
+        const badgeTone = recommended
+          ? "ok"
+          : path.verdict.code === "verdict:impossible" ||
+              path.verdict.code === "verdict:no-cash"
+            ? "bad"
+            : "warn";
+        return (
+          <button
+            key={path.id}
+            type="button"
+            className={`fit-path${recommended ? " on" : ""}${off ? " off" : ""}${
+              p.activePath === path.id ? " active" : ""
+            }`}
+            aria-expanded={path.id === "cheongyak" ? undefined : p.activePath === path.id}
+            onClick={() => p.onPath(path.id)}
+          >
+            {isDesktop ? (
+              <>
+                <span className="fit-path-head">
+                  <span className="fit-path-name">{path.name}</span>
+                  <span className={`fit-path-badge ${badgeTone}`}>
+                    {path.verdict.text}
+                  </span>
+                </span>
+                <span className="fit-path-number">
+                  {plainPathText(path).numberLabel}
+                </span>
+              </>
+            ) : (
+              <>
+                {path.name}
+                {recommended ? " ✓" : off ? " ✕" : ""}
+              </>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
 
   return (
     <section aria-label="홈 결론" className="verdict-home">
       <div className="verdict-head">
         <p className="hero-label">{isExample ? "예시 숫자 기준, 두 분 상황에선" : "두 분 상황에선"}</p>
         <p className="fit-verdict">
-          {markAt >= 0 && headlineMark ? (
-            <>
-              {guide.headline.slice(0, markAt)}
-              <mark className="verdict-mark">{headlineMark}</mark>
-              {guide.headline.slice(markAt + headlineMark.length)}
-            </>
-          ) : (
-            guide.headline
-          )}
+          <MarkedHeadline headline={guide.headline} path={guide.headlinePath} />
         </p>
         <div className="ceiling-row">
           <span className="ceiling-label">살 수 있는 상한</span>
@@ -3129,63 +3190,32 @@ function TodayTab(p: TodayProps) {
       </div>
       </Fold>
 
-      <Fold
-        className="home-paths"
-        title="다른 경로 보기"
-        defaultOpen={isDesktop}
-        summary={guide.paths
-          .filter((path) => path.id !== guide.recommendation.pathId)
-          .map((path) => `${path.name} ${path.verdict.text}`)
-          .join(" · ")}
-      >
-      <div className="fit-paths" role="group" aria-label="경로 판정">
-        <span className="fit-paths-label">경로 판정</span>
-        {guide.paths.map((path) => {
-          const recommended = guide.recommendation.pathId === path.id;
-          const off =
-            path.verdict.code === "verdict:impossible" ||
-            path.verdict.code === "verdict:no-cash" ||
-            path.verdict.code === "verdict:no-candidate";
-          // 데스크톱 배지 색: 추천 초록, 불가·현금 없음 빨강, 나머지 주황.
-          const badgeTone = recommended
-            ? "ok"
-            : path.verdict.code === "verdict:impossible" ||
-                path.verdict.code === "verdict:no-cash"
-              ? "bad"
-              : "warn";
-          return (
+      {isDesktop ? (
+        /* 데스크톱: 접지 않는 고정 카드. 접기 버튼 대신 제목 오른쪽에
+           방법 탭 비교 링크를 둔다(기존 onSeeWays 핸들러 재사용). */
+        <section className="fold home-paths">
+          <div className="fold-head home-paths-head">
+            <span className="fold-title">다른 경로 보기</span>
             <button
-              key={path.id}
               type="button"
-              className={`fit-path${recommended ? " on" : ""}${off ? " off" : ""}${
-                p.activePath === path.id ? " active" : ""
-              }`}
-              aria-expanded={path.id === "cheongyak" ? undefined : p.activePath === path.id}
-              onClick={() => p.onPath(path.id)}
+              className="text-btn home-paths-link"
+              onClick={p.onSeeWays}
             >
-              {isDesktop ? (
-                <>
-                  <span className="fit-path-head">
-                    <span className="fit-path-name">{path.name}</span>
-                    <span className={`fit-path-badge ${badgeTone}`}>
-                      {path.verdict.text}
-                    </span>
-                  </span>
-                  <span className="fit-path-number">
-                    {plainPathText(path).numberLabel}
-                  </span>
-                </>
-              ) : (
-                <>
-                  {path.name}
-                  {recommended ? " ✓" : off ? " ✕" : ""}
-                </>
-              )}
+              방법에서 비교 ›
             </button>
-          );
-        })}
-      </div>
-      </Fold>
+            <span className="fold-summary">{pathsSummary}</span>
+          </div>
+          <div className="fold-body">{pathsBody}</div>
+        </section>
+      ) : (
+        <Fold
+          className="home-paths"
+          title="다른 경로 보기"
+          summary={pathsSummary}
+        >
+          {pathsBody}
+        </Fold>
+      )}
     </section>
   );
 }
@@ -3237,6 +3267,8 @@ interface ConditionsProps {
   ceiling: number;
   /** 데스크톱 오른쪽 결론 카드용 홈 결론 문장(guide 그대로, 표시만) */
   guideHeadline: string;
+  /** 결론 문장 핵심 구절 하이라이트용(홈 히어로와 같은 MarkedHeadline) */
+  guideHeadlinePath: GuidePath | null;
   guideDecisive: string;
   affordableCount: number;
   borderlineCount: number;
@@ -3597,7 +3629,9 @@ function ConditionsTab(p: ConditionsProps) {
           <p className="me-aside-label">
             지금 숫자로 본 결론{isExample ? " · 예시 숫자 기준" : ""}
           </p>
-          <p className="me-aside-headline">{p.guideHeadline}</p>
+          <p className="me-aside-headline">
+            <MarkedHeadline headline={p.guideHeadline} path={p.guideHeadlinePath} />
+          </p>
           <div className="me-aside-ceiling">
             <span className="me-aside-ceiling-label">살 수 있는 상한</span>
             <CountUpMan className="me-aside-ceiling-num" valueMan={p.ceiling} />
