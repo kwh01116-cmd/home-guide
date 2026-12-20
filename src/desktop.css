@@ -233,3 +233,259 @@
   .sidebar-settings-label { display: inline; }
 }
 
+
+/* ============================================================
+   데스크톱 레이아웃 2a (2026-12-20): 청약 3열 · 집 찾기 지도/목록.
+   홈·방법·내 정보(2b)는 건드리지 않는다. 규칙은 1단계와 같다:
+   1023px 이하 무변경, 모든 규칙은 @media (min-width: 1024px) 안,
+   색·글꼴은 기존 토큰만. 데스크톱 전용 요소(상세 패널·지도 안내)는
+   JS(useMediaQuery)가 데스크톱에서만 그려 모바일 DOM에 없다.
+   Revert: 이 섹션과 supplyPanels·mapTab·App의 2a 마크업,
+   src/useMediaQuery.ts를 되돌리면 된다.
+   ============================================================ */
+@media (min-width: 1024px) {
+  /* styles.css의 overflow-x:hidden은 body를 스크롤 컨테이너로 만들어
+     position:sticky(상세 패널·지도·툴바)가 붙지 않는다. clip은 가로
+     넘침만 자르고 스크롤 컨테이너를 만들지 않는다. */
+  html, body { overflow-x: clip; }
+
+  /* ---------- 청약: 점프 칩(세그먼트 모양) + 3열 그리드 ---------- */
+  .cheongyak-tab {
+    display: grid;
+    grid-template-columns: 260px minmax(0, 1fr) 380px;
+    gap: 18px;
+    align-items: start;
+  }
+  /* 대시보드 래퍼는 그리드에서 투명하게: 히어로·왼쪽 위젯·가운데 목록·
+     오른쪽 상세가 탭 그리드의 칸을 직접 차지하고, 공공임대·청년안심은
+     가운데 열 아래로 이어진다. */
+  #cheongyak-dashboard,
+  .cheongyak-dashboard { display: contents; }
+
+  .cheongyak-jump {
+    grid-column: 1 / -1;
+    width: fit-content;
+    max-width: 100%;
+    flex-wrap: nowrap;
+    gap: 4px;
+    margin: 0;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface-2);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .cheongyak-jump::-webkit-scrollbar { display: none; }
+  .cheongyak-jump .chip {
+    flex: none;
+    min-height: 44px;
+    padding: 0 18px;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+    font-weight: 800;
+  }
+  .cheongyak-jump .chip:hover { background: var(--surface); color: var(--ink); }
+
+  .cheongyak-hero { grid-column: 1 / -1; margin-bottom: 0; }
+  .cheongyak-dashboard > .dup-box,
+  .cheongyak-dashboard > .section-note {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+
+  /* 왼쪽 260: 마감 온도계·앞으로 7일·지역별 공고 (기존 요소 이동만) */
+  .cheongyak-widget {
+    grid-column: 1;
+    min-width: 0;
+    margin-bottom: 0;
+  }
+  .cheongyak-widget .chip-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 0;
+  }
+  .cheongyak-widget .chip-row .chip {
+    width: 100%;
+    min-height: 44px;
+    justify-content: flex-start;
+    text-align: left;
+  }
+  .cheongyak-week {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .cheongyak-day {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 6px;
+    min-height: 44px;
+    padding: 8px 12px;
+    text-align: left;
+  }
+  .cheongyak-day-label { flex: none; font-size: 13px; }
+  .cheongyak-day-date { flex: none; }
+  .cheongyak-day-date::after { content: " ·"; color: var(--muted); }
+  .cheongyak-day-counts {
+    flex-direction: row;
+    gap: 4px;
+    font-size: 13px;
+    text-align: left;
+  }
+  .cheongyak-day-counts span:first-child::after { content: " ·"; }
+  .cheongyak-heat {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .cheongyak-tile {
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-height: 44px;
+    padding: 6px 2px;
+  }
+  .cheongyak-tile strong { font-size: 15px; }
+  .cheongyak-widget .section-note { margin: 10px 0 0; }
+
+  /* 가운데: 검색·정렬·담은 것만, 상태 필터, 게시판 목록 */
+  .cheongyak-center {
+    grid-column: 2;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .cheongyak-toolbar { top: 0; }
+  .cheongyak-search { flex: 1 1 160px; min-width: 0; }
+  .cheongyak-search input { min-width: 0; }
+  .cheongyak-sort { min-width: 0; }
+  .cheongyak-sort select { max-width: 100%; }
+  .cheongyak-status-row {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+  .cheongyak-list-anchor { scroll-margin-top: 76px; }
+  .cheongyak-row.selected,
+  .cheongyak-center .card.selected {
+    background: var(--blue-soft);
+    border-color: var(--blue);
+    box-shadow: inset 0 0 0 1px var(--blue);
+  }
+
+  /* 오른쪽 380: 고른 공고 상세 패널 (드로어 대신, sticky) */
+  .cheongyak-detail-panel {
+    grid-column: 3;
+    position: sticky;
+    top: 24px;
+    align-self: start;
+    min-width: 0;
+    max-height: calc(100dvh - 48px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 20px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+  }
+  .cheongyak-detail-panel .sheet-head {
+    top: -20px;
+    margin: -20px -20px 4px;
+    padding: 20px 20px 14px;
+    border-radius: var(--radius) var(--radius) 0 0;
+    background: var(--surface);
+  }
+  .cheongyak-detail-panel .link-btn { width: 100%; }
+
+  /* 공공임대·청년안심: 같은 3열의 가운데 열 아래로 이어서.
+     대시보드가 아직 안 떴으면(로딩·오류) 전체 폭으로 둔다. */
+  #cheongyak-public-rental,
+  #cheongyak-youth {
+    grid-column: 2;
+    min-width: 0;
+    scroll-margin-top: 24px;
+  }
+  .cheongyak-tab:not(:has(.cheongyak-widget)) #cheongyak-public-rental,
+  .cheongyak-tab:not(:has(.cheongyak-widget)) #cheongyak-youth {
+    grid-column: 1 / -1;
+  }
+
+  /* ---------- 집 찾기 지도: 왼쪽 지도 + 오른쪽 400 열 ---------- */
+  .map-section {
+    /* 제목줄 + 세그먼트·필터 줄 + 위아래 여백을 뺀 높이, 최소 560px */
+    --map-desktop-h: max(560px, calc(100dvh - 322px));
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 400px;
+    gap: 18px;
+    align-items: start;
+  }
+  .map-box {
+    position: sticky;
+    top: 24px;
+    min-width: 0;
+    border-radius: 20px;
+    overflow: hidden;
+  }
+  .main.map-main .leaflet-map {
+    height: var(--map-desktop-h);
+    min-height: 560px;
+    border-radius: 20px;
+  }
+  .map-side {
+    height: var(--map-desktop-h);
+    min-height: 560px;
+    min-width: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 4px 8px 4px 4px;
+    scrollbar-gutter: stable;
+  }
+  .map-side > * { flex: none; }
+  .map-side .fold { margin-bottom: 0; }
+  .map-sync-note {
+    margin: 0;
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: var(--surface-2);
+    color: var(--muted);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.5;
+    word-break: keep-all;
+  }
+  .map-side .pin-list { padding: 0; }
+  .map-side .pin-row.selected {
+    background: var(--blue-soft);
+    border-color: var(--blue);
+    box-shadow: inset 0 0 0 1px var(--blue);
+  }
+  .map-side .pin-selected-note { margin: 8px 0 0; }
+  .map-side .unlocated-note { margin: 8px 0 0; }
+
+  /* ---------- 집 찾기 목록·전세 후보 카드 2열 ---------- */
+  .candidate-card-list,
+  .jeonse-card-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    align-items: start;
+  }
+  .candidate-card-list > *,
+  .jeonse-card-list > * { min-width: 0; }
+}
+
+/* 1024~1279: 사이드바가 80px 레일이라 본문 좌우 여백을 줄여
+   청약 가운데 열과 지도 폭을 확보한다. */
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .app[data-tab="cheongyak"] .main,
+  .app[data-tab="find"] .main {
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+}

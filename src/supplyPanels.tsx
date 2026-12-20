@@ -5,7 +5,7 @@
 //   무순위 포함, 서버 30분 캐시) 전국 게시판/카드. 가이드 홈에는 목록을
 //   중복하지 않고 이 패널로 연결만 한다. 청약 카운트는 오늘 결론 한 곳에만 둔다.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   formatMan,
   formatManFull,
@@ -76,6 +76,7 @@ import {
   weekStrip,
 } from "./cheongyak";
 import { safeSetItem } from "./storage";
+import { useMediaQuery } from "./useMediaQuery";
 
 /**
  * 현금으로 감당 가능한 전세 보증금 상한.
@@ -532,12 +533,12 @@ export function JeonseSupplyPanel({
                 const known = groups.filter((g) => !unknown.includes(g));
                 return (
                   <>
-                    {known.length > 0 && <div className="card-list">{known.map(renderGroup)}</div>}
+                    {known.length > 0 && <div className="card-list jeonse-card-list">{known.map(renderGroup)}</div>}
                     {unknown.length > 0 && (
                       <>
                         <h4 className="section-title">유형 미확인 {unknown.length}곳</h4>
                         <p className="section-note">아파트인지 오피스텔인지 근거가 약한 단지예요.</p>
-                        <div className="card-list">{unknown.map(renderGroup)}</div>
+                        <div className="card-list jeonse-card-list">{unknown.map(renderGroup)}</div>
                       </>
                     )}
                   </>
@@ -590,6 +591,195 @@ function noticeDeposit10Man(n: ApplyhomeNotice): number | null {
   return n.minPriceMan !== null ? Math.round(n.minPriceMan * 0.1) : null;
 }
 
+
+/**
+ * 청약 공고 상세 본문. 모바일은 Sheet(드로어) 안에, 데스크톱(1024px+)은
+ * 오른쪽 고정 패널 안에 같은 컴포넌트를 넣는다. 숫자·문구는 기존 그대로.
+ * onClose가 없으면(데스크톱 패널) 닫기 버튼을 그리지 않는다.
+ */
+function ApplyhomeNoticeDetail({
+  notice,
+  today,
+  cashMan,
+  sourceLabel,
+  star,
+  onClose,
+}: {
+  notice: ApplyhomeNotice;
+  today: string;
+  cashMan: number;
+  sourceLabel: string;
+  star: ReactNode;
+  onClose?: () => void;
+}) {
+  return (
+    <>
+      <div className="sheet-head">
+        <h2 className="sheet-title">{notice.name}</h2>
+        {star}
+        {onClose && (
+          <button
+            type="button"
+            className="sheet-close"
+            aria-label="닫기"
+            onClick={onClose}
+          >
+            ✕
+          </button>
+        )}
+      </div>
+      <p className="card-meta">
+        {notice.areaName ? `${notice.areaName} · ` : ""}
+        {notice.address || "주소 미확인"}
+        {notice.totalHouseholds
+          ? ` · 공급 ${notice.totalHouseholds.toLocaleString()}세대`
+          : ""}
+        {notice.builder ? ` · ${notice.builder}` : ""}
+      </p>
+      <div className="chip-row" style={{ margin: "10px 0 0" }}>
+        <span className="signal-chip">{notice.categoryLabel}</span>
+        {notice.houseTypeName && (
+          <span className="signal-chip">{formatHouseType(notice.houseTypeName)}</span>
+        )}
+        <span className="signal-chip">{noticeDdayLabel(notice, today)}</span>
+        <span className="signal-chip">기관 제공값</span>
+      </div>
+
+      <h3 className="cheongyak-widget-title" style={{ marginTop: 18 }}>
+        일정
+      </h3>
+      <ol className="cheongyak-timeline">
+        {[
+          {
+            label: "모집공고",
+            date: notice.recruitDate,
+            note: notice.recruitDate ? "" : "미확인",
+          },
+          {
+            label: "청약 접수",
+            date:
+              notice.receiptBegin || notice.receiptEnd
+                ? `${notice.receiptBegin ?? "미확인"} ~ ${notice.receiptEnd ?? "미확인"}`
+                : null,
+            note:
+              notice.receiptDays !== null
+                ? `${notice.receiptDays}일 · 특별공급·순위 합친 기간`
+                : "미확인",
+          },
+          {
+            label: "당첨자 발표",
+            date: notice.winnerDate,
+            note: notice.winnerDate ? "" : "미확인",
+          },
+          {
+            label: "계약",
+            date: notice.contractBegin
+              ? `${notice.contractBegin}${notice.contractEnd ? ` ~ ${notice.contractEnd}` : ""}`
+              : null,
+            note: notice.contractBegin ? "" : "미확인",
+          },
+        ].map((step) => (
+          <li key={step.label} className={step.date ? "" : "unknown"}>
+            <span className="cheongyak-timeline-dot" aria-hidden="true" />
+            <span className="cheongyak-timeline-label">{step.label}</span>
+            <span className="cheongyak-timeline-date">
+              {step.date ?? "미확인"}
+              {step.note ? ` · ${step.note}` : ""}
+            </span>
+          </li>
+        ))}
+      </ol>
+
+      <dl className="detail">
+        <div>
+          <dt>세대·주택형</dt>
+          <dd>
+            {notice.totalHouseholds
+              ? `공급 ${notice.totalHouseholds.toLocaleString()}세대`
+              : "공급세대 미확인"}
+            {(notice.houseTypeDetails ?? []).length > 0 ? (
+              <span className="cheongyak-type-table">
+                {(notice.houseTypeDetails ?? []).map((d) => (
+                  <span key={d.type} className="cheongyak-type-row">
+                    <span>
+                      {formatHouseType(d.type)} ({d.type})
+                    </span>
+                    <span>
+                      {d.households !== null
+                        ? `${d.households.toLocaleString()}세대`
+                        : "세대 미확인"}
+                      {" · "}
+                      {d.topAmountMan !== null
+                        ? formatMan(d.topAmountMan)
+                        : "금액 미확인"}
+                    </span>
+                  </span>
+                ))}
+              </span>
+            ) : notice.houseTypes.length > 0 ? (
+              ` · 주택형 ${notice.houseTypes.map(formatHouseType).join(", ")} (세대·금액은 원문 확인)`
+            ) : (
+              " · 주택형별 세대·금액은 원문 확인"
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt>분양가</dt>
+          <dd>
+            {noticePriceLabel(notice)}
+            {" · 주택형별 분양최고금액 범위(기관 제공값)"}
+          </dd>
+        </div>
+        <div>
+          <dt>계약금</dt>
+          <dd>
+            {noticeDeposit10Man(notice) !== null
+              ? `계약금 10% 가정으로 ${formatMan(noticeDeposit10Man(notice) ?? 0)} (최저 분양가 기준 추정)`
+              : "분양가 미확인이라 추정할 수 없어요"}
+            {noticeDeposit10Man(notice) !== null && cashMan > 0
+              ? (noticeDeposit10Man(notice) ?? 0) <= cashMan
+                ? " · 가정 기준 현금 범위 안"
+                : ` · 가정 기준 현금보다 ${formatMan((noticeDeposit10Man(notice) ?? 0) - cashMan)} 부족`
+              : ""}
+            <br />
+            실제 계약금 비율·금액은 공고문에서 확인하세요.
+          </dd>
+        </div>
+        <div>
+          <dt>자격</dt>
+          <dd>
+            자격·순위·거주요건은 확인 필요예요. 공고마다 다르고 세대 합산
+            소득·자산·무주택 기간을 입력만으로 확정할 수 없어 이 화면에서
+            판정하지 않아요. 모집공고 원문이 기준이에요.
+          </dd>
+        </div>
+        <div>
+          <dt>출처</dt>
+          <dd>
+            {sourceLabel}
+            {" · 기관 제공값(원문 확인됨 아님)"}
+          </dd>
+        </div>
+      </dl>
+      {notice.url ? (
+        <a
+          className="btn primary link-btn"
+          style={{ marginTop: 16 }}
+          target="_blank"
+          rel="noreferrer"
+          href={notice.url}
+        >
+          청약홈 공고 원문 보기
+        </a>
+      ) : (
+        <p className="section-note" style={{ marginTop: 16 }}>
+          원문 링크가 없어요. 청약홈에서 단지명으로 검색해 주세요.
+        </p>
+      )}
+    </>
+  );
+}
+
 /**
  * 청약 대시보드: 청약 탭의 첫 패널(공공임대·청년안심이 아래 이어짐).
  * 전국 게시판/카드 전환, 지역(17개)·유형·상태 필터, 검색, 정렬, ★담기,
@@ -632,6 +822,10 @@ export function ApplyhomePanel({
   });
   const [visibleCount, setVisibleCount] = useState(20);
   const [selected, setSelected] = useState<ApplyhomeNotice | null>(null);
+  // 데스크톱(1024px+)은 오른쪽 패널, 모바일은 시트. 고른 공고는 공유하고
+  // 시트 열림만 따로 둬서, 너비가 바뀌어도 드로어가 갑자기 열리지 않는다.
+  const isDesktop = useMediaQuery();
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [today, setToday] = useState(
     () => new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10),
   );
@@ -725,6 +919,16 @@ export function ApplyhomePanel({
     [filtered, sortMode],
   );
   const visible = notices.slice(0, visibleCount);
+  const desktopNotice =
+    notices.find(
+      (n) => selected && applyhomeNoticeKey(n) === applyhomeNoticeKey(selected),
+    ) ??
+    notices[0] ??
+    null;
+  const openNotice = (n: ApplyhomeNotice) => {
+    setSelected(n);
+    if (!isDesktop) setSheetOpen(true);
+  };
   const thermometer = useMemo(
     () => closingThermometer(allNotices, today),
     [allNotices, today],
@@ -1057,6 +1261,7 @@ export function ApplyhomePanel({
             </p>
           </div>
 
+          <div className="cheongyak-center">
           <div className="cheongyak-toolbar">
             <label className="cheongyak-search">
               <span className="sr-only">공고 검색</span>
@@ -1121,7 +1326,7 @@ export function ApplyhomePanel({
             </button>
           </div>
 
-          <div className="chip-row chip-scroll" role="group" aria-label="접수 상태 필터">
+          <div className="chip-row chip-scroll cheongyak-status-row" role="group" aria-label="접수 상태 필터">
             {APPLYHOME_STATUS_FILTERS.map((f) => (
               <button
                 key={f.id}
@@ -1270,13 +1475,28 @@ export function ApplyhomePanel({
                 {visible.map((n) => (
                   <div
                     key={applyhomeNoticeKey(n)}
-                    className={`cheongyak-row cand-card ${railClass(n)}`}
+                    className={`cheongyak-row cand-card ${railClass(n)}${
+                      desktopNotice &&
+                      applyhomeNoticeKey(n) ===
+                        applyhomeNoticeKey(desktopNotice)
+                        ? " selected"
+                        : ""
+                    }`}
                     role="listitem"
                   >
                     <button
                       type="button"
                       className="cheongyak-row-main"
-                      onClick={() => setSelected(n)}
+                      aria-pressed={
+                        isDesktop
+                          ? Boolean(
+                              desktopNotice &&
+                                applyhomeNoticeKey(n) ===
+                                  applyhomeNoticeKey(desktopNotice),
+                            )
+                          : undefined
+                      }
+                      onClick={() => openNotice(n)}
                     >
                       <span className="cheongyak-row-top">
                         <span
@@ -1317,9 +1537,14 @@ export function ApplyhomePanel({
                   const deposit10 = noticeDeposit10Man(n);
                   const shortReceipt = n.receiptDays !== null && n.receiptDays <= 2;
                   const bar = priceBarRatios(n, cashCapMan);
+                  const isSel = Boolean(
+                    desktopNotice &&
+                      applyhomeNoticeKey(n) ===
+                        applyhomeNoticeKey(desktopNotice),
+                  );
                   return (
                     <article
-                      className={`card cand-card ${railClass(n)}`}
+                      className={`card cand-card ${railClass(n)}${isSel ? " selected" : ""}`}
                       key={applyhomeNoticeKey(n)}
                     >
                       <div className="card-head">
@@ -1425,7 +1650,8 @@ export function ApplyhomePanel({
                         <button
                           type="button"
                           className="btn primary card-open"
-                          onClick={() => setSelected(n)}
+                          aria-pressed={isDesktop ? isSel : undefined}
+                          onClick={() => openNotice(n)}
                         >
                           공고 상세
                         </button>
@@ -1470,171 +1696,45 @@ export function ApplyhomePanel({
             {result.note && <p className="section-note">{result.note}</p>}
             <p className="section-note">출처: {result.source}</p>
           </Fold>
+          </div>
         </>
       )}
 
-      {selected && (
-        <Sheet label={`${selected.name} 공고 상세`} onClose={() => setSelected(null)}>
-          <div className="sheet-head">
-            <h2 className="sheet-title">{selected.name}</h2>
-            {starButton(selected)}
-            <button
-              type="button"
-              className="sheet-close"
-              aria-label="닫기"
-              onClick={() => setSelected(null)}
-            >
-              ✕
-            </button>
-          </div>
-          <p className="card-meta">
-            {selected.areaName ? `${selected.areaName} · ` : ""}
-            {selected.address || "주소 미확인"}
-            {selected.totalHouseholds
-              ? ` · 공급 ${selected.totalHouseholds.toLocaleString()}세대`
-              : ""}
-            {selected.builder ? ` · ${selected.builder}` : ""}
-          </p>
-          <div className="chip-row" style={{ margin: "10px 0 0" }}>
-            <span className="signal-chip">{selected.categoryLabel}</span>
-            {selected.houseTypeName && (
-              <span className="signal-chip">{formatHouseType(selected.houseTypeName)}</span>
-            )}
-            <span className="signal-chip">{noticeDdayLabel(selected, today)}</span>
-            <span className="signal-chip">기관 제공값</span>
-          </div>
-
-          <h3 className="cheongyak-widget-title" style={{ marginTop: 18 }}>
-            일정
-          </h3>
-          <ol className="cheongyak-timeline">
-            {[
-              {
-                label: "모집공고",
-                date: selected.recruitDate,
-                note: selected.recruitDate ? "" : "미확인",
-              },
-              {
-                label: "청약 접수",
-                date:
-                  selected.receiptBegin || selected.receiptEnd
-                    ? `${selected.receiptBegin ?? "미확인"} ~ ${selected.receiptEnd ?? "미확인"}`
-                    : null,
-                note:
-                  selected.receiptDays !== null
-                    ? `${selected.receiptDays}일 · 특별공급·순위 합친 기간`
-                    : "미확인",
-              },
-              {
-                label: "당첨자 발표",
-                date: selected.winnerDate,
-                note: selected.winnerDate ? "" : "미확인",
-              },
-              {
-                label: "계약",
-                date: selected.contractBegin
-                  ? `${selected.contractBegin}${selected.contractEnd ? ` ~ ${selected.contractEnd}` : ""}`
-                  : null,
-                note: selected.contractBegin ? "" : "미확인",
-              },
-            ].map((step) => (
-              <li key={step.label} className={step.date ? "" : "unknown"}>
-                <span className="cheongyak-timeline-dot" aria-hidden="true" />
-                <span className="cheongyak-timeline-label">{step.label}</span>
-                <span className="cheongyak-timeline-date">
-                  {step.date ?? "미확인"}
-                  {step.note ? ` · ${step.note}` : ""}
-                </span>
-              </li>
-            ))}
-          </ol>
-
-          <dl className="detail">
-            <div>
-              <dt>세대·주택형</dt>
-              <dd>
-                {selected.totalHouseholds
-                  ? `공급 ${selected.totalHouseholds.toLocaleString()}세대`
-                  : "공급세대 미확인"}
-                {(selected.houseTypeDetails ?? []).length > 0 ? (
-                  <span className="cheongyak-type-table">
-                    {(selected.houseTypeDetails ?? []).map((d) => (
-                      <span key={d.type} className="cheongyak-type-row">
-                        <span>
-                          {formatHouseType(d.type)} ({d.type})
-                        </span>
-                        <span>
-                          {d.households !== null
-                            ? `${d.households.toLocaleString()}세대`
-                            : "세대 미확인"}
-                          {" · "}
-                          {d.topAmountMan !== null
-                            ? formatMan(d.topAmountMan)
-                            : "금액 미확인"}
-                        </span>
-                      </span>
-                    ))}
-                  </span>
-                ) : selected.houseTypes.length > 0 ? (
-                  ` · 주택형 ${selected.houseTypes.map(formatHouseType).join(", ")} (세대·금액은 원문 확인)`
-                ) : (
-                  " · 주택형별 세대·금액은 원문 확인"
-                )}
-              </dd>
-            </div>
-            <div>
-              <dt>분양가</dt>
-              <dd>
-                {noticePriceLabel(selected)}
-                {" · 주택형별 분양최고금액 범위(기관 제공값)"}
-              </dd>
-            </div>
-            <div>
-              <dt>계약금</dt>
-              <dd>
-                {noticeDeposit10Man(selected) !== null
-                  ? `계약금 10% 가정으로 ${formatMan(noticeDeposit10Man(selected) ?? 0)} (최저 분양가 기준 추정)`
-                  : "분양가 미확인이라 추정할 수 없어요"}
-                {noticeDeposit10Man(selected) !== null && cond.cashMan > 0
-                  ? (noticeDeposit10Man(selected) ?? 0) <= cond.cashMan
-                    ? " · 가정 기준 현금 범위 안"
-                    : ` · 가정 기준 현금보다 ${formatMan((noticeDeposit10Man(selected) ?? 0) - cond.cashMan)} 부족`
-                  : ""}
-                <br />
-                실제 계약금 비율·금액은 공고문에서 확인하세요.
-              </dd>
-            </div>
-            <div>
-              <dt>자격</dt>
-              <dd>
-                자격·순위·거주요건은 확인 필요예요. 공고마다 다르고 세대 합산
-                소득·자산·무주택 기간을 입력만으로 확정할 수 없어 이 화면에서
-                판정하지 않아요. 모집공고 원문이 기준이에요.
-              </dd>
-            </div>
-            <div>
-              <dt>출처</dt>
-              <dd>
-                {result ? `${result.source} · ${fetchedAtLabel(result.fetchedAt)}` : "청약홈"}
-                {" · 기관 제공값(원문 확인됨 아님)"}
-              </dd>
-            </div>
-          </dl>
-          {selected.url ? (
-            <a
-              className="btn primary link-btn"
-              style={{ marginTop: 16 }}
-              target="_blank"
-              rel="noreferrer"
-              href={selected.url}
-            >
-              청약홈 공고 원문 보기
-            </a>
-          ) : (
-            <p className="section-note" style={{ marginTop: 16 }}>
-              원문 링크가 없어요. 청약홈에서 단지명으로 검색해 주세요.
-            </p>
-          )}
+      {isDesktop && desktopNotice && (
+        <aside
+          className="cheongyak-detail-panel"
+          aria-label={`${desktopNotice.name} 공고 상세`}
+        >
+          <ApplyhomeNoticeDetail
+            notice={desktopNotice}
+            today={today}
+            cashMan={cond.cashMan}
+            sourceLabel={
+              result
+                ? `${result.source} · ${fetchedAtLabel(result.fetchedAt)}`
+                : "청약홈"
+            }
+            star={starButton(desktopNotice)}
+          />
+        </aside>
+      )}
+      {sheetOpen && selected && !isDesktop && (
+        <Sheet
+          label={`${selected.name} 공고 상세`}
+          onClose={() => setSheetOpen(false)}
+        >
+          <ApplyhomeNoticeDetail
+            notice={selected}
+            today={today}
+            cashMan={cond.cashMan}
+            sourceLabel={
+              result
+                ? `${result.source} · ${fetchedAtLabel(result.fetchedAt)}`
+                : "청약홈"
+            }
+            star={starButton(selected)}
+            onClose={() => setSheetOpen(false)}
+          />
         </Sheet>
       )}
     </section>

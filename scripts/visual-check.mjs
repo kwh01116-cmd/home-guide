@@ -1,5 +1,6 @@
 // 데스크톱 레이아웃 시각 검수: 빌드된 dist를 로컬로 서빙하고
-// 너비별로 홈·집 찾기(목록/지도)·청약(공고 하나 연 상태)·방법·내 정보를 찍는다.
+// 너비별로 홈·집 찾기(목록은 예시 카드 펼친 상태, 지도는 핀 고른 상태)·
+// 청약(공고 고른 상태)·방법·내 정보를 찍는다.
 // 예시 숫자(저장값 없음) + 지역 선택 기록만 심고, 애니메이션은 끈다.
 // /api/*는 운영 오리진으로 릴레이한다(읽기 전용 조회만; 개인값 없음).
 //
@@ -105,6 +106,7 @@ const VIEW_HASH = {
   home: "#/home",
   "find-list": "#/find",
   "find-map": "#/find/map",
+  "find-jeonse": "#/find/jeonse",
   cheongyak: "#/cheongyak",
   ways: "#/ways",
   me: "#/me",
@@ -144,8 +146,77 @@ for (const width of widths) {
   for (const view of views) {
     await page.goto(base + "/" + VIEW_HASH[view], { waitUntil: "domcontentloaded" });
     await page.waitForTimeout(view === "cheongyak" || view === "find-map" ? 3500 : 1800);
+    if (view === "find-list") {
+      // 예시 후보 카드를 펼쳐 2열(데스크톱)/1열(모바일) 목록을 찍는다.
+      const examples = page.locator(".empty-examples-link");
+      if (await examples.count()) {
+        await examples.first().evaluate((el) => el.click()).catch(() => {});
+        await page.waitForTimeout(600);
+      }
+      await page.evaluate(() => {
+        const list = document.querySelector(".candidate-card-list") ?? document.querySelector('section[aria-label="집 찾기 목록"] .card-list');
+        if (list) {
+          list.scrollIntoView({ block: "start" });
+          window.scrollBy(0, -170);
+        }
+      }).catch(() => {});
+      await page.waitForTimeout(300);
+    }
+    if (view === "find-map") {
+      // 핀 목록에서 첫 후보를 골라 지도 핀·목록 강조가 같이 보이는 상태로.
+      // 모바일은 목록이 접혀 있어 먼저 펼친다.
+      const expand = page.locator(".map-rest-btn");
+      if (await expand.count()) {
+        await expand.first().evaluate((el) => el.click()).catch(() => {});
+        await page.waitForTimeout(400);
+      }
+      // 묶이지 않은 핀을 직접 눌러 목록 강조까지 같이 보이는 상태로.
+      const pinClicked = await page.evaluate(() => {
+        const pin = document.querySelector(
+          ".leaflet-marker-icon .price-pin:not(.cluster)",
+        );
+        const marker = pin?.closest(".leaflet-marker-icon");
+        if (!marker) return false;
+        marker.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        return true;
+      }).catch(() => false);
+      if (pinClicked) {
+        await page.waitForTimeout(1200);
+      } else {
+        const pin = page.locator(".pin-list .pin-main").first();
+        if (await pin.count()) {
+          await pin.evaluate((el) => el.click()).catch(() => {});
+          await page.waitForTimeout(1200);
+        } else {
+          report.errors.push(`${width} find-map: 핀 목록 행 없음`);
+        }
+      }
+      await page.evaluate(() => window.scrollTo(0, 0)).catch(() => {});
+      await page.waitForTimeout(300);
+    }
+    if (view === "find-jeonse") {
+      // 전세 제안을 받아 후보 카드 2열(데스크톱)/1열(모바일)을 찍는다.
+      const btn = page.getByRole("button", { name: "전세 단지 제안 받기" });
+      if (await btn.count()) {
+        await btn.first().evaluate((el) => el.click()).catch(() => {});
+        // 서울 전역 조회는 수십 초 걸릴 수 있다.
+        await page.waitForSelector(".jeonse-card-list", { timeout: 60000 }).catch(() => {
+          report.errors.push(`${width} find-jeonse: 전세 카드 목록 없음(조회 지연/실패)`);
+        });
+      }
+      await page.evaluate(() => {
+        const list = document.querySelector(".jeonse-card-list");
+        if (list) {
+          list.scrollIntoView({ block: "start" });
+          window.scrollBy(0, -170);
+        }
+      }).catch(() => {});
+      await page.waitForTimeout(300);
+    }
     if (view === "cheongyak") {
-      const row = page.locator(".cheongyak-row-main").first();
+      // 첫 공고가 아닌 두 번째를 골라 선택 변경이 보이는 상태로 찍는다.
+      const rows = page.locator(".cheongyak-row-main");
+      const row = (await rows.count()) > 1 ? rows.nth(1) : rows.first();
       if (await row.count()) {
         // 행이 하단 탭바 아래에 걸릴 수 있어 DOM 클릭으로 연다(시각 확인용).
         await row.evaluate((el) => el.click()).catch(() => {});
@@ -232,7 +303,115 @@ if (doKeyboard) {
     }));
     drawer = { found: true, opened, trapped, afterEsc };
   }
-  report.keyboard = { tabOrder, drawer };
+  // 청약: 첫 행 포커스 → Tab(담기) → Tab(다음 행) → Enter로 상세 패널 변경
+  await page.goto(base + "/#/cheongyak", { waitUntil: "domcontentloaded" });
+  await page.waitForTimeout(3500);
+  let cheongyakKb = { found: false };
+  const rows = page.locator(".cheongyak-row-main");
+  if ((await rows.count()) > 1) {
+    const secondName = await rows.nth(1).locator(".cheongyak-row-name").textContent();
+    await rows.first().focus();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    const focusedSecond = await page.evaluate(
+      (name) => document.activeElement?.textContent?.includes(name) ?? false,
+      secondName?.trim() ?? "",
+    );
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(500);
+    const after = await page.evaluate(() => ({
+      panelTitle: document.querySelector(".cheongyak-detail-panel .sheet-title")?.textContent?.trim() ?? null,
+      sheetOpen: Boolean(document.querySelector(".sheet")),
+      selectedRow: document.querySelector(".cheongyak-row.selected .cheongyak-row-name")?.textContent?.trim() ?? null,
+    }));
+    cheongyakKb = { found: true, secondName: secondName?.trim(), focusedSecond, ...after };
+  }
+
+  // 지도: 첫 핀 행 포커스 → Tab(상세) → Tab(다음 핀 행) → Enter로 핀 강조
+  await page.goto(base + "/#/find/map", { waitUntil: "domcontentloaded" });
+  await page.waitForTimeout(3000);
+  let mapKb = { found: false };
+  const pinRows = page.locator(".map-side .pin-list .pin-main");
+  if ((await pinRows.count()) > 1) {
+    await pinRows.first().focus();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(900);
+    mapKb = await page.evaluate(() => ({
+      found: true,
+      selectedRow: document.querySelector(".map-side .pin-row.selected .pin-name")?.textContent?.trim().replace(/\s+/g, " ").slice(0, 40) ?? null,
+      selectedPin: Boolean(document.querySelector(".price-pin.selected")),
+      miniCard: Boolean(document.querySelector(".map-mini-card")),
+      expandBtn: Boolean(document.querySelector(".map-rest-btn")),
+    }));
+  }
+
+  // 지도 리사이즈: 1100 ↔ 1920에서 타일이 지도 모서리까지 덮는지(회색 깨짐)
+  const tileCoverage = () =>
+    page.evaluate(() => {
+      const map = document.querySelector(".leaflet-map");
+      if (!map) return null;
+      const r = map.getBoundingClientRect();
+      const tiles = [...map.querySelectorAll(".leaflet-tile-loaded")].map((t) =>
+        t.getBoundingClientRect(),
+      );
+      const covered = (x, y) =>
+        tiles.some((t) => x >= t.left - 2 && x <= t.right + 2 && y >= t.top - 2 && y <= t.bottom + 2);
+      return {
+        mapW: Math.round(r.width),
+        mapH: Math.round(r.height),
+        tiles: tiles.length,
+        corners: [
+          covered(r.left + 4, r.top + 4),
+          covered(r.right - 4, r.top + 4),
+          covered(r.left + 4, r.bottom - 4),
+          covered(r.right - 4, r.bottom - 4),
+        ],
+      };
+    });
+  const resize = {};
+  for (const w of [1100, 1920, 1100]) {
+    await page.setViewportSize({ width: w, height: 900 });
+    await page.waitForTimeout(1400);
+    resize[w] = await tileCoverage();
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForTimeout(600);
+
+  // 후보 상세 드로어: 카드 Enter로 열고 Esc로 닫아 포커스 복귀
+  await page.goto(base + "/#/find", { waitUntil: "domcontentloaded" });
+  await page.waitForTimeout(1800);
+  let candidateDrawer = { found: false };
+  const examplesBtn = page.locator(".empty-examples-link");
+  if (await examplesBtn.count()) {
+    await examplesBtn.first().evaluate((el) => el.click()).catch(() => {});
+    await page.waitForTimeout(600);
+  }
+  const cardMain = page.locator(".candidate-card-list .cand-main").first();
+  if (await cardMain.count()) {
+    await cardMain.focus();
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(800);
+    const opened = await page.evaluate(() => {
+      const sheet = document.querySelector(".sheet");
+      const r = sheet?.getBoundingClientRect();
+      return {
+        sheet: Boolean(sheet),
+        rect: r ? { left: Math.round(r.left), right: Math.round(r.right), width: Math.round(r.width) } : null,
+        focusInside: sheet ? sheet.contains(document.activeElement) : false,
+      };
+    });
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(600);
+    const afterEsc = await page.evaluate(() => ({
+      sheetGone: !document.querySelector(".sheet"),
+      focusBackOnCard: document.activeElement?.classList.contains("cand-main") ?? false,
+    }));
+    candidateDrawer = { found: true, opened, afterEsc };
+  }
+
+  report.keyboard = { tabOrder, drawer, cheongyakKb, mapKb, resize, candidateDrawer };
   console.log("KEYBOARD", JSON.stringify(report.keyboard, null, 1));
   await ctx.close();
 }
