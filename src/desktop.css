@@ -33,6 +33,10 @@
      첫 진입 플로우처럼 탭바가 없을 때는 가운데 정렬 그대로. */
   .app { max-width: var(--content-max); }
   .app[data-tab="find"], .app[data-tab="cheongyak"] { --content-max: 1200px; }
+  /* 첫 질문 화면(탭바 없음): 아래 버튼 바(.flow-bottom)가 760px 고정이라
+     본문도 760px 가운데 정렬로 맞춘다. 안 그러면 선택지 카드만
+     1000px 넘게 넓어져 버튼 바와 어긋난다. */
+  .app:not(:has(> .tabbar)) { max-width: 760px; }
   .app:has(> .tabbar) {
     margin-left: max(var(--sidebar-w), calc((100% + var(--sidebar-w) - var(--content-max)) / 2));
     margin-right: auto;
