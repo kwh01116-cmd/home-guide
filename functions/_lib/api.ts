@@ -1736,6 +1736,12 @@ export interface MolitRent {
   contractType: string;
   /** 계약기간 원문(예: "202601~202801"). 없으면 "" */
   contractTerm: string;
+  /** 갱신요구권 사용 여부 원문(예: "사용"/"미사용"). 없으면 "" */
+  useRRRight: string;
+  /** 종전계약 보증금(만원). 없거나 0이면 null — 없는 값을 만들지 않는다 */
+  preDepositMan: number | null;
+  /** 종전계약 월세(만원). 없으면 null */
+  preMonthlyRentMan: number | null;
 }
 
 /**
@@ -1773,6 +1779,15 @@ export function parseMolitRentsXml(xml: string): MolitXmlResult<MolitRent> {
       jibun: xmlField(item, "jibun"),
       contractType: xmlField(item, "contractType"),
       contractTerm: xmlField(item, "contractTerm"),
+      useRRRight: xmlField(item, "useRRRight"),
+      preDepositMan: (() => {
+        const v = parseIntOrNull(xmlField(item, "preDeposit"));
+        return v !== null && v > 0 ? v : null;
+      })(),
+      preMonthlyRentMan: (() => {
+        const v = parseIntOrNull(xmlField(item, "preMonthlyRent"));
+        return v !== null && v >= 0 ? v : null;
+      })(),
     });
   }
   return { trades: rents, totalCount, resultCode, resultMsg, errorCode, errorMsg };
@@ -1822,6 +1837,7 @@ export function matchRentsDetailed(
   const deduped = matched.filter((r) => {
     const key = [
       r.date, r.floor ?? "", r.depositMan, r.monthlyRentMan, r.areaSqm, r.aptNm, r.dong,
+      r.contractType, r.contractTerm,
     ].join("|");
     if (seen.has(key)) return false;
     seen.add(key);
@@ -1849,6 +1865,8 @@ export interface RentSuggestion {
   dong: string;
   areaSqm: number;
   buildYear: number | null;
+  /** 지번(예: "123-4"). 단지 상세에서 단지정보 연결·동일 단지 확인용. 없으면 "" */
+  jibun: string;
   /** 전세(월세 0) 계약 건수 — 집계 기준 표본 */
   jeonseCount: number;
   /** 월세 계약 건수 (같은 단지·면적형) */
@@ -1912,6 +1930,8 @@ export function aggregateRentSuggestions(
       dong: latest.dong,
       areaSqm: latest.areaSqm,
       buildYear: latest.buildYear,
+      // 지번은 최신 전세 계약 값을 우선하고, 비어 있으면 같은 그룹에서 찾는다.
+      jibun: latest.jibun || group.rents.find((r) => r.jibun)?.jibun || "",
       jeonseCount: jeonse.length,
       wolseCount: wolse.length,
       latestDate: latest.date,
@@ -2123,10 +2143,12 @@ async function handleRents(request: Request, env: Env): Promise<Response> {
   const scopeKey = wholeSido
     ? `${wholeSido}-all`
     : resolved.map((r) => r.lawdCd).join(",");
+  // v2/v3: 갱신요구권·종전 보증금 파싱과 집계 지번 보존이 들어간 응답 형태.
+  // 구버전 캐시를 그대로 쓰면 새 필드가 빈 채로 최대 24시간 남는다.
   const cacheKey =
     mode === "complex"
-      ? `rents:${resolved[0]?.lawdCd}:${normalizeAptName(name)}:${months}:${requestedDong}`
-      : `rents-agg:v2:${scopeKey}:${budgetMan}:${months}`;
+      ? `rents:v2:${resolved[0]?.lawdCd}:${normalizeAptName(name)}:${months}:${requestedDong}`
+      : `rents-agg:v3:${scopeKey}:${budgetMan}:${months}`;
   const cached = await readPayloadCache(env, cacheKey, isRentsPayload);
   // requestedMonths는 이번 요청 기준이라 캐시 값으로 덮지 않는다.
   if (cached) return jsonResponse(200, { ...cached, requestedMonths });

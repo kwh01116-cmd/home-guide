@@ -28,6 +28,7 @@ import {
 } from "./youthHousing";
 import { ReturnGuaranteeBadge } from "./jeonsePanel";
 import { evaluateReturnGuarantee } from "./jeonse";
+import { JeonseDetailSheet, jeonseVariantKey } from "./jeonseDetail";
 import { Fold, Sheet } from "./ui";
 import { ComplexSpecRows } from "./specRows";
 import { districtLabel, parsePriceMan, type SearchPrefs } from "./find";
@@ -244,6 +245,10 @@ export function JeonseSupplyPanel({
   const [budgetText, setBudgetText] = useState(capMan > 0 ? (capMan % 100 === 0 ? formatMan(capMan) : formatManFull(capMan)) : "");
   const [state, setState] = useState<LoadState<RentsResult>>({ kind: "idle" });
   const [selectedByGroup, setSelectedByGroup] = useState<Record<string, string>>({});
+  // 전세 단지 상세: 열린 그룹 키와, 상세에서 계산해 카드에 되돌린 전세가율.
+  // 카드 첫 화면에서는 매매 표본이 없어 전세가율을 만들지 않는다.
+  const [detailGroupKey, setDetailGroupKey] = useState<string | null>(null);
+  const [ratioByVariant, setRatioByVariant] = useState<Record<string, number>>({});
 
   // 검색 조건의 시도·지역이 바뀌면 처음값으로 다시 맞춘다.
   const prefsDistrictsKey = prefs.districts.join("|");
@@ -447,18 +452,24 @@ export function JeonseSupplyPanel({
                   dong: (x) => x.dong,
                   areaSqm: (x) => x.areaSqm,
                 });
-                const variantKey = (x: (typeof result.suggestions)[number]) =>
-                  `${x.district}|${x.dong}|${x.name}|${Math.round(x.areaSqm)}`;
+                const variantKey = jeonseVariantKey;
                 const renderGroup = (group: (typeof groups)[number]) => {
                   const s =
                     group.variants.find((x) => variantKey(x) === selectedByGroup[group.key]) ??
                     group.variants[0]!;
                   const cls = classifyHousingType(s.name, s.areaSqm);
                   const guarantee = evaluateReturnGuarantee({ depositMan: s.medianDepositMan });
+                  const ratioPct = ratioByVariant[variantKey(s)];
+                  const conclusion =
+                    ratioPct !== undefined && ratioPct >= 80
+                      ? `싸 보여도 전세가율 ${ratioPct}%예요. 집값이 조금만 내려도 보증금 회수가 위험해요.`
+                      : budgetMan > 0 && s.medianDepositMan <= budgetMan
+                        ? `예산 ${formatMan(budgetMan)} 안이에요. 최근 ${result.months}개월 계약 ${s.jeonseCount}건으로 거래는 ${s.jeonseCount >= 5 ? "활발해요" : "있는 편이에요"}.`
+                        : `최근 ${result.months}개월 전세 계약 ${s.jeonseCount}건 · 중앙값 ${formatMan(s.medianDepositMan)}이에요.`;
                   return (
                     <article className="card" key={group.key}>
                       <div className="card-title-row">
-                        <h3>{s.name}</h3>
+                        <h3 className="jeonse-card-title">{s.name}</h3>
                         <span className="spec-type-chip">{housingTypeChipText(cls)}</span>
                       </div>
                       <ComplexSpecRows
@@ -483,6 +494,11 @@ export function JeonseSupplyPanel({
                           ))}
                         </div>
                       )}
+                      <p
+                        className={`jeonse-card-conclusion${ratioPct !== undefined && ratioPct >= 80 ? " warn" : ""}`}
+                      >
+                        {conclusion}
+                      </p>
                       <div className="stat-3col">
                         <div>
                           <p className="stat-label">전세 중앙값</p>
@@ -490,17 +506,26 @@ export function JeonseSupplyPanel({
                           <p className="stat-note">{formatMan(s.minDepositMan)}~{formatMan(s.maxDepositMan)}</p>
                         </div>
                         <div>
-                          <p className="stat-label">전세 계약</p>
-                          <p className="stat-num">{s.jeonseCount}건</p>
-                          <p className="stat-note">최근 {s.latestDate}</p>
+                          <p className="stat-label">전세가율</p>
+                          <p className={`stat-num${ratioPct !== undefined && ratioPct >= 80 ? " warn" : ""}`}>
+                            {ratioPct !== undefined ? `${ratioPct}%` : "상세 확인"}
+                          </p>
+                          <p className="stat-note">
+                            {ratioPct !== undefined
+                              ? "같은 면적 매매 중앙값 대비"
+                              : "매매 실거래와 맞춰 계산"}
+                          </p>
                         </div>
                         <div>
-                          <p className="stat-label">최근 전세</p>
-                          <p className="stat-num">{formatMan(s.latestDepositMan)}</p>
+                          <p className="stat-label">최근 계약</p>
+                          <p className="stat-num">
+                            {s.latestDate.slice(5).replace("-", ".")}
+                          </p>
                           <p className="stat-note">
+                            {formatMan(s.latestDepositMan)} · {s.jeonseCount}건
                             {s.medianMonthlyRentMan !== null
-                              ? `월세 중앙값 ${formatMan(s.medianMonthlyRentMan)}`
-                              : "월세 표본 없음"}
+                              ? ` · 월세 중앙값 ${formatMan(s.medianMonthlyRentMan)}`
+                              : ""}
                           </p>
                         </div>
                       </div>
@@ -514,14 +539,22 @@ export function JeonseSupplyPanel({
                           </span>
                         </div>
                       )}
-                      <div className="chip-row">
+                      <div className="jeonse-card-actions">
+                        <button
+                          type="button"
+                          className="btn primary"
+                          aria-haspopup="dialog"
+                          onClick={() => setDetailGroupKey(group.key)}
+                        >
+                          단지 상세 보기
+                        </button>
                         <a
-                          className="chip-btn link-btn"
+                          className="btn link-btn"
                           target="_blank"
                           rel="noreferrer"
                           href={`https://m.land.naver.com/search/result/${encodeURIComponent(`${s.district} ${s.dong} ${s.name}`)}`}
                         >
-                          네이버부동산에서 단지 검색
+                          네이버부동산에서 매물 검색
                         </a>
                       </div>
                     </article>
@@ -531,6 +564,13 @@ export function JeonseSupplyPanel({
                   g.variants.every((x) => classifyHousingType(x.name, x.areaSqm).type === "unknown"),
                 );
                 const known = groups.filter((g) => !unknown.includes(g));
+                const detailGroup =
+                  groups.find((g) => g.key === detailGroupKey) ?? null;
+                const detailInitial = detailGroup
+                  ? (detailGroup.variants.find(
+                      (x) => variantKey(x) === selectedByGroup[detailGroup.key],
+                    ) ?? detailGroup.variants[0]!)
+                  : null;
                 return (
                   <>
                     {known.length > 0 && <div className="card-list jeonse-card-list">{known.map(renderGroup)}</div>}
@@ -540,6 +580,28 @@ export function JeonseSupplyPanel({
                         <p className="section-note">아파트인지 오피스텔인지 근거가 약한 단지예요.</p>
                         <div className="card-list jeonse-card-list">{unknown.map(renderGroup)}</div>
                       </>
+                    )}
+                    {detailGroup && detailInitial && (
+                      <Sheet
+                        label={`${detailInitial.name} 전세 단지 상세`}
+                        onClose={() => setDetailGroupKey(null)}
+                      >
+                        <JeonseDetailSheet
+                          variants={detailGroup.variants}
+                          initial={detailInitial}
+                          conditions={conditions}
+                          budgetMan={budgetMan}
+                          aggregateMonths={result.months}
+                          onClose={() => setDetailGroupKey(null)}
+                          onRatio={(key, ratioPct) =>
+                            setRatioByVariant((prev) =>
+                              prev[key] === ratioPct
+                                ? prev
+                                : { ...prev, [key]: ratioPct },
+                            )
+                          }
+                        />
+                      </Sheet>
                     )}
                   </>
                 );

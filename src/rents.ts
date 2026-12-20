@@ -20,6 +20,12 @@ export interface Rent {
   jibun: string;
   contractType: string; // "신규" | "갱신" | ""
   contractTerm: string;
+  /** 갱신요구권 사용 여부 원문. 구버전 캐시에는 없을 수 있다. */
+  useRRRight?: string;
+  /** 종전계약 보증금(만원). 없으면 null/undefined */
+  preDepositMan?: number | null;
+  /** 종전계약 월세(만원). 없으면 null/undefined */
+  preMonthlyRentMan?: number | null;
 }
 
 export interface RentSuggestion {
@@ -28,6 +34,8 @@ export interface RentSuggestion {
   dong: string;
   areaSqm: number;
   buildYear: number | null;
+  /** 지번(예: "123-4"). 구버전 캐시에는 없을 수 있다. */
+  jibun?: string;
   jeonseCount: number;
   wolseCount: number;
   latestDate: string;
@@ -119,6 +127,8 @@ export interface FetchRentsInput {
   /** 집계 모드 시군구 여러 개. 비우면 sido 전역(전체). */
   districts?: string[];
   address?: string;
+  /** 단지 모드 법정동. 같은 동 계약을 우선 매칭한다. */
+  dong?: string;
   months?: number;
   /** 집계 모드 전세 보증금 중앙값 상한(만원). 0/미지정이면 무관. */
   budgetMan?: number;
@@ -268,6 +278,85 @@ export function summarizeRents(
     areaFallback,
     signals,
   };
+}
+
+/* ------------------------------------------------------------------ */
+/* 전세 단지 상세: 추이·표기 헬퍼 (순수 계산)                          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 같은 면적형(±3㎡) 표본만 남긴다. 면적이 없으면 전체를 그대로 준다.
+ * 전세가율은 면적이 섞이면 거짓이 되므로 상세에서는 폴백 없이 이걸 쓴다 —
+ * 표본이 모자라면 화면이 숫자를 비운다.
+ */
+export function sameAreaRents<T extends { areaSqm: number }>(
+  rows: T[],
+  areaSqm: number,
+): T[] {
+  if (!(areaSqm > 0)) return rows;
+  return rows.filter((r) => r.areaSqm > 0 && Math.abs(r.areaSqm - areaSqm) <= 3);
+}
+
+export interface RentTrendPoint {
+  /** YYYY-MM */
+  month: string;
+  /** 중앙값 기준 표본 수(신규 우선) */
+  count: number;
+  medianDepositMan: number;
+  /** 그 달 표본이 갱신 계약뿐이면 true — 시세보다 낮을 수 있다 */
+  renewalOnly: boolean;
+}
+
+/**
+ * 월별 전세 보증금 중앙값 추이. 가장 최근 계약 달을 끝으로 months개월
+ * 구간만 본다(신고 지연으로 이번 달이 비어도 구간이 밀리지 않는다).
+ * 계약 없는 달은 만들지 않는다. 중앙값은 summarizeRents와 같은 신규 우선.
+ */
+export function jeonseMonthlyTrend(
+  rents: Rent[],
+  areaSqm: number,
+  months = 6,
+): RentTrendPoint[] {
+  const jeonse = sameAreaRents(rents, areaSqm).filter(
+    (r) => r.monthlyRentMan === 0 && r.depositMan > 0,
+  );
+  if (jeonse.length === 0) return [];
+  const monthIndex = (date: string) => {
+    const [y, m] = date.slice(0, 7).split("-").map(Number);
+    return (y as number) * 12 + (m as number);
+  };
+  const base = Math.max(...jeonse.map((r) => monthIndex(r.date)));
+  const byMonth = new Map<string, Rent[]>();
+  for (const r of jeonse) {
+    if (base - monthIndex(r.date) >= months) continue;
+    const month = r.date.slice(0, 7);
+    const list = byMonth.get(month) ?? [];
+    list.push(r);
+    byMonth.set(month, list);
+  }
+  return [...byMonth.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([month, list]) => {
+      const fresh = list.filter((r) => r.contractType !== "갱신");
+      const basis = fresh.length > 0 ? fresh : list;
+      return {
+        month,
+        count: basis.length,
+        medianDepositMan: medianMan(basis.map((r) => r.depositMan)) as number,
+        renewalOnly: fresh.length === 0,
+      };
+    });
+}
+
+/** 계약기간 원문 "202601~202801" → "2026.01~2028.01". 형식이 다르면 ""(비움). */
+export function contractTermLabel(term: string | undefined): string {
+  const m = /^(\d{4})(\d{2})~(\d{4})(\d{2})$/.exec((term ?? "").trim());
+  if (!m) return "";
+  const [, y1, m1, y2, m2] = m;
+  if (Number(m1) < 1 || Number(m1) > 12 || Number(m2) < 1 || Number(m2) > 12) {
+    return "";
+  }
+  return `${y1}.${m1}~${y2}.${m2}`;
 }
 
 /* ------------------------------------------------------------------ */

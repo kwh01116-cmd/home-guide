@@ -18,9 +18,12 @@ import {
   safeApplyhomeUrl,
 } from "../functions/_lib/api.ts";
 import {
+  contractTermLabel,
   fetchApplyhome,
   fetchRents,
+  jeonseMonthlyTrend,
   noticeReceiptLabel,
+  sameAreaRents,
   summarizeRents,
 } from "../src/rents.ts";
 import {
@@ -41,6 +44,10 @@ function rentItemXml({
   umdNm = "봉천동",
   buildYear = 1998,
   contractType = "신규",
+  jibun = "123-4",
+  useRRRight = "",
+  preDeposit = "",
+  preMonthlyRent = "",
 } = {}) {
   return `<item>
     <aptNm><![CDATA[${aptNm}]]></aptNm>
@@ -53,9 +60,12 @@ function rentItemXml({
     <deposit>${deposit}</deposit>
     <excluUseAr>${excluUseAr}</excluUseAr>
     <floor>${floor}</floor>
-    <jibun>123-4</jibun>
+    <jibun>${jibun}</jibun>
     <monthlyRent>${monthlyRent}</monthlyRent>
+    <preDeposit>${preDeposit}</preDeposit>
+    <preMonthlyRent>${preMonthlyRent}</preMonthlyRent>
     <umdNm>${umdNm}</umdNm>
+    <useRRRight>${useRRRight}</useRRRight>
   </item>`;
 }
 
@@ -154,6 +164,72 @@ test("전세 구 집계: 신규 계약 우선 중앙값, 예산 초과 제외", 
   assert.equal(suggestions[0].jeonseCount, 2);
   assert.equal(suggestions[0].wolseCount, 1);
   assert.equal(suggestions[0].medianMonthlyRentMan, 80);
+});
+
+test("전월세 파싱: 갱신요구권·종전 보증금/월세를 읽고, 없으면 비운다", () => {
+  const parsed = parseMolitRentsXml(
+    rentXml([
+      rentItemXml({
+        contractType: "갱신",
+        useRRRight: "사용",
+        preDeposit: "30,000",
+        preMonthlyRent: 0,
+      }),
+      rentItemXml({ dealDay: 9 }),
+    ]),
+  );
+  assert.equal(parsed.trades[0].useRRRight, "사용");
+  assert.equal(parsed.trades[0].preDepositMan, 30_000);
+  assert.equal(parsed.trades[0].preMonthlyRentMan, 0);
+  assert.equal(parsed.trades[1].useRRRight, "");
+  assert.equal(parsed.trades[1].preDepositMan, null);
+  assert.equal(parsed.trades[1].preMonthlyRentMan, null);
+});
+
+test("전세 구 집계: 지번을 보존해 단지 상세로 이어붙인다", () => {
+  const rows = [
+    {
+      district: "관악구",
+      rents: parseMolitRentsXml(
+        rentXml([
+          rentItemXml({ deposit: "35,000", jibun: "" }),
+          rentItemXml({ deposit: "37,000", dealDay: 10, jibun: "123-4" }),
+        ]),
+      ).trades,
+    },
+  ];
+  const suggestions = aggregateRentSuggestions(rows, 50_000);
+  assert.equal(suggestions.length, 1);
+  assert.equal(suggestions[0].jibun, "123-4");
+});
+
+test("전세 상세 헬퍼: 월별 추이는 신규 우선·6개월 구간, 계약기간 표기", () => {
+  const rents = parseMolitRentsXml(
+    rentXml([
+      rentItemXml({ deposit: "40,000", dealMonth: 12, dealDay: 8 }),
+      rentItemXml({ deposit: "42,000", dealMonth: 12, dealDay: 20 }),
+      // 같은 달 갱신은 신규 표본이 있으면 중앙값에서 빠진다.
+      rentItemXml({ deposit: "30,000", dealMonth: 12, dealDay: 21, contractType: "갱신" }),
+      rentItemXml({ deposit: "38,000", dealMonth: 7, dealDay: 3, contractType: "갱신" }),
+      // 6개월 구간 밖(2026-05, 최신 12월 기준 7개월 전)은 추이에서 빠진다.
+      rentItemXml({ deposit: "36,000", dealMonth: 5, dealDay: 3 }),
+      // 다른 면적형은 섞지 않는다.
+      rentItemXml({ deposit: "90,000", dealMonth: 12, dealDay: 22, excluUseAr: "114.5" }),
+    ]),
+  ).trades;
+  const trend = jeonseMonthlyTrend(rents, 75.23, 6);
+  assert.deepEqual(
+    trend.map((p) => [p.month, p.count, p.medianDepositMan, p.renewalOnly]),
+    [
+      ["2026-07", 1, 38_000, true],
+      ["2026-12", 2, 41_000, false],
+    ],
+  );
+  assert.equal(sameAreaRents(rents, 75.23).length, 5);
+  assert.equal(contractTermLabel("202601~202801"), "2026.01~2028.01");
+  assert.equal(contractTermLabel(""), "");
+  assert.equal(contractTermLabel("202613~202801"), "");
+  assert.equal(contractTermLabel(undefined), "");
 });
 
 // ── 전월세 API ───────────────────────────────────────────────────────────────
