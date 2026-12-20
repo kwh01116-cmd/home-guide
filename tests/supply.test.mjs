@@ -11,12 +11,14 @@ import {
   applyhomeNoticesFromItems,
   applyhomeNoticeStatus,
   applyhomePriceFromMdlItems,
+  collectApplyhome,
   filterUpcomingNotices,
   handleApiRequest,
   matchRentsDetailed,
   parseMolitRentsXml,
   safeApplyhomeUrl,
 } from "../functions/_lib/api.ts";
+import { createApplyhomeTestDb } from "./applyhomeTestDb.mjs";
 import {
   fetchApplyhome,
   fetchRents,
@@ -470,49 +472,33 @@ test("청약 공고 정규화·필터: 접수 일정 합산, 지난 공고 제�
   );
 });
 
-test("청약 API: 미신청이면 not_registered, 성공하면 분양가까지 붙인다", async () => {
-  await withFetchStub(
-    async () => new Response(JSON.stringify({ code: -4, msg: "등록되지 않은 인증키" }), { status: 403 }),
-    async () => {
-      const res = await handleApiRequest(apiRequest("/api/applyhome", {}), {
-        MOLIT_SERVICE_KEY: "test-secret-key",
-      });
-      const text = await res.text();
-      const body = JSON.parse(text);
-      assert.equal(body.status, "not_registered");
-      assert.equal(body.applyUrl, "https://www.data.go.kr/data/15098547/openapi.do");
-      assert.ok(!text.includes("test-secret-key"));
+test("청약 수집: 미신청이면 실패로 기록하고, 앱은 저장소만 읽는다", async () => {
+  const db = createApplyhomeTestDb();
+  const result = await collectApplyhome(
+    { DB: db, MOLIT_SERVICE_KEY: "test-secret-key" },
+    {
+      fetchFn: async () =>
+        new Response(JSON.stringify({ code: -4, msg: "등록되지 않은 인증키" }), {
+          status: 403,
+        }),
     },
   );
+  assert.equal(result.status, "error");
+  assert.ok(result.failedOps.every((op) => op.includes("활용신청 필요")));
+  assert.ok(!JSON.stringify(result).includes("test-secret-key"));
 
-  await withFetchStub(
-    async (url) => {
-      const text = String(url);
-      if (text.includes("getAPTLttotPblancMdl")) {
-        return Response.json({
-          data: [{ HOUSE_TY: "084.9800A", LTTOT_TOP_AMOUNT: 90000 }],
-          totalCount: 1,
-        });
-      }
-      assert.match(text, /getAPTLttotPblancDetail/);
-      return Response.json({ data: [NOTICE_ITEM], totalCount: 1 });
-    },
-    async () => {
-      const res = await handleApiRequest(apiRequest("/api/applyhome", {}), {
-        MOLIT_SERVICE_KEY: "test-key",
-      });
-      const body = await res.json();
-      assert.equal(body.status, "ok");
-      // 공고 접수일이 과거가 되면 필터로 빠질 수 있어, 그 경우 빈 목록도 정상이다.
-      if (body.notices.length > 0) {
-        assert.equal(body.notices[0].name, "예시자이");
-        assert.equal(body.notices[0].minPriceMan, 90_000);
-      }
-    },
-  );
+  // 앱 API는 공공 API를 부르지 않는다. 수집 기록이 없으면 빈 목록 + 안내.
+  const body = await (
+    await handleApiRequest(apiRequest("/api/applyhome", {}), { DB: db })
+  ).json();
+  assert.equal(body.status, "ok");
+  assert.deepEqual(body.notices, []);
+  assert.equal(body.collectedAt, null);
+  assert.ok(body.failedOps.length > 0);
+  assert.equal(body.applyUrl, "https://www.data.go.kr/data/15098547/openapi.do");
 });
 
-test("클라이언트: not_registered 상태를 오류로 던지지 않는다", async () => {
+test("클라이언트: 수집 상태 필드를 그대로 읽고 오류로 던지지 않는다", async () => {
   const rents = await fetchRents(
     { name: "무학아파트", district: "관악구" },
     async () =>
@@ -532,18 +518,36 @@ test("클라이언트: not_registered 상태를 오류로 던지지 않는다", 
   assert.equal(rents.status, "not_registered");
   assert.match(rents.applyUrl, /15126474/);
 
-  const applyhome = await fetchApplyhome("서울", async () =>
-    Response.json({
-      ok: true,
-      status: "key_not_set",
-      notices: [],
-      source: "",
-      applyUrl: "https://www.data.go.kr/data/15098547/openapi.do",
-      fetchedAt: "",
-      areaName: "서울",
-    }),
-  );
-  assert.equal(applyhome.status, "key_not_set");
+  let sentBody = null;
+  const applyhome = await fetchApplyhome("nationwide", {
+    savedKeys: ["2026000123:2026000123"],
+    fetchFn: async (_url, init) => {
+      sentBody = JSON.parse(init.body);
+      return Response.json({
+        ok: true,
+        status: "ok",
+        scope: "nationwide",
+        notices: [],
+        missingNotices: [],
+        counts: { total: 0, closing: 0, open: 0, upcoming: 0, unknown: 0, remndr: 0 },
+        totalCount: 0,
+        shownCount: 0,
+        source: "한국부동산원 청약홈 분양정보 조회 서비스 (공공데이터포털)",
+        applyUrl: "https://www.data.go.kr/data/15098547/openapi.do",
+        homeUrl: "https://www.applyhome.co.kr/",
+        collectedAt: "2026-12-20T00:00:00.000Z",
+        failedOps: [],
+        fetchedAt: "2026-12-20T00:10:00.000Z",
+        areaName: "전국",
+        refreshMinutes: 30,
+        stale: false,
+        partial: false,
+      });
+    },
+  });
+  assert.equal(applyhome.status, "ok");
+  assert.equal(applyhome.collectedAt, "2026-12-20T00:00:00.000Z");
+  assert.deepEqual(sentBody.savedKeys, ["2026000123:2026000123"]);
 });
 
 // ── 붙여넣기 파서 보강 ───────────────────────────────────────────────────────
@@ -708,7 +712,7 @@ test("무순위 정규화: SUBSCRPT_RCEPT/GNRL_RCEPT 접수일 필드 변형을 
   assert.equal(notice.status, "upcoming");
 });
 
-test("전국 청약 API: 3개 오퍼레이션 일괄 조회, 상태·유형 건수, 지역 조건 없음", async () => {
+test("전국 청약 수집: 3개 오퍼레이션 일괄 수집, 상태·유형 건수, 지역 조건 없음", async () => {
   const day = (offset) =>
     new Date(Date.now() + 9 * 60 * 60 * 1000 + offset * 24 * 60 * 60 * 1000)
       .toISOString()
@@ -720,11 +724,18 @@ test("전국 청약 API: 3개 오퍼레이션 일괄 조회, 상태·유형 건�
     HOUSE_NM: "전국APT",
     RCRIT_PBLANC_DE: day(-3),
     SPSPLY_RCEPT_BGNDE: day(3),
-    SPSPLY_RCEPT_ENDDE: day(5),
+    SPSPLY_RCEPT_ENDDE: day(3),
     GNRL_RNK1_CRSPAREA_RCPTDE: day(4),
     GNRL_RNK1_CRSPAREA_ENDDE: day(4),
+    GNRL_RNK1_ETC_AREA_RCPTDE: day(4),
+    GNRL_RNK1_ETC_AREA_ENDDE: day(4),
     GNRL_RNK2_CRSPAREA_RCPTDE: day(5),
     GNRL_RNK2_CRSPAREA_ENDDE: day(5),
+    GNRL_RNK2_ETC_AREA_RCPTDE: day(5),
+    GNRL_RNK2_ETC_AREA_ENDDE: day(5),
+    PRZWNER_PRESNATN_DE: day(12),
+    CNTRCT_CNCLS_BGNDE: day(20),
+    CNTRCT_CNCLS_ENDDE: day(22),
   };
   const remndr = {
     HOUSE_MANAGE_NO: "2026910001",
@@ -736,96 +747,108 @@ test("전국 청약 API: 3개 오퍼레이션 일괄 조회, 상태·유형 건�
     RCRIT_PBLANC_DE: day(-2),
     SUBSCRPT_RCEPT_BGNDE: day(0),
     SUBSCRPT_RCEPT_ENDDE: day(0),
+    PRZWNER_PRESNATN_DE: day(7),
     TOT_SUPLY_HSHLDCO: "2",
   };
   const calls = [];
-  await withFetchStub(
-    async (url) => {
-      const text = decodeURIComponent(String(url));
-      calls.push(text);
-      if (text.includes("LttotPblancMdl")) {
-        return Response.json({
-          data: [{ HOUSE_TY: "084.9800A", LTTOT_TOP_AMOUNT: 80000 }],
-          totalCount: 1,
-        });
-      }
-      assert.ok(!text.includes("SUBSCRPT_AREA_CODE_NM::EQ"), "전국 조회는 지역 조건이 없어야 한다");
-      assert.match(text, /RCRIT_PBLANC_DE::GTE/);
-      if (text.includes("getRemndrLttotPblancDetail")) {
-        return Response.json({ data: [remndr], totalCount: 1 });
-      }
-      if (text.includes("getUrbtyOfctlLttotPblancDetail")) {
-        return Response.json({ data: [], totalCount: 0 });
-      }
-      return Response.json({ data: [apt], totalCount: 1 });
-    },
-    async () => {
-      const res = await handleApiRequest(
-        apiRequest("/api/applyhome", { scope: "nationwide" }),
-        { MOLIT_SERVICE_KEY: "test-key" },
-      );
-      const body = await res.json();
-      assert.equal(body.status, "ok");
-      assert.equal(body.scope, "nationwide");
-      assert.equal(body.areaName, "전국");
-      assert.equal(body.refreshMinutes, 30);
-      assert.equal(body.stale, false);
-      assert.deepEqual(body.counts, {
-        total: 2, closing: 1, open: 0, upcoming: 1, unknown: 0, remndr: 1,
-      });
-      // 마감 임박 무순위가 맨 앞, 분양가는 유형별 Mdl로 붙는다.
-      assert.equal(body.notices[0].name, "전국무순위");
-      assert.equal(body.notices[0].status, "closing");
-      assert.equal(body.notices[0].minPriceMan, 80_000);
-      assert.ok(calls.some((c) => c.includes("getRemndrLttotPblancMdl")));
+  const db = createApplyhomeTestDb();
+  const collected = await collectApplyhome(
+    { DB: db, MOLIT_SERVICE_KEY: "test-key" },
+    {
+      fetchFn: async (url) => {
+        const text = decodeURIComponent(String(url));
+        calls.push(text);
+        if (text.includes("LttotPblancMdl")) {
+          return Response.json({
+            data: [{ HOUSE_TY: "084.9800A", LTTOT_TOP_AMOUNT: 80000 }],
+            totalCount: 1,
+          });
+        }
+        assert.ok(!text.includes("SUBSCRPT_AREA_CODE_NM::EQ"), "전국 수집은 지역 조건이 없어야 한다");
+        assert.match(text, /RCRIT_PBLANC_DE::GTE/);
+        if (text.includes("getRemndrLttotPblancDetail")) {
+          return Response.json({ data: [remndr], totalCount: 1 });
+        }
+        if (text.includes("getUrbtyOfctlLttotPblancDetail")) {
+          return Response.json({ data: [], totalCount: 0 });
+        }
+        return Response.json({ data: [apt], totalCount: 1 });
+      },
     },
   );
+  assert.equal(collected.status, "ok");
+  assert.ok(calls.some((c) => c.includes("getRemndrLttotPblancMdl")));
+
+  const body = await (
+    await handleApiRequest(apiRequest("/api/applyhome", { scope: "nationwide" }), {
+      DB: db,
+    })
+  ).json();
+  assert.equal(body.status, "ok");
+  assert.equal(body.scope, "nationwide");
+  assert.equal(body.areaName, "전국");
+  assert.equal(body.refreshMinutes, 30);
+  assert.equal(body.stale, false);
+  assert.deepEqual(body.counts, {
+    total: 2, closing: 1, open: 0, upcoming: 1, unknown: 0, remndr: 1,
+  });
+  // 마감 임박 무순위가 맨 앞, 주택형별 분양 최고가는 유형별 Mdl로 붙는다.
+  assert.equal(body.notices[0].name, "전국무순위");
+  assert.equal(body.notices[0].status, "closing");
+  assert.equal(body.notices[0].minPriceMan, 80_000);
+  assert.equal(body.notices[0].receiptPhases[0].id, "remndr");
 });
 
-test("전국 청약 API: 업스트림 실패 시 낡은 캐시를 stale로 돌려준다", async () => {
-  const stalePayload = {
-    ok: true,
-    status: "ok",
-    scope: "jeju",
-    notices: [],
-    counts: { total: 0, closing: 0, open: 0, upcoming: 0, unknown: 0, remndr: 0 },
-    source: "test",
-    applyUrl: "https://www.data.go.kr/data/15098547/openapi.do",
-    fetchedAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
-    areaName: "제주",
-    refreshMinutes: 30,
-    stale: false,
+test("전국 청약: 수집이 실패해도 기존 목록과 마지막 성공 시각을 유지한다", async () => {
+  const db = createApplyhomeTestDb();
+  const day = (offset) =>
+    new Date(Date.now() + 9 * 60 * 60 * 1000 + offset * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10);
+  const item = {
+    ...NOTICE_ITEM,
+    RCRIT_PBLANC_DE: day(-1),
+    SPSPLY_RCEPT_BGNDE: day(2),
+    SPSPLY_RCEPT_ENDDE: day(2),
+    GNRL_RNK1_CRSPAREA_RCPTDE: day(3),
+    GNRL_RNK1_CRSPAREA_ENDDE: day(3),
+    GNRL_RNK1_ETC_AREA_RCPTDE: day(3),
+    GNRL_RNK1_ETC_AREA_ENDDE: day(3),
+    GNRL_RNK2_CRSPAREA_RCPTDE: day(4),
+    GNRL_RNK2_CRSPAREA_ENDDE: day(4),
+    GNRL_RNK2_ETC_AREA_RCPTDE: day(4),
+    GNRL_RNK2_ETC_AREA_ENDDE: day(4),
+    PRZWNER_PRESNATN_DE: day(11),
+    CNTRCT_CNCLS_BGNDE: day(19),
+    CNTRCT_CNCLS_ENDDE: day(21),
   };
-  const db = {
-    prepare(sql) {
-      return {
-        bind() { return this; },
-        async first() {
-          if (sql.toLowerCase().includes("from trade_cache")) {
-            return {
-              payload_json: JSON.stringify(stalePayload),
-              fetched_at: stalePayload.fetchedAt,
-            };
-          }
-          return null;
-        },
-        async run() { return {}; },
-      };
-    },
+  const env = { DB: db, MOLIT_SERVICE_KEY: "test-key" };
+  const okFetch = async (url) => {
+    const text = String(url);
+    if (text.includes("LttotPblancMdl")) {
+      return Response.json({ data: [], totalCount: 0 });
+    }
+    if (text.includes("getAPTLttotPblancDetail")) {
+      return Response.json({ data: [item], totalCount: 1 });
+    }
+    return Response.json({ data: [], totalCount: 0 });
   };
-  await withFetchStub(
-    async () => new Response("upstream down", { status: 502 }),
-    async () => {
-      const res = await handleApiRequest(
-        apiRequest("/api/applyhome", { sido: "jeju" }),
-        { DB: db, MOLIT_SERVICE_KEY: "test-key" },
-      );
-      const body = await res.json();
-      assert.equal(body.status, "ok");
-      assert.equal(body.stale, true);
-      assert.match(body.note, /이전 조회 결과/);
-    },
-  );
+  assert.equal((await collectApplyhome(env, { fetchFn: okFetch })).status, "ok");
+  const failed = await collectApplyhome(env, {
+    fetchFn: async () => new Response("upstream down", { status: 502 }),
+  });
+  assert.equal(failed.status, "error");
+
+  const body = await (
+    await handleApiRequest(apiRequest("/api/applyhome", { scope: "nationwide" }), {
+      DB: db,
+    })
+  ).json();
+  assert.equal(body.status, "ok");
+  assert.equal(body.notices.length, 1);
+  assert.ok(body.collectedAt, "마지막 수집 성공 시각이 남아야 한다");
+  assert.ok(body.failedOps.length > 0, "최근 실패 작업이 보여야 한다");
+  assert.equal(body.partial, true);
 });
 
 test("청약 날짜 경계: 오늘 시작·오늘 마감·내일 시작·어제 마감 제외", () => {
@@ -864,7 +887,7 @@ test("청약 날짜 경계: 오늘 시작·오늘 마감·내일 시작·어제 
   );
 });
 
-test("청약 시도 조회: 공급지역명이 어긋난 공고는 버린다", async () => {
+test("청약 시도 조회: 저장소에서 해당 지역 공고만 돌려준다", async () => {
   const day = (offset) =>
     new Date(Date.now() + 9 * 60 * 60 * 1000 + offset * 24 * 60 * 60 * 1000)
       .toISOString()
@@ -874,31 +897,34 @@ test("청약 시도 조회: 공급지역명이 어긋난 공고는 버린다", a
     SUBSCRPT_AREA_CODE_NM: area, HSSPLY_ADRES: `${area} 예시구 1`,
     RCRIT_PBLANC_DE: day(-1),
     SUBSCRPT_RCEPT_BGNDE: day(2), SUBSCRPT_RCEPT_ENDDE: day(4),
+    PRZWNER_PRESNATN_DE: day(11),
   });
-  await withFetchStub(
-    async (url) => {
-      const text = String(url);
-      if (text.includes("LttotPblancMdl")) {
+  const db = createApplyhomeTestDb();
+  await collectApplyhome(
+    { DB: db, MOLIT_SERVICE_KEY: "test-key" },
+    {
+      fetchFn: async (url) => {
+        const text = String(url);
+        if (text.includes("LttotPblancMdl")) {
+          return Response.json({ data: [], totalCount: 0 });
+        }
+        if (text.includes("getRemndrLttotPblancDetail")) {
+          return Response.json({
+            data: [item("1", "서울공고", "서울"), item("2", "부산공고", "부산")],
+            totalCount: 2,
+          });
+        }
         return Response.json({ data: [], totalCount: 0 });
-      }
-      if (text.includes("getAPTLttotPblancDetail")) {
-        // 서울 조회에 부산 공고가 섞여 오는 경우를 흉내 낸다.
-        return Response.json({
-          data: [item("1", "서울공고", "서울"), item("2", "부산공고", "부산")],
-          totalCount: 2,
-        });
-      }
-      return Response.json({ data: [], totalCount: 0 });
-    },
-    async () => {
-      const res = await handleApiRequest(
-        apiRequest("/api/applyhome", { sido: "seoul" }),
-        { MOLIT_SERVICE_KEY: "test-key" },
-      );
-      const body = await res.json();
-      assert.deepEqual(body.notices.map((n) => n.name), ["서울공고"]);
+      },
     },
   );
+  const body = await (
+    await handleApiRequest(apiRequest("/api/applyhome", { sido: "seoul" }), {
+      DB: db,
+    })
+  ).json();
+  assert.deepEqual(body.notices.map((n) => n.name), ["서울공고"]);
+  assert.equal(body.totalCount, 1);
 });
 
 test("청약 상태 경계 보완: 모순 일정·시작일만 오래됨·종료일만 있음", () => {
@@ -919,13 +945,13 @@ test("청약 상태 경계 보완: 모순 일정·시작일만 오래됨·종료
   assert.match(endOnly.statusLabel, /시작일 미확인/);
 });
 
-test("청약 areaName 화이트리스트: 임의 문자열은 전국 캐시를 오염시키지 않는다", async () => {
+test("청약 areaName 화이트리스트: 임의 문자열은 서울 기본값으로 떨어진다", async () => {
   const res = await handleApiRequest(
     apiRequest("/api/applyhome", { areaName: "nationwide" }),
     {},
   );
   const body = await res.json();
-  // 키 없음 상태에서도 서울 기본값으로 떨어져야 한다.
   assert.equal(body.areaName, "서울");
   assert.equal(body.scope, "seoul");
+  assert.equal(body.status, "error");
 });

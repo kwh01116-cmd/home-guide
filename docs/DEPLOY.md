@@ -36,7 +36,9 @@ npx wrangler d1 create home-guide  # 출력의 database_id 복사
 
 - 마이그레이션은 `0001`(후보·프로필·체크) → `0002`(시드) →
   `0003`(`users`/`sessions`/`user_state`, 세션 인증) →
-  `0004`(`trade_cache`, 실거래 조회 캐시) 순으로 적용됩니다.
+  `0004`(`trade_cache`, 실거래 조회 캐시) →
+  `0005`(상태 동기화 버전) →
+  `0006`(`applyhome_*`, 청약 수집 저장소) 순으로 적용됩니다.
   `0004`가 아직 적용되지 않아도 실거래 조회는 캐시 없이 동작하지만,
   공공데이터 호출 한도(일 10,000건)를 아끼려면 적용하는 쪽이 좋습니다.
 - 이후 스키마가 바뀌는 커밋을 배포할 때는, 배포 전후 중 마이그레이션과 코드의
@@ -94,7 +96,7 @@ npx wrangler d1 create home-guide  # 출력의 database_id 복사
   신청 목록:
   - [아파트 매매 실거래가 상세](https://www.data.go.kr/data/15126468/openapi.do) (`/api/trades`, `/api/discover`)
   - [아파트 전월세 실거래가](https://www.data.go.kr/data/15126474/openapi.do) (`/api/rents`)
-  - [청약홈 분양정보 조회](https://www.data.go.kr/data/15098547/openapi.do) (`/api/applyhome`)
+  - [청약홈 분양정보 조회](https://www.data.go.kr/data/15098547/openapi.do) (청약 수집 Worker가 사용, 아래 8번)
   - 건축물대장·공동주택 기본정보 (`/api/complex-info`, `functions/README.md` 참고)
 
 ### 실거래 키 발급·등록 (최초 1회, 무료)
@@ -190,3 +192,41 @@ npx wrangler d1 create home-guide  # 출력의 database_id 복사
   ```
 
 - 롤백 후에도 6번 체크리스트로 실제 화면을 다시 확인합니다.
+
+## 8. 청약 수집 Worker 켜기 (대시보드 출시판)
+
+청약 대시보드는 앱이 공공 API를 직접 부르지 않고, 별도 수집 Worker가
+30분마다 모아 둔 D1 저장소를 읽습니다. 켜는 순서는 아래와 같습니다.
+전부 Cloudflare 대시보드에서 할 수 있고, 비밀값은 Secret으로만 넣습니다.
+
+1. **마이그레이션 0006 적용**: 위 1번 명령
+   (`npx wrangler d1 migrations apply home-guide --remote`)을 다시 실행해
+   `applyhome_notices`·`applyhome_changes`·`applyhome_runs` 테이블을
+   만듭니다. 적용 전에는 청약 탭에 "아직 수집된 공고가 없어요"만 뜹니다.
+2. **Pages에 운영자 토큰 등록**: Pages 프로젝트 → **Settings →
+   Variables and Secrets** → Production 환경에 이름 `ADMIN_TOKEN`,
+   값은 직접 정한 긴 무작위 문자열을 **Secret**으로 등록하고 재배포합니다.
+   이 토큰이 `#/ops` 운영자 확인 화면의 열쇠입니다. 채팅·커밋·문서에
+   적지 마세요. 등록하지 않으면 운영자 API는 전부 401이라 바뀐 필드를
+   확인할 수 없습니다.
+3. **수집 Worker 배포**: Workers & Pages → **Create** → **Workers**에서
+   `workers/applyhome-collector/`를 배포합니다. Git 연동을 쓰면
+   Root directory를 `workers/applyhome-collector`로 잡고, 아니면 로컬에서
+   해당 폴더의 `wrangler.toml`로 배포합니다. 설정 파일에 이미 들어 있는 것:
+   - Cron Trigger `*/30 * * * *` (30분마다 수집)
+   - D1 바인딩 `DB` → `home-guide` (앱과 같은 데이터베이스)
+4. **Worker에 수집 키 등록**: Worker → **Settings → Variables and
+   Secrets**에 이름 `MOLIT_SERVICE_KEY`, 값은 공공데이터포털 일반
+   인증키를 **Secret**으로 등록합니다. 청약홈 분양정보 활용신청이
+   끝나 있어야 수집이 됩니다.
+5. **확인**: 30분 안에 첫 수집이 돕니다. 청약 탭에 "마지막 수집
+   MM.DD HH:mm"이 찍히고 공고가 보이면 성공입니다. `#/ops`에
+   `ADMIN_TOKEN`을 넣으면 최근 실행 상태·공공 API 호출 수·실패 작업이
+   보입니다. 수집이 2시간 넘게 멈추면 화면이 "갱신 지연"을 크게
+   알리고, 24시간을 넘으면 목록 대신 청약홈 링크만 보여줍니다.
+6. **끄기**: Worker의 Cron Trigger를 지우거나 Worker를 삭제하면 수집만
+   멈춥니다. 앱과 저장된 공고는 그대로 남습니다.
+
+- 수집 1회 공공 API 호출 수는 보통 목록 3~6회 + 신규·변경 공고의
+  주택형 조회뿐입니다(첫 수집만 주택형 조회 상한 60회). 실제 호출 수는
+  `applyhome_runs.api_calls`와 `#/ops`에서 확인할 수 있습니다.
