@@ -27,12 +27,30 @@ export function gapText(gapPct: number): string {
   return `${rounded > 0 ? "+" : ""}${rounded}%`;
 }
 
+/** 최근 실거래일이 기준일보다 12개월 넘게 오래됐는가. 날짜를 못 읽으면 false. */
+function isStaleTradeDate(lastTradeDate: string, now: Date): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(lastTradeDate.trim());
+  if (!m) return false;
+  const trade = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (
+    trade.getFullYear() !== Number(m[1]) ||
+    trade.getMonth() !== Number(m[2]) - 1 ||
+    trade.getDate() !== Number(m[3])
+  ) {
+    return false;
+  }
+  const cutoff = new Date(now);
+  cutoff.setMonth(cutoff.getMonth() - 12);
+  return trade < cutoff;
+}
+
 /**
- * 카드 핵심 리스크 2개. 전부 기존 필드에서 가져오고, 없는 정보는
- * 지어내지 않는다. 우선순위: 현금 부족 → 큰 가격 괴리 → 약점 →
- * 상세 리스크 → 먼 역. 같은 말을 두 번 하지 않게 부분 문자열로 거른다.
+ * 카드 핵심 리스크 최대 2개. 전부 기존 필드에서 가져오고, 없는 정보는
+ * 지어내지 않는다(2개 미만이면 있는 것만, 0개면 빈 배열).
+ * 우선순위: 현금 부족 → 큰 가격 괴리(보정 내용 포함) → 오래된 실거래 →
+ * 약점 → 상세 리스크 → 먼 역. 같은 말을 두 번 하지 않게 부분 문자열로 거른다.
  */
-export function deckRisks(entry: DeckEntry): [string, string] {
+export function deckRisks(entry: DeckEntry, now: Date = new Date()): string[] {
   const c = entry.candidate;
   const risks: string[] = [];
   const push = (text: string | undefined) => {
@@ -48,8 +66,13 @@ export function deckRisks(entry: DeckEntry): [string, string] {
   }
   if (c.lastTradeMan > 0 && c.gapPct >= 8) {
     push(
-      `가격 괴리 ${gapText(c.gapPct)} — 호가가 최근 실거래 ${formatMan(c.lastTradeMan)}보다 높아요`,
+      `가격 괴리 ${gapText(c.gapPct)} — 호가가 최근 실거래 ${formatMan(c.lastTradeMan)}보다 높아요${
+        c.gapNote?.trim() ? ` (보정: ${c.gapNote.trim()})` : ""
+      }`,
     );
+  }
+  if (c.lastTradeMan > 0 && isStaleTradeDate(c.lastTradeDate, now)) {
+    push(`최근 실거래가 오래됐어요(${c.lastTradeDate.trim()})`);
   }
   push(c.weakness);
   push(c.detail.risk);
@@ -61,14 +84,11 @@ export function deckRisks(entry: DeckEntry): [string, string] {
   if (c.lastTradeMan <= 0) {
     push("최근 실거래 미입력 — 가격 괴리를 계산할 수 없어요");
   }
-  while (risks.length < 2) {
-    risks.push("추가 리스크 정보가 없어요 — 상세에서 출처·확인일을 보세요");
-  }
-  return [risks[0]!, risks[1]!];
+  return risks.slice(0, 2);
 }
 
 /**
- * 임장 순서 제안: 담은 집을 가격 괴리 낮은 순 → 부족액 적은 순 →
+ * 임장 순서 제안: 고른 집을 보정 전 괴리 기준 가격 괴리 낮은 순 → 부족액 적은 순 →
  * 역 가까운 순으로 정렬한다. 실거래 미입력은 괴리 비교에서 뒤로.
  * 동선(가까운 순 묶기)은 지도에서 봐야 하므로 여기서 단정하지 않는다.
  */

@@ -1,4 +1,4 @@
-// '한 장씩' 덱 순수 로직: 리스크 2개 추출, 임장 순서, 진행 위치.
+// '한 장씩' 덱 순수 로직: 리스크 최대 2개 추출, 임장 순서, 진행 위치.
 // 기존 후보 필드·판정만 재배열하는지, 없는 정보를 지어내지 않는지 본다.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -11,6 +11,8 @@ import {
   gapTone,
   visitOrder,
 } from "../src/swipeDeck.ts";
+
+const NOW = new Date(2026, 11, 21); // 2026-12-21
 
 const entry = (over = {}, evalOver = {}) => ({
   candidate: {
@@ -48,13 +50,14 @@ test("리스크 2개: 현금 부족과 큰 괴리가 먼저 온다", () => {
       { gapPct: 13.6, weakness: "언덕" },
       { shortfallMan: 5000, requiredCashMan: 25000 },
     ),
+    NOW,
   );
   assert.equal(risks.length, 2);
   assert.match(risks[0], /현금 부족/);
   assert.match(risks[1], /가격 괴리 \+13\.6%/);
 });
 
-test("리스크 2개: 약점·상세 리스크를 쓰고 같은 말은 겹치지 않는다", () => {
+test("리스크: 약점·상세 리스크가 같은 말이면 한 번만, 채움 문구 없음", () => {
   const risks = deckRisks(
     entry({
       weakness: "주차 0.5대",
@@ -66,15 +69,34 @@ test("리스크 2개: 약점·상세 리스크를 쓰고 같은 말은 겹치지
         nextAction: "다음",
       },
     }),
+    NOW,
   );
-  assert.equal(risks[0], "주차 0.5대");
-  assert.notEqual(risks[1], "주차 0.5대");
+  assert.deepEqual(risks, ["주차 0.5대"]);
 });
 
-test("리스크 2개: 정보가 없으면 지어내지 않고 없음이라고 말한다", () => {
-  const risks = deckRisks(entry({ lastTradeMan: 0 }));
-  assert.match(risks[0], /실거래 미입력/);
-  assert.match(risks[1], /추가 리스크 정보가 없어요/);
+test("리스크: 1개만 있으면 있는 것만, 0개면 빈 배열", () => {
+  assert.deepEqual(
+    deckRisks(entry({ lastTradeMan: 0 }), NOW).map((r) => /실거래 미입력/.test(r)),
+    [true],
+  );
+  assert.deepEqual(deckRisks(entry(), NOW), []);
+});
+
+test("리스크: 가격 괴리에 gapNote 보정 내용을 붙인다", () => {
+  const risks = deckRisks(
+    entry({ gapPct: 13.6, gapNote: "상승률 적용 시 +1.1%" }),
+    NOW,
+  );
+  assert.match(risks[0], /가격 괴리 \+13\.6%/);
+  assert.match(risks[0], /보정: 상승률 적용 시 \+1\.1%/);
+});
+
+test("리스크: 최근 실거래 12개월 초과면 오래됐다고 알린다", () => {
+  const stale = deckRisks(entry({ lastTradeDate: "2025-12-20" }), NOW);
+  assert.deepEqual(stale, ["최근 실거래가 오래됐어요(2025-12-20)"]);
+  // 정확히 12개월 전·날짜를 못 읽는 경우(직접 입력)는 후보 아님
+  assert.deepEqual(deckRisks(entry({ lastTradeDate: "2025-12-21" }), NOW), []);
+  assert.deepEqual(deckRisks(entry({ lastTradeDate: "직접 입력" }), NOW), []);
 });
 
 test("임장 순서: 괴리 낮은 순, 실거래 미입력은 뒤로", () => {
@@ -122,4 +144,21 @@ test("덱 화면: 배우자 공유는 준비 중 자리만, 가짜 판정 없음
   // 기존 상세·비교 재사용
   assert.match(src, /CompareTable/);
   assert.match(src, /onOpen\(current\.candidate\.id\)/);
+  // 남기기/빼기·고른 집 문구, 저장 키 유지
+  assert.match(src, /남기기/);
+  assert.match(src, /빼기/);
+  assert.match(src, /고른 집/);
+  assert.ok(!src.includes("담은 집"), "옛 담은 집 문구가 남으면 안 됨");
+  assert.ok(!src.includes("넘기기"), "옛 넘기기 문구가 남으면 안 됨");
+  assert.match(src, /home-guide:swipe-deck:v1/);
+  // 다음 카드가 제자리에서 바로 보이게 카드마다 key
+  assert.match(src, /key=\{current\.candidate\.id\}/);
+  // 리스크 0개면 목록 숨김, 임장 순서는 보정 전 괴리 기준 명시
+  assert.match(src, /risks\.length > 0/);
+  assert.match(src, /보정 전 괴리 기준/);
+  // 데스크톱 키보드: 1024px 이상, 입력창 포커스 제외
+  assert.match(src, /min-width: 1024px/);
+  assert.match(src, /ArrowLeft/);
+  assert.match(src, /ArrowRight/);
+  assert.match(src, /input, textarea, select/);
 });

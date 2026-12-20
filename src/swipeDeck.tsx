@@ -1,4 +1,4 @@
-// '한 장씩' 모드: 기존 후보를 카드 한 장씩 보고 담기/넘기기로 거른다.
+// '한 장씩' 모드: 기존 후보를 카드 한 장씩 보고 남기기/빼기로 거른다.
 // 목록·지도·전세를 대체하지 않는 1차 선별 화면이다(벤치마크 결론).
 // 새 API·스크래핑·계산 변경 없이 App이 이미 계산한 후보 판정을 재사용하고,
 // 상세는 기존 후보 상세 시트, 비교는 기존 CompareTable을 그대로 쓴다.
@@ -139,6 +139,37 @@ export function SwipeDeck(p: SwipeDeckProps) {
     setCompareOpen(false);
   };
 
+  // 데스크톱(1024px 이상) 키보드: ← 빼기 · → 남기기 · Enter 상세.
+  // 입력창에 포커스가 있으면 글자 입력을 방해하지 않게 건너뛴다.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!window.matchMedia("(min-width: 1024px)").matches) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target?.closest("input, textarea, select") ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      if (!current || flying) return;
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        decide("pass");
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        decide("save");
+      } else if (e.key === "Enter") {
+        // 버튼·링크에 포커스가 있으면 그 요소의 기본 동작(클릭)에 맡긴다.
+        if (target?.closest("button, a")) return;
+        e.preventDefault();
+        p.onOpen(current.candidate.id);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
+
   if (p.entries.length === 0) {
     return (
       <section className="deck" aria-label="한 장씩 보기">
@@ -146,7 +177,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
           <h3>한 장씩 볼 후보가 없어요</h3>
           <p className="card-meta">
             검색 조건에 맞는 후보가 없어요. 목록에서 조건을 넓히거나 후보를
-            먼저 담아 보세요.
+            먼저 추가해 보세요.
           </p>
           <div className="empty-actions">
             <button type="button" className="btn primary" onClick={p.onGoList}>
@@ -179,7 +210,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
         </button>
       </div>
 
-      <div className="deck-progress" aria-label={`진행 ${progressNow} / ${p.entries.length}, 담은 집 ${savedEntries.length}개`}>
+      <div className="deck-progress" aria-label={`진행 ${progressNow} / ${p.entries.length}, 고른 집 ${savedEntries.length}개`}>
         <span className="deck-progress-num">
           {progressNow} <span>/ {p.entries.length}</span>
         </span>
@@ -189,7 +220,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
           />
         </span>
         <span className="deck-saved-count">
-          담은 집 <strong>{savedEntries.length}개</strong>
+          고른 집 <strong>{savedEntries.length}개</strong>
         </span>
       </div>
 
@@ -198,11 +229,11 @@ export function SwipeDeck(p: SwipeDeckProps) {
           <p className="deck-end-emoji" aria-hidden="true">🏠</p>
           <h3>{p.entries.length}장 다 봤어요</h3>
           <p>
-            담은 집 {savedEntries.length}개 · 넘긴 집 {passedCount}개
+            고른 집 {savedEntries.length}개 · 뺀 집 {passedCount}개
             <br />
             {savedEntries.length >= 2
-              ? "담은 집끼리 나란히 비교하고 임장 순서를 정해 보세요."
-              : "2개 이상 담으면 비교표가 열려요. 되돌리기로 다시 볼 수 있어요."}
+              ? "고른 집끼리 나란히 비교하고 임장 순서를 정해 보세요."
+              : "2개 이상 남기면 비교표가 열려요. 되돌리기로 다시 볼 수 있어요."}
           </p>
           <div className="deck-end-actions">
             <button type="button" className="btn" onClick={restart}>
@@ -231,6 +262,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
                 </div>
               )}
               <DeckCard
+                key={current.candidate.id}
                 entry={current}
                 dragX={dragX}
                 flying={flying !== null}
@@ -256,8 +288,12 @@ export function SwipeDeck(p: SwipeDeckProps) {
               />
             </div>
             <p className="deck-hint">
-              카드를 좌우로 끌거나 아래 버튼으로 골라 보세요. 넘긴 집은
+              카드를 좌우로 끌거나 아래 버튼으로 골라 보세요. 뺀 집은
               제외되지 않고 되돌리기로 복구돼요.
+              <span className="deck-keys-hint">
+                {" "}
+                키보드 ← 빼기 · → 남기기 · Enter 상세
+              </span>
             </p>
             <div className={`deck-actions${compareOpen ? " static" : ""}`}>
               <button
@@ -266,7 +302,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
                 onClick={() => decide("pass")}
                 disabled={flying !== null}
               >
-                <span aria-hidden="true">✕</span> 넘기기
+                <span aria-hidden="true">✕</span> 빼기
               </button>
               <button
                 type="button"
@@ -282,7 +318,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
                 onClick={() => decide("save")}
                 disabled={flying !== null}
               >
-                <span aria-hidden="true">♥</span> 담기
+                <span aria-hidden="true">♥</span> 남기기
               </button>
             </div>
           </>
@@ -297,26 +333,26 @@ export function SwipeDeck(p: SwipeDeckProps) {
         onClick={() => setCompareOpen((v) => !v)}
       >
         {savedEntries.length < 2
-          ? `비교하려면 ${2 - savedEntries.length}개 더 담아 주세요`
+          ? `비교하려면 ${2 - savedEntries.length}개 더 남겨 주세요`
           : compareOpen
-            ? `담은 집 ${savedEntries.length}개 비교 접기`
-            : `담은 집 ${savedEntries.length}개 비교하기 →`}
+            ? `고른 집 ${savedEntries.length}개 비교 접기`
+            : `고른 집 ${savedEntries.length}개 비교하기 →`}
       </button>
 
       <p className="deck-partner-note">
-        배우자 공유는 준비 중이에요. 지금 담은 집은 이 기기에서만 보여요.
+        배우자 공유는 준비 중이에요. 지금 고른 집은 이 기기에서만 보여요.
       </p>
 
       {savedEntries.length > 0 && (
         <p className="deck-saved-list">
-          담은 집: {savedEntries.map((e) => e.candidate.name).join(" · ")}
+          고른 집: {savedEntries.map((e) => e.candidate.name).join(" · ")}
         </p>
       )}
 
       {compareOpen && savedEntries.length >= 2 && (
         <div className="deck-compare">
           <h3 className="deck-compare-title">
-            담은 집 {savedEntries.length}개 비교
+            고른 집 {savedEntries.length}개 비교
           </h3>
           <CompareTable
             candidates={savedEntries.map((e) => e.candidate)}
@@ -352,7 +388,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
               ))}
             </ol>
             <p>
-              순서 기준: 가격 괴리가 낮고, 부족액이 적고, 역이 가까운 순이에요.
+              순서 기준: 보정 전 괴리 기준으로 가격 괴리가 낮고, 부족액이 적고, 역이 가까운 순이에요.
               실제 동선은 지도에서 가까운 집끼리 다시 묶어 보세요.
             </p>
           </div>
@@ -401,10 +437,10 @@ function DeckCard(props: {
       aria-label={`${c.name} 후보 카드`}
     >
       <span className="deck-stamp save" style={{ opacity: saveOpacity }} aria-hidden="true">
-        담기 ♥
+        남기기 ♥
       </span>
       <span className="deck-stamp pass" style={{ opacity: passOpacity }} aria-hidden="true">
-        넘기기 ✕
+        빼기 ✕
       </span>
 
       <div className="deck-card-head">
@@ -457,14 +493,16 @@ function DeckCard(props: {
         )}
       </div>
 
-      <ul className="deck-risks" aria-label="핵심 리스크">
-        {risks.map((risk) => (
-          <li key={risk}>
-            <span aria-hidden="true">!</span>
-            <span>{risk}</span>
-          </li>
-        ))}
-      </ul>
+      {risks.length > 0 && (
+        <ul className="deck-risks" aria-label="핵심 리스크">
+          {risks.map((risk) => (
+            <li key={risk}>
+              <span aria-hidden="true">!</span>
+              <span>{risk}</span>
+            </li>
+          ))}
+        </ul>
+      )}
 
       <p className="deck-next">
         <span>다음 행동</span>

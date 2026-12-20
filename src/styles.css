@@ -1968,11 +1968,15 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 .deck-source { margin: 10px 0 0; color: var(--faint); font-size: 11.5px; font-weight: 600; line-height: 1.5; word-break: keep-all; }
 .deck-hint { max-width: 560px; margin: 12px auto 0; text-align: center; color: var(--muted); font-size: 12.5px; font-weight: 650; line-height: 1.55; word-break: keep-all; }
 .deck-actions {
-  display: flex; gap: 10px; max-width: 560px; margin: 12px auto 0;
+  display: flex; align-items: stretch; gap: 10px; max-width: 560px; margin: 12px auto 0;
   padding: 8px; border-radius: 24px; background: var(--bg);
   box-shadow: 0 10px 28px rgb(0 0 0 / 0.16);
 }
-/* 모바일: 카드가 길어도 담기/넘기기가 탭바 위에 항상 보이게 고정한다.
+.deck-keys-hint { display: none; }
+@media (min-width: 1024px) {
+  .deck-keys-hint { display: block; margin-top: 2px; }
+}
+/* 모바일: 카드가 길어도 남기기/빼기가 탭바 위에 항상 보이게 고정한다.
    비교를 열면(static) 고정 해제해 비교표를 가리지 않는다. */
 @media (max-width: 1023px) {
   .deck { padding-bottom: 104px; }
@@ -1984,11 +1988,15 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 }
 .deck-act {
   flex: 1 1 0; min-width: 0; min-height: 58px; border-radius: 18px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 0 10px; line-height: 1;
   font-size: 15px; font-weight: 900; white-space: nowrap;
   border: 1.5px solid var(--line); background: var(--surface); color: var(--ink);
 }
+.deck-act > span { line-height: 1; }
 .deck-act.pass { color: var(--red); }
-.deck-act.detail { color: var(--blue); }
+/* 전역 .detail(margin-top:16px)이 상세 버튼에 걸려 혼자 낮아지던 것 무효화 */
+.deck-act.detail { color: var(--blue); margin: 0; border-top: 1.5px solid var(--line); }
 .deck-act.save { flex: 1.25 1 0; background: var(--primary-bg); border-color: var(--primary-bg); color: var(--primary-ink); }
 .deck-act:disabled { opacity: 0.45; }
 .deck-act:active:not(:disabled) { transform: scale(0.97); }
