@@ -3,40 +3,60 @@
    바꾼다. 화면 안쪽 배치(2단계 이후)는 건드리지 않는다.
    규칙: 1023px 이하는 무변경. 모든 데스크톱 규칙은
    @media (min-width: 1024px) 안에 둔다.
-   예외 하나: 사이드바 전용 요소(.sidebar-*)의 모바일 display:none 기본값.
-   이 요소들은 nav 안에 새로 넣은 것이라 기본값이 없으면 모바일 탭바에
+   예외 하나: 데스크톱 전용 요소(.sidebar-*·.page-head)의 모바일
+   display:none 기본값. 새로 넣은 요소라 기본값이 없으면 모바일에
    그대로 보인다. 모바일 시각 변화 0을 지키기 위한 최소 규칙이다.
    Revert: 이 파일과 main.tsx import 한 줄, App.tsx nav 안 .sidebar-*
-   요소와 nav 위치 이동을 되돌리면 된다. */
+   요소·.page-head·data-tab과 nav 위치 이동을 되돌리면 된다. */
 
 .sidebar-logo,
 .sidebar-spacer,
 .sidebar-summary,
-.sidebar-example,
-.sidebar-settings {
+.sidebar-settings,
+.page-head {
   display: none;
 }
 
 @media (min-width: 1024px) {
   :root {
     --sidebar-w: 80px;
-    --content-max: 960px;
+    --content-max: 1120px;
   }
 
   html { scrollbar-gutter: stable; }
 
-  /* 상단바는 사이드바(로고·예시 칩·설정)로 옮겨가므로 숨긴다. */
+  /* 상단바는 사이드바(로고·설정)와 본문 제목줄(예시 칩)로 옮겨가므로 숨긴다. */
   .topbar { display: none; }
 
-  /* 콘텐츠: 왼쪽 여백은 사이드바 폭, 최대폭은 구간별 고정값.
-     첫 진입 플로우·오류 화면처럼 탭바가 없을 때는 가운데 정렬 그대로. */
+  /* 콘텐츠: 최대폭 1120px(청약·집 찾기 1200px), 1680px 이상에서도 더
+     늘리지 않는다. 사이드바를 뺀 나머지 영역 가운데에 둔다.
+     첫 진입 플로우처럼 탭바가 없을 때는 가운데 정렬 그대로. */
   .app { max-width: var(--content-max); }
-  .app:has(> .tabbar) { margin-left: var(--sidebar-w); margin-right: auto; }
+  .app[data-tab="find"], .app[data-tab="cheongyak"] { --content-max: 1200px; }
+  .app:has(> .tabbar) {
+    margin-left: max(var(--sidebar-w), calc((100% + var(--sidebar-w) - var(--content-max)) / 2));
+    margin-right: auto;
+  }
 
-  .main { padding: 28px 32px 40px; }
-  .main.map-main { padding: 0 0 40px; }
+  .main { padding: 36px 48px 48px; }
+  .main.map-main { padding: 36px 48px 48px; }
   .main:has(.apply-bar) { padding-bottom: 160px; }
-  .applied-banner, .storage-banner { margin-left: 32px; margin-right: 32px; }
+  .applied-banner, .storage-banner { margin-left: 48px; margin-right: 48px; }
+  .find-head.in-map { padding: 0; }
+
+  /* 각 탭 맨 위 제목줄: 제목+한 줄 설명, 오른쪽에 예시 숫자 칩. */
+  .page-head {
+    display: flex; align-items: flex-start; justify-content: space-between;
+    gap: 24px; margin-bottom: 24px;
+  }
+  .page-head h1 {
+    margin: 0; font-size: 28px; font-weight: 800;
+    font-family: var(--font-title); letter-spacing: -0.02em; line-height: 1.2;
+  }
+  .page-head p { margin: 6px 0 0; font-size: 15px; color: var(--muted); line-height: 1.5; }
+  .page-head-example { flex: none; }
+  /* 내 정보는 제목줄이 같은 제목을 맡으므로 안쪽 큰 제목·설명은 접는다. */
+  .me-title-big, .me-sub-line { display: none; }
 
   /* ---------- 사이드바 (1024~1279: 80px 레일) ---------- */
   .tabbar {
@@ -59,20 +79,11 @@
     border-radius: 14px;
     font-size: 12px;
   }
-  .tab.active { background: var(--blue-soft); }
+  .tab.active { background: var(--blue-soft); color: var(--blue); }
   /* 활성 표시는 배경 알약이 맡는다. 모바일용 황동 점은 레일/행에서 겹친다. */
   .tab.active::after { content: none; }
   .sidebar-spacer { display: block; flex: 1; }
   .sidebar-summary { display: none; }
-  .tabbar .sidebar-example {
-    display: block;
-    align-self: stretch;
-    min-height: 36px;
-    padding: 0 4px;
-    font-size: 12px;
-    white-space: nowrap;
-    margin-bottom: 8px;
-  }
   .tabbar .sidebar-settings {
     display: flex;
     width: auto; height: 48px;
@@ -128,7 +139,7 @@
     .chip, .chip-btn, .btn,
     .cheongyak-row, .tab,
     .sidebar-summary, .tabbar .sidebar-settings {
-      transition: background-color 120ms ease;
+      transition: background-color 120ms ease, border-color 120ms ease, filter 120ms ease;
       cursor: pointer;
     }
     button.card:hover, .card-tappable:hover, .way-card:hover,
@@ -140,19 +151,27 @@
     .sidebar-summary:hover, .tabbar .sidebar-settings:hover {
       background-color: var(--surface-2);
     }
-    /* 이미 surface-2인 버튼은 한 단계 진하게, 신호색 버튼은 신호색 안에서. */
+    /* 테두리는 기존 토큰 중 한 단계 진한 --faint로. 신호색 테두리를
+       이미 가진 요소(추천 카드·켜진 칩·primary)는 건드리지 않는다. */
+    button.card:hover, .card-tappable:hover, .way-card:not(.recommended):hover,
+    button.list-row:hover, .me-row:hover,
+    .chip:not(.on):hover, .chip-btn:hover,
+    .btn:not(.primary):hover,
+    .sidebar-summary:hover {
+      border-color: var(--faint);
+    }
+    /* 이미 surface-2인 버튼은 한 단계 진하게, 신호색 버튼은 신호색 안에서.
+       primary는 라이트에서 --blue-strong과 같은 값이라 밝기로 어둡게 한다. */
     .chip-btn:hover { background-color: var(--surface-3); }
-    .btn.primary:hover, .chip.on:hover { background-color: var(--blue-strong); }
+    .chip.on:hover { background-color: var(--blue-strong); }
+    .btn.primary:hover { filter: brightness(0.92); }
     .list-row.changed:hover { background-color: var(--highlight); }
   }
 }
 
 /* ---------- 1280px+: 232px 사이드바, 아이콘 옆 이름 ---------- */
 @media (min-width: 1280px) {
-  :root {
-    --sidebar-w: 232px;
-    --content-max: 1200px;
-  }
+  :root { --sidebar-w: 232px; }
   .tabbar { padding: 24px 16px 20px; }
   .sidebar-logo { justify-content: flex-start; padding: 0 8px; }
   .sidebar-logo-symbol { display: none; }
@@ -161,7 +180,7 @@
     flex-direction: row;
     justify-content: flex-start;
     gap: 12px;
-    min-height: 48px;
+    height: 48px; min-height: 48px;
     padding: 0 14px;
     font-size: 15px;
     text-align: left;
@@ -197,13 +216,12 @@
     font-size: 14px; font-weight: 800; color: var(--ink);
     text-align: right; word-break: keep-all;
   }
-
-  .tabbar .sidebar-example {
-    align-self: stretch;
-    min-height: 40px;
-    padding: 0 16px;
-    font-size: 14px;
+  .sidebar-summary-action {
+    margin-top: 4px; padding-top: 10px;
+    border-top: 1px solid var(--line);
+    font-size: 13px; font-weight: 700; color: var(--blue);
   }
+
   .tabbar .sidebar-settings {
     justify-content: flex-start;
     padding: 0 14px;
@@ -211,6 +229,3 @@
   .sidebar-settings-label { display: inline; }
 }
 
-@media (min-width: 1680px) {
-  :root { --content-max: 1320px; }
-}
