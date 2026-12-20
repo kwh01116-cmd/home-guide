@@ -28,7 +28,8 @@ const notice = (over) => ({
   houseManageNo: "1", pblancNo: "1", category: "apt", categoryLabel: "APT 분양",
   status: "open", statusLabel: "", receiptDays: 3, name: "예시단지", areaName: "서울",
   address: "서울특별시 예시구 예시동 1", houseTypeName: "", recruitDate: "2026-12-10",
-  receiptBegin: "2026-12-15", receiptEnd: "2026-12-17", winnerDate: null,
+  receiptBegin: "2026-12-15", receiptEnd: "2026-12-17", receiptPhases: [],
+  winnerDate: null,
   contractBegin: null, contractEnd: null, totalHouseholds: 100, builder: "예시건설",
   url: null, minPriceMan: 50000, maxPriceMan: 60000, houseTypes: [],
   houseTypeDetails: [],
@@ -117,15 +118,11 @@ test("지역 히트: 17개 고정, 0건도 표시, 비율은 최댓값 기준", 
   assert.ok(heat.some((h) => h.area === "전남"));
 });
 
-test("가격 막대: 상한 초과 구간 분리, 가격 미확인은 null", () => {
-  const bar = priceBarRatios({ minPriceMan: 40000, maxPriceMan: 80000 }, 50000);
-  assert.ok(bar.capRatio > 0 && bar.capRatio < 1);
-  assert.ok(bar.fillRatio <= bar.capRatio + 1e-9);
-  assert.ok(bar.overRatio > 0);
-  const noCap = priceBarRatios({ minPriceMan: 40000, maxPriceMan: 80000 }, null);
-  assert.equal(noCap.capRatio, null);
-  assert.equal(noCap.overRatio, 0);
-  assert.equal(priceBarRatios({ minPriceMan: null, maxPriceMan: null }, 50000), null);
+test("가격 막대: 주택형별 분양 최고가 범위만, 개인 기준선 없음", () => {
+  const bar = priceBarRatios({ minPriceMan: 40000, maxPriceMan: 80000 });
+  assert.ok(bar.minRatio > 0 && bar.minRatio < bar.maxRatio);
+  assert.ok(bar.maxRatio < 1);
+  assert.equal(priceBarRatios({ minPriceMan: null, maxPriceMan: null }), null);
 });
 
 test("담기: 키 파싱·토글, 깨진 저장값은 빈 목록", () => {
@@ -176,7 +173,7 @@ test("검색·담은 것만 필터와 정렬 모드", () => {
   // 기본 정렬은 기존 규칙 유지
   assert.deepEqual(
     sortApplyhomeNotices(notices).map((n) => n.name),
-    sortApplyhomeNotices(notices, "recommended").map((n) => n.name),
+    sortApplyhomeNotices(notices, "deadlineRemndr").map((n) => n.name),
   );
 });
 

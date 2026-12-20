@@ -1782,3 +1782,52 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 .map-tile-error { bottom: 124px; border-color: var(--coral); }
 .map-example-note { border-color: var(--line); }
 .price-pin.example { outline: 1.5px dashed #f0b45c; outline-offset: -3px; }
+
+/* ============================================================
+   청약 대시보드 출시판 (2026-12-20, cheongyak-launch-20261220)
+   수집 신선도 경고·변경 배지·사라진 담은 공고·범위 고정 문구·
+   운영자 화면(#/ops). 계산 무변경.
+   ============================================================ */
+
+/* 갱신 지연 경고는 목록보다 먼저 눈에 들어와야 한다. */
+.cheongyak-stale-box { margin-bottom: 12px; }
+.cheongyak-stale-box .conclusion { font-size: 18px; font-weight: 800; }
+
+/* 바뀐 필드 배지: 옛 숫자를 비웠다는 신호라 코랄 톤으로 구분한다. */
+.cheongyak-changed-badge {
+  background: var(--coral-soft); color: var(--coral);
+  border: 1px solid var(--coral); font-weight: 700;
+}
+.cheongyak-row-main .cheongyak-changed-badge {
+  display: inline-block; margin-top: 6px;
+}
+
+.cheongyak-missing { margin-bottom: 12px; }
+.cheongyak-missing-row {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; padding: 10px 0; border-top: 1px solid var(--line);
+}
+.cheongyak-missing-actions { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+
+.cheongyak-change-history { margin-top: 10px; }
+
+/* 오류 신고 주소가 정해지기 전에는 눌리지 않는 상태로만 보여준다. */
+.cheongyak-report-disabled { opacity: 0.55; cursor: default; }
+
+/* 범위 고정 문구: 청약 탭 하단에 항상 붙는다. */
+.cheongyak-scope-note {
+  margin: 20px 4px 4px; padding-top: 14px; border-top: 1px solid var(--line);
+  font-size: 13.5px; line-height: 1.55; color: var(--muted);
+}
+
+/* 운영자 화면: 토큰 입력 + 확인 목록. 탭바 없이 단독으로 뜬다. */
+.ops-panel { padding-bottom: 40px; }
+.ops-token-form {
+  display: flex; align-items: end; gap: 10px; margin: 14px 0 6px;
+}
+.ops-token-form .find-field { flex: 1 1 auto; }
+.ops-panel .detail dd { word-break: keep-all; overflow-wrap: anywhere; }
+
+/* 구분별 일정 라벨(1순위 해당지역 등)이 길어 날짜와 겹치지 않게 폭을 넓힌다. */
+.cheongyak-timeline-label { min-width: 108px; flex: none; word-break: keep-all; }
+.cheongyak-timeline-date { flex: 1 1 auto; min-width: 0; }

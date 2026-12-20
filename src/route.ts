@@ -3,6 +3,7 @@
 //
 // 주소 형식:
 //   #/home · #/find(/map|/jeonse|/<후보 id>) · #/cheongyak · #/ways(/<경로>) · #/me
+//   #/ops — 청약 운영자 확인 화면(탭바 숨김, 토큰 필요). 탭이 아니다.
 //     - 청약 탭(#/cheongyak): 청약 대시보드·공공임대·청년안심 패널.
 //       옛 방법 탭 주소 #/ways/cheongyak(카드 없음)은 여기로 리다이렉트한다.
 //       방법 탭 청약 경로(탭 링크·가이드 카드)는 #/ways/cheongyak-guide로
@@ -55,6 +56,8 @@ export interface Route {
   meField: string | null;
   /** 후보 상세에서 스크롤·포커스할 후보 속성. 지금은 전용면적만. */
   candidateField: "areaSqm" | null;
+  /** 청약 운영자 확인 화면(#/ops). 탭바를 숨기고 이 화면만 보여준다. */
+  ops: boolean;
 }
 
 const base = (tab: Tab): Route => ({
@@ -67,6 +70,7 @@ const base = (tab: Tab): Route => ({
   meSheet: null,
   meField: null,
   candidateField: null,
+  ops: false,
 });
 
 function decode(segment: string | undefined): string | null {
@@ -82,6 +86,7 @@ export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
   const [head, second, third] = parts;
   const candidateId = decode(second);
+  if (head === "ops") return { ...base("cheongyak"), ops: true };
   // 옛 주소 → 새 탭
   if (head === "today")
     return { ...base(candidateId ? "find" : "home"), candidateId };
@@ -153,8 +158,10 @@ export function routeHash(
     meSheet?: MeSheet | null;
     meField?: string | null;
     candidateField?: "areaSqm" | null;
+    ops?: boolean;
   },
 ): string {
+  if (opts?.ops) return "#/ops";
   if (opts?.cardId) {
     const path = opts.cardPath ?? opts.waysPath ?? "all";
     return `#/ways/${path}/${encodeURIComponent(opts.cardId)}`;

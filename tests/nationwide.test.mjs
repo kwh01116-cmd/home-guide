@@ -33,10 +33,13 @@ import {
 import { regionFromConsultText } from "../src/find.ts";
 import {
   ALL_LAWD_CODES,
+  applyhomeNoticesFromItems,
   handleApiRequest,
   LEGACY_TO_CURRENT_CODES,
   resolveLawdCd,
 } from "../functions/_lib/api.ts";
+import { syncApplyhomeStore } from "../functions/_lib/applyhomeStore.ts";
+import { createApplyhomeTestDb } from "./applyhomeTestDb.mjs";
 
 const BASE = { cashMan: 5000, incomeMan: 6000, existingDebtMan: 0 };
 
@@ -319,30 +322,29 @@ test("백엔드 전국 조회: discover/wolse 타 시도 전역, 잘못된 지�
 });
 
 test("청약홈: 시도 매핑, 전남광주는 광주·전남 합쳐 조회", async () => {
+  // 출시판: 앱 API는 수집 저장소만 읽는다. 저장소가 비어 있으면 error.
   const busan = await handleApiRequest(
     apiRequest("/api/applyhome", { sido: "busan" }), {},
   );
   const busanBody = await busan.json();
   assert.equal(busanBody.areaName, "부산");
-  assert.equal(busanBody.status, "key_not_set");
+  assert.equal(busanBody.status, "error");
 
   // 청약홈은 통합 후에도 "광주"·"전남"을 분리 유지한다(2026-12-15 실측).
-  // 키가 없으면 다른 시도와 같은 key_not_set이고, 지역 표시는 광주·전남이다.
   const jeonnam = await handleApiRequest(
     apiRequest("/api/applyhome", { sido: "jeonnamgwangju" }), {},
   );
   const jeonnamBody = await jeonnam.json();
-  assert.equal(jeonnamBody.status, "key_not_set");
+  assert.equal(jeonnamBody.status, "error");
   assert.equal(jeonnamBody.areaName, "광주·전남");
   assert.deepEqual(jeonnamBody.notices, []);
 });
 
-test("청약홈 전남광주: 광주·전남 두 지역을 조회해 합치고 중복을 지운다", async () => {
+test("청약홈 전남광주: 저장소의 광주·전남 공고를 합쳐 보여준다", async () => {
   const day = (offset) =>
-    new Date(Date.now() + offset * 24 * 60 * 60 * 1000)
+    new Date(Date.now() + 9 * 60 * 60 * 1000 + offset * 24 * 60 * 60 * 1000)
       .toISOString()
-      .slice(0, 10)
-      .replaceAll("-", "");
+      .slice(0, 10);
   const item = (no, name, area, address) => ({
     HOUSE_MANAGE_NO: no,
     PBLANC_NO: no,
@@ -352,39 +354,33 @@ test("청약홈 전남광주: 광주·전남 두 지역을 조회해 합치고 �
     RCRIT_PBLANC_DE: day(-1),
     SPSPLY_RCEPT_BGNDE: day(7),
     SPSPLY_RCEPT_ENDDE: day(9),
+    PRZWNER_PRESNATN_DE: day(16),
     TOT_SUPLY_HSHLDCO: "100",
   });
-  const gwangju = item("2026000001", "광주예시", "광주", "전남광주통합특별시 북구 용두동 1");
-  const jeonnam = item("2026000002", "광양예시", "전남", "전남광주통합특별시 광양시 중동 1");
-  const original = globalThis.fetch;
-  const queried = [];
-  globalThis.fetch = async (url) => {
-    const text = decodeURIComponent(String(url));
-    if (text.includes("LttotPblancMdl")) {
-      return Response.json({ data: [], totalCount: 0 });
-    }
-    const area = text.match(/SUBSCRPT_AREA_CODE_NM::EQ\]=([^&]+)/)?.[1];
-    queried.push(area);
-    // 광주 공고가 양쪽에 걸리는 경우까지 흉내 내 중복 제거를 검증한다.
-    const data = area === "광주" ? [gwangju] : [jeonnam, gwangju];
-    return Response.json({ data, totalCount: data.length });
-  };
-  try {
-    const res = await handleApiRequest(
-      apiRequest("/api/applyhome", { sido: "jeonnamgwangju" }),
-      { MOLIT_SERVICE_KEY: "test-key" },
-    );
-    const body = await res.json();
-    assert.equal(body.status, "ok");
-    assert.equal(body.areaName, "광주·전남");
-    // 오퍼레이션 3개(APT·무순위·오피스텔)마다 광주·전남을 조회한다.
-    assert.deepEqual([...new Set(queried)].sort(), ["광주", "전남"]);
-    assert.equal(queried.length, 6);
-    assert.deepEqual(
-      body.notices.map((n) => `${n.name}:${n.areaName}`).sort(),
-      ["광주예시:광주", "광양예시:전남"].sort(),
-    );
-  } finally {
-    globalThis.fetch = original;
-  }
+  const db = createApplyhomeTestDb();
+  const notices = applyhomeNoticesFromItems(
+    [
+      item("2026000001", "광주예시", "광주", "전남광주통합특별시 북구 용두동 1"),
+      item("2026000002", "광양예시", "전남", "전남광주통합특별시 광양시 중동 1"),
+      item("2026000003", "서울예시", "서울", "서울특별시 관악구 봉천동 1"),
+    ],
+    "apt",
+    day(0),
+  );
+  await syncApplyhomeStore(
+    db,
+    notices.map((notice) => ({ notice, mdlFetched: false })),
+    { now: new Date().toISOString(), completeCategories: new Set(["apt"]) },
+  );
+  const res = await handleApiRequest(
+    apiRequest("/api/applyhome", { sido: "jeonnamgwangju" }),
+    { DB: db },
+  );
+  const body = await res.json();
+  assert.equal(body.status, "ok");
+  assert.equal(body.areaName, "광주·전남");
+  assert.deepEqual(
+    body.notices.map((n) => `${n.name}:${n.areaName}`).sort(),
+    ["광주예시:광주", "광양예시:전남"].sort(),
+  );
 });

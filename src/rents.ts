@@ -1,7 +1,7 @@
 // 전월세 실거래·청약홈 분양정보 클라이언트 헬퍼 + 순수 계산.
-// 서버(POST /api/rents, /api/applyhome)는 같은 공공데이터 키를 재사용한다.
-// 활용신청 전이면 status="not_registered"와 신청 링크가 오므로, 화면은
-// 오류로 죽지 않고 신청 안내를 그대로 보여준다. 금액 단위는 만원.
+// 전월세(POST /api/rents)는 공공데이터 키를 서버에서 재사용한다.
+// 청약(POST /api/applyhome)은 수집 Worker가 30분마다 모아 둔 D1
+// 저장소만 읽는다. 금액 단위는 만원.
 
 import { medianMan, type TradeMatchInfo } from "./trades.ts";
 
@@ -292,6 +292,22 @@ export interface ApplyhomeHouseTypeDetail {
   topAmountMan: number | null;
 }
 
+export type ApplyhomeReceiptPhaseId =
+  | "special"
+  | "rank1_local"
+  | "rank1_other"
+  | "rank2_local"
+  | "rank2_other"
+  | "remndr";
+
+/** 구분별 접수 일정 1줄. 날짜는 YYYY-MM-DD, 없으면 null. */
+export interface ApplyhomeReceiptPhase {
+  id: ApplyhomeReceiptPhaseId;
+  label: string;
+  begin: string | null;
+  end: string | null;
+}
+
 export interface ApplyhomeNotice {
   houseManageNo: string;
   pblancNo: string;
@@ -305,19 +321,31 @@ export interface ApplyhomeNotice {
   address: string;
   houseTypeName: string;
   recruitDate: string | null;
+  /** 전체 접수기간 시작(구분 중 가장 이른 날). */
   receiptBegin: string | null;
+  /** 전체 접수기간 종료(구분 중 가장 늦은 날). */
   receiptEnd: string | null;
+  /** 구분별 접수 일정. 변경 감지로 숨겨졌으면 null. */
+  receiptPhases: ApplyhomeReceiptPhase[] | null;
   winnerDate: string | null;
   contractBegin: string | null;
   contractEnd: string | null;
   totalHouseholds: number | null;
   builder: string;
   url: string | null;
+  /** 주택형별 분양 최고가 중 가장 낮은 값(만원). */
   minPriceMan: number | null;
+  /** 주택형별 분양 최고가 중 가장 높은 값(만원). */
   maxPriceMan: number | null;
   houseTypes: string[];
-  /** 주택형별 세대·분양최고금액. 구버전 캐시에는 없을 수 있다. */
-  houseTypeDetails?: ApplyhomeHouseTypeDetail[];
+  /** 주택형별 세대·분양 최고가. 숨겨졌으면 null. */
+  houseTypeDetails: ApplyhomeHouseTypeDetail[] | null;
+  /** 변경 감지로 숨긴 필드 이름. 비어 있으면 숨긴 것 없음. */
+  hiddenFields?: string[];
+  /** 청약홈 목록에서 사라진 시각. 담은 공고에만 실려 온다. */
+  missingSince?: string | null;
+  /** 운영자가 원문 확인을 마친 변경 이력만. */
+  changeHistory?: { field: string; detectedAt: string; confirmedAt: string }[];
 }
 
 /** 담은 공고·목록 키. 관리번호가 없으면 유형+이름+주소로 구분한다. */
@@ -343,28 +371,52 @@ export interface ApplyhomeResult {
   /** "nationwide" 또는 시도 id */
   scope: string;
   notices: ApplyhomeNotice[];
+  /** 담은 공고 중 청약홈 목록에서 사라진 것. */
+  missingNotices: ApplyhomeNotice[];
   counts: ApplyhomeCounts | null;
+  /** 범위 안 현재 공고 전체 건수(표시 상한 적용 전). */
+  totalCount: number;
+  /** 이번 응답에 실린 건수. */
+  shownCount: number;
   source: string;
   applyUrl: string;
+  /** 청약홈 메인 링크. 수집이 오래 멈추면 목록 대신 이 링크만 보여준다. */
+  homeUrl: string;
+  /** 마지막 수집 성공 시각(ISO). 한 번도 성공 못 했으면 null. */
+  collectedAt: string | null;
+  /** 최근 수집에서 실패한 작업 이름. 비어 있으면 전부 성공. */
+  failedOps: string[];
   fetchedAt: string;
   areaName: string;
-  /** 서버가 공공 API를 다시 검색하는 주기(분) */
+  /** 수집 주기(분). Worker Cron과 같은 값. */
   refreshMinutes: number;
-  /** 업스트림 실패로 이전 조회 결과를 보여주는 중이면 true */
+  /** 마지막 수집 성공이 2시간을 넘었으면 true. */
   stale: boolean;
-  /** 일부 오퍼레이션·페이지 조회가 실패해 빠진 공고가 있을 수 있으면 true */
+  /** 최근 수집 일부가 실패해 빠진 공고가 있을 수 있으면 true */
   partial: boolean;
   note?: string;
 }
 
-/** scope: "nationwide"(전국 일괄) 또는 시도 id(예: "seoul"). */
+export const APPLYHOME_HOME_URL = "https://www.applyhome.co.kr/";
+
+/**
+ * scope: "nationwide"(전국 일괄) 또는 시도 id(예: "seoul").
+ * savedKeys를 보내면 담은 공고 중 청약홈 목록에서 사라진 것을
+ * missingNotices로 따로 돌려받는다. 서버는 D1 저장소만 읽는다.
+ */
 export async function fetchApplyhome(
   scope = "nationwide",
-  fetchFn: typeof fetch = fetch,
+  opts: { savedKeys?: string[]; fetchFn?: typeof fetch } = {},
 ): Promise<ApplyhomeResult> {
+  const fetchFn = opts.fetchFn ?? fetch;
   const record = await postJson(
     "/api/applyhome",
-    scope === "nationwide" ? { scope: "nationwide" } : { sido: scope },
+    {
+      ...(scope === "nationwide" ? { scope: "nationwide" } : { sido: scope }),
+      ...(opts.savedKeys && opts.savedKeys.length > 0
+        ? { savedKeys: opts.savedKeys }
+        : {}),
+    },
     fetchFn,
     "분양정보를 조회하지 못했어요. 잠시 후 다시 시도해 주세요.",
   );
@@ -375,26 +427,47 @@ export async function fetchApplyhome(
     typeof (record.counts as ApplyhomeCounts).total === "number"
       ? (record.counts as ApplyhomeCounts)
       : null;
-  return {
-    status:
-      status === "not_registered" || status === "key_not_set" || status === "error"
-        ? status
-        : "ok",
-    scope: typeof record.scope === "string" ? record.scope : scope,
-    notices: Array.isArray(record.notices)
-      ? (record.notices as ApplyhomeNotice[]).map((n) => ({
+  const normalize = (value: unknown): ApplyhomeNotice[] =>
+    Array.isArray(value)
+      ? (value as ApplyhomeNotice[]).map((n) => ({
           ...n,
           category: n.category ?? "apt",
           categoryLabel: n.categoryLabel ?? "APT 분양",
           status: n.status ?? "unknown",
           statusLabel: n.statusLabel ?? "",
           receiptDays: n.receiptDays ?? null,
+          // null은 변경 감지로 숨긴 상태라 빈 배열로 바꾸지 않는다.
+          receiptPhases: n.receiptPhases === null ? null : (n.receiptPhases ?? []),
+          houseTypeDetails:
+            n.houseTypeDetails === null ? null : (n.houseTypeDetails ?? []),
+          hiddenFields: n.hiddenFields ?? [],
+          changeHistory: n.changeHistory ?? [],
         }))
-      : [],
+      : [];
+  const notices = normalize(record.notices);
+  return {
+    status:
+      status === "not_registered" || status === "key_not_set" || status === "error"
+        ? status
+        : "ok",
+    scope: typeof record.scope === "string" ? record.scope : scope,
+    notices,
+    missingNotices: normalize(record.missingNotices),
     counts,
+    totalCount:
+      typeof record.totalCount === "number" ? record.totalCount : notices.length,
+    shownCount:
+      typeof record.shownCount === "number" ? record.shownCount : notices.length,
     source: typeof record.source === "string" ? record.source : "",
     applyUrl:
       typeof record.applyUrl === "string" ? record.applyUrl : APPLYHOME_APPLY_URL,
+    homeUrl:
+      typeof record.homeUrl === "string" ? record.homeUrl : APPLYHOME_HOME_URL,
+    collectedAt:
+      typeof record.collectedAt === "string" ? record.collectedAt : null,
+    failedOps: Array.isArray(record.failedOps)
+      ? record.failedOps.filter((v): v is string => typeof v === "string")
+      : [],
     fetchedAt: typeof record.fetchedAt === "string" ? record.fetchedAt : "",
     areaName: typeof record.areaName === "string" ? record.areaName : scope,
     refreshMinutes:
@@ -440,12 +513,12 @@ export function noticeReceiptRange(
 }
 
 /**
- * 청약 정렬 기준. 기본(recommended)은 마감 임박 → 무순위·잔여 → 접수 중 →
- * 예정 → 미확인. 정렬이 추천으로 읽히지 않게 화면이 기준 문구를 병기한다
- * (운영 프로토콜 §6.1 — 유료 노출·순위 개입 없음).
+ * 청약 정렬 기준. 이름 자체에 기준을 드러낸다. 기본(deadlineRemndr)은
+ * 마감 임박 → 무순위·잔여 → 접수 중 → 예정 → 미확인 순이며, 화면이
+ * 기준 문구를 병기한다(유료 노출·순위 개입 없음).
  */
 export type ApplyhomeSortMode =
-  | "recommended"
+  | "deadlineRemndr"
   | "deadline"
   | "start"
   | "priceAsc"
@@ -453,10 +526,10 @@ export type ApplyhomeSortMode =
   | "name";
 
 export const APPLYHOME_SORT_LABELS: Record<ApplyhomeSortMode, string> = {
-  recommended: "마감 임박·무순위 먼저",
-  deadline: "접수 마감 빠른 순",
-  start: "접수 시작 빠른 순",
-  priceAsc: "최저 분양가 낮은 순",
+  deadlineRemndr: "마감 임박·무순위·잔여 먼저",
+  deadline: "전체 접수 마감 빠른 순",
+  start: "전체 접수 시작 빠른 순",
+  priceAsc: "주택형별 분양 최고가 낮은 순",
   householdsDesc: "공급세대 많은 순",
   name: "단지명 순",
 };
@@ -467,7 +540,7 @@ export const APPLYHOME_SORT_LABELS: Record<ApplyhomeSortMode, string> = {
  */
 export function sortApplyhomeNotices(
   notices: ApplyhomeNotice[],
-  mode: ApplyhomeSortMode = "recommended",
+  mode: ApplyhomeSortMode = "deadlineRemndr",
 ): ApplyhomeNotice[] {
   const rank = (n: ApplyhomeNotice): number => {
     if (n.status === "closing") return 0;
@@ -532,7 +605,7 @@ export interface ApplyhomeFilters {
   area: string;
   /** 유형: category 값 또는 주택유형명. 빈 문자열이면 전체. */
   type: string;
-  /** 최저 분양가 상한(만원). null이면 무관, 미확인 공고는 제외된다. */
+  /** 주택형별 분양 최고가(가장 낮은 주택형) 상한(만원). null이면 무관. */
   priceCapMan: number | null;
   /** 검색어(단지명·주소·지역·시공사). 없거나 빈 문자열이면 전체. */
   query?: string;

@@ -110,7 +110,11 @@ const PublicRentalPanel = lazy(() =>
 const YouthHousingPanel = lazy(() =>
   import("./supplyPanels").then((m) => ({ default: m.YouthHousingPanel })),
 );
+const OpsPanel = lazy(() =>
+  import("./opsPanel").then((m) => ({ default: m.OpsPanel })),
+);
 import { focusInputField, Fold, OpenCardContext, Sheet, type OpenCardOptions } from "./ui";
+import { CHEONGYAK_LAUNCH_ONLY } from "./cheongyak";
 import { ListGroup, ListRow, SheetHead, StatusChip } from "./listUi";
 import { JeonseLoanSection } from "./jeonsePanel";
 const LoanDashboard = lazy(() =>
@@ -401,6 +405,8 @@ const LIST_FILTERS: { id: ListFilter; label: string }[] = [
 export default function App() {
   const [initialRoute] = useState(() => parseRoute(window.location.hash));
   const [tab, setTab] = useState<Tab>(initialRoute.tab);
+  // 청약 운영자 확인 화면(#/ops). 탭이 아니라 탭바를 숨긴다.
+  const [ops, setOps] = useState(initialRoute.ops);
   const [findView, setFindView] = useState<FindView>(initialRoute.findView);
   const [storageError, setStorageError] = useState(false);
   useEffect(() => {
@@ -499,11 +505,13 @@ export default function App() {
   // 첫 화면 A(상황→지역→돈 3문항). 지역을 고른 기록이 있거나 자기 숫자를
   // 저장한 재방문자는 건너뛰고 바로 결론(B)으로 간다. 예시 기본값만
   // 저장된 상태는 처음 온 것으로 본다(기본값 저장은 고른 게 아니다).
-  const [flowOpen, setFlowOpen] = useState(() =>
-    shouldShowFirstFlow({
-      regionChosen: loadRegionChosen(),
-      hasSavedUserConditions: saved?.conditionsSource === "user",
-    }),
+  const [flowOpen, setFlowOpen] = useState(
+    () =>
+      !initialRoute.ops &&
+      shouldShowFirstFlow({
+        regionChosen: loadRegionChosen(),
+        hasSavedUserConditions: saved?.conditionsSource === "user",
+      }),
   );
   const [flowStep, setFlowStep] = useState<FirstFlowStep>(1);
   // 다시 열 때마다 문항 상태를 지금 값으로 새로 채운다.
@@ -824,6 +832,7 @@ export default function App() {
     // 카드로 가는 이동이 아니면 카드 아래 살려 둔 상세는 버린다
     // (다른 화면으로 확정 이동한 뒤 옛 상세가 되살아나지 않게).
     if (!opts?.cardId) setCardReturnCandidate(null);
+    setOps(false);
     setTab(nextTab);
     setExpandedId(candidateId);
     if (opts?.findView) setFindView(opts.findView);
@@ -923,6 +932,7 @@ export default function App() {
     if (!route.cardId && route.tab !== tab && !returningToKeptDetail) {
       window.scrollTo({ top: 0 });
     }
+    setOps(route.ops);
     setTab(route.tab);
     setFindView((prev) => (route.candidateId ? prev : route.findView));
     setGuidePath(route.waysPath);
@@ -1022,6 +1032,8 @@ export default function App() {
       } else if (cardReturnCandidateRef.current) {
         setCardReturnCandidate(null);
       }
+      setOps(route.ops);
+      if (route.ops) setFlowOpen(false);
       setTab((prev) => {
         if (prev !== route.tab && !route.cardId && !returningToKeptDetail) {
           window.scrollTo({ top: 0 });
@@ -1708,7 +1720,12 @@ export default function App() {
             />
           </div>
         )}
-        {!flowOpen && tab === "cheongyak" && (
+        {!flowOpen && ops && (
+          <Suspense fallback={<LazyFallback />}>
+            <OpsPanel />
+          </Suspense>
+        )}
+        {!flowOpen && !ops && tab === "cheongyak" && (
           <CheongyakTab prefs={prefs} conditions={conditions} />
         )}
         {!flowOpen && tab === "find" && (
@@ -2334,7 +2351,7 @@ export default function App() {
         </Suspense>
       )}
 
-      {!flowOpen && (
+      {!flowOpen && !ops && (
       <nav className="tabbar" aria-label="주요 탭">
         {TABS.map((t) => (
           <button
@@ -2500,50 +2517,58 @@ function CheongyakTab(p: { prefs: SearchPrefs; conditions: Conditions }) {
       .getElementById(id)
       ?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
+  // 출시판(CHEONGYAK_LAUNCH_ONLY 기본 true)은 청약홈 분양정보 카드
+  // 하나만 내보낸다. 공공임대·청년안심 패널은 지우지 않고 숨긴다.
   return (
     <section aria-label="청약">
-      <div
-        className="chip-row chip-scroll cheongyak-jump"
-        role="group"
-        aria-label="청약 탭 바로가기"
-      >
-        <button
-          type="button"
-          className="chip"
-          onClick={() => jump("cheongyak-dashboard")}
+      {!CHEONGYAK_LAUNCH_ONLY && (
+        <div
+          className="chip-row chip-scroll cheongyak-jump"
+          role="group"
+          aria-label="청약 탭 바로가기"
         >
-          청약 공고
-        </button>
-        <button
-          type="button"
-          className="chip"
-          onClick={() => jump("cheongyak-public-rental")}
-        >
-          공공임대 공고
-        </button>
-        <button
-          type="button"
-          className="chip"
-          onClick={() => jump("cheongyak-youth")}
-        >
-          청년안심주택
-        </button>
-      </div>
+          <button
+            type="button"
+            className="chip"
+            onClick={() => jump("cheongyak-dashboard")}
+          >
+            청약 공고
+          </button>
+          <button
+            type="button"
+            className="chip"
+            onClick={() => jump("cheongyak-public-rental")}
+          >
+            공공임대 공고
+          </button>
+          <button
+            type="button"
+            className="chip"
+            onClick={() => jump("cheongyak-youth")}
+          >
+            청년안심주택
+          </button>
+        </div>
+      )}
       <div id="cheongyak-dashboard" className="cheongyak-anchor">
         <Suspense fallback={<LazyFallback />}>
-          <ApplyhomePanel prefs={p.prefs} conditions={p.conditions} />
+          <ApplyhomePanel prefs={p.prefs} />
         </Suspense>
       </div>
-      <div id="cheongyak-public-rental" className="cheongyak-anchor">
-        <Suspense fallback={<LazyFallback />}>
-          <PublicRentalPanel prefs={p.prefs} />
-        </Suspense>
-      </div>
-      <div id="cheongyak-youth" className="cheongyak-anchor">
-        <Suspense fallback={<LazyFallback />}>
-          <YouthHousingPanel prefs={p.prefs} conditions={p.conditions} />
-        </Suspense>
-      </div>
+      {!CHEONGYAK_LAUNCH_ONLY && (
+        <>
+          <div id="cheongyak-public-rental" className="cheongyak-anchor">
+            <Suspense fallback={<LazyFallback />}>
+              <PublicRentalPanel prefs={p.prefs} />
+            </Suspense>
+          </div>
+          <div id="cheongyak-youth" className="cheongyak-anchor">
+            <Suspense fallback={<LazyFallback />}>
+              <YouthHousingPanel prefs={p.prefs} conditions={p.conditions} />
+            </Suspense>
+          </div>
+        </>
+      )}
     </section>
   );
 }
