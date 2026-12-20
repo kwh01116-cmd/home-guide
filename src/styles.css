@@ -199,7 +199,13 @@ button { font: inherit; cursor: pointer; color: inherit; }
 .price-pin.cluster .price-pin-price { color: #f6f1e7; }
 .price-pin.selected .price-pin-price { font-size: 20px; }
 
-.unlocated-note { margin: 20px 16px 10px; font-size: 14px; color: var(--muted); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* 예시 후보 표시: 내 후보로 오인하지 않게 핀·목록·카드에 같은 태그를 단다 */
+.example-tag { align-self: flex-start; display: inline-block; margin-left: 6px; font-size: 12px; font-weight: 800; color: var(--warn); background: var(--warn-soft); border-radius: 999px; padding: 3px 9px; line-height: 1.4; white-space: nowrap; vertical-align: 2px; }
+.cand-main .example-tag { margin-left: 0; }
+.price-pin.example { outline: 2px dashed var(--warn); outline-offset: -2px; }
+.price-pin.example.selected { outline: 3px solid var(--pin-outline); }
+.map-example-note { position: absolute; top: 14px; left: 14px; z-index: 600; margin: 0; max-width: calc(100% - 170px); padding: 8px 12px; border-radius: 14px; background: var(--surface); border: 1px solid var(--warn); color: var(--warn); font-size: 13px; font-weight: 800; line-height: 1.45; word-break: keep-all; box-shadow: 0 4px 16px rgb(0 0 0 / 0.25); }
+.unlocated-note { margin: 20px 16px 10px; font-size: 14px; color: var(--muted); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; scroll-margin-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 16px); }
 .unverified-badge { font-size: 12px; font-weight: 800; color: var(--warn); background: var(--warn-soft); border-radius: 999px; padding: 4px 10px; }
 
 .pin-list { list-style: none; margin: 0; padding: 0 16px; display: flex; flex-direction: column; gap: 10px; }
@@ -800,7 +806,10 @@ img, svg { max-width: 100%; }
 .map-mini-card .cand-card { box-shadow: 0 8px 28px rgb(0 0 0 / 0.3); }
 .cand-meta { white-space: normal; overflow: visible; font-size: 13px; }
 .cand-card { padding: 12px 16px; }
-.main.map-main .leaflet-map { height: 44dvh; min-height: 340px; }
+/* 지도 아래 위치 미확인 줄이 첫 화면에서 탭바에 걸려 잘려 보이지 않게
+   지도 높이를 줄여 그 줄까지 첫 화면에 들어오게 한다. */
+.main.map-main .leaflet-map { height: 38dvh; min-height: 300px; }
+.pin-list { scroll-margin-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 16px); }
 /* ---------- 상황적합 판정 (목업 fit-mockup 기준, 기존 토큰만 사용) ---------- */
 .fit-verdict { margin: 0; font-size: 40px; font-weight: 800; line-height: 1.22; letter-spacing: -0.025em; word-break: keep-all; }
 .fit-decisive { margin: 16px 0 0; padding-bottom: 16px; border-bottom: 1px solid var(--line); font-size: 16.5px; line-height: 1.55; color: var(--ink-soft); word-break: keep-all; }
@@ -1177,6 +1186,7 @@ button.list-row { cursor: pointer; }
   border-radius: 50%;
 }
 .discover-notes { margin-top: var(--space-2); }
+.discover-head-note { margin: var(--space-2) 0 0; line-height: 1.5; word-break: keep-all; }
 .filter-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-3) 0; }
 .filter-chip {
   display: inline-flex; align-items: center; gap: var(--space-1);
@@ -1203,10 +1213,11 @@ button.list-row { cursor: pointer; }
   font-family: var(--font-title); word-break: keep-all; line-height: 1.35;
 }
 .suggest-meta {
-  display: block; margin-top: 2px; font-size: var(--text-s);
-  color: var(--muted); white-space: nowrap; overflow: hidden;
-  text-overflow: ellipsis;
+  /* 준공연도가 잘리지 않게 항목 단위로 접는다(한 줄 말줄임 금지). */
+  display: flex; flex-wrap: wrap; column-gap: 5px; margin-top: 2px;
+  font-size: var(--text-s); color: var(--muted); line-height: 1.45;
 }
+.suggest-meta > span { white-space: nowrap; }
 .suggest-side {
   flex: none; display: flex; flex-direction: column; align-items: flex-end;
   gap: var(--space-1);

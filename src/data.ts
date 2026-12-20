@@ -8,6 +8,15 @@ export type { CoordPrecision } from "./transport";
 
 export type { Trade } from "./trades";
 
+/**
+ * 예시 후보인가. 직접 담은 후보만 id가 "custom-"으로 시작하고, 시드
+ * 예시 후보는 그렇지 않다. 지도 핀·카드에서 내 후보로 오인하지 않게
+ * 예시 표시를 붙일 때 이 판정을 쓴다.
+ */
+export function isExampleCandidateId(id: string): boolean {
+  return !id.startsWith("custom-");
+}
+
 export interface Candidate {
   id: string;
   name: string;

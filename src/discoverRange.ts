@@ -85,3 +85,39 @@ export function discoverBudgetMan(
   if (prefsBudgetMan > 0) return prefsBudgetMan;
   return Math.max(1, discoverPriceCapMan(conditions));
 }
+
+/**
+ * 제안 목록 제목. 닿는 범위(지금 가능 + 저축 36개월분 이내)를 전부
+ * "닿는 단지"로 부르면, 둘 다 현금이 부족한데도 지금 살 수 있는 것처럼
+ * 읽힌다. 보이는 단지의 실제 판정 구성대로 제목을 가른다.
+ */
+export function discoverHeadline(counts: {
+  /** 보이는 단지 수 */
+  shown: number;
+  /** 지금 살 수 있는 단지 수 */
+  affordable: number;
+  /** 경계(빠듯해요) 단지 수 */
+  borderline: number;
+}): { title: string; note: string | null } {
+  const { shown, affordable, borderline } = counts;
+  if (shown <= 0) return { title: "보이는 단지 0곳", note: null };
+  if (affordable >= shown) {
+    return { title: `지금 살 수 있는 단지 ${shown}곳`, note: null };
+  }
+  if (affordable > 0) {
+    return {
+      title: `지금 살 수 있는 단지 ${affordable}곳 · 저축하면 닿는 단지 ${shown - affordable}곳`,
+      note: null,
+    };
+  }
+  if (borderline >= shown) {
+    return {
+      title: `빠듯한 단지 ${shown}곳`,
+      note: "현금이 필요현금 구간에 걸쳐 있어요. 방공제·등기비용 확인 전에는 확정할 수 없어요.",
+    };
+  }
+  return {
+    title: `저축하면 닿는 단지 ${shown}곳`,
+    note: `지금 바로 살 수 있는 곳은 없어요. 부족액이 월 저축 ${DISCOVER_SAVING_MONTHS}개월분 이내라, 그만큼 모으면 닿아요.`,
+  };
+}

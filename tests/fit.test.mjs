@@ -90,6 +90,17 @@ test("처음 입력만으로: 돈·경로·지역 판정, 두 직장·시기는 
   assert.match(fit.decisive, /모자라요|상한/);
 });
 
+test("부족액 문장은 가격-상한이 아니라 필요현금-보유현금으로 풀어 쓴다", () => {
+  // 예시 후보 5.65억·상한 1.63억·부족 2.68억: 가격-상한(4.02억)과
+  // 부족액이 달라, 나란히 놓으면 틀린 뺄셈으로 읽힌다.
+  const fit = guideFit(baseArgs());
+  assert.match(fit.decisive, /필요현금이/);
+  assert.match(fit.decisive, /가진 현금은/);
+  assert.doesNotMatch(fit.decisive, /상한은 .*이라 .* 모자라요/);
+  const money = fit.axes.find((a) => a.id === "money");
+  assert.match(money.line, /필요현금이 .* 부족/);
+});
+
 test("직장역 2개 넣으면 직선거리 판정, 소요시간 단정 없음", () => {
   const [mine] = searchStations(STATIONS, "강남");
   const [spouse] = searchStations(STATIONS, "여의도");

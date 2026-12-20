@@ -14,6 +14,7 @@ import {
 import {
   DISCOVER_SAVING_MONTHS,
   discoverBudgetMan,
+  discoverHeadline,
   discoverPriceCapMan,
   discoverShortfallCapMan,
   withinDiscoverRange,
@@ -79,4 +80,26 @@ test("계산 숫자는 바뀌지 않는다(선정·표시만 가른다)", () => 
   assert.equal(ev.requiredCashMan, 302_617);
   assert.equal(ev.shortfallMan, ev.requiredCashMan - example.cashMan);
   assert.equal(ceilingForConditions(example), 16_315);
+});
+
+test("제목은 실제 판정 구성대로: 전부 부족이면 닿는 단지가 아니다", () => {
+  const allShort = discoverHeadline({ shown: 2, affordable: 0, borderline: 0 });
+  assert.equal(allShort.title, "저축하면 닿는 단지 2곳");
+  assert.match(allShort.note, /지금 바로 살 수 있는 곳은 없어요/);
+  assert.equal(
+    discoverHeadline({ shown: 2, affordable: 2, borderline: 0 }).title,
+    "지금 살 수 있는 단지 2곳",
+  );
+  assert.equal(
+    discoverHeadline({ shown: 3, affordable: 1, borderline: 0 }).title,
+    "지금 살 수 있는 단지 1곳 · 저축하면 닿는 단지 2곳",
+  );
+  assert.equal(
+    discoverHeadline({ shown: 1, affordable: 0, borderline: 1 }).title,
+    "빠듯한 단지 1곳",
+  );
+  assert.equal(
+    discoverHeadline({ shown: 0, affordable: 0, borderline: 0 }).title,
+    "보이는 단지 0곳",
+  );
 });
