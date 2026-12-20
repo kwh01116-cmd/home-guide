@@ -414,6 +414,9 @@ const LIST_FILTERS: { id: ListFilter; label: string }[] = [
 export default function App() {
   const [initialRoute] = useState(() => parseRoute(window.location.hash));
   const [tab, setTab] = useState<Tab>(initialRoute.tab);
+  // 탭 아이콘 선택 모션: 탭바/사이드바 버튼을 눌렀을 때만 1회 재생한다.
+  // 초기 진입·본문 CTA 이동에서는 움직이지 않고, seq가 같은 탭 재탭도 다시 재생한다.
+  const [tabMotion, setTabMotion] = useState<{ id: Tab; seq: number } | null>(null);
   const [findView, setFindView] = useState<FindView>(initialRoute.findView);
   const [storageError, setStorageError] = useState(false);
   useEffect(() => {
@@ -1586,11 +1589,22 @@ export default function App() {
             <button
               key={t.id}
               type="button"
+              data-tab-item={t.id}
               className={tab === t.id ? "tab active" : "tab"}
               aria-current={tab === t.id ? "page" : undefined}
-              onClick={() => navigate(t.id)}
+              onClick={() => {
+                setTabMotion((prev) => ({ id: t.id, seq: (prev?.seq ?? 0) + 1 }));
+                navigate(t.id);
+              }}
             >
-              <Icon name={t.icon} size={25} className="tab-icon" />
+              <Icon
+                key={tabMotion?.id === t.id ? `${t.id}-${tabMotion.seq}` : t.id}
+                name={t.icon}
+                size={25}
+                className={
+                  tabMotion?.id === t.id ? "tab-icon tab-icon-motion" : "tab-icon"
+                }
+              />
               <span>
                 {t.label}
                 {t.id === "find" && myCandidateCount > 0 && (

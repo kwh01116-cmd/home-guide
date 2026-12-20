@@ -114,6 +114,100 @@ button { font: inherit; cursor: pointer; color: inherit; }
 .tab-count { font-size: 11px; background: var(--surface-3); color: var(--ink); border-radius: 999px; padding: 0 6px; margin-left: 4px; }
 .tab.active .tab-count { background: var(--blue-soft); color: var(--blue); }
 
+/* 탭 아이콘 선택 모션 (2026-12-21): 탭바/사이드바 버튼을 눌렀을 때만
+   .tab-icon-motion이 붙어 1회(320–450ms) 재생된다. transform만 움직여
+   레이아웃 shift가 없고, 색·크기 토큰은 그대로다. 방법(경로 점)과
+   내 정보(머리·어깨)는 SVG 부분 transform, 나머지는 전체 아이콘 transform.
+   Revert: 이 블록과 App.tsx tabMotion/data-tab-item, Icon.tsx 부분 클래스를
+   되돌리면 된다. 또는 이 PR 자체를 revert한다. */
+.tab-icon-motion { transform-origin: 50% 85%; }
+.tab[data-tab-item="home"] .tab-icon-motion {
+  animation: tab-home-hop 420ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+.tab[data-tab-item="find"] .tab-icon-motion {
+  transform-origin: 50% 60%;
+  animation: tab-search-tilt 400ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+.tab[data-tab-item="cheongyak"] .tab-icon-motion {
+  transform-origin: 50% 50%;
+  animation: tab-ticket-wiggle 450ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+.tab[data-tab-item="ways"] .tab-icon-motion {
+  animation: tab-route-hop 420ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+.tab[data-tab-item="ways"] .tab-icon-motion .icon-face {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: tab-route-dot 340ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+.tab[data-tab-item="ways"] .tab-icon-motion .icon-face-1 { animation-delay: 80ms; }
+.tab[data-tab-item="me"] .tab-icon-motion .icon-face-0 {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: tab-me-head 420ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+.tab[data-tab-item="me"] .tab-icon-motion .icon-face-1 {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: tab-me-shoulders 420ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+@keyframes tab-home-hop {
+  0% { transform: translateY(0) scale(1, 1); }
+  18% { transform: translateY(1px) scale(1.07, 0.92); }
+  45% { transform: translateY(-4px) scale(0.97, 1.05); }
+  68% { transform: translateY(0) scale(1.05, 0.95); }
+  85% { transform: translateY(-1.5px) scale(1, 1); }
+  100% { transform: translateY(0) scale(1, 1); }
+}
+@keyframes tab-search-tilt {
+  0% { transform: translateY(0) rotate(0deg) scale(1); }
+  35% { transform: translateY(-3px) rotate(-11deg) scale(1.06); }
+  60% { transform: translateY(-1px) rotate(6deg) scale(1.03); }
+  82% { transform: translateY(0) rotate(-3deg) scale(1); }
+  100% { transform: translateY(0) rotate(0deg) scale(1); }
+}
+@keyframes tab-ticket-wiggle {
+  0% { transform: translateY(0) rotate(0deg); }
+  22% { transform: translateY(-2.5px) rotate(-7deg); }
+  45% { transform: translateY(-1px) rotate(6deg); }
+  68% { transform: translateY(0) rotate(-4deg); }
+  86% { transform: translateY(0) rotate(2deg); }
+  100% { transform: translateY(0) rotate(0deg); }
+}
+@keyframes tab-route-hop {
+  0% { transform: translateY(0); }
+  40% { transform: translateY(-2px); }
+  70% { transform: translateY(0); }
+  100% { transform: translateY(0); }
+}
+@keyframes tab-route-dot {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.5); }
+  68% { transform: scale(0.85); }
+  86% { transform: scale(1.15); }
+  100% { transform: scale(1); }
+}
+@keyframes tab-me-head {
+  0% { transform: translateY(0) scale(1, 1); }
+  20% { transform: translateY(1px) scale(1.06, 0.93); }
+  48% { transform: translateY(-3px) scale(0.97, 1.05); }
+  72% { transform: translateY(0) scale(1.04, 0.96); }
+  100% { transform: translateY(0) scale(1, 1); }
+}
+@keyframes tab-me-shoulders {
+  0% { transform: scale(1, 1); }
+  20% { transform: scale(1.04, 0.94); }
+  48% { transform: scale(0.98, 1.03); }
+  72% { transform: scale(1.03, 0.97); }
+  100% { transform: scale(1, 1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab-icon-motion,
+  .tab-icon-motion .icon-face {
+    animation: none !important;
+  }
+}
+
 /* ---------- 히어로 ---------- */
 .hero { background: var(--surface); border: 1px solid var(--line); }
 .hero.compact { margin-bottom: 16px; }
