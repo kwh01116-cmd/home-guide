@@ -111,6 +111,7 @@ const YouthHousingPanel = lazy(() =>
   import("./supplyPanels").then((m) => ({ default: m.YouthHousingPanel })),
 );
 import { focusInputField, Fold, OpenCardContext, Sheet, type OpenCardOptions } from "./ui";
+import { useMediaQuery } from "./useMediaQuery";
 import { ListGroup, ListRow, SheetHead, StatusChip } from "./listUi";
 import { JeonseLoanSection } from "./jeonsePanel";
 const LoanDashboard = lazy(() =>
@@ -2183,6 +2184,9 @@ export default function App() {
             conditionsSource={conditionsSource}
             prefs={prefs}
             ceiling={ceiling}
+            guideHeadline={guide.headline}
+            guideHeadlinePath={guide.headlinePath}
+            guideDecisive={guide.decisive}
             affordableCount={affordableCount}
             borderlineCount={borderlineCount}
             candidateCount={focusCandidates.length}
@@ -2645,6 +2649,7 @@ function WaysTab(p: {
   onOpenFactors: () => void;
   guideResetKey: number;
 }) {
+  const isDesktop = useMediaQuery();
   const c = resolveConditions(p.conditions);
   const isExample = p.conditionsSource === "example";
   const paths = evaluatePaths(p.conditions, p.candidatePricesMan);
@@ -2726,7 +2731,7 @@ function WaysTab(p: {
       : "가";
 
   return (
-    <section aria-label="방법 비교">
+    <section aria-label="방법 비교" className="ways-tab">
       {/* 대시보드 스타일 시도: 홈과 같은 딥그린 히어로 패널(문구·순서 그대로) */}
       <div className="verdict-head ways-head">
         <p className="hero-label">
@@ -2776,13 +2781,15 @@ function WaysTab(p: {
 
       <Fold
         key={`others-${p.activePath ?? "none"}`}
+        className="ways-compare"
         title="다른 방법과 비교"
         summary={others
           .map((path) => `${path.name} ${path.verdict.text}`)
           .join(" · ")}
-        defaultOpen={Boolean(
-          p.activePath && p.activePath !== recommended?.id,
-        )}
+        defaultOpen={
+          isDesktop ||
+          Boolean(p.activePath && p.activePath !== recommended?.id)
+        }
       >
         {others.map((path) => {
           const plain = plainPathText(path);
@@ -2816,6 +2823,7 @@ function WaysTab(p: {
       {recommended && (
         <Fold
           key={`basis-${p.activePath ?? "none"}`}
+          className="ways-premise"
           title="판정 전제와 출처"
           summary={`${recommended.name} ${recommended.id === "cheongyak" ? "청약 공고 · " : ""}전제·출처·확인일`}
           defaultOpen={p.activePath === recommended.id}
@@ -2847,12 +2855,16 @@ function CountUpMan(p: { valueMan: number; className?: string }) {
       setDisplay(target);
       return;
     }
-    const from = displayRef.current;
+    // 시작값은 0 아래로 내리지 않는다(0 이하 값이 displayRef에 남았어도).
+    const from = Math.max(0, displayRef.current);
     const start = performance.now();
     const duration = 600;
     let raf = 0;
     const tick = (now: number) => {
-      const t = Math.min(1, (now - start) / duration);
+      // rAF 타임스탬프는 프레임 시작 시각이라 effect 실행 시각(start)보다
+      // 앞설 수 있다. t가 음수면 이징도 음수가 돼 표시값이 시작값 아래
+      // (음수)로 내려가므로, t도 0 아래로 내리지 않는다.
+      const t = Math.min(1, Math.max(0, (now - start) / duration));
       const eased = 1 - Math.pow(1 - t, 3);
       const value = Math.round(from + (target - from) * eased);
       displayRef.current = value;
@@ -2890,7 +2902,34 @@ function axesSummary(axes: FitAxis[]): string {
   return parts.length ? parts.join(" · ") : "다섯 축 모두 통과했어요";
 }
 
+/**
+ * 결론 문장에서 핵심 구절만 하이라이트 밑줄 (표시 전용, 판정 문구는 그대로).
+ * 홈 히어로와 내 정보 오른쪽 결론 카드가 같은 구절·같은 표시를 쓴다.
+ */
+function MarkedHeadline(p: { headline: string; path: GuidePath | null }) {
+  const mark =
+    p.path === "now"
+      ? "지금 사도"
+      : p.path === "save"
+        ? "저축 후 사기"
+        : p.path === "jeonse"
+          ? "전세 먼저"
+          : p.path === "cheongyak"
+            ? "청약을 병행"
+            : null;
+  const at = mark ? p.headline.indexOf(mark) : -1;
+  if (!mark || at < 0) return <>{p.headline}</>;
+  return (
+    <>
+      {p.headline.slice(0, at)}
+      <mark className="verdict-mark">{mark}</mark>
+      {p.headline.slice(at + mark.length)}
+    </>
+  );
+}
+
 function TodayTab(p: TodayProps) {
+  const isDesktop = useMediaQuery();
   const c = resolveConditions(p.conditions);
   const isExample = p.conditionsSource === "example";
   const cash = cashBreakdown(p.conditions);
@@ -2960,33 +2999,67 @@ function TodayTab(p: TodayProps) {
                   onClick: p.onSeeWays,
                 };
 
-  // 결론 문장에서 핵심 구절만 그린 + 하이라이트 밑줄 (표시 전용, 판정 문구는 그대로)
-  const headlineMark =
-    guide.headlinePath === "now"
-      ? "지금 사도"
-      : guide.headlinePath === "save"
-        ? "저축 후 사기"
-        : guide.headlinePath === "jeonse"
-          ? "전세 먼저"
-          : guide.headlinePath === "cheongyak"
-            ? "청약을 병행"
-            : null;
-  const markAt = headlineMark ? guide.headline.indexOf(headlineMark) : -1;
+  // 오른쪽 경로 카드 본문: 모바일 접힘·데스크톱 고정 카드가 같이 쓴다.
+  const pathsSummary = guide.paths
+    .filter((path) => path.id !== guide.recommendation.pathId)
+    .map((path) => `${path.name} ${path.verdict.text}`)
+    .join(" · ");
+  const pathsBody = (
+    <div className="fit-paths" role="group" aria-label="경로 판정">
+      <span className="fit-paths-label">경로 판정</span>
+      {guide.paths.map((path) => {
+        const recommended = guide.recommendation.pathId === path.id;
+        const off =
+          path.verdict.code === "verdict:impossible" ||
+          path.verdict.code === "verdict:no-cash" ||
+          path.verdict.code === "verdict:no-candidate";
+        // 데스크톱 배지 색: 추천 초록, 불가·현금 없음 빨강, 나머지 주황.
+        const badgeTone = recommended
+          ? "ok"
+          : path.verdict.code === "verdict:impossible" ||
+              path.verdict.code === "verdict:no-cash"
+            ? "bad"
+            : "warn";
+        return (
+          <button
+            key={path.id}
+            type="button"
+            className={`fit-path${recommended ? " on" : ""}${off ? " off" : ""}${
+              p.activePath === path.id ? " active" : ""
+            }`}
+            aria-expanded={path.id === "cheongyak" ? undefined : p.activePath === path.id}
+            onClick={() => p.onPath(path.id)}
+          >
+            {isDesktop ? (
+              <>
+                <span className="fit-path-head">
+                  <span className="fit-path-name">{path.name}</span>
+                  <span className={`fit-path-badge ${badgeTone}`}>
+                    {path.verdict.text}
+                  </span>
+                </span>
+                <span className="fit-path-number">
+                  {plainPathText(path).numberLabel}
+                </span>
+              </>
+            ) : (
+              <>
+                {path.name}
+                {recommended ? " ✓" : off ? " ✕" : ""}
+              </>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
 
   return (
     <section aria-label="홈 결론" className="verdict-home">
       <div className="verdict-head">
         <p className="hero-label">{isExample ? "예시 숫자 기준, 두 분 상황에선" : "두 분 상황에선"}</p>
         <p className="fit-verdict">
-          {markAt >= 0 && headlineMark ? (
-            <>
-              {guide.headline.slice(0, markAt)}
-              <mark className="verdict-mark">{headlineMark}</mark>
-              {guide.headline.slice(markAt + headlineMark.length)}
-            </>
-          ) : (
-            guide.headline
-          )}
+          <MarkedHeadline headline={guide.headline} path={guide.headlinePath} />
         </p>
         <div className="ceiling-row">
           <span className="ceiling-label">살 수 있는 상한</span>
@@ -3008,7 +3081,7 @@ function TodayTab(p: TodayProps) {
         )}
       </div>
 
-      <Fold title="왜 이 결론인가요" summary={axesSummary(guide.axes)}>
+      <Fold title="왜 이 결론인가요" summary={axesSummary(guide.axes)} defaultOpen={isDesktop}>
         {isExample && (
           <p className="example-banner" role="status">
             {exampleBannerText(c.cashMan, c.incomeMan)}
@@ -3117,38 +3190,32 @@ function TodayTab(p: TodayProps) {
       </div>
       </Fold>
 
-      <Fold
-        title="다른 경로 보기"
-        summary={guide.paths
-          .filter((path) => path.id !== guide.recommendation.pathId)
-          .map((path) => `${path.name} ${path.verdict.text}`)
-          .join(" · ")}
-      >
-      <div className="fit-paths" role="group" aria-label="경로 판정">
-        <span className="fit-paths-label">경로 판정</span>
-        {guide.paths.map((path) => {
-          const recommended = guide.recommendation.pathId === path.id;
-          const off =
-            path.verdict.code === "verdict:impossible" ||
-            path.verdict.code === "verdict:no-cash" ||
-            path.verdict.code === "verdict:no-candidate";
-          return (
+      {isDesktop ? (
+        /* 데스크톱: 접지 않는 고정 카드. 접기 버튼 대신 제목 오른쪽에
+           방법 탭 비교 링크를 둔다(기존 onSeeWays 핸들러 재사용). */
+        <section className="fold home-paths">
+          <div className="fold-head home-paths-head">
+            <span className="fold-title">다른 경로 보기</span>
             <button
-              key={path.id}
               type="button"
-              className={`fit-path${recommended ? " on" : ""}${off ? " off" : ""}${
-                p.activePath === path.id ? " active" : ""
-              }`}
-              aria-expanded={path.id === "cheongyak" ? undefined : p.activePath === path.id}
-              onClick={() => p.onPath(path.id)}
+              className="text-btn home-paths-link"
+              onClick={p.onSeeWays}
             >
-              {path.name}
-              {recommended ? " ✓" : off ? " ✕" : ""}
+              방법에서 비교 ›
             </button>
-          );
-        })}
-      </div>
-      </Fold>
+            <span className="fold-summary">{pathsSummary}</span>
+          </div>
+          <div className="fold-body">{pathsBody}</div>
+        </section>
+      ) : (
+        <Fold
+          className="home-paths"
+          title="다른 경로 보기"
+          summary={pathsSummary}
+        >
+          {pathsBody}
+        </Fold>
+      )}
     </section>
   );
 }
@@ -3198,6 +3265,11 @@ interface ConditionsProps {
   conditionsSource: ConditionsSource;
   prefs: SearchPrefs;
   ceiling: number;
+  /** 데스크톱 오른쪽 결론 카드용 홈 결론 문장(guide 그대로, 표시만) */
+  guideHeadline: string;
+  /** 결론 문장 핵심 구절 하이라이트용(홈 히어로와 같은 MarkedHeadline) */
+  guideHeadlinePath: GuidePath | null;
+  guideDecisive: string;
   affordableCount: number;
   borderlineCount: number;
   candidateCount: number;
@@ -3247,6 +3319,7 @@ function MeRow(p: {
  * 홈 결론·후보·지도·가이드에 반영되고, 적용 요약이 뜬다.
  */
 function ConditionsTab(p: ConditionsProps) {
+  const isDesktop = useMediaQuery();
   const draft = p.draft?.conditions ?? resolveConditions(p.conditions);
   const draftPrefs = p.draft?.prefs ?? p.prefs;
   const setDraft = (
@@ -3451,6 +3524,8 @@ function ConditionsTab(p: ConditionsProps) {
         {isExample ? " 지금은 예시 숫자예요." : ""}
       </p>
 
+      <div className="me-grid">
+      <div className="me-list">
       <ListGroup label="돈">
         <ListRow
           name="모아둔 현금"
@@ -3548,6 +3623,23 @@ function ConditionsTab(p: ConditionsProps) {
       >
         한 문장으로 한 번에 넣기 ›
       </button>
+      </div>
+      {isDesktop && (
+        <aside aria-label="지금 결론" className="me-aside">
+          <p className="me-aside-label">
+            지금 숫자로 본 결론{isExample ? " · 예시 숫자 기준" : ""}
+          </p>
+          <p className="me-aside-headline">
+            <MarkedHeadline headline={p.guideHeadline} path={p.guideHeadlinePath} />
+          </p>
+          <div className="me-aside-ceiling">
+            <span className="me-aside-ceiling-label">살 수 있는 상한</span>
+            <CountUpMan className="me-aside-ceiling-num" valueMan={p.ceiling} />
+          </div>
+          <p className="me-aside-decisive">{p.guideDecisive}</p>
+        </aside>
+      )}
+      </div>
 
       {meSheet === "money" && (
         <Sheet label="내 돈 바꾸기" onClose={() => setMeSheet(null)}>

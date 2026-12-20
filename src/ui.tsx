@@ -37,11 +37,14 @@ export function Fold({
   defaultOpen = false,
   open: openProp,
   onOpenChange,
+  className,
   children,
 }: {
   title: string;
   summary?: string;
   defaultOpen?: boolean;
+  /** 데스크톱 배치용 추가 클래스(예: home-paths). 없으면 기존 그대로. */
+  className?: string;
   /** 바깥에서 여닫을 때(예: 다른 화면에서 제안 결과를 바로 보여줄 때) */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -56,7 +59,7 @@ export function Fold({
   };
   const bodyId = useId();
   return (
-    <section className="fold">
+    <section className={`fold ${className ?? ""}`}>
       <button
         type="button"
         className="fold-head"
