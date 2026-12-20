@@ -25,6 +25,7 @@ import { CandidateCard } from "./candidateCard";
 import { workLegs, type FitInput } from "./fit";
 import { Fold } from "./ui";
 import { ComplexSpecRows } from "./specRows";
+import { useMediaQuery } from "./useMediaQuery";
 
 function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -169,6 +170,8 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
       };
     }),
   ];
+  // 데스크톱(1024px+)은 오른쪽 열에 핀 목록을 펼치고 미니 카드를 쓰지 않는다.
+  const isDesktop = useMediaQuery();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedSuggestionKey, setSelectedSuggestionKey] = useState<
     string | null
@@ -247,6 +250,31 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
       markersRef.current.clear();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 지도 컨테이너 크기 변화(창 너비·브레이크포인트 전환)마다 Leaflet에
+  // 새 크기를 알려 타일이 회색으로 깨지지 않게 한다. 핀 묶음도 다시 계산.
+  useEffect(() => {
+    const el = mapElRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let frame = 0;
+    let lastW = el.clientWidth;
+    let lastH = el.clientHeight;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === lastW && el.clientHeight === lastH) return;
+      lastW = el.clientWidth;
+      lastH = el.clientHeight;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        mapRef.current?.invalidateSize();
+        setViewTick((v) => v + 1);
+      });
+    });
+    observer.observe(el);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
   }, []);
 
   // 키 불필요 OSM 타일 + CSS 다크 필터(styles.css .leaflet-tile-pane, 라이트 모드는 필터 없음)
@@ -709,7 +737,11 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
           </div>
         )}
       </div>
-      <div style={{ margin: "12px 16px 0" }}>
+      <div className="map-side">
+      <div
+        className="map-info-wrap"
+        style={isDesktop ? undefined : { margin: "12px 16px 0" }}
+      >
       <Fold
         title="지도 정보"
         summary={`${myPinCount > 0 ? `내 후보 핀 ${myPinCount}곳` : "내 후보 핀 0곳"}${examplePinCount > 0 ? ` · 예시 후보 핀 ${examplePinCount}곳` : ""} · 교통·상권·학교${layers.transport || layers.commerce || layers.school ? " 켜짐" : ""}`}
@@ -818,8 +850,17 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
       )}
       </Fold>
       </div>
+      {isDesktop && (
+        <p className="map-sync-note">
+          핀을 누르면 목록에서, 목록을 누르면 지도에서 같이 표시돼요
+        </p>
+      )}
       {pinItems.length === 0 && (
-        <div className="card" role="status" style={{ margin: "12px 16px" }}>
+        <div
+          className="card"
+          role="status"
+          style={isDesktop ? undefined : { margin: "12px 16px" }}
+        >
           <h3>지도에 찍을 집이 아직 없어요</h3>
           <p className="card-meta">
             {suggestions.length > 0
@@ -847,7 +888,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
         return (
           <article
             className="card"
-            style={{ margin: "12px 16px" }}
+            style={isDesktop ? undefined : { margin: "12px 16px" }}
             aria-label={`제안 단지 ${item.name} 정보`}
           >
             <div className="card-head">
@@ -967,10 +1008,14 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
                   <span className="pin-badge">{i + 1}</span>
                   <span className="pin-name">
                     {c.name}
-                    {isExampleCandidateId(c.id) && (
-                      <span className="example-tag">예시 후보</span>
-                    )}
-                    <span className="pin-approx"> 역 {c.stationWalkMin > 0 ? `${c.stationWalkMin}분` : "도보 미입력"}{c.coordApprox ? " · 좌표 근사" : ""}</span>
+                    {/* 데스크톱에서 배지+보조 정보를 한 줄로 묶기 위한 래퍼.
+                        모바일에서는 인라인이라 기존 렌더와 같다. */}
+                    <span className="pin-meta">
+                      {isExampleCandidateId(c.id) && (
+                        <span className="example-tag">예시 후보</span>
+                      )}
+                      <span className="pin-approx"> 역 {c.stationWalkMin > 0 ? `${c.stationWalkMin}분` : "도보 미입력"}{c.coordApprox ? " · 좌표 근사" : ""}</span>
+                    </span>
                   </span>
                   <span className="pin-price">{formatMan(c.priceMan)}</span>
                 </button>
@@ -987,9 +1032,10 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
             </li>
           );
         };
+        const listRows = isDesktop ? located : showRest ? rest : [];
         return (
           <>
-            {selected && (
+            {selected && !isDesktop && (
               <div className="map-mini-card">
                 <CandidateCard
                   candidate={selected}
@@ -1000,7 +1046,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
                 />
               </div>
             )}
-            {rest.length > 0 && (
+            {rest.length > 0 && !isDesktop && (
               <button
                 type="button"
                 className="expand-btn map-rest-btn"
@@ -1010,9 +1056,9 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
                 {showRest ? "접기" : selected ? `나머지 핀 ${rest.length}곳 보기` : `핀 목록 ${rest.length}곳 보기`}
               </button>
             )}
-            {showRest && rest.length > 0 && (
+            {listRows.length > 0 && (
               <ol className="pin-list">
-                {rest.map((c) => renderRow(c, located.indexOf(c)))}
+                {listRows.map((c) => renderRow(c, located.indexOf(c)))}
               </ol>
             )}
             {unlocated.length > 0 && (
@@ -1103,6 +1149,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
           </>
         );
       })()}
+      </div>
     </section>
   );
 }

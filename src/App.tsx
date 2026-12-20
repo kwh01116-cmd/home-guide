@@ -1493,7 +1493,7 @@ export default function App() {
     const known = groups.filter((g) => !isUnknownCandidateGroup(g));
     const unknown = groups.filter(isUnknownCandidateGroup);
     const renderGroups = (list: typeof groups) => (
-      <div className="card-list">
+      <div className="card-list candidate-card-list">
         {list.map((group) => (
           <CandidateGroupCard
             key={group.key}
@@ -2578,7 +2578,7 @@ function CheongyakTab(p: { prefs: SearchPrefs; conditions: Conditions }) {
       ?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   return (
-    <section aria-label="청약">
+    <section aria-label="청약" className="cheongyak-tab">
       <div
         className="chip-row chip-scroll cheongyak-jump"
         role="group"
