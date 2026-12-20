@@ -1,0 +1,235 @@
+/* 데스크톱 레이아웃 1단계: 공통 셸만 (2026-12-20).
+   하단 탭바를 왼쪽 사이드바로 옮기고, 콘텐츠 최대폭·시트 드로어·hover만
+   바꾼다. 화면 안쪽 배치(2단계 이후)는 건드리지 않는다.
+   규칙: 1023px 이하는 무변경. 모든 데스크톱 규칙은
+   @media (min-width: 1024px) 안에 둔다.
+   예외 하나: 데스크톱 전용 요소(.sidebar-*·.page-head)의 모바일
+   display:none 기본값. 새로 넣은 요소라 기본값이 없으면 모바일에
+   그대로 보인다. 모바일 시각 변화 0을 지키기 위한 최소 규칙이다.
+   Revert: 이 파일과 main.tsx import 한 줄, App.tsx nav 안 .sidebar-*
+   요소·.page-head·data-tab과 nav 위치 이동을 되돌리면 된다. */
+
+.sidebar-logo,
+.sidebar-spacer,
+.sidebar-summary,
+.sidebar-settings,
+.page-head {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --sidebar-w: 80px;
+    --content-max: 1120px;
+  }
+
+  html { scrollbar-gutter: stable; }
+
+  /* 상단바는 사이드바(로고·설정)와 본문 제목줄(예시 칩)로 옮겨가므로 숨긴다. */
+  .topbar { display: none; }
+
+  /* 콘텐츠: 최대폭 1120px(청약·집 찾기 1200px), 1680px 이상에서도 더
+     늘리지 않는다. 사이드바를 뺀 나머지 영역 가운데에 둔다.
+     첫 진입 플로우처럼 탭바가 없을 때는 가운데 정렬 그대로. */
+  .app { max-width: var(--content-max); }
+  .app[data-tab="find"], .app[data-tab="cheongyak"] { --content-max: 1200px; }
+  /* 첫 질문 화면(탭바 없음): 아래 버튼 바(.flow-bottom)가 760px 고정이라
+     본문도 760px 가운데 정렬로 맞춘다. 안 그러면 선택지 카드만
+     1000px 넘게 넓어져 버튼 바와 어긋난다. */
+  .app:not(:has(> .tabbar)) { max-width: 760px; }
+  .app:has(> .tabbar) {
+    margin-left: max(var(--sidebar-w), calc((100% + var(--sidebar-w) - var(--content-max)) / 2));
+    margin-right: auto;
+  }
+
+  .main { padding: 36px 48px 48px; }
+  .main.map-main { padding: 36px 48px 48px; }
+  .main:has(.apply-bar) { padding-bottom: 160px; }
+  .applied-banner, .storage-banner { margin-left: 48px; margin-right: 48px; }
+  .find-head.in-map { padding: 0; }
+
+  /* 각 탭 맨 위 제목줄: 제목+한 줄 설명, 오른쪽에 예시 숫자 칩. */
+  .page-head {
+    display: flex; align-items: flex-start; justify-content: space-between;
+    gap: 24px; margin-bottom: 24px;
+  }
+  .page-head h1 {
+    margin: 0; font-size: 28px; font-weight: 800;
+    font-family: var(--font-title); letter-spacing: -0.02em; line-height: 1.2;
+  }
+  .page-head p { margin: 6px 0 0; font-size: 15px; color: var(--muted); line-height: 1.5; }
+  .page-head-example { flex: none; }
+  /* 내 정보는 제목줄이 같은 제목을 맡으므로 안쪽 큰 제목·설명은 접는다. */
+  .me-title-big, .me-sub-line { display: none; }
+
+  /* ---------- 사이드바 (1024~1279: 80px 레일) ---------- */
+  .tabbar {
+    left: 0; right: auto; top: 0; bottom: 0;
+    transform: none;
+    width: var(--sidebar-w);
+    height: 100dvh;
+    padding: 20px 8px 16px;
+    display: flex; flex-direction: column; align-items: stretch;
+    gap: 4px;
+    border-top: none; border-right: 1px solid var(--line);
+  }
+  .sidebar-logo {
+    display: flex; justify-content: center;
+    margin: 0 0 20px;
+  }
+  .sidebar-logo-lockup { display: none; }
+  .tab {
+    min-height: 60px;
+    border-radius: 14px;
+    font-size: 12px;
+  }
+  .tab.active { background: var(--blue-soft); color: var(--blue); }
+  /* 활성 표시는 배경 알약이 맡는다. 모바일용 황동 점은 레일/행에서 겹친다. */
+  .tab.active::after { content: none; }
+  .sidebar-spacer { display: block; flex: 1; }
+  .sidebar-summary { display: none; }
+  .tabbar .sidebar-settings {
+    display: flex;
+    width: auto; height: 48px;
+    border-radius: 14px;
+    gap: 10px;
+    justify-content: center;
+    font-size: 15px; font-weight: 700;
+  }
+  .sidebar-settings-label { display: none; }
+
+  /* ---------- 시트: 오른쪽 드로어 ---------- */
+  .sheet-backdrop { justify-content: flex-end; align-items: stretch; }
+  .sheet {
+    width: 520px; max-width: 100vw;
+    height: 100dvh; max-height: 100dvh;
+    border-top: none; border-left: 1px solid var(--line);
+    border-radius: 0;
+    padding: 8px 20px 28px;
+  }
+  .sheet-head {
+    top: -8px;
+    margin: -8px -20px 4px;
+    padding: 20px 20px 14px;
+    border-radius: 0;
+  }
+  .sheet-footer, .detail-bottom-bar {
+    margin-left: -20px; margin-right: -20px;
+    padding-left: 20px; padding-right: 20px;
+    margin-bottom: -28px; padding-bottom: 20px;
+  }
+
+  /* ---------- 고정 요소: 탭바 높이 기준을 데스크톱 기준으로 ---------- */
+  .apply-bar, .apply-cta {
+    left: calc(50% + var(--sidebar-w) / 2);
+    bottom: 24px;
+    width: min(728px, calc(100% - var(--sidebar-w) - 32px));
+  }
+  /* 드로어 안 적용 바는 드로어(오른쪽 520px) 안에 맞춘다. */
+  .sheet .apply-bar, .sheet .apply-cta {
+    left: auto; right: 16px;
+    transform: none;
+    bottom: 16px;
+    width: min(488px, calc(100vw - 32px));
+  }
+  .compare-float { right: 24px; bottom: 24px; }
+  .map-mini-card { bottom: 16px; }
+  .pin-list, .unlocated-note { scroll-margin-bottom: 16px; }
+
+  /* ---------- hover ---------- */
+  @media (hover: hover) {
+    button.card, .card-tappable, .way-card,
+    button.list-row, .me-row,
+    .chip, .chip-btn, .btn,
+    .cheongyak-row, .tab,
+    .sidebar-summary, .tabbar .sidebar-settings {
+      transition: background-color 120ms ease, border-color 120ms ease, filter 120ms ease;
+      cursor: pointer;
+    }
+    button.card:hover, .card-tappable:hover, .way-card:hover,
+    button.list-row:hover, .me-row:hover,
+    .chip:not(.on):hover,
+    .btn:not(.primary):hover,
+    .cheongyak-row:hover,
+    .tab:not(.active):hover,
+    .sidebar-summary:hover, .tabbar .sidebar-settings:hover {
+      background-color: var(--surface-2);
+    }
+    /* 테두리는 기존 토큰 중 한 단계 진한 --faint로. 신호색 테두리를
+       이미 가진 요소(추천 카드·켜진 칩·primary)는 건드리지 않는다. */
+    button.card:hover, .card-tappable:hover, .way-card:not(.recommended):hover,
+    button.list-row:hover, .me-row:hover,
+    .chip:not(.on):hover, .chip-btn:hover,
+    .btn:not(.primary):hover,
+    .sidebar-summary:hover {
+      border-color: var(--faint);
+    }
+    /* 이미 surface-2인 버튼은 한 단계 진하게, 신호색 버튼은 신호색 안에서.
+       primary는 라이트에서 --blue-strong과 같은 값이라 밝기로 어둡게 한다. */
+    .chip-btn:hover { background-color: var(--surface-3); }
+    .chip.on:hover { background-color: var(--blue-strong); }
+    .btn.primary:hover { filter: brightness(0.92); }
+    .list-row.changed:hover { background-color: var(--highlight); }
+  }
+}
+
+/* ---------- 1280px+: 232px 사이드바, 아이콘 옆 이름 ---------- */
+@media (min-width: 1280px) {
+  :root { --sidebar-w: 232px; }
+  .tabbar { padding: 24px 16px 20px; }
+  .sidebar-logo { justify-content: flex-start; padding: 0 8px; }
+  .sidebar-logo-symbol { display: none; }
+  .sidebar-logo-lockup { display: block; }
+  .tab {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 12px;
+    height: 48px; min-height: 48px;
+    padding: 0 14px;
+    font-size: 15px;
+    text-align: left;
+  }
+
+  /* 내 숫자 요약: 기존 conditions·prefs 표시만, 누르면 내 정보로. */
+  .sidebar-summary {
+    display: flex; flex-direction: column; gap: 6px;
+    width: 100%;
+    margin-bottom: 12px;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+    color: inherit;
+    text-align: left;
+  }
+  .sidebar-summary-head {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 13px; font-weight: 800; color: var(--muted);
+  }
+  .sidebar-example-badge {
+    font-size: 11px; font-weight: 800;
+    color: var(--warn); background: var(--warn-soft);
+    border-radius: 999px; padding: 2px 7px;
+  }
+  .sidebar-summary-row {
+    display: flex; align-items: baseline; justify-content: space-between;
+    gap: 8px;
+    font-size: 13px; color: var(--muted);
+  }
+  .sidebar-summary-row strong {
+    font-size: 14px; font-weight: 800; color: var(--ink);
+    text-align: right; word-break: keep-all;
+  }
+  .sidebar-summary-action {
+    margin-top: 4px; padding-top: 10px;
+    border-top: 1px solid var(--line);
+    font-size: 13px; font-weight: 700; color: var(--blue);
+  }
+
+  .tabbar .sidebar-settings {
+    justify-content: flex-start;
+    padding: 0 14px;
+  }
+  .sidebar-settings-label { display: inline; }
+}
+

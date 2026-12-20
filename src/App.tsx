@@ -186,6 +186,15 @@ const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: "me", label: "내 정보", icon: "me" },
 ];
 
+/* 데스크톱(1024px+) 본문 맨 위 제목줄. 모바일에서는 desktop.css가 숨긴다. */
+const PAGE_HEADS: Record<Tab, { title: string; desc: string }> = {
+  home: { title: "홈", desc: "지금 돈으로 어디까지 닿는지, 다음 행동 하나를 먼저 봐요." },
+  find: { title: "집 찾기", desc: "후보를 목록·지도·전세로 나눠 보고, 살 수 있는지부터 확인해요." },
+  cheongyak: { title: "청약", desc: "지금 신청할 수 있는 공고와 마감, 내 조건에 맞는지를 봐요." },
+  ways: { title: "방법", desc: "지금 사기부터 청약까지, 우리 상황에 맞는 길을 비교해요." },
+  me: { title: "내 정보", desc: "돈·지역·상황 숫자를 바꾸면 모든 판정이 다시 계산돼요." },
+};
+
 const STORAGE_KEY = "home-guide:v1";
 /**
  * 지역을 명시적으로 고른 기록. 이게 없으면 저장값·예시 조건·로그인 여부와
@@ -1525,7 +1534,7 @@ export default function App() {
 
   return (
     <OpenCardContext.Provider value={openCard}>
-    <div className="app">
+    <div className="app" data-tab={tab}>
       {!flowOpen && (
         <header className="topbar">
           <div className="topbar-inner">
@@ -1553,6 +1562,77 @@ export default function App() {
             </div>
           </div>
         </header>
+      )}
+
+      {/* 탭바: 모바일은 하단 고정, 데스크톱(1024px+)은 왼쪽 사이드바.
+          DOM에서 본문 앞에 둬 키보드 Tab 순서가 사이드바→본문이 된다
+          (모바일은 고정 위치라 화면 변화 없음). .sidebar-* 요소는
+          데스크톱 전용이라 모바일에서는 desktop.css가 숨긴다. */}
+      {!flowOpen && (
+        <nav className="tabbar" aria-label="주요 탭">
+          <h1 className="sidebar-logo">
+            <span className="sidebar-logo-symbol">
+              <BrandLogo variant="symbol" height={30} />
+            </span>
+            <span className="sidebar-logo-lockup">
+              <BrandLogo height={26} />
+            </span>
+          </h1>
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              className={tab === t.id ? "tab active" : "tab"}
+              aria-current={tab === t.id ? "page" : undefined}
+              onClick={() => navigate(t.id)}
+            >
+              <Icon name={t.icon} size={25} className="tab-icon" />
+              <span>
+                {t.label}
+                {t.id === "find" && myCandidateCount > 0 && (
+                  <span className="tab-count">{myCandidateCount}</span>
+                )}
+              </span>
+            </button>
+          ))}
+          <div className="sidebar-spacer" aria-hidden="true" />
+          <button
+            type="button"
+            className="sidebar-summary"
+            onClick={() => navigate("me")}
+            aria-label="내 숫자 요약. 눌러서 내 정보로 가기"
+          >
+            <span className="sidebar-summary-head">
+              내 숫자
+              {conditionsSource === "example" && (
+                <span className="sidebar-example-badge">예시</span>
+              )}
+            </span>
+            <span className="sidebar-summary-row">
+              <span>모아둔 현금</span>
+              <strong>{formatMan(resolveConditions(conditions).cashMan)}</strong>
+            </span>
+            <span className="sidebar-summary-row">
+              <span>한 해 소득</span>
+              <strong>{formatMan(resolveConditions(conditions).incomeMan)}</strong>
+            </span>
+            <span className="sidebar-summary-row">
+              <span>찾는 지역</span>
+              <strong>{districtLabel(prefs.districts, prefs.sido ?? "seoul")}</strong>
+            </span>
+            <span className="sidebar-summary-action">내 숫자로 바꾸기 ›</span>
+          </button>
+          <button
+            type="button"
+            className="settings-btn sidebar-settings"
+            aria-label="설정"
+            aria-haspopup="dialog"
+            onClick={() => setSettingsOpen(true)}
+          >
+            <Icon name="gear" size={24} />
+            <span className="sidebar-settings-label">설정</span>
+          </button>
+        </nav>
       )}
 
       {storageError && (
@@ -1624,6 +1704,24 @@ export default function App() {
       )}
 
       <main className={flowOpen ? "main flow-main" : tab === "find" && findView === "map" ? "main map-main" : "main"}>
+        {!flowOpen && (
+          <div className="page-head">
+            <div className="page-head-text">
+              <h1>{PAGE_HEADS[tab].title}</h1>
+              <p>{PAGE_HEADS[tab].desc}</p>
+            </div>
+            {conditionsSource === "example" && (
+              <button
+                type="button"
+                className="example-chip page-head-example"
+                onClick={() => navigate("me")}
+                aria-label="예시 숫자로 계산 중이에요. 눌러서 내 정보에서 내 숫자로 바꾸기"
+              >
+                예시 숫자
+              </button>
+            )}
+          </div>
+        )}
         {flowOpen && (
           <FirstFlow
             key={flowSession}
@@ -2334,27 +2432,6 @@ export default function App() {
         </Suspense>
       )}
 
-      {!flowOpen && (
-      <nav className="tabbar" aria-label="주요 탭">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            className={tab === t.id ? "tab active" : "tab"}
-            aria-current={tab === t.id ? "page" : undefined}
-            onClick={() => navigate(t.id)}
-          >
-            <Icon name={t.icon} size={25} className="tab-icon" />
-            <span>
-              {t.label}
-              {t.id === "find" && myCandidateCount > 0 && (
-                <span className="tab-count">{myCandidateCount}</span>
-              )}
-            </span>
-          </button>
-        ))}
-      </nav>
-      )}
     </div>
     </OpenCardContext.Provider>
   );
