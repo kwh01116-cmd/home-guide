@@ -2847,12 +2847,16 @@ function CountUpMan(p: { valueMan: number; className?: string }) {
       setDisplay(target);
       return;
     }
-    const from = displayRef.current;
+    // 시작값은 0 아래로 내리지 않는다(0 이하 값이 displayRef에 남았어도).
+    const from = Math.max(0, displayRef.current);
     const start = performance.now();
     const duration = 600;
     let raf = 0;
     const tick = (now: number) => {
-      const t = Math.min(1, (now - start) / duration);
+      // rAF 타임스탬프는 프레임 시작 시각이라 effect 실행 시각(start)보다
+      // 앞설 수 있다. t가 음수면 이징도 음수가 돼 표시값이 시작값 아래
+      // (음수)로 내려가므로, t도 0 아래로 내리지 않는다.
+      const t = Math.min(1, Math.max(0, (now - start) / duration));
       const eased = 1 - Math.pow(1 - t, 3);
       const value = Math.round(from + (target - from) * eased);
       displayRef.current = value;
