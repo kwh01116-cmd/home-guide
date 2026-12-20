@@ -28,11 +28,17 @@ export function Icon({ name, size = 24, title, className }: IconProps) {
       aria-hidden={title ? undefined : true}
       focusable="false"
     >
-      {faces.map((d) => (
-        <path key={d} d={d} fill="currentColor" style={{ fillOpacity: "var(--icon-fill, 0.2)" }} />
+      {faces.map((d, i) => (
+        <path
+          key={d}
+          className={`icon-face icon-face-${i}`}
+          d={d}
+          fill="currentColor"
+          style={{ fillOpacity: "var(--icon-fill, 0.2)" }}
+        />
       ))}
-      {lines.map((d) => (
-        <path key={d} d={d} />
+      {lines.map((d, i) => (
+        <path key={d} className={`icon-line icon-line-${i}`} d={d} />
       ))}
     </svg>
   );
