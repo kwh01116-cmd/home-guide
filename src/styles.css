@@ -1520,3 +1520,140 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
   background: var(--warn);
   transform: translateX(-50%);
 }
+
+/* ============================================================
+   청약 대시보드 (2026-12-20, 브랜치 cheongyak-dashboard-20261220)
+   방법 탭 청약 경로 첫 패널. 딥그린 히어로·티켓 레일·가격 막대는
+   위 대시보드 스타일 섹션 토큰을 재사용한다. 코랄은 마감 임박
+   레일·온도계 오늘 구간에만. 고정 툴바는 얇게, 배경 블러 없음.
+   Revert: 이 섹션과 supplyPanels의 ApplyhomePanel, cheongyak.ts를
+   되돌리면 된다. 또는 브랜치/PR 자체를 폐기·revert한다.
+   ============================================================ */
+.sr-only {
+  position: absolute; width: 1px; height: 1px; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+.cheongyak-hero {
+  margin-bottom: 12px; padding: 20px 16px 8px; border-radius: 20px;
+  background: var(--hero-bg); color: var(--hero-ink);
+}
+.cheongyak-hero h3 { color: var(--hero-ink); }
+.cheongyak-hero-badge {
+  font-size: 12px; font-weight: 600; color: var(--hero-ink);
+  border: 1px solid var(--hero-line); border-radius: 999px; padding: 5px 11px;
+  white-space: nowrap;
+}
+.cheongyak-hero .conclusion { color: var(--hero-ink); margin: 0 4px 10px; }
+.cheongyak-hero-note { color: var(--hero-ink-soft); font-size: 13.5px; line-height: 1.55; margin: 0 4px 12px; }
+.cheongyak-hero .chip { background: transparent; border-color: var(--hero-line); color: var(--hero-ink-soft); }
+.cheongyak-hero .chip.on { background: var(--segment-on-bg); border-color: var(--segment-on-bg); color: var(--segment-on-ink); }
+.cheongyak-hero :focus-visible { outline: 2px solid var(--hero-ink); outline-offset: 2px; }
+
+.cheongyak-widget { margin-bottom: 12px; }
+.cheongyak-widget-title { margin: 0; font-size: 16px; font-weight: 800; letter-spacing: -0.01em; }
+.cheongyak-thermo {
+  display: flex; gap: 3px; height: 14px; margin: 12px 0;
+  border-radius: 999px; overflow: hidden; background: var(--surface-2);
+}
+.cheongyak-thermo-seg { flex-basis: 0; min-width: 6px; }
+.cheongyak-thermo-seg.seg-today { background: var(--coral); }
+.cheongyak-thermo-seg.seg-tomorrow { background: var(--warn); }
+.cheongyak-thermo-seg.seg-soon { background: var(--hero-brass); }
+.cheongyak-thermo-seg.seg-open { background: var(--sage); }
+.cheongyak-thermo-seg.seg-upcoming { background: var(--taupe); }
+.cheongyak-thermo-seg.seg-unknown { background: var(--surface-3); }
+
+.cheongyak-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; margin-top: 10px; }
+.cheongyak-day {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  min-height: 64px; padding: 8px 2px; border-radius: 12px;
+  border: 1px solid var(--line); background: var(--surface-2); color: var(--ink);
+}
+.cheongyak-day.on { border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); }
+.cheongyak-day-label { font-size: 12px; font-weight: 700; color: var(--muted); }
+.cheongyak-day-date { font-size: 14px; font-weight: 800; }
+.cheongyak-day-counts { font-size: 10.5px; color: var(--muted); word-break: keep-all; text-align: center; line-height: 1.35; }
+
+.cheongyak-heat { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
+.cheongyak-tile {
+  display: flex; flex-direction: column; align-items: center; gap: 1px;
+  min-height: 52px; padding: 8px 2px; border-radius: 12px;
+  border: 1px solid var(--line); background: var(--surface-2); color: var(--ink);
+  font-size: 13px; font-weight: 600;
+}
+.cheongyak-tile strong { font-size: 16px; font-weight: 800; }
+.cheongyak-tile.on { border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); }
+
+/* 얇은 고정 툴바 — 솔리드 배경, 블러 금지(렉 방지) */
+.cheongyak-toolbar {
+  position: sticky; top: 50px; z-index: 15;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  padding: 8px 0; margin-bottom: 10px; background: var(--bg);
+}
+.cheongyak-search { flex: 1 1 150px; }
+.cheongyak-search input {
+  width: 100%; min-height: 44px; padding: 0 14px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  font: inherit; font-size: 15px;
+}
+.cheongyak-view-toggle { margin-bottom: 0; flex: none; }
+.cheongyak-view-toggle .segmented-btn { min-height: 40px; padding: 0 16px; font-size: 15px; }
+.cheongyak-sort select {
+  min-height: 44px; max-width: 168px; padding: 0 10px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  font: inherit; font-size: 14px; font-weight: 600;
+}
+.cheongyak-list-anchor { scroll-margin-top: 150px; }
+
+.cheongyak-board { display: flex; flex-direction: column; gap: 8px; }
+.cheongyak-row {
+  display: flex; align-items: stretch; gap: 4px;
+  border: 1px solid var(--line); border-radius: 16px; background: var(--surface);
+  padding: 10px 8px 10px 13px;
+}
+.cheongyak-row-main {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px;
+  border: none; background: none; text-align: left; padding: 2px 0; color: var(--ink);
+}
+.cheongyak-row-top { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.cheongyak-row-name {
+  font-size: 16.5px; font-weight: 800; letter-spacing: -0.01em;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.cheongyak-row-meta { font-size: 13px; color: var(--muted); }
+.cheongyak-star {
+  flex: none; align-self: flex-start; width: 44px; min-height: 44px;
+  border: none; background: none; font-size: 22px; line-height: 1;
+  color: var(--faint);
+}
+.cheongyak-star.on { color: var(--warn); }
+
+.cheongyak-empty { text-align: center; padding: 28px 20px; }
+.cheongyak-empty-art { width: 120px; height: 80px; color: var(--faint); }
+
+.cheongyak-timeline { list-style: none; margin: 12px 0 4px; padding: 0; }
+.cheongyak-timeline li {
+  position: relative; display: flex; flex-wrap: wrap; gap: 4px 12px;
+  padding: 0 0 16px 24px;
+}
+.cheongyak-timeline li::before {
+  content: ""; position: absolute; left: 5px; top: 14px; bottom: 0;
+  width: 2px; background: var(--line);
+}
+.cheongyak-timeline li:last-child { padding-bottom: 4px; }
+.cheongyak-timeline li:last-child::before { display: none; }
+.cheongyak-timeline-dot {
+  position: absolute; left: 0; top: 4px; width: 12px; height: 12px;
+  border-radius: 50%; background: var(--sage);
+}
+.cheongyak-timeline li.unknown .cheongyak-timeline-dot {
+  background: transparent; border: 2px solid var(--faint);
+}
+.cheongyak-timeline-label { font-weight: 800; min-width: 76px; }
+.cheongyak-timeline-date { color: var(--muted); }
+
+.cheongyak-type-table { display: block; margin-top: 8px; }
+.cheongyak-type-row {
+  display: flex; justify-content: space-between; gap: 12px;
+  padding: 6px 0; border-top: 1px solid var(--line); font-size: 14px;
+}

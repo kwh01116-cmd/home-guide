@@ -3747,7 +3747,7 @@ export interface ApplyhomeNotice {
   /** 공고 유형: APT 분양 / 무순위·잔여세대 / 오피스텔·도시형 */
   category: ApplyhomeCategory;
   categoryLabel: string;
-  /** 접수 상태(서버 KST 기준). 마감 임박은 접수 중 + 종료 1일 이내. */
+  /** 접수 상태(서버 KST 기준). 마감 임박은 접수 중 + 마감 D-3 이내(운영 프로토콜 §3.2). */
   status: ApplyhomeNoticeStatus;
   statusLabel: string;
   /** 접수 기간 일수(시작~종료 포함). 일정 없으면 null. 1~2일이면 순간 공고. */
@@ -3771,6 +3771,14 @@ export interface ApplyhomeNotice {
   maxPriceMan: number | null;
   /** 주택형 예시(예: "084.9800A"). 없으면 "" */
   houseTypes: string[];
+  /** 주택형별 공급세대·분양최고금액(기관 제공값). 없으면 빈 배열. */
+  houseTypeDetails: ApplyhomeHouseTypeDetail[];
+}
+
+export interface ApplyhomeHouseTypeDetail {
+  type: string;
+  households: number | null;
+  topAmountMan: number | null;
 }
 
 function odcloudDate(text: string | undefined): string | null {
@@ -3820,9 +3828,15 @@ function dayDiff(from: string, to: string): number {
   );
 }
 
+/** 마감 임박 기준(일). 운영 프로토콜 §3.2 — 결론·필터·정렬 공통. */
+export const APPLYHOME_CLOSING_SOON_DAYS = 3;
+
 /**
  * 접수 상태 분류. today는 YYYY-MM-DD(KST).
- * 마감 임박 = 접수 중이고 종료까지 1일 이내(오늘·내일 마감).
+ * 마감 임박 = 접수 중이고 접수 마감까지 D-3 이내.
+ * D-day 라벨에는 앵커(접수 시작/접수 마감)를 붙인다(프로토콜 §3.2).
+ * 접수기간은 특별공급·순위 중 가장 이른 시작~가장 늦은 마감까지 합친
+ * 기간이라 구분별 일정은 원문 확인이 필요하다(화면 고지).
  * 접수 기간이 1~2일뿐인 순간 공고(무순위 등)는 시작 전이어도
  * receiptDays로 따로 표시한다.
  */
@@ -3850,7 +3864,7 @@ export function applyhomeNoticeStatus(
     const d = dayDiff(today, receiptBegin);
     return {
       status: "upcoming",
-      statusLabel: d === 1 ? "내일 접수 시작" : `접수 예정 D-${d}`,
+      statusLabel: d === 1 ? "내일 접수 시작" : `접수 시작 D-${d}`,
       receiptDays,
     };
   }
@@ -3859,22 +3873,27 @@ export function applyhomeNoticeStatus(
   }
   if (receiptEnd) {
     const left = dayDiff(today, receiptEnd);
-    if (left <= 1) {
+    if (left <= APPLYHOME_CLOSING_SOON_DAYS) {
       return {
         status: "closing",
-        statusLabel: left === 0 ? "오늘 마감" : "내일 마감",
+        statusLabel:
+          left === 0
+            ? "오늘 접수 마감"
+            : left === 1
+              ? "내일 접수 마감"
+              : `접수 마감 D-${left}`,
         receiptDays,
       };
     }
     return {
       status: "open",
       statusLabel: receiptBegin
-        ? `접수 중 · 마감 D-${left}`
-        : `마감 D-${left} · 시작일 미확인`,
+        ? `접수 중 · 접수 마감 D-${left}`
+        : `접수 마감 D-${left} · 시작일 미확인`,
       receiptDays,
     };
   }
-  return { status: "open", statusLabel: "접수 중", receiptDays };
+  return { status: "open", statusLabel: "접수 중 · 마감일 미확인", receiptDays };
 }
 
 /**
@@ -3951,6 +3970,7 @@ export function applyhomeNoticesFromItems(
       minPriceMan: null,
       maxPriceMan: null,
       houseTypes: [],
+      houseTypeDetails: [],
     });
   }
   return notices;
@@ -4002,22 +4022,43 @@ export function filterUpcomingNotices(
     .slice(0, limit);
 }
 
-/** getAPTLttotPblancMdl item 목록 → 분양최고금액 범위·주택형 예시. */
+/**
+ * getAPTLttotPblancMdl item 목록 → 분양최고금액 범위·주택형 예시·주택형별 상세.
+ * 주택형별 공급세대수는 오퍼레이션마다 필드명이 달라 후보를 모두 보되,
+ * 없으면 null로 비운다(지어내지 않는다 — 프로토콜 §2.1 C등급).
+ */
 export function applyhomePriceFromMdlItems(items: Record<string, string>[]): {
   minPriceMan: number | null;
   maxPriceMan: number | null;
   houseTypes: string[];
+  houseTypeDetails: ApplyhomeHouseTypeDetail[];
 } {
+  // APT·무순위는 LTTOT_TOP_AMOUNT, 오피스텔·도시형은 SUPLY_AMOUNT(만원).
+  const amountOf = (item: Record<string, string>) =>
+    positiveInt(item.LTTOT_TOP_AMOUNT) ?? positiveInt(item.SUPLY_AMOUNT);
   const prices = items
-    .map((item) => positiveInt(item.LTTOT_TOP_AMOUNT))
+    .map(amountOf)
     .filter((v): v is number => v !== null);
   const houseTypes = [
     ...new Set(items.map((item) => (item.HOUSE_TY ?? "").trim()).filter(Boolean)),
   ].slice(0, 6);
+  const detailByType = new Map<string, ApplyhomeHouseTypeDetail>();
+  for (const item of items) {
+    const type = (item.HOUSE_TY ?? "").trim();
+    if (!type || detailByType.has(type)) continue;
+    detailByType.set(type, {
+      type,
+      // 주택형별 공급세대수. 특별/일반 분리 필드만 있으면 합산 의미를
+      // 단정할 수 없어 비운다(원문 확인 안내).
+      households: positiveInt(item.SUPLY_HSHLDCO) ?? null,
+      topAmountMan: amountOf(item) ?? null,
+    });
+  }
   return {
     minPriceMan: prices.length ? Math.min(...prices) : null,
     maxPriceMan: prices.length ? Math.max(...prices) : null,
     houseTypes,
+    houseTypeDetails: [...detailByType.values()].slice(0, 12),
   };
 }
 
@@ -4108,6 +4149,8 @@ interface ApplyhomePayload {
   refreshMinutes?: number;
   /** 업스트림 실패로 낡은 캐시를 돌려줄 때 true. */
   stale?: boolean;
+  /** 일부 조회 실패로 빠진 공고가 있을 수 있을 때 true. */
+  partial?: boolean;
   note?: string;
 }
 
@@ -4213,6 +4256,7 @@ interface ApplyhomePriceCache {
   minPriceMan: number | null;
   maxPriceMan: number | null;
   houseTypes: string[];
+  houseTypeDetails?: ApplyhomeHouseTypeDetail[];
 }
 
 function isApplyhomePriceCache(value: unknown): value is ApplyhomePriceCache {
@@ -4330,7 +4374,7 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
   const scope = nationwide ? "nationwide" : (sido ?? "seoul");
   const areaName = nationwide ? "전국" : (areaNames as string[]).join("·");
   const kstToday = kstDateString();
-  const cacheKey = `applyhome:v2:${nationwide ? "nationwide" : (areaNames as string[]).join("+")}`;
+  const cacheKey = `applyhome:v3:${nationwide ? "nationwide" : (areaNames as string[]).join("+")}`;
   const cached =
     (await readApplyhomeEdgeCache(cacheKey, isApplyhomePayload, APPLYHOME_CACHE_TTL_MS)) ??
     readApplyhomeMemoryCache(cacheKey, isApplyhomePayload, APPLYHOME_CACHE_TTL_MS) ??
@@ -4460,6 +4504,7 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
           notice.minPriceMan = cachedPrice.minPriceMan;
           notice.maxPriceMan = cachedPrice.maxPriceMan;
           notice.houseTypes = cachedPrice.houseTypes;
+          notice.houseTypeDetails = cachedPrice.houseTypeDetails ?? [];
           return;
         }
         const mdl = await fetchOdcloud(
@@ -4476,6 +4521,7 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
         notice.minPriceMan = price.minPriceMan;
         notice.maxPriceMan = price.maxPriceMan;
         notice.houseTypes = price.houseTypes;
+        notice.houseTypeDetails = price.houseTypeDetails;
         const pricePayload = { fetchedAt: new Date().toISOString(), ...price };
         writeApplyhomeMemoryCache(priceCacheKey, pricePayload);
         await writeApplyhomeEdgeCache(priceCacheKey, pricePayload);
@@ -4498,6 +4544,7 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
     areaName,
     refreshMinutes: APPLYHOME_REFRESH_MINUTES,
     stale: false,
+    partial,
     note:
       "접수 일정·자격은 청약홈 공고 원문이 기준이에요. 분양가는 주택형별 분양최고금액 범위예요." +
       (partial ? " 일부 조회가 실패해 빠진 공고가 있을 수 있어요." : "") +

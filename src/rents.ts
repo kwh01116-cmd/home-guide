@@ -282,6 +282,16 @@ export type ApplyhomeNoticeStatus =
   | "closed"
   | "unknown";
 
+/** 주택형별 상세(기관 제공값). 세대수·금액은 API에 없으면 null — 비운다. */
+export interface ApplyhomeHouseTypeDetail {
+  /** 주택형 원문 코드. 예: "084.9800A" */
+  type: string;
+  /** 공급세대수. 필드가 없거나 0이면 null */
+  households: number | null;
+  /** 분양최고금액(만원). 없으면 null */
+  topAmountMan: number | null;
+}
+
 export interface ApplyhomeNotice {
   houseManageNo: string;
   pblancNo: string;
@@ -306,6 +316,17 @@ export interface ApplyhomeNotice {
   minPriceMan: number | null;
   maxPriceMan: number | null;
   houseTypes: string[];
+  /** 주택형별 세대·분양최고금액. 구버전 캐시에는 없을 수 있다. */
+  houseTypeDetails?: ApplyhomeHouseTypeDetail[];
+}
+
+/** 담은 공고·목록 키. 관리번호가 없으면 유형+이름+주소로 구분한다. */
+export function applyhomeNoticeKey(
+  notice: Pick<ApplyhomeNotice, "houseManageNo" | "pblancNo" | "category" | "name" | "address">,
+): string {
+  return notice.houseManageNo
+    ? `${notice.houseManageNo}:${notice.pblancNo}`
+    : `${notice.category}:${notice.name}:${notice.address}`;
 }
 
 export interface ApplyhomeCounts {
@@ -331,6 +352,8 @@ export interface ApplyhomeResult {
   refreshMinutes: number;
   /** 업스트림 실패로 이전 조회 결과를 보여주는 중이면 true */
   stale: boolean;
+  /** 일부 오퍼레이션·페이지 조회가 실패해 빠진 공고가 있을 수 있으면 true */
+  partial: boolean;
   note?: string;
 }
 
@@ -377,6 +400,7 @@ export async function fetchApplyhome(
     refreshMinutes:
       typeof record.refreshMinutes === "number" ? record.refreshMinutes : 30,
     stale: record.stale === true,
+    partial: record.partial === true,
     ...(typeof record.note === "string" ? { note: record.note } : {}),
   };
 }
@@ -416,12 +440,34 @@ export function noticeReceiptRange(
 }
 
 /**
- * 청약 채널 피드 정렬: 마감 임박 → 무순위·잔여 → 접수 중 → 예정 → 미확인.
- * 서버 정렬과 별개로 클라이언트에서도 같은 규칙을 보장한다.
- * 같은 묶음 안에서는 접수 종료(예정은 시작) 빠른 순, 그다음 이름순.
+ * 청약 정렬 기준. 기본(recommended)은 마감 임박 → 무순위·잔여 → 접수 중 →
+ * 예정 → 미확인. 정렬이 추천으로 읽히지 않게 화면이 기준 문구를 병기한다
+ * (운영 프로토콜 §6.1 — 유료 노출·순위 개입 없음).
+ */
+export type ApplyhomeSortMode =
+  | "recommended"
+  | "deadline"
+  | "start"
+  | "priceAsc"
+  | "householdsDesc"
+  | "name";
+
+export const APPLYHOME_SORT_LABELS: Record<ApplyhomeSortMode, string> = {
+  recommended: "마감 임박·무순위 먼저",
+  deadline: "접수 마감 빠른 순",
+  start: "접수 시작 빠른 순",
+  priceAsc: "최저 분양가 낮은 순",
+  householdsDesc: "공급세대 많은 순",
+  name: "단지명 순",
+};
+
+/**
+ * 청약 피드 정렬. 서버 정렬과 별개로 클라이언트에서도 같은 규칙을 보장한다.
+ * 가격·세대 미확인 공고는 해당 정렬에서 뒤로 보낸다(0으로 치지 않는다).
  */
 export function sortApplyhomeNotices(
   notices: ApplyhomeNotice[],
+  mode: ApplyhomeSortMode = "recommended",
 ): ApplyhomeNotice[] {
   const rank = (n: ApplyhomeNotice): number => {
     if (n.status === "closing") return 0;
@@ -435,12 +481,42 @@ export function sortApplyhomeNotices(
     n.status === "upcoming"
       ? (n.receiptBegin ?? "9999-12-31")
       : (n.receiptEnd ?? n.receiptBegin ?? n.recruitDate ?? "9999-12-31");
-  return [...notices].sort(
-    (a, b) =>
-      rank(a) - rank(b) ||
-      dateKey(a).localeCompare(dateKey(b)) ||
-      a.name.localeCompare(b.name),
-  );
+  const byName = (a: ApplyhomeNotice, b: ApplyhomeNotice) =>
+    a.name.localeCompare(b.name);
+  const sorted = [...notices];
+  switch (mode) {
+    case "deadline":
+      return sorted.sort(
+        (a, b) =>
+          (a.receiptEnd ?? "9999-12-31").localeCompare(b.receiptEnd ?? "9999-12-31") ||
+          byName(a, b),
+      );
+    case "start":
+      return sorted.sort(
+        (a, b) =>
+          (a.receiptBegin ?? "9999-12-31").localeCompare(b.receiptBegin ?? "9999-12-31") ||
+          byName(a, b),
+      );
+    case "priceAsc":
+      return sorted.sort(
+        (a, b) =>
+          (a.minPriceMan ?? Number.POSITIVE_INFINITY) -
+            (b.minPriceMan ?? Number.POSITIVE_INFINITY) || byName(a, b),
+      );
+    case "householdsDesc":
+      return sorted.sort(
+        (a, b) => (b.totalHouseholds ?? -1) - (a.totalHouseholds ?? -1) || byName(a, b),
+      );
+    case "name":
+      return sorted.sort(byName);
+    default:
+      return sorted.sort(
+        (a, b) =>
+          rank(a) - rank(b) ||
+          dateKey(a).localeCompare(dateKey(b)) ||
+          byName(a, b),
+      );
+  }
 }
 
 export type ApplyhomeStatusFilter =
@@ -458,13 +534,19 @@ export interface ApplyhomeFilters {
   type: string;
   /** 최저 분양가 상한(만원). null이면 무관, 미확인 공고는 제외된다. */
   priceCapMan: number | null;
+  /** 검색어(단지명·주소·지역·시공사). 없거나 빈 문자열이면 전체. */
+  query?: string;
+  /** 담은 공고만 보기. savedKeys와 함께 쓴다. */
+  savedOnly?: boolean;
+  savedKeys?: ReadonlySet<string>;
 }
 
-/** 청약 채널 필터(지역·유형·상태·분양가). 정렬은 sortApplyhomeNotices가 맡는다. */
+/** 청약 필터(지역·유형·상태·분양가·검색·담은 공고). 정렬은 sortApplyhomeNotices가 맡는다. */
 export function filterApplyhomeNotices(
   notices: ApplyhomeNotice[],
   filters: ApplyhomeFilters,
 ): ApplyhomeNotice[] {
+  const query = (filters.query ?? "").trim().toLowerCase();
   return notices.filter((n) => {
     if (filters.status === "remndr") {
       if (n.category !== "remndr") return false;
@@ -484,6 +566,14 @@ export function filterApplyhomeNotices(
       if (n.minPriceMan === null || n.minPriceMan > filters.priceCapMan) {
         return false;
       }
+    }
+    if (filters.savedOnly) {
+      if (!filters.savedKeys?.has(applyhomeNoticeKey(n))) return false;
+    }
+    if (query) {
+      const haystack =
+        `${n.name} ${n.address} ${n.areaName} ${n.builder} ${n.categoryLabel}`.toLowerCase();
+      if (!haystack.includes(query)) return false;
     }
     return true;
   });

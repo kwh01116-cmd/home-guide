@@ -50,6 +50,7 @@ const EXTRA_KEYS = [
   "home-guide:seed-trades:v1",
   "home-guide:candidate-coords:v1",
   "home-guide:fit:v1",
+  "home-guide:cheongyak-saved:v1",
 ];
 
 /** 체크리스트·서류 체크 등 App 상태 밖의 localStorage를 모은다. */
