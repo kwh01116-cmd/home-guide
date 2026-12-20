@@ -56,6 +56,23 @@
   --status-bad: var(--red);
   --status-bad-bg: var(--red-soft);
 
+  /* 대시보드 스타일 시도(2026-12-20) 토큰 — styles.css 끝 섹션에서만 쓴다.
+     히어로 패널: 다크는 CTA 그린 #1f7047, 라이트는 브랜드 딥그린 #14532d.
+     세이지 #6f9f7d는 대비가 낮아 텍스트 금지 — 레일·점·막대 전용.
+     순수 코랄 #e4572e도 텍스트 금지 — 코랄 텍스트는 아래 --coral만 쓴다
+     (라이트 #b83a1f AA, 다크는 기존 --red #ff8a7a 재사용).
+     황동은 새 색을 만들지 않고 기존 --warn을 승격해 쓴다. */
+  --hero-bg: #1f7047;
+  --hero-ink: #fdfaf3;
+  --hero-ink-soft: #e9f2e4;
+  --hero-sub: #a9cdb3; /* 다크에선 큰 글자·장식만 */
+  --hero-brass: #f0b45c;
+  --hero-line: rgb(253 250 243 / 0.3);
+  --coral: #ff8a7a;
+  --coral-soft: rgb(255 138 122 / 0.16);
+  --sage: #6f9f7d; /* 텍스트 금지: 레일·점·막대 전용 */
+  --taupe: #a89c83; /* 부족 레일 전용(텍스트 아님) */
+
   /* 간격 · 모서리 · 글자 크기 (새로 쓰는 곳부터 이 값으로) */
   --space-1: 4px;
   --space-2: 8px;
@@ -80,6 +97,17 @@
 :root[data-theme="light"] {
   --logo-main: #14532d;
   --logo-accent: #6f9f7d;
+
+  /* 대시보드 스타일 시도: 라이트 히어로·코랄 */
+  --hero-bg: #14532d;
+  --hero-ink: #f6f1e7;
+  --hero-ink-soft: #e7efdd;
+  --hero-sub: #a9cdb3;
+  --hero-brass: #f0b45c;
+  --hero-line: rgb(246 241 231 / 0.3);
+  --coral: #b83a1f;
+  --coral-soft: rgb(184 58 31 / 0.1);
+  --taupe: #8a7d63;
 }
 
 /* 쓰는 곳 */

@@ -1443,6 +1443,7 @@ export default function App() {
       requiredCashMan={ev.requiredCashMan}
       shortfallMan={ev.shortfallMan}
       verdict={ev.verdict}
+      ceilingMan={ceiling}
       matchFailures={showOutsideFilter ? matchOf(candidate).failures : undefined}
       onOpen={() => openCandidate(candidate.id)}
       onMarkChange={() => setMarks(loadMarks())}
@@ -2563,30 +2564,33 @@ function WaysTab(p: {
 
   return (
     <section aria-label="방법 비교">
-      <p className="hero-label">
-        네 가지 방법 중, {isExample ? "예시 숫자" : "내 숫자"} 기준
-      </p>
-      <p className="fit-verdict ways-verdict">
-        {recommended
-          ? `${recommended.name}${particle(recommended.name)} 맞아요`
-          : "아직 하나로 정하지 않았어요"}
-      </p>
-      {recommended && recPlain ? (
-        <>
-          <div className="ceiling-row">
-            <span className="ceiling-label">{recommended.verdict.text}</span>
-            <span className="way-key-num">{recPlain.numberLabel}</span>
-          </div>
-          <p className="fit-decisive">
-            {recPlain.reason}
-            {recommendation.uncertain
-              ? " 자격 확인 전이라 잠정 추천이에요 · 확정 아님."
-              : ""}
-          </p>
-        </>
-      ) : (
-        <p className="fit-decisive">{recommendation.reason}</p>
-      )}
+      {/* 대시보드 스타일 시도: 홈과 같은 딥그린 히어로 패널(문구·순서 그대로) */}
+      <div className="verdict-head ways-head">
+        <p className="hero-label">
+          네 가지 방법 중, {isExample ? "예시 숫자" : "내 숫자"} 기준
+        </p>
+        <p className="fit-verdict ways-verdict">
+          {recommended
+            ? `${recommended.name}${particle(recommended.name)} 맞아요`
+            : "아직 하나로 정하지 않았어요"}
+        </p>
+        {recommended && recPlain ? (
+          <>
+            <div className="ceiling-row">
+              <span className="ceiling-label">{recommended.verdict.text}</span>
+              <span className="way-key-num">{recPlain.numberLabel}</span>
+            </div>
+            <p className="fit-decisive">
+              {recPlain.reason}
+              {recommendation.uncertain
+                ? " 자격 확인 전이라 잠정 추천이에요 · 확정 아님."
+                : ""}
+            </p>
+          </>
+        ) : (
+          <p className="fit-decisive">{recommendation.reason}</p>
+        )}
+      </div>
       <div className="next-step-card">
         <button
           type="button"
@@ -2657,6 +2661,56 @@ function WaysTab(p: {
         </Fold>
       )}
     </section>
+  );
+}
+
+/**
+ * 대시보드 스타일 시도: 홈 상한 숫자만 1회 카운트업(600ms 이내).
+ * 최종값은 aria-label로 고정하고 움직이는 숫자는 aria-hidden이라
+ * 스크린리더는 최종값만 읽는다. prefers-reduced-motion이면 끈다.
+ * 목록 숫자에는 쓰지 않는다. 방법 핵심 숫자는 "약 N개월" 같은 텍스트
+ * 라벨이라 파싱 없이 셀 수 없어 이번 시도에서 제외했다.
+ */
+function CountUpMan(p: { valueMan: number; className?: string }) {
+  const [display, setDisplay] = useState(0);
+  const displayRef = useRef(0);
+  useEffect(() => {
+    const target = p.valueMan;
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced || !(target > 0)) {
+      displayRef.current = target;
+      setDisplay(target);
+      return;
+    }
+    const from = displayRef.current;
+    const start = performance.now();
+    const duration = 600;
+    let raf = 0;
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const value = Math.round(from + (target - from) * eased);
+      displayRef.current = value;
+      setDisplay(value);
+      if (t < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    // 탭이 가려져 rAF가 멈춰도 최종값에 닿게 한다.
+    const fallback = window.setTimeout(() => {
+      displayRef.current = target;
+      setDisplay(target);
+    }, duration + 150);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(fallback);
+    };
+  }, [p.valueMan]);
+  return (
+    <span className={p.className} aria-label={formatMan(p.valueMan)}>
+      <span aria-hidden="true">{formatMan(display)}</span>
+    </span>
   );
 }
 
@@ -2773,7 +2827,7 @@ function TodayTab(p: TodayProps) {
         </p>
         <div className="ceiling-row">
           <span className="ceiling-label">살 수 있는 상한</span>
-          <span className="ceiling-num">{formatMan(p.ceiling)}</span>
+          <CountUpMan className="ceiling-num" valueMan={p.ceiling} />
         </div>
         <p className="fit-decisive">{guide.decisive}</p>
       </div>
