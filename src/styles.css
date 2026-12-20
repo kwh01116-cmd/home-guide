@@ -1662,3 +1662,123 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
    묻히지 않게. 앵커 착지는 고정 헤더에 가리지 않게 여백을 둔다. */
 .cheongyak-jump { margin: 2px 0 12px; }
 .cheongyak-anchor { scroll-margin-top: 76px; }
+
+/* ============================================================
+   UI 마감 전수 점검 (2026-12-20, ui-polish-20261220)
+   390x844 라이트/다크 전 탭 스크린샷 실측으로 찾은 마감 결함만 고친다.
+   계산·판정·데이터 무변경. Revert: 이 섹션 삭제 + 같은 PR의
+   표시용 마크업 3곳(전세 예산 초기 표기·7일 일정 줄바꿈·상세 예시 태그) 되돌리기.
+   ============================================================ */
+
+/* 히어로 강조: 62% 지점 넓은 띠가 글자 중간에 걸려 어긋나 보였다.
+   글자 아래쪽 얇은 황동 밑줄로 바꾼다. */
+.verdict-mark { background: linear-gradient(transparent 84%, var(--highlight) 84%); }
+.verdict-head .verdict-mark {
+  background: linear-gradient(transparent 84%, rgb(240 180 92 / 0.55) 84%);
+}
+
+/* 다음 행동 티켓: 버튼 뒤를 지나는 절취선이 양쪽 조각만 보여 깨져 보였다.
+   노치·절취선을 걷어내고 카드 하나로 정리한다. */
+.next-step-card { background: var(--surface); }
+.next-step-card::before, .next-step-card::after { content: none; }
+
+/* 상태 레일: border-left 4px가 둥근 모서리에서 얇은 조각으로 잘렸다.
+   안쪽 그림자로 그어 모서리 곡선을 따라가게 한다. */
+.cand-card { border-left: 1px solid var(--line); padding-left: 16px; box-shadow: inset 4px 0 0 var(--taupe); }
+.cand-card.rail-ok { box-shadow: inset 4px 0 0 var(--sage); }
+.cand-card.rail-borderline { box-shadow: inset 4px 0 0 var(--warn); }
+.cand-card.rail-short { box-shadow: inset 4px 0 0 var(--taupe); }
+.cand-card.rail-coral { box-shadow: inset 4px 0 0 var(--coral); }
+.way-card.recommended { border-left: 1px solid var(--warn); box-shadow: inset 4px 0 0 var(--warn); }
+
+/* 후보 카드: 저장 버튼이 스펙 행 옆 빈칸에 떠 있었다.
+   이름 행 오른쪽(배지 옆)으로 올리고 스펙 행은 카드 폭 전체를 쓴다. */
+.cand-grid { grid-template-columns: minmax(0, 1fr) auto auto; }
+.cand-grid .save-icon { grid-row: 1; grid-column: 3; margin-top: 0; }
+.cand-grid .cand-meta { grid-column: 1 / -1; }
+
+/* 가격 막대: 초과분이 진한 갈색으로 화면을 지배했다. 토프로 낮추고 얇게. */
+.price-bar-track { height: 6px; }
+.price-bar-over { background: var(--taupe); }
+.price-bar-tick { top: -3px; height: 12px; }
+
+/* 방법 히어로 핵심 숫자 줄: 긴 문구가 라벨과 한 줄에 눌렸다.
+   좁으면 값만 다음 줄 오른쪽으로 내린다. */
+.ceiling-row { flex-wrap: wrap; row-gap: 4px; }
+.ceiling-label { flex: none; }
+.way-key-num { margin-left: auto; text-align: right; word-break: keep-all; }
+
+/* 오류 박스: 갈색 테두리·베이지 배경이 코랄 경고 톤과 어긋났다. */
+.dup-box {
+  border-color: var(--coral); background: var(--coral-soft);
+  border-radius: var(--radius-l); padding: 16px;
+}
+.dup-box .section-note { color: var(--ink-soft); }
+
+/* 청약 히어로 결론: 긴 문장이 벽처럼 쌓였다. 한 단계 낮추고 균형 줄바꿈. */
+.cheongyak-hero .conclusion {
+  font-size: 16px; line-height: 1.5; text-wrap: balance;
+}
+.cheongyak-hero-note { text-wrap: pretty; }
+
+/* 마감 온도계: 한 구간만 있을 때 두꺼운 갈색 막대로 보였다. 얇게. */
+.cheongyak-thermo { height: 10px; }
+.cheongyak-widget .chip-row {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+}
+.cheongyak-widget .chip-row .chip { justify-content: center; text-align: center; }
+
+/* 7일 일정: '시작 0 · 마감 0'이 좁은 셀에서 조각나 보였다. 두 줄 고정. */
+.cheongyak-day { min-height: 76px; }
+.cheongyak-day-counts { display: flex; flex-direction: column; gap: 1px; font-size: 11px; }
+
+/* 청약 행: 이름 한 줄 말줄임으로 단지명이 잘렸다. 두 줄까지 허용. */
+.cheongyak-row-name {
+  white-space: normal; display: -webkit-box; -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical; line-height: 1.35;
+}
+.cheongyak-row-meta { line-height: 1.45; word-break: keep-all; }
+
+/* 청약 툴바: 정렬 셀렉트 글자가 오른쪽 끝에 붙어 잘려 보였다. */
+.cheongyak-sort select { max-width: 184px; padding: 0 12px; font-size: 13.5px; }
+.cheongyak-search { flex: 1 1 140px; }
+
+/* 지도: 타일 실패 배너가 줌 컨트롤·출처 표기를 덮었다. 위로 띄운다. */
+.map-tile-error { bottom: 34px; }
+.map-example-note { max-width: calc(100% - 156px); }
+.map-fit-btn { min-height: 44px; }
+
+/* 전세: 제안 버튼과 요약 문구가 한 줄에 눌렸다. 요약은 아래 줄로. */
+.find-links { grid-template-columns: minmax(0, 1fr); row-gap: 8px; }
+.find-links .btn { min-height: 52px; }
+.find-links .section-note { text-align: center; font-size: 13px; }
+
+/* 입력칸: 자리표시 글자가 입력값만큼 크고 굵어 값처럼 보였다. */
+.field-input input::placeholder { font-size: 16px; font-weight: 600; color: var(--faint); }
+/* 내 돈 입력: '5000 만원 5,000만원' 중복 표기의 환산값은 보조로 낮춘다. */
+.field-eok { flex: none; font-size: 14px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.field-unit { flex: none; color: var(--muted); font-weight: 600; }
+
+/* 시트 닫기: 포커스 링이 테두리와 겹쳐 이중 원으로 보였다. */
+.sheet-close:focus-visible { outline-offset: 1px; }
+
+/* 내 정보 행: '가정' 칩이 값 오른쪽에 붙어 값 열 정렬이 깨졌다.
+   칩을 값 왼쪽으로 옮긴다(마크업 순서 무변경, flex order만). */
+.list-row-right .status-chip { order: -1; }
+
+/* 비교(같은 돈이면 어디): 라벨 열이 넓어 값 열이 눌려 줄바꿈이 어긋났다. */
+.fit-cmp-head, .fit-cmp-row { grid-template-columns: 52px minmax(0, 1fr) minmax(0, 1fr); }
+.fit-cmp-cell { font-size: 13.5px; }
+
+/* 상단: 예시 칩과 설정 버튼 테두리 톤을 맞춘다. */
+.example-chip { border-color: var(--line); }
+
+/* 상세 시트 제목 옆 예시 태그 정렬 */
+.sheet-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.sheet-title-row .sheet-title { margin: 0; }
+.sheet-title-row .example-tag { margin-left: 0; }
+.detail-spec-full { margin-top: 10px; }
+/* 지도 타일 실패 배너는 줌 컨트롤 위로, 예시 안내 테두리는 중립으로 */
+.map-tile-error { bottom: 124px; border-color: var(--coral); }
+.map-example-note { border-color: var(--line); }
+.price-pin.example { outline: 1.5px dashed #f0b45c; outline-offset: -3px; }

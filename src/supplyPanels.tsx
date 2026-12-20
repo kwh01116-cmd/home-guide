@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   formatMan,
+  formatManFull,
   isNewlywedHousehold,
   JEONSE_SUPPORT,
   resolveConditions,
@@ -239,7 +240,7 @@ export function JeonseSupplyPanel({
     normalizeDistrictSelection(sido, prefs.districts),
   );
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [budgetText, setBudgetText] = useState(capMan > 0 ? String(capMan) : "");
+  const [budgetText, setBudgetText] = useState(capMan > 0 ? (capMan % 100 === 0 ? formatMan(capMan) : formatManFull(capMan)) : "");
   const [state, setState] = useState<LoadState<RentsResult>>({ kind: "idle" });
   const [selectedByGroup, setSelectedByGroup] = useState<Record<string, string>>({});
 
@@ -1008,7 +1009,7 @@ export function ApplyhomePanel({
                   <span className="cheongyak-day-label">{d.label}</span>
                   <span className="cheongyak-day-date">{d.short}</span>
                   <span className="cheongyak-day-counts">
-                    시작 {d.starts} · 마감 {d.ends}
+                    <span>시작 {d.starts}</span><span>마감 {d.ends}</span>
                   </span>
                 </button>
               ))}
