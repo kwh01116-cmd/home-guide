@@ -123,6 +123,9 @@ const CandidateDetail = lazy(() =>
 const MapTab = lazy(() =>
   import("./mapTab").then((m) => ({ default: m.MapTab })),
 );
+const SwipeDeck = lazy(() =>
+  import("./swipeDeck.tsx").then((m) => ({ default: m.SwipeDeck })),
+);
 import {
   pickReferenceTrade,
   tradeGapPct,
@@ -190,7 +193,7 @@ const TABS: { id: Tab; label: string; icon: IconName }[] = [
 /* 데스크톱(1024px+) 본문 맨 위 제목줄. 모바일에서는 desktop.css가 숨긴다. */
 const PAGE_HEADS: Record<Tab, { title: string; desc: string }> = {
   home: { title: "홈", desc: "지금 돈으로 어디까지 닿는지, 다음 행동 하나를 먼저 봐요." },
-  find: { title: "집 찾기", desc: "후보를 목록·지도·전세로 나눠 보고, 살 수 있는지부터 확인해요." },
+  find: { title: "집 찾기", desc: "후보를 목록·지도·전세·한 장씩으로 나눠 보고, 살 수 있는지부터 확인해요." },
   cheongyak: { title: "청약", desc: "지금 신청할 수 있는 공고와 마감, 내 조건에 맞는지를 봐요." },
   ways: { title: "방법", desc: "지금 사기부터 청약까지, 우리 상황에 맞는 길을 비교해요." },
   me: { title: "내 정보", desc: "돈·지역·상황 숫자를 바꾸면 모든 판정이 다시 계산돼요." },
@@ -1832,6 +1835,7 @@ export default function App() {
                   ["list", "목록"],
                   ["map", "지도"],
                   ["jeonse", "전세"],
+                  ["deck", "한 장씩"],
                 ] as [FindView, string][]
               ).map(([view, label]) => (
                 <button
@@ -1908,6 +1912,18 @@ export default function App() {
               <JeonseSupplyPanel prefs={prefs} conditions={conditions} />
             </Suspense>
           </section>
+        )}
+
+        {!flowOpen && tab === "find" && findView === "deck" && (
+          <Suspense fallback={<LazyFallback />}>
+            <SwipeDeck
+              entries={myCandidateCount > 0 ? myList : exampleList}
+              poolLabel={myCandidateCount > 0 ? "내 후보" : "예시 후보"}
+              conditions={conditions}
+              onOpen={openCandidate}
+              onGoList={() => navigate("find", null, { findView: "list" })}
+            />
+          </Suspense>
         )}
 
         {!flowOpen && tab === "find" && findView === "list" && (
