@@ -1767,7 +1767,7 @@ function pathCardFields(
   }
   return {
     reason: "자격은 아직 판정하지 않았어요",
-    nextAction: "방법 탭 청약에서 공고·원문 자격 확인",
+    nextAction: "청약 탭에서 공고·원문 자격 확인",
   };
 }
 

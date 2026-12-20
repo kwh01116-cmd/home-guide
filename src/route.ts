@@ -2,7 +2,12 @@
 // App.tsx에서 떼어낸 순수 모듈이라 node 테스트가 직접 import할 수 있다.
 //
 // 주소 형식:
-//   #/home · #/find(/map|/jeonse|/<후보 id>) · #/ways(/<경로>) · #/me
+//   #/home · #/find(/map|/jeonse|/<후보 id>) · #/cheongyak · #/ways(/<경로>) · #/me
+//     - 청약 탭(#/cheongyak): 청약 대시보드·공공임대·청년안심 패널.
+//       옛 방법 탭 주소 #/ways/cheongyak(카드 없음)은 여기로 리다이렉트한다.
+//       방법 탭 청약 경로(탭 링크·가이드 카드)는 #/ways/cheongyak-guide로
+//       따로 적는다. 같은 주소를 쓰면 방법 탭으로 갈 때마다 청약 탭으로
+//       튕기기 때문이다. 카드 주소 #/ways/cheongyak/<카드>는 그대로다.
 //     - 집 찾기 보기: 목록(#/find)·지도(#/find/map)·전세(#/find/jeonse).
 //       "map"·"jeonse"는 예약어라 후보 id로 읽지 않는다.
 //   카드 시트: #/ways/<경로>/<카드 id>
@@ -16,8 +21,9 @@
 //     #/me/<시트>로 canonicalize된다(방법 카드 주소와 같은 규칙).
 //   후보 전용면적 (④): #/find/<후보 id>/areaSqm — 후보 상세의 면적
 //     표시 위치로 스크롤·포커스한다(input:exclusiveAreaSqm은 후보 속성).
-//   옛 주소(#/today·#/map·#/candidates·#/cheongyak·#/conditions)는
+//   옛 주소(#/today·#/map·#/candidates·#/conditions)는
 //   새 주소로 리다이렉트한다(호출 쪽이 canonical 주소로 replace).
+//   #/cheongyak/<후보 id>도 옛 주소라 후보 상세로 보낸다.
 
 import {
   isMeField,
@@ -26,7 +32,7 @@ import {
 } from "./ontology/inputs.ts";
 
 export type { MeSheet };
-export type Tab = "home" | "find" | "ways" | "me";
+export type Tab = "home" | "find" | "cheongyak" | "ways" | "me";
 export type FindView = "list" | "map" | "jeonse";
 export type GuidePath = "now" | "save" | "jeonse" | "cheongyak";
 /** 카드 주소의 경로 자리. "all"은 경로 맥락 없음(전체 보기)이다. */
@@ -82,12 +88,12 @@ export function parseRoute(hash: string): Route {
   if (head === "map")
     return { ...base("find"), candidateId, findView: "map" };
   if (head === "candidates") return { ...base("find"), candidateId };
-  if (head === "cheongyak")
-    return {
-      ...base(candidateId ? "find" : "ways"),
-      candidateId,
-      waysPath: "cheongyak",
-    };
+  if (head === "cheongyak") {
+    // 옛 #/cheongyak/<후보 id>는 후보 상세, 그 외에는 청약 탭이다.
+    // waysPath를 남겨 방법 탭으로 가면 청약 경로 맥락이 이어진다.
+    if (candidateId) return { ...base("find"), candidateId };
+    return { ...base("cheongyak"), waysPath: "cheongyak" };
+  }
   if (head === "conditions")
     return { ...base(candidateId ? "find" : "me"), candidateId };
   if (head === "find") {
@@ -106,10 +112,17 @@ export function parseRoute(hash: string): Route {
       // 카드가 없으면(#/ways/all) 방법 화면으로 canonicalize된다.
       return { ...base("ways"), cardId: decode(third), cardPath: third ? "all" : null };
     }
+    // 방법 탭 청약 경로 화면(링크·가이드 카드) 주소.
+    if (second === "cheongyak-guide")
+      return { ...base("ways"), waysPath: "cheongyak" };
     const waysPath = GUIDE_PATHS.includes(second as GuidePath)
       ? (second as GuidePath)
       : null;
     if (!waysPath) return base("ways");
+    // 대시보드가 청약 탭으로 옮겨 가서, 카드 없는 옛 주소는 청약 탭으로
+    // 리다이렉트한다. 카드 주소(#/ways/cheongyak/<카드>)는 아래 그대로다.
+    if (waysPath === "cheongyak" && !third)
+      return { ...base("cheongyak"), waysPath };
     return {
       ...base("ways"),
       waysPath,
@@ -158,6 +171,9 @@ export function routeHash(
   }
   if (tab === "find" && (opts?.findView === "map" || opts?.findView === "jeonse"))
     return `#/find/${opts.findView}`;
-  if (tab === "ways" && opts?.waysPath) return `#/ways/${opts.waysPath}`;
+  if (tab === "ways" && opts?.waysPath)
+    return opts.waysPath === "cheongyak"
+      ? "#/ways/cheongyak-guide"
+      : `#/ways/${opts.waysPath}`;
   return `#/${tab}`;
 }
