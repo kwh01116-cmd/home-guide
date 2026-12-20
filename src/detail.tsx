@@ -13,11 +13,13 @@ import {
 } from "./data";
 import {
   DEFAULT_CONDITIONS,
+  diagnose,
   evaluateCandidate,
   formatMan,
   type Conditions,
   type PathId,
 } from "./calc";
+import { PriceBar } from "./candidateCard";
 import { candidateFitAxes, type FitAxis, type FitInput } from "./fit";
 import { AxesList } from "./fitUi";
 import type { StationTuple } from "./transport";
@@ -331,6 +333,17 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
   const cond = conditions ?? DEFAULT_CONDITIONS;
   const isExample = conditions === undefined;
   const ev = evaluateCandidate(c.priceMan, cond, { exclusiveAreaSqm: c.areaSqm });
+  // 대시보드 스타일 시도(표시 전용): 가격 막대 기준 상한과 만료 D-day.
+  // 상한은 기존 diagnose 결과를 그대로 읽을 뿐 계산을 바꾸지 않는다.
+  const ceilingMan = diagnose(cond).ceilingMan;
+  const expiryDays =
+    c.expiresAt && !isCandidateExpired(c)
+      ? Math.round(
+          (Date.parse(`${c.expiresAt}T00:00:00Z`) -
+            Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`)) /
+            86_400_000,
+        )
+      : null;
   const housingCls = classifyHousingType(c.name, c.areaSqm);
   const nonApartmentCaution = needsNonApartmentCaution(housingCls);
   // 자격 제한은 사유 코드로 가른다: 토허 일반 안내(reason:land-permit)만
@@ -422,6 +435,11 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
             매물 만료 · 재확인 필요
           </span>
         )}
+        {expiryDays !== null && expiryDays >= 0 && expiryDays <= 7 && (
+          <span className="verdict expired-badge" style={{ marginRight: 8 }}>
+            만료 D-{expiryDays}
+          </span>
+        )}
         {c.detail.verdict}
       </p>
       <div className="stat-3col sheet-stats">
@@ -437,6 +455,9 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
           <p className="stat-label">부족</p>
           <p className="stat-num warn nowrap">{formatMan(ev.shortfallMan)}</p>
         </div>
+      </div>
+      <div className="detail-price-bar">
+        <PriceBar priceMan={c.priceMan} ceilingMan={ceilingMan} />
       </div>
       {/* 핵심 경고는 접지 않는다 */}
       {nonApartmentCaution && (
