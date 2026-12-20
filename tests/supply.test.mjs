@@ -455,6 +455,10 @@ test("청약 공고 정규화·필터: 접수 일정 합산, 지난 공고 제�
     minPriceMan: 65_000,
     maxPriceMan: 90_000,
     houseTypes: ["059.9800A", "084.9800A"],
+    houseTypeDetails: [
+      { type: "059.9800A", households: null, topAmountMan: 65_000 },
+      { type: "084.9800A", households: null, topAmountMan: 90_000 },
+    ],
   });
   assert.equal(
     noticeReceiptLabel({ receiptBegin: "2026-12-22", receiptEnd: "2026-12-24" }, "2026-12-15"),
@@ -644,11 +648,20 @@ test("청약 상태 분류: 마감 임박·접수 중·예정·종료·미확인
   const today = "2026-12-15";
   assert.deepEqual(
     applyhomeNoticeStatus({ receiptBegin: "2026-12-15", receiptEnd: "2026-12-15" }, today),
-    { status: "closing", statusLabel: "오늘 마감", receiptDays: 1 },
+    { status: "closing", statusLabel: "오늘 접수 마감", receiptDays: 1 },
   );
   assert.equal(
     applyhomeNoticeStatus({ receiptBegin: "2026-12-14", receiptEnd: "2026-12-16" }, today).status,
     "closing",
+  );
+  // 마감 임박은 D-3부터(운영 프로토콜 §3.2), 라벨에 앵커를 붙인다.
+  assert.deepEqual(
+    applyhomeNoticeStatus({ receiptBegin: "2026-12-14", receiptEnd: "2026-12-18" }, today),
+    { status: "closing", statusLabel: "접수 마감 D-3", receiptDays: 5 },
+  );
+  assert.equal(
+    applyhomeNoticeStatus({ receiptBegin: "2026-12-20", receiptEnd: "2026-12-22" }, today).statusLabel,
+    "접수 시작 D-5",
   );
   assert.equal(
     applyhomeNoticeStatus({ receiptBegin: "2026-12-14", receiptEnd: "2026-12-20" }, today).status,

@@ -2494,6 +2494,10 @@ function WaysTab(p: {
     ),
   ];
 
+  // 청약 경로를 골랐으면 대시보드를 CTA 바로 아래에 승격한다(비교 접힘
+  // 안에 묻히지 않게). 그때 detailFor에서는 대시보드를 빼 중복 마운트·
+  // 중복 조회를 막고, 공공임대·청년안심·가이드 카드는 아래에 남긴다.
+  const cheongyakPromoted = p.activePath === "cheongyak";
   const detailFor = (pathId: GuidePath) => (
     <div className="way-detail">
       {pathId === "now" && (
@@ -2517,7 +2521,7 @@ function WaysTab(p: {
           <span className="path-next">열기 ›</span>
         </button>
       )}
-      {pathId === "cheongyak" && (
+      {pathId === "cheongyak" && !cheongyakPromoted && (
         <Suspense fallback={<LazyFallback />}>
           <ApplyhomePanel prefs={p.prefs} conditions={p.conditions} />
         </Suspense>
@@ -2610,6 +2614,12 @@ function WaysTab(p: {
           </button>
         )}
       </div>
+
+      {cheongyakPromoted && (
+        <Suspense fallback={<LazyFallback />}>
+          <ApplyhomePanel prefs={p.prefs} conditions={p.conditions} />
+        </Suspense>
+      )}
 
       <Fold
         key={`others-${p.activePath ?? "none"}`}

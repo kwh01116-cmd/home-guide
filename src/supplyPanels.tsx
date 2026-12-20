@@ -1,11 +1,11 @@
 // 전세 경로 실데이터 패널 + 청약 채널 탭.
 // - 전세 먼저: 구 단위 전월세 실거래 집계(POST /api/rents 집계 모드)로
 //   보증금 예산권 단지를 제안한다. 현재 전세 매물 존재는 보장하지 않는다.
-// - 청약 채널: 청약홈 분양정보(POST /api/applyhome, scope nationwide,
-//   무순위 포함, 서버 30분 캐시) 전국 피드. 가이드 홈에는 목록을 중복하지
-//   않고 이 탭으로 연결만 한다. 청약 카운트는 이 화면 요약 한 곳에만 둔다.
+// - 청약 대시보드: 청약홈 분양정보(POST /api/applyhome, scope nationwide,
+//   무순위 포함, 서버 30분 캐시) 전국 게시판/카드. 가이드 홈에는 목록을
+//   중복하지 않고 이 패널로 연결만 한다. 청약 카운트는 오늘 결론 한 곳에만 둔다.
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   formatMan,
   isNewlywedHousehold,
@@ -45,22 +45,36 @@ import { groupByComplex } from "./grouping";
 import { formatHouseType } from "./plainWords";
 import { classifyHousingType, housingTypeChipText } from "./housingType";
 import {
+  applyhomeNoticeKey,
+  APPLYHOME_SORT_LABELS,
   fetchApplyhome,
   fetchPublicRental,
   fetchRents,
   formatWonShort,
   filterApplyhomeNotices,
-  noticeReceiptLabel,
   noticeReceiptRange,
   sortApplyhomeNotices,
   SupplyError,
   type ApplyhomeNotice,
   type ApplyhomeResult,
+  type ApplyhomeSortMode,
   type ApplyhomeStatusFilter,
   type PublicRentalNotice,
   type PublicRentalResult,
   type RentsResult,
 } from "./rents";
+import {
+  APPLYHOME_AREAS,
+  areaHeat,
+  CHEONGYAK_SAVED_KEY,
+  closingThermometer,
+  noticeDdayLabel,
+  parseSavedKeys,
+  priceBarRatios,
+  toggleSavedKey,
+  weekStrip,
+} from "./cheongyak";
+import { safeSetItem } from "./storage";
 
 /**
  * 현금으로 감당 가능한 전세 보증금 상한.
@@ -576,8 +590,15 @@ function noticeDeposit10Man(n: ApplyhomeNotice): number | null {
 }
 
 /**
- * 청약 채널 탭: 전국 피드(마감 임박·무순위 맨 위), 지역/유형/상태 필터,
- * 공고 상세 시트. 카운트는 요약 한 줄에만 표시한다(필터 칩·탭 배지 없음).
+ * 청약 대시보드: 방법 탭 청약 경로의 첫 패널(4탭·지도 유지, 새 탭 없음).
+ * 전국 게시판/카드 전환, 지역(17개)·유형·상태 필터, 검색, 정렬, ★담기,
+ * 오늘 결론(분모 병기), 마감 온도계, 7일 일정 스트립, 지역 히트 타일,
+ * D-day 레일, 가격 막대, 상세 시트(일정 타임라인·세대·분양가·원문).
+ * 공공임대(LH·마이홈)·청년안심 패널은 아래 형제로 그대로 두고, 이 목록의
+ * 수집 범위가 청약홈 분양·무순위·오피스텔임을 화면에 명시한다.
+ * 수집은 요청 시 조회 + 서버 30분 캐시다. Pages Functions에는 정해진
+ * 시각에 도는 스케줄러가 없어 "하루 N번 수집"이라 표시하지 않는다.
+ * 카운트(counts.*)는 오늘 결론 한 곳에만 표시한다(중복 금지 규칙).
  */
 export function ApplyhomePanel({
   prefs,
@@ -588,17 +609,40 @@ export function ApplyhomePanel({
 }) {
   const cond = resolveConditions(conditions);
   const mySido = prefs.sido ?? "seoul";
-  // 지역을 골랐으면 그 지역 공고가 기본이다. 전국은 명시적 선택.
-  const [scope, setScope] = useState<string>(mySido);
+  // 대시보드는 전국이 기본이다. 내 지역만은 명시적 선택.
+  const [scope, setScope] = useState<string>("nationwide");
   const [state, setState] = useState<LoadState<ApplyhomeResult>>({ kind: "idle" });
   const [statusFilter, setStatusFilter] = useState<ApplyhomeStatusFilter>("all");
   const [areaFilter, setAreaFilter] = useState<string>("");
   const [typeFilter, setTypeFilter] = useState<string>("");
   const [priceCapMan, setPriceCapMan] = useState<number | null>(null);
   const [onlyMyDistricts, setOnlyMyDistricts] = useState(false);
+  const [query, setQuery] = useState("");
+  const [sortMode, setSortMode] = useState<ApplyhomeSortMode>("recommended");
+  const [view, setView] = useState<"board" | "card">("board");
+  const [savedOnly, setSavedOnly] = useState(false);
+  const [dayFilter, setDayFilter] = useState<string>("");
+  const [savedKeys, setSavedKeys] = useState<string[]>(() => {
+    try {
+      return parseSavedKeys(localStorage.getItem(CHEONGYAK_SAVED_KEY));
+    } catch {
+      return [];
+    }
+  });
   const [visibleCount, setVisibleCount] = useState(20);
   const [selected, setSelected] = useState<ApplyhomeNotice | null>(null);
-  const today = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const [today, setToday] = useState(
+    () => new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10),
+  );
+  const listRef = useRef<HTMLDivElement | null>(null);
+
+  // 자정을 넘기면 D-day를 다시 계산한다(프로토콜 §3.3).
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setToday(new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10));
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const lookup = async (targetScope: string) => {
     setState((prev) => (prev.kind === "done" ? prev : { kind: "loading" }));
@@ -616,7 +660,7 @@ export function ApplyhomePanel({
     }
   };
 
-  // 탭을 열면 바로 조회하고, 서버 갱신 주기(30분)마다 다시 검색한다.
+  // 탭을 열면 바로 조회하고, 서버 캐시 주기(30분)마다 다시 검색한다.
   useEffect(() => {
     void lookup(scope);
     const timer = window.setInterval(() => void lookup(scope), 30 * 60 * 1000);
@@ -625,67 +669,173 @@ export function ApplyhomePanel({
   }, [scope]);
 
   const result = state.kind === "done" ? state.result : null;
-  const allNotices = result?.notices ?? [];
+  const allNotices = useMemo(() => result?.notices ?? [], [result]);
   const counts = result?.counts ?? null;
-  const areas = [...new Set(allNotices.map((n) => n.areaName).filter(Boolean))].sort();
-  const types = [
-    ...new Set(
-      allNotices.flatMap((n) => [n.categoryLabel, n.houseTypeName].filter(Boolean)),
-    ),
-  ].sort();
+  const types = useMemo(
+    () =>
+      [
+        ...new Set(
+          allNotices.flatMap((n) => [n.categoryLabel, n.houseTypeName].filter(Boolean)),
+        ),
+      ].sort(),
+    [allNotices],
+  );
   const priceKnownCount = allNotices.filter((n) => n.minPriceMan !== null).length;
+  const savedSet = useMemo(() => new Set(savedKeys), [savedKeys]);
 
-  const filtered = filterApplyhomeNotices(allNotices, {
-    status: statusFilter,
-    area: areaFilter,
-    type: typeFilter,
-    priceCapMan,
-  }).filter((n) => {
-    if (!onlyMyDistricts || prefs.districts.length === 0) return true;
-    return prefs.districts.some((d) => {
-      const entry = entryByName(d);
-      return entry ? addressMatchesEntry(n.address, entry) : n.address.includes(d);
-    });
-  });
-  const notices = sortApplyhomeNotices(filtered);
+  const filtered = useMemo(
+    () =>
+      filterApplyhomeNotices(allNotices, {
+        status: statusFilter,
+        area: areaFilter,
+        type: typeFilter,
+        priceCapMan,
+        query,
+        savedOnly,
+        savedKeys: savedSet,
+      })
+        .filter((n) => {
+          if (!onlyMyDistricts || prefs.districts.length === 0) return true;
+          return prefs.districts.some((d) => {
+            const entry = entryByName(d);
+            return entry ? addressMatchesEntry(n.address, entry) : n.address.includes(d);
+          });
+        })
+        .filter(
+          (n) =>
+            !dayFilter || n.receiptBegin === dayFilter || n.receiptEnd === dayFilter,
+        ),
+    [
+      allNotices,
+      statusFilter,
+      areaFilter,
+      typeFilter,
+      priceCapMan,
+      query,
+      savedOnly,
+      savedSet,
+      onlyMyDistricts,
+      prefs.districts,
+      dayFilter,
+    ],
+  );
+  const notices = useMemo(
+    () => sortApplyhomeNotices(filtered, sortMode),
+    [filtered, sortMode],
+  );
   const visible = notices.slice(0, visibleCount);
+  const thermometer = useMemo(
+    () => closingThermometer(allNotices, today),
+    [allNotices, today],
+  );
+  const week = useMemo(() => weekStrip(allNotices, today), [allNotices, today]);
+  const heat = useMemo(() => areaHeat(allNotices), [allNotices]);
   const filterActive =
     statusFilter !== "all" ||
     areaFilter !== "" ||
     typeFilter !== "" ||
     priceCapMan !== null ||
-    onlyMyDistricts;
+    onlyMyDistricts ||
+    query.trim() !== "" ||
+    savedOnly ||
+    dayFilter !== "";
 
   const resetVisible = () => setVisibleCount(20);
+  const resetFilters = () => {
+    setStatusFilter("all");
+    setAreaFilter("");
+    setTypeFilter("");
+    setPriceCapMan(null);
+    setOnlyMyDistricts(false);
+    setQuery("");
+    setSavedOnly(false);
+    setDayFilter("");
+    resetVisible();
+  };
+
+  const toggleSaved = (notice: ApplyhomeNotice) => {
+    const next = toggleSavedKey(savedKeys, applyhomeNoticeKey(notice));
+    setSavedKeys(next);
+    safeSetItem(CHEONGYAK_SAVED_KEY, JSON.stringify(next));
+  };
+
+  // 보기 전환 시 목록으로 바로 이동한다(목록이 한참 아래라 안 보이던 문제 방지).
+  const changeView = (next: "board" | "card") => {
+    setView(next);
+    requestAnimationFrame(() => {
+      listRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+    });
+  };
+
+  const pickArea = (area: string) => {
+    if (scope !== "nationwide") setScope("nationwide");
+    setAreaFilter((prev) => (prev === area ? "" : area));
+    resetVisible();
+  };
+
+  const scopeLabel = scope === "nationwide" ? "전국" : SIDO_LABEL[mySido];
+  const cashCapMan = cond.cashMan > 0 ? cond.cashMan * 10 : null;
+
+  const railClass = (n: ApplyhomeNotice) =>
+    n.status === "closing"
+      ? "rail-coral"
+      : n.status === "open"
+        ? "rail-ok"
+        : n.status === "upcoming"
+          ? "rail-borderline"
+          : "rail-short";
+
+  const starButton = (n: ApplyhomeNotice) => {
+    const saved = savedSet.has(applyhomeNoticeKey(n));
+    return (
+      <button
+        type="button"
+        className={saved ? "cheongyak-star on" : "cheongyak-star"}
+        aria-pressed={saved}
+        aria-label={saved ? `${n.name} 담기 취소` : `${n.name} 담기`}
+        onClick={(e) => {
+          e.stopPropagation();
+          toggleSaved(n);
+        }}
+      >
+        {saved ? "★" : "☆"}
+      </button>
+    );
+  };
 
   return (
-    <section aria-label="청약 공고 채널">
-      <div className="card" style={{ marginBottom: 12 }}>
+    <section aria-label="청약 대시보드" className="cheongyak-dashboard">
+      <div className="cheongyak-hero">
         <div className="card-head">
-          <h3 style={{ marginTop: 0 }}>
-            청약 공고 {scope === "nationwide" ? "전국" : SIDO_LABEL[mySido]}
-          </h3>
+          <h3 style={{ marginTop: 0 }}>청약 대시보드 · {scopeLabel}</h3>
           {result && (
-            <span className={result.stale ? "verdict" : "source-badge"}>
+            <span className="cheongyak-hero-badge">
               {result.stale ? "이전 조회 결과 · " : ""}
               {fetchedAtLabel(result.fetchedAt)}
             </span>
           )}
         </div>
         {counts ? (
-          <p className="conclusion" style={{ margin: "0 4px 10px" }}>
-            마감 임박 {counts.closing} · 접수 중 {counts.open} · 예정 {counts.upcoming}
-            {counts.remndr > 0 ? ` · 무순위 ${counts.remndr}` : ""}
+          <p className="conclusion">
+            {scopeLabel} 공고 {counts.total}곳 중 마감 임박(접수 마감 D-3 이내){" "}
+            {counts.closing}곳 · 그 밖 접수 중 {counts.open}곳 · 접수 예정{" "}
+            {counts.upcoming}곳
+            {counts.remndr > 0 ? ` · 무순위·잔여 ${counts.remndr}곳 포함` : ""}
           </p>
         ) : (
-          <p className="section-note">
-            전국 청약을 30분마다 다시 검색해요. 무순위·잔여세대 포함.
-            {cond.cashMan > 0
-              ? ` 현금 ${formatMan(cond.cashMan)}이면 계약금 10% 기준 분양가 약 ${formatMan(cond.cashMan * 10)}까지`
-              : ""}
+          <p className="cheongyak-hero-note">
+            청약홈 분양·무순위·오피스텔 공고를 모아 봐요. 열어볼 때 조회하고
+            30분 캐시해요.
           </p>
         )}
-
+        {result && result.status === "ok" && (
+          <p className="cheongyak-hero-note">
+            표시 {allNotices.length}곳 · 분양가 확인 {priceKnownCount}/
+            {allNotices.length}곳 · 기관 제공값(청약홈) · 접수기간은
+            특별공급·순위 중 가장 이른 시작부터 가장 늦은 마감까지예요.
+            구분별 일정·자격·계약금은 공고문에서 확인하세요.
+          </p>
+        )}
         <div className="chip-row chip-scroll" role="group" aria-label="청약 조회 범위">
           <button
             type="button"
@@ -725,273 +875,600 @@ export function ApplyhomePanel({
             </button>
           )}
         </div>
+      </div>
 
-        {result && result.status === "ok" && (
-          <>
-            <div className="chip-row chip-scroll" role="group" aria-label="접수 상태 필터">
-              {APPLYHOME_STATUS_FILTERS.map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  className={statusFilter === f.id ? "chip on" : "chip"}
-                  aria-pressed={statusFilter === f.id}
-                  onClick={() => {
-                    setStatusFilter(f.id);
-                    resetVisible();
-                  }}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
-            <Fold
-              title="지역·유형·분양가 필터"
-              summary={
-                [
-                  areaFilter || null,
-                  typeFilter || null,
-                  priceCapMan !== null
-                    ? `최저 분양가 ${formatMan(priceCapMan)} 이하`
-                    : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ") || "전체"
-              }
-            >
-              {areas.length > 1 && (
-                <div className="chip-row chip-scroll" role="group" aria-label="지역 필터">
-                  <button
-                    type="button"
-                    className={areaFilter === "" ? "chip on" : "chip"}
-                    aria-pressed={areaFilter === ""}
-                    onClick={() => {
-                      setAreaFilter("");
-                      resetVisible();
-                    }}
-                  >
-                    지역 전체
-                  </button>
-                  {areas.map((area) => (
-                    <button
-                      key={area}
-                      type="button"
-                      className={areaFilter === area ? "chip on" : "chip"}
-                      aria-pressed={areaFilter === area}
-                      onClick={() => {
-                        setAreaFilter(area);
-                        resetVisible();
-                      }}
-                    >
-                      {area}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {types.length > 1 && (
-                <div className="chip-row chip-scroll" role="group" aria-label="유형 필터">
-                  <button
-                    type="button"
-                    className={typeFilter === "" ? "chip on" : "chip"}
-                    aria-pressed={typeFilter === ""}
-                    onClick={() => {
-                      setTypeFilter("");
-                      resetVisible();
-                    }}
-                  >
-                    유형 전체
-                  </button>
-                  {types.map((type) => (
-                    <button
-                      key={type}
-                      type="button"
-                      className={typeFilter === type ? "chip on" : "chip"}
-                      aria-pressed={typeFilter === type}
-                      onClick={() => {
-                        setTypeFilter(type);
-                        resetVisible();
-                      }}
-                    >
-                      {type}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <div className="chip-row chip-scroll" role="group" aria-label="분양가 필터">
-                {APPLYHOME_PRICE_CAPS.map((cap) => (
-                  <button
-                    key={cap.label}
-                    type="button"
-                    className={priceCapMan === cap.capMan ? "chip on" : "chip"}
-                    aria-pressed={priceCapMan === cap.capMan}
-                    onClick={() => {
-                      setPriceCapMan(cap.capMan);
-                      resetVisible();
-                    }}
-                  >
-                    {cap.label}
-                  </button>
-                ))}
-              </div>
-              <p className="section-note">
-                분양가는 최저 주택형 기준, 확인된 {priceKnownCount}건에만 붙어요.
-                가격 필터를 켜면 미확인 공고는 빠져요.
-              </p>
-            </Fold>
-          </>
-        )}
-
-        {state.kind === "loading" && (
-          <p className="section-note" role="status">전국 청약 공고를 불러오는 중이에요…</p>
-        )}
-        {state.kind === "error" && (
-          <div className="dup-box" role="alert">
-            <p className="section-note" style={{ margin: 0 }}>{state.message}</p>
-          </div>
-        )}
-        {result && result.status !== "ok" && (
-          <p className="section-note" role="status">
+      {state.kind === "loading" && (
+        <p className="section-note" role="status">청약 공고를 불러오는 중이에요…</p>
+      )}
+      {state.kind === "error" && (
+        <div className="dup-box" role="alert">
+          <p className="section-note" style={{ margin: 0 }}>{state.message}</p>
+          <button
+            type="button"
+            className="btn primary"
+            style={{ marginTop: 10 }}
+            onClick={() => void lookup(scope)}
+          >
+            다시 시도
+          </button>
+        </div>
+      )}
+      {result && result.status !== "ok" && (
+        <div className="dup-box" role="alert">
+          <p className="section-note" style={{ margin: 0 }}>
             {result.note ??
               "청약홈 분양정보는 공공데이터 활용신청이 필요해요. 신청이 끝나면 이 자리에 바로 표시돼요."}{" "}
             <a href={result.applyUrl} target="_blank" rel="noreferrer">
               청약홈 분양정보 활용신청
             </a>
           </p>
-        )}
-      </div>
+          <button
+            type="button"
+            className="btn primary"
+            style={{ marginTop: 10 }}
+            onClick={() => void lookup(scope)}
+          >
+            다시 시도
+          </button>
+        </div>
+      )}
 
       {result && result.status === "ok" && (
         <>
           {result.stale && (
             <div className="dup-box" role="alert">
               <p className="section-note" style={{ margin: 0 }}>
-                새로 불러오지 못해 {fetchedAtLabel(result.fetchedAt)} 결과를 보여줘요.
+                새로 불러오지 못해 {fetchedAtLabel(result.fetchedAt)} 결과를
+                보여줘요. 접수 일정은 공고 원문을 확인하세요.
               </p>
+              <button
+                type="button"
+                className="btn"
+                style={{ marginTop: 10 }}
+                onClick={() => void lookup(scope)}
+              >
+                다시 시도
+              </button>
             </div>
           )}
-          <p className="section-note" role="status">
-            마감 임박·무순위 먼저 · {filterActive ? "필터 적용 중 · " : ""}
-            {result.refreshMinutes}분마다 다시 검색
-          </p>
-          {notices.length === 0 ? (
+          {result.partial && !result.stale && (
+            <div className="dup-box" role="alert">
+              <p className="section-note" style={{ margin: 0 }}>
+                일부 조회가 실패해 빠진 공고가 있을 수 있어요.
+              </p>
+              <button
+                type="button"
+                className="btn"
+                style={{ marginTop: 10 }}
+                onClick={() => void lookup(scope)}
+              >
+                다시 시도
+              </button>
+            </div>
+          )}
+
+          <div className="card cheongyak-widget">
+            <div className="card-head">
+              <h4 className="cheongyak-widget-title">마감 온도계</h4>
+              <span className="source-badge">표시 {thermometer.total}곳 기준</span>
+            </div>
+            <div className="cheongyak-thermo" aria-hidden="true">
+              {thermometer.buckets
+                .filter((b) => b.count > 0)
+                .map((b) => (
+                  <span
+                    key={b.id}
+                    className={`cheongyak-thermo-seg seg-${b.id}`}
+                    style={{
+                      flexGrow: b.count,
+                    }}
+                  />
+                ))}
+            </div>
+            <div className="chip-row" role="group" aria-label="마감 구간 필터">
+              {thermometer.buckets.map((b) => (
+                <button
+                  key={b.id}
+                  type="button"
+                  className="chip"
+                  onClick={() => {
+                    setStatusFilter(
+                      b.id === "upcoming"
+                        ? "upcoming"
+                        : b.id === "open"
+                          ? "open"
+                          : b.id === "unknown"
+                            ? "all"
+                            : "closing",
+                    );
+                    resetVisible();
+                  }}
+                >
+                  {b.label} {b.count}곳
+                </button>
+              ))}
+            </div>
+
+            <h4 className="cheongyak-widget-title" style={{ marginTop: 16 }}>
+              앞으로 7일 일정
+            </h4>
+            <div className="cheongyak-week" role="group" aria-label="날짜별 접수 시작·마감">
+              {week.map((d) => (
+                <button
+                  key={d.date}
+                  type="button"
+                  className={dayFilter === d.date ? "cheongyak-day on" : "cheongyak-day"}
+                  aria-pressed={dayFilter === d.date}
+                  aria-label={`${d.short} ${d.label}, 접수 시작 ${d.starts}곳, 접수 마감 ${d.ends}곳`}
+                  onClick={() => {
+                    setDayFilter((prev) => (prev === d.date ? "" : d.date));
+                    resetVisible();
+                  }}
+                >
+                  <span className="cheongyak-day-label">{d.label}</span>
+                  <span className="cheongyak-day-date">{d.short}</span>
+                  <span className="cheongyak-day-counts">
+                    시작 {d.starts} · 마감 {d.ends}
+                  </span>
+                </button>
+              ))}
+            </div>
+            {dayFilter && (
+              <p className="section-note" role="status">
+                {dayFilter}에 접수 시작하거나 마감하는 공고만 보여줘요.{" "}
+                <button
+                  type="button"
+                  className="text-btn"
+                  onClick={() => setDayFilter("")}
+                >
+                  날짜 필터 풀기
+                </button>
+              </p>
+            )}
+
+            <h4 className="cheongyak-widget-title" style={{ marginTop: 16 }}>
+              지역별 공고
+            </h4>
+            <div className="cheongyak-heat" role="group" aria-label="지역 필터">
+              {heat.map((h) => (
+                <button
+                  key={h.area}
+                  type="button"
+                  className={areaFilter === h.area ? "cheongyak-tile on" : "cheongyak-tile"}
+                  aria-pressed={areaFilter === h.area}
+                  style={{
+                    background:
+                      h.count === 0
+                        ? undefined
+                        : `color-mix(in srgb, var(--sage) ${Math.round(18 + h.ratio * 42)}%, var(--surface-2))`,
+                  }}
+                  onClick={() => pickArea(h.area)}
+                >
+                  <span>{h.area}</span>
+                  <strong>{h.count}</strong>
+                </button>
+              ))}
+            </div>
             <p className="section-note">
-              {allNotices.length === 0
-                ? "접수 중이거나 예정인 공고가 없어요. 잠시 후 다시 불러와 보세요."
-                : "필터에 맞는 공고가 없어요. 필터를 풀어 보세요."}
+              {scope === "nationwide"
+                ? "표시 중인 공고 기준이에요. 지역을 누르면 그 지역만 보여줘요."
+                : `${scopeLabel} 조회 중이라 다른 지역은 0으로 보여요. 지역을 누르면 전국으로 바꿔 조회해요.`}
             </p>
-          ) : (
-            <div className="card-list">
-              {visible.map((n) => {
-                const deposit10 = noticeDeposit10Man(n);
-                const shortReceipt = n.receiptDays !== null && n.receiptDays <= 2;
-                return (
-                  <article
-                    className="card"
-                    key={`${n.category}-${n.houseManageNo}-${n.pblancNo}-${n.name}`}
-                  >
-                    <div className="card-head">
-                      <h3>{n.name}</h3>
-                      <span
-                        className={
-                          n.status === "closing"
-                            ? "verdict danger"
-                            : n.status === "open"
-                              ? "verdict ok"
-                              : "verdict neutral"
-                        }
-                      >
-                        {noticeReceiptLabel(n, today)}
-                      </span>
-                    </div>
-                    <p className="card-meta">
-                      {scope === "nationwide" && n.areaName ? `${n.areaName} · ` : ""}
-                      {n.address || n.areaName}
-                      {n.totalHouseholds
-                        ? ` · ${n.totalHouseholds.toLocaleString()}세대`
-                        : ""}
-                    </p>
-                    <div className="chip-row" style={{ margin: "8px 0 0" }}>
-                      <span className="signal-chip">
-                        {n.category === "remndr" && n.houseTypeName
-                          ? formatHouseType(n.houseTypeName)
-                          : n.categoryLabel}
-                      </span>
-                      {shortReceipt && (
-                        <span className="signal-chip">접수 {n.receiptDays}일뿐</span>
-                      )}
-                      {n.houseTypeName && n.category !== "remndr" && (
-                        <span className="signal-chip">{formatHouseType(n.houseTypeName)}</span>
-                      )}
-                    </div>
-                    <div className="stat-3col">
-                      <div>
-                        <p className="stat-label">접수</p>
-                        <p className="stat-num compact">{noticeReceiptRange(n)}</p>
-                        <p className="stat-note">
-                          {n.recruitDate ? `공고 ${n.recruitDate}` : "공고일 미확인"}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="stat-label">분양가(최고금액)</p>
-                        <p className="stat-num compact">{noticePriceLabel(n)}</p>
-                        <p className="stat-note">
-                          {n.houseTypes.length > 0
-                            ? `주택형 ${n.houseTypes.slice(0, 3).map(formatHouseType).join(", ")}`
-                            : "주택형별 금액 미조회"}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="stat-label">계약금 10% 추정</p>
-                        <p className="stat-num compact">
-                          {deposit10 !== null ? formatMan(deposit10) : "-"}
-                        </p>
-                        <p className="stat-note">
-                          {deposit10 !== null && cond.cashMan > 0
-                            ? deposit10 <= cond.cashMan
-                              ? "현금 범위 안"
-                              : `현금보다 ${formatMan(deposit10 - cond.cashMan)} 부족`
-                            : "최저 분양가 기준"}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="card-actions">
-                      <button
-                        type="button"
-                        className="btn primary card-open"
-                        onClick={() => setSelected(n)}
-                      >
-                        공고 상세
-                      </button>
-                      {n.url && (
-                        <a
-                          className="btn link-btn"
-                          target="_blank"
-                          rel="noreferrer"
-                          href={n.url}
-                        >
-                          청약홈 원문
-                        </a>
-                      )}
-                    </div>
-                  </article>
-                );
-              })}
+          </div>
+
+          <div className="cheongyak-toolbar">
+            <label className="cheongyak-search">
+              <span className="sr-only">공고 검색</span>
+              <input
+                type="search"
+                value={query}
+                placeholder="단지명·주소·시공사 검색"
+                aria-label="공고 검색"
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  resetVisible();
+                }}
+              />
+            </label>
+            <div className="segmented cheongyak-view-toggle" role="group" aria-label="보기 방식">
+              <button
+                type="button"
+                className={view === "board" ? "segmented-btn on" : "segmented-btn"}
+                aria-pressed={view === "board"}
+                onClick={() => changeView("board")}
+              >
+                게시판
+              </button>
+              <button
+                type="button"
+                className={view === "card" ? "segmented-btn on" : "segmented-btn"}
+                aria-pressed={view === "card"}
+                onClick={() => changeView("card")}
+              >
+                카드
+              </button>
             </div>
-          )}
+            <label className="cheongyak-sort">
+              <span className="sr-only">정렬 기준</span>
+              <select
+                value={sortMode}
+                aria-label="정렬 기준"
+                onChange={(e) => {
+                  setSortMode(e.target.value as ApplyhomeSortMode);
+                  resetVisible();
+                }}
+              >
+                {(Object.keys(APPLYHOME_SORT_LABELS) as ApplyhomeSortMode[]).map(
+                  (mode) => (
+                    <option key={mode} value={mode}>
+                      {APPLYHOME_SORT_LABELS[mode]}
+                    </option>
+                  ),
+                )}
+              </select>
+            </label>
+            <button
+              type="button"
+              className={savedOnly ? "chip on" : "chip"}
+              aria-pressed={savedOnly}
+              onClick={() => {
+                setSavedOnly((v) => !v);
+                resetVisible();
+              }}
+            >
+              ★ 담은 것만{savedKeys.length > 0 ? ` ${savedKeys.length}` : ""}
+            </button>
+          </div>
+
+          <div className="chip-row chip-scroll" role="group" aria-label="접수 상태 필터">
+            {APPLYHOME_STATUS_FILTERS.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                className={statusFilter === f.id ? "chip on" : "chip"}
+                aria-pressed={statusFilter === f.id}
+                onClick={() => {
+                  setStatusFilter(f.id);
+                  resetVisible();
+                }}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+          <Fold
+            title="지역·유형·분양가 필터"
+            summary={
+              [
+                areaFilter || null,
+                typeFilter || null,
+                priceCapMan !== null
+                  ? `최저 분양가 ${formatMan(priceCapMan)} 이하`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ") || "전체"
+            }
+          >
+            <div className="chip-row chip-scroll" role="group" aria-label="지역 필터">
+              <button
+                type="button"
+                className={areaFilter === "" ? "chip on" : "chip"}
+                aria-pressed={areaFilter === ""}
+                onClick={() => {
+                  setAreaFilter("");
+                  resetVisible();
+                }}
+              >
+                지역 전체
+              </button>
+              {APPLYHOME_AREAS.map((area) => (
+                <button
+                  key={area}
+                  type="button"
+                  className={areaFilter === area ? "chip on" : "chip"}
+                  aria-pressed={areaFilter === area}
+                  onClick={() => pickArea(area)}
+                >
+                  {area}
+                </button>
+              ))}
+            </div>
+            {types.length > 1 && (
+              <div className="chip-row chip-scroll" role="group" aria-label="유형 필터">
+                <button
+                  type="button"
+                  className={typeFilter === "" ? "chip on" : "chip"}
+                  aria-pressed={typeFilter === ""}
+                  onClick={() => {
+                    setTypeFilter("");
+                    resetVisible();
+                  }}
+                >
+                  유형 전체
+                </button>
+                {types.map((type) => (
+                  <button
+                    key={type}
+                    type="button"
+                    className={typeFilter === type ? "chip on" : "chip"}
+                    aria-pressed={typeFilter === type}
+                    onClick={() => {
+                      setTypeFilter(type);
+                      resetVisible();
+                    }}
+                  >
+                    {type}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="chip-row chip-scroll" role="group" aria-label="분양가 필터">
+              {APPLYHOME_PRICE_CAPS.map((cap) => (
+                <button
+                  key={cap.label}
+                  type="button"
+                  className={priceCapMan === cap.capMan ? "chip on" : "chip"}
+                  aria-pressed={priceCapMan === cap.capMan}
+                  onClick={() => {
+                    setPriceCapMan(cap.capMan);
+                    resetVisible();
+                  }}
+                >
+                  {cap.label}
+                </button>
+              ))}
+            </div>
+            <p className="section-note">
+              분양가는 최저 주택형 기준, 확인된 {priceKnownCount}/{allNotices.length}
+              곳에만 붙어요. 가격 필터를 켜면 미확인 공고는 빠져요.
+            </p>
+          </Fold>
+
+          <p className="section-note" role="status">
+            {APPLYHOME_SORT_LABELS[sortMode]} · {notices.length}곳
+            {filterActive ? " (필터 적용 중)" : ""} · {result.refreshMinutes}분
+            캐시 · 정해진 시각에 미리 수집하지 않아요
+          </p>
+
+          <div ref={listRef} className="cheongyak-list-anchor">
+            {notices.length === 0 ? (
+              <div className="card cheongyak-empty">
+                <svg
+                  className="cheongyak-empty-art"
+                  viewBox="0 0 120 80"
+                  role="img"
+                  aria-label="빈 공고 목록 일러스트"
+                >
+                  <rect x="18" y="18" width="84" height="52" rx="8" fill="none" stroke="currentColor" strokeWidth="3" />
+                  <path d="M18 34h84" stroke="currentColor" strokeWidth="3" />
+                  <circle cx="34" cy="26" r="3" fill="currentColor" />
+                  <circle cx="48" cy="26" r="3" fill="currentColor" />
+                  <path d="M34 52l14-14 10 10 12-12 16 16" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                <p className="conclusion" style={{ margin: "8px 0" }}>
+                  {savedOnly && savedKeys.length === 0
+                    ? "아직 담은 공고가 없어요."
+                    : allNotices.length === 0
+                      ? "접수 중이거나 예정인 공고가 없어요."
+                      : "조건에 맞는 공고가 없어요."}
+                </p>
+                <p className="section-note">
+                  {savedOnly && savedKeys.length === 0
+                    ? "공고 옆 ☆를 누르면 여기에 모아 볼 수 있어요. 담은 목록은 이 기기에 저장되고, 로그인하면 계정 동기화에 함께 실려요."
+                    : "필터를 풀거나 잠시 후 다시 불러와 보세요."}
+                </p>
+                {filterActive && (
+                  <button type="button" className="btn primary" onClick={resetFilters}>
+                    필터 모두 풀기
+                  </button>
+                )}
+              </div>
+            ) : view === "board" ? (
+              <div className="cheongyak-board" role="list" aria-label="청약 공고 게시판">
+                {visible.map((n) => (
+                  <div
+                    key={applyhomeNoticeKey(n)}
+                    className={`cheongyak-row cand-card ${railClass(n)}`}
+                    role="listitem"
+                  >
+                    <button
+                      type="button"
+                      className="cheongyak-row-main"
+                      onClick={() => setSelected(n)}
+                    >
+                      <span className="cheongyak-row-top">
+                        <span
+                          className={
+                            n.status === "closing"
+                              ? "verdict danger"
+                              : n.status === "open"
+                                ? "verdict ok"
+                                : "verdict neutral"
+                          }
+                        >
+                          {noticeDdayLabel(n, today)}
+                        </span>
+                        <span className="cheongyak-row-meta">
+                          {n.areaName} · {n.categoryLabel}
+                          {n.receiptDays !== null && n.receiptDays <= 2
+                            ? ` · 접수 ${n.receiptDays}일뿐`
+                            : ""}
+                        </span>
+                      </span>
+                      <span className="cheongyak-row-name">{n.name}</span>
+                      <span className="cheongyak-row-meta">
+                        접수 {noticeReceiptRange(n)}
+                        {n.totalHouseholds
+                          ? ` · ${n.totalHouseholds.toLocaleString()}세대`
+                          : ""}
+                        {" · 분양가 "}
+                        {noticePriceLabel(n)}
+                      </span>
+                    </button>
+                    {starButton(n)}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="card-list">
+                {visible.map((n) => {
+                  const deposit10 = noticeDeposit10Man(n);
+                  const shortReceipt = n.receiptDays !== null && n.receiptDays <= 2;
+                  const bar = priceBarRatios(n, cashCapMan);
+                  return (
+                    <article
+                      className={`card cand-card ${railClass(n)}`}
+                      key={applyhomeNoticeKey(n)}
+                    >
+                      <div className="card-head">
+                        <h3>{n.name}</h3>
+                        <span
+                          className={
+                            n.status === "closing"
+                              ? "verdict danger"
+                              : n.status === "open"
+                                ? "verdict ok"
+                                : "verdict neutral"
+                          }
+                        >
+                          {noticeDdayLabel(n, today)}
+                        </span>
+                        {starButton(n)}
+                      </div>
+                      <p className="card-meta">
+                        {n.areaName ? `${n.areaName} · ` : ""}
+                        {n.address || n.areaName}
+                        {n.totalHouseholds
+                          ? ` · ${n.totalHouseholds.toLocaleString()}세대`
+                          : ""}
+                      </p>
+                      <div className="chip-row" style={{ margin: "8px 0 0" }}>
+                        <span className="signal-chip">
+                          {n.category === "remndr" && n.houseTypeName
+                            ? formatHouseType(n.houseTypeName)
+                            : n.categoryLabel}
+                        </span>
+                        {shortReceipt && (
+                          <span className="signal-chip">접수 {n.receiptDays}일뿐</span>
+                        )}
+                        {n.houseTypeName && n.category !== "remndr" && (
+                          <span className="signal-chip">{formatHouseType(n.houseTypeName)}</span>
+                        )}
+                      </div>
+                      <div className="stat-3col">
+                        <div>
+                          <p className="stat-label">접수</p>
+                          <p className="stat-num compact">{noticeReceiptRange(n)}</p>
+                          <p className="stat-note">
+                            {n.recruitDate ? `공고 ${n.recruitDate}` : "공고일 미확인"}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="stat-label">분양가(최고금액)</p>
+                          <p className="stat-num compact">{noticePriceLabel(n)}</p>
+                          <p className="stat-note">
+                            {n.houseTypes.length > 0
+                              ? `주택형 ${n.houseTypes.slice(0, 3).map(formatHouseType).join(", ")}`
+                              : "주택형별 금액 미조회"}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="stat-label">계약금 10% 가정</p>
+                          <p className="stat-num compact">
+                            {deposit10 !== null ? formatMan(deposit10) : "-"}
+                          </p>
+                          <p className="stat-note">
+                            {deposit10 !== null && cond.cashMan > 0
+                              ? deposit10 <= cond.cashMan
+                                ? "가정 기준 현금 범위 안"
+                                : `가정 기준 현금보다 ${formatMan(deposit10 - cond.cashMan)} 부족`
+                              : "최저 분양가 기준 추정"}
+                          </p>
+                        </div>
+                      </div>
+                      {bar && (
+                        <span className="price-bar" aria-hidden="true">
+                          <span className="price-bar-track">
+                            <span
+                              className="price-bar-fill"
+                              style={{ width: `${bar.fillRatio * 100}%` }}
+                            />
+                            {bar.overRatio > 0 && bar.capRatio !== null && (
+                              <span
+                                className="price-bar-over"
+                                style={{
+                                  left: `${bar.capRatio * 100}%`,
+                                  width: `${bar.overRatio * 100}%`,
+                                }}
+                              />
+                            )}
+                            {bar.capRatio !== null && (
+                              <span
+                                className="price-bar-tick"
+                                style={{ left: `${bar.capRatio * 100}%` }}
+                              />
+                            )}
+                          </span>
+                          <span className="price-bar-labels">
+                            <span>분양가 {noticePriceLabel(n)}</span>
+                            {cashCapMan !== null && (
+                              <span>
+                                눈금: 현금×10 {formatMan(cashCapMan)} (계약금 10% 가정)
+                              </span>
+                            )}
+                          </span>
+                        </span>
+                      )}
+                      <div className="card-actions">
+                        <button
+                          type="button"
+                          className="btn primary card-open"
+                          onClick={() => setSelected(n)}
+                        >
+                          공고 상세
+                        </button>
+                        {n.url && (
+                          <a
+                            className="btn link-btn"
+                            target="_blank"
+                            rel="noreferrer"
+                            href={n.url}
+                          >
+                            청약홈 원문
+                          </a>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
           {notices.length > visibleCount && (
             <button
               type="button"
               className="expand-btn"
               onClick={() => setVisibleCount((v) => v + 20)}
             >
-              공고 더 보기
+              공고 더 보기 ({visibleCount}/{notices.length}곳)
             </button>
           )}
-          {result.note && (
-            <Fold title="조회 안내" summary={`${result.refreshMinutes}분마다 갱신`}>
-              <p className="section-note">{result.note}</p>
-              <p className="section-note">출처: {result.source}</p>
-            </Fold>
-          )}
+          <Fold title="조회 안내·수집 범위" summary={`${result.refreshMinutes}분 캐시`}>
+            <p className="section-note">
+              이 목록은 청약홈 분양·무순위·오피스텔 공고예요. LH 공공임대와
+              청년안심주택은 아래 패널에서 따로 보여줘요 — 이 목록에 섞여
+              있지 않아요.
+            </p>
+            <p className="section-note">
+              열어볼 때 조회하고 서버가 {result.refreshMinutes}분 캐시해요.
+              정해진 시각에 미리 수집하는 스케줄은 없어서, 아무도 열지 않으면
+              정정공고 반영도 그만큼 늦어져요. 숫자는 기관 제공값이고
+              원문 확인됨이 아니에요.
+            </p>
+            {result.note && <p className="section-note">{result.note}</p>}
+            <p className="section-note">출처: {result.source}</p>
+          </Fold>
         </>
       )}
 
@@ -999,6 +1476,7 @@ export function ApplyhomePanel({
         <Sheet label={`${selected.name} 공고 상세`} onClose={() => setSelected(null)}>
           <div className="sheet-head">
             <h2 className="sheet-title">{selected.name}</h2>
+            {starButton(selected)}
             <button
               type="button"
               className="sheet-close"
@@ -1012,7 +1490,7 @@ export function ApplyhomePanel({
             {selected.areaName ? `${selected.areaName} · ` : ""}
             {selected.address || "주소 미확인"}
             {selected.totalHouseholds
-              ? ` · ${selected.totalHouseholds.toLocaleString()}세대`
+              ? ` · 공급 ${selected.totalHouseholds.toLocaleString()}세대`
               : ""}
             {selected.builder ? ` · ${selected.builder}` : ""}
           </p>
@@ -1021,49 +1499,108 @@ export function ApplyhomePanel({
             {selected.houseTypeName && (
               <span className="signal-chip">{formatHouseType(selected.houseTypeName)}</span>
             )}
-            <span className="signal-chip">{noticeReceiptLabel(selected, today)}</span>
+            <span className="signal-chip">{noticeDdayLabel(selected, today)}</span>
+            <span className="signal-chip">기관 제공값</span>
           </div>
+
+          <h3 className="cheongyak-widget-title" style={{ marginTop: 18 }}>
+            일정
+          </h3>
+          <ol className="cheongyak-timeline">
+            {[
+              {
+                label: "모집공고",
+                date: selected.recruitDate,
+                note: selected.recruitDate ? "" : "미확인",
+              },
+              {
+                label: "청약 접수",
+                date:
+                  selected.receiptBegin || selected.receiptEnd
+                    ? `${selected.receiptBegin ?? "미확인"} ~ ${selected.receiptEnd ?? "미확인"}`
+                    : null,
+                note:
+                  selected.receiptDays !== null
+                    ? `${selected.receiptDays}일 · 특별공급·순위 합친 기간`
+                    : "미확인",
+              },
+              {
+                label: "당첨자 발표",
+                date: selected.winnerDate,
+                note: selected.winnerDate ? "" : "미확인",
+              },
+              {
+                label: "계약",
+                date: selected.contractBegin
+                  ? `${selected.contractBegin}${selected.contractEnd ? ` ~ ${selected.contractEnd}` : ""}`
+                  : null,
+                note: selected.contractBegin ? "" : "미확인",
+              },
+            ].map((step) => (
+              <li key={step.label} className={step.date ? "" : "unknown"}>
+                <span className="cheongyak-timeline-dot" aria-hidden="true" />
+                <span className="cheongyak-timeline-label">{step.label}</span>
+                <span className="cheongyak-timeline-date">
+                  {step.date ?? "미확인"}
+                  {step.note ? ` · ${step.note}` : ""}
+                </span>
+              </li>
+            ))}
+          </ol>
+
           <dl className="detail">
             <div>
-              <dt>일정</dt>
+              <dt>세대·주택형</dt>
               <dd>
-                {selected.recruitDate ? `모집공고 ${selected.recruitDate}` : "모집공고일 미확인"}
-                <br />
-                접수{" "}
-                {selected.receiptBegin || selected.receiptEnd
-                  ? `${selected.receiptBegin ?? "미확인"} ~ ${selected.receiptEnd ?? "미확인"}`
-                  : "미확인"}
-                {selected.receiptDays !== null ? ` (${selected.receiptDays}일)` : ""}
-                <br />
-                {selected.winnerDate
-                  ? `당첨자 발표 ${selected.winnerDate}`
-                  : "당첨자 발표 미확인"}
-                <br />
-                {selected.contractBegin
-                  ? `계약 ${selected.contractBegin}${selected.contractEnd ? ` ~ ${selected.contractEnd}` : ""}`
-                  : "계약 일정 미확인"}
+                {selected.totalHouseholds
+                  ? `공급 ${selected.totalHouseholds.toLocaleString()}세대`
+                  : "공급세대 미확인"}
+                {(selected.houseTypeDetails ?? []).length > 0 ? (
+                  <span className="cheongyak-type-table">
+                    {(selected.houseTypeDetails ?? []).map((d) => (
+                      <span key={d.type} className="cheongyak-type-row">
+                        <span>
+                          {formatHouseType(d.type)} ({d.type})
+                        </span>
+                        <span>
+                          {d.households !== null
+                            ? `${d.households.toLocaleString()}세대`
+                            : "세대 미확인"}
+                          {" · "}
+                          {d.topAmountMan !== null
+                            ? formatMan(d.topAmountMan)
+                            : "금액 미확인"}
+                        </span>
+                      </span>
+                    ))}
+                  </span>
+                ) : selected.houseTypes.length > 0 ? (
+                  ` · 주택형 ${selected.houseTypes.map(formatHouseType).join(", ")} (세대·금액은 원문 확인)`
+                ) : (
+                  " · 주택형별 세대·금액은 원문 확인"
+                )}
               </dd>
             </div>
             <div>
               <dt>분양가</dt>
               <dd>
                 {noticePriceLabel(selected)}
-                {selected.houseTypes.length > 0
-                  ? ` · 주택형 ${selected.houseTypes.map(formatHouseType).join(", ")}`
-                  : " · 주택형별 금액은 원문 확인"}
+                {" · 주택형별 분양최고금액 범위(기관 제공값)"}
               </dd>
             </div>
             <div>
               <dt>계약금</dt>
               <dd>
                 {noticeDeposit10Man(selected) !== null
-                  ? `10% 추정 ${formatMan(noticeDeposit10Man(selected) ?? 0)} (최저 분양가 기준)`
+                  ? `계약금 10% 가정으로 ${formatMan(noticeDeposit10Man(selected) ?? 0)} (최저 분양가 기준 추정)`
                   : "분양가 미확인이라 추정할 수 없어요"}
                 {noticeDeposit10Man(selected) !== null && cond.cashMan > 0
                   ? (noticeDeposit10Man(selected) ?? 0) <= cond.cashMan
-                    ? " · 현금 범위 안"
-                    : ` · 현금보다 ${formatMan((noticeDeposit10Man(selected) ?? 0) - cond.cashMan)} 부족`
+                    ? " · 가정 기준 현금 범위 안"
+                    : ` · 가정 기준 현금보다 ${formatMan((noticeDeposit10Man(selected) ?? 0) - cond.cashMan)} 부족`
                   : ""}
+                <br />
+                실제 계약금 비율·금액은 공고문에서 확인하세요.
               </dd>
             </div>
             <div>
@@ -1072,6 +1609,13 @@ export function ApplyhomePanel({
                 자격·순위·거주요건은 확인 필요예요. 공고마다 다르고 세대 합산
                 소득·자산·무주택 기간을 입력만으로 확정할 수 없어 이 화면에서
                 판정하지 않아요. 모집공고 원문이 기준이에요.
+              </dd>
+            </div>
+            <div>
+              <dt>출처</dt>
+              <dd>
+                {result ? `${result.source} · ${fetchedAtLabel(result.fetchedAt)}` : "청약홈"}
+                {" · 기관 제공값(원문 확인됨 아님)"}
               </dd>
             </div>
           </dl>
