@@ -1782,3 +1782,87 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 .map-tile-error { bottom: 124px; border-color: var(--coral); }
 .map-example-note { border-color: var(--line); }
 .price-pin.example { outline: 1.5px dashed #f0b45c; outline-offset: -3px; }
+
+/* ---------- 전세 단지 상세 (1단계) ----------
+   카드 제목은 잘리지 않고 줄바꿈한다. 결론 박스는 톤으로만 구분하고
+   숫자는 블록 안에서 한 번씩만 낸다. 게이지는 70/80% 경계 그라데이션. */
+.jeonse-card-title {
+  flex: 1 1 auto; min-width: 0;
+  white-space: normal; overflow: visible; text-overflow: clip;
+  word-break: keep-all; overflow-wrap: anywhere; line-height: 1.3;
+}
+.jeonse-card-conclusion {
+  margin: 12px 0 0; padding: 12px 14px; border-radius: 14px;
+  font-size: 15px; font-weight: 700; line-height: 1.5; word-break: keep-all;
+  background: var(--ok-soft); color: var(--ink);
+}
+.jeonse-card-conclusion.warn { background: var(--warn-soft); }
+.jeonse-card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.jeonse-card-actions .btn { flex: 1 1 140px; min-width: 0; }
+.jeonse-conclusion {
+  margin: 14px 0 16px; padding: 14px 16px; border-radius: 16px;
+  font-size: 16px; font-weight: 800; line-height: 1.55; word-break: keep-all;
+  background: var(--surface-2); color: var(--ink);
+}
+.jeonse-conclusion.ok { background: var(--ok-soft); }
+.jeonse-conclusion.warn { background: var(--warn-soft); }
+.jeonse-block {
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 16px; margin-bottom: 12px;
+}
+.jeonse-block-title { margin: 0 0 10px; font-size: 16px; }
+.jeonse-block .section-note { margin-left: 0; margin-right: 0; }
+.jeonse-block .section-note:last-child { margin-bottom: 0; }
+.jeonse-trend-bar { background: var(--ok); }
+.jeonse-contract-table { min-width: 340px; }
+.jeonse-contract-table td { font-variant-numeric: tabular-nums; }
+.jeonse-sub { display: block; font-size: 12px; color: var(--muted); }
+.jeonse-gauge {
+  position: relative; height: 10px; border-radius: 999px; margin: 6px 0 4px;
+  background: linear-gradient(
+    to right,
+    var(--ok) 0%, var(--ok) 70%,
+    var(--warn) 70%, var(--warn) 80%,
+    var(--red) 80%, var(--red) 100%
+  );
+}
+.jeonse-gauge-marker {
+  position: absolute; top: -4px; width: 4px; height: 18px;
+  border-radius: 2px; background: var(--ink);
+  transform: translateX(-50%);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+.jeonse-gauge-labels {
+  display: flex; justify-content: space-between; gap: 8px;
+  margin: 0 0 10px; font-size: 12px; color: var(--muted);
+}
+.jeonse-hug {
+  margin-top: 12px; padding: 12px 14px; border-radius: 14px;
+  background: var(--warn-soft);
+}
+.jeonse-hug p { margin: 0 0 6px; font-size: 14px; line-height: 1.6; word-break: keep-all; }
+.jeonse-hug-title { font-weight: 800; }
+.jeonse-rows { margin: 0; }
+.jeonse-rows > div {
+  display: flex; justify-content: space-between; align-items: baseline;
+  gap: 12px; padding: 8px 0; border-bottom: 1px dotted var(--line);
+}
+.jeonse-rows > div:last-child { border-bottom: none; padding-bottom: 2px; }
+.jeonse-rows dt { flex: 1 1 auto; min-width: 0; font-size: 13.5px; color: var(--muted); word-break: keep-all; }
+.jeonse-rows dd {
+  flex: 0 1 auto; min-width: 0; margin: 0; text-align: right;
+  font-size: 14.5px; font-weight: 700; word-break: keep-all;
+  font-variant-numeric: tabular-nums;
+}
+/* 추이 6개월은 모바일 시트 폭 안에서 스크롤 없이 다 보여준다. */
+.jeonse-block .trend-bars { overflow-x: visible; gap: 6px; }
+.jeonse-block .trend-bar-col { flex: 1 1 0; min-width: 0; }
+.jeonse-block .trend-bar-value, .jeonse-block .trend-bar-label { font-size: 10.5px; }
+.jeonse-contract-table { min-width: 0; }
+.jeonse-contract-table th, .jeonse-contract-table td { padding-right: 6px; font-size: 13.5px; }
+.jeonse-contract-date, .jeonse-contract-term { white-space: nowrap; }
+.jeonse-contract-term { font-size: 12.5px; }
+.jeonse-detail-footer .btn { min-width: 0; padding: 0 8px; font-size: 14px; white-space: nowrap; }
+.jeonse-detail-footer .btn.primary { flex: 1.5; }
+.jeonse-contract-table td.jeonse-contract-date,
+.jeonse-contract-table td.jeonse-contract-term { white-space: nowrap; }
