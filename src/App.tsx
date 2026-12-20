@@ -111,6 +111,7 @@ const YouthHousingPanel = lazy(() =>
   import("./supplyPanels").then((m) => ({ default: m.YouthHousingPanel })),
 );
 import { focusInputField, Fold, OpenCardContext, Sheet, type OpenCardOptions } from "./ui";
+import { useMediaQuery } from "./useMediaQuery";
 import { ListGroup, ListRow, SheetHead, StatusChip } from "./listUi";
 import { JeonseLoanSection } from "./jeonsePanel";
 const LoanDashboard = lazy(() =>
@@ -2183,6 +2184,8 @@ export default function App() {
             conditionsSource={conditionsSource}
             prefs={prefs}
             ceiling={ceiling}
+            guideHeadline={guide.headline}
+            guideDecisive={guide.decisive}
             affordableCount={affordableCount}
             borderlineCount={borderlineCount}
             candidateCount={focusCandidates.length}
@@ -2645,6 +2648,7 @@ function WaysTab(p: {
   onOpenFactors: () => void;
   guideResetKey: number;
 }) {
+  const isDesktop = useMediaQuery();
   const c = resolveConditions(p.conditions);
   const isExample = p.conditionsSource === "example";
   const paths = evaluatePaths(p.conditions, p.candidatePricesMan);
@@ -2726,7 +2730,7 @@ function WaysTab(p: {
       : "가";
 
   return (
-    <section aria-label="방법 비교">
+    <section aria-label="방법 비교" className="ways-tab">
       {/* 대시보드 스타일 시도: 홈과 같은 딥그린 히어로 패널(문구·순서 그대로) */}
       <div className="verdict-head ways-head">
         <p className="hero-label">
@@ -2776,13 +2780,15 @@ function WaysTab(p: {
 
       <Fold
         key={`others-${p.activePath ?? "none"}`}
+        className="ways-compare"
         title="다른 방법과 비교"
         summary={others
           .map((path) => `${path.name} ${path.verdict.text}`)
           .join(" · ")}
-        defaultOpen={Boolean(
-          p.activePath && p.activePath !== recommended?.id,
-        )}
+        defaultOpen={
+          isDesktop ||
+          Boolean(p.activePath && p.activePath !== recommended?.id)
+        }
       >
         {others.map((path) => {
           const plain = plainPathText(path);
@@ -2816,6 +2822,7 @@ function WaysTab(p: {
       {recommended && (
         <Fold
           key={`basis-${p.activePath ?? "none"}`}
+          className="ways-premise"
           title="판정 전제와 출처"
           summary={`${recommended.name} ${recommended.id === "cheongyak" ? "청약 공고 · " : ""}전제·출처·확인일`}
           defaultOpen={p.activePath === recommended.id}
@@ -2895,6 +2902,7 @@ function axesSummary(axes: FitAxis[]): string {
 }
 
 function TodayTab(p: TodayProps) {
+  const isDesktop = useMediaQuery();
   const c = resolveConditions(p.conditions);
   const isExample = p.conditionsSource === "example";
   const cash = cashBreakdown(p.conditions);
@@ -3012,7 +3020,7 @@ function TodayTab(p: TodayProps) {
         )}
       </div>
 
-      <Fold title="왜 이 결론인가요" summary={axesSummary(guide.axes)}>
+      <Fold title="왜 이 결론인가요" summary={axesSummary(guide.axes)} defaultOpen={isDesktop}>
         {isExample && (
           <p className="example-banner" role="status">
             {exampleBannerText(c.cashMan, c.incomeMan)}
@@ -3122,7 +3130,9 @@ function TodayTab(p: TodayProps) {
       </Fold>
 
       <Fold
+        className="home-paths"
         title="다른 경로 보기"
+        defaultOpen={isDesktop}
         summary={guide.paths
           .filter((path) => path.id !== guide.recommendation.pathId)
           .map((path) => `${path.name} ${path.verdict.text}`)
@@ -3136,6 +3146,13 @@ function TodayTab(p: TodayProps) {
             path.verdict.code === "verdict:impossible" ||
             path.verdict.code === "verdict:no-cash" ||
             path.verdict.code === "verdict:no-candidate";
+          // 데스크톱 배지 색: 추천 초록, 불가·현금 없음 빨강, 나머지 주황.
+          const badgeTone = recommended
+            ? "ok"
+            : path.verdict.code === "verdict:impossible" ||
+                path.verdict.code === "verdict:no-cash"
+              ? "bad"
+              : "warn";
           return (
             <button
               key={path.id}
@@ -3146,8 +3163,24 @@ function TodayTab(p: TodayProps) {
               aria-expanded={path.id === "cheongyak" ? undefined : p.activePath === path.id}
               onClick={() => p.onPath(path.id)}
             >
-              {path.name}
-              {recommended ? " ✓" : off ? " ✕" : ""}
+              {isDesktop ? (
+                <>
+                  <span className="fit-path-head">
+                    <span className="fit-path-name">{path.name}</span>
+                    <span className={`fit-path-badge ${badgeTone}`}>
+                      {path.verdict.text}
+                    </span>
+                  </span>
+                  <span className="fit-path-number">
+                    {plainPathText(path).numberLabel}
+                  </span>
+                </>
+              ) : (
+                <>
+                  {path.name}
+                  {recommended ? " ✓" : off ? " ✕" : ""}
+                </>
+              )}
             </button>
           );
         })}
@@ -3202,6 +3235,9 @@ interface ConditionsProps {
   conditionsSource: ConditionsSource;
   prefs: SearchPrefs;
   ceiling: number;
+  /** 데스크톱 오른쪽 결론 카드용 홈 결론 문장(guide 그대로, 표시만) */
+  guideHeadline: string;
+  guideDecisive: string;
   affordableCount: number;
   borderlineCount: number;
   candidateCount: number;
@@ -3251,6 +3287,7 @@ function MeRow(p: {
  * 홈 결론·후보·지도·가이드에 반영되고, 적용 요약이 뜬다.
  */
 function ConditionsTab(p: ConditionsProps) {
+  const isDesktop = useMediaQuery();
   const draft = p.draft?.conditions ?? resolveConditions(p.conditions);
   const draftPrefs = p.draft?.prefs ?? p.prefs;
   const setDraft = (
@@ -3455,6 +3492,8 @@ function ConditionsTab(p: ConditionsProps) {
         {isExample ? " 지금은 예시 숫자예요." : ""}
       </p>
 
+      <div className="me-grid">
+      <div className="me-list">
       <ListGroup label="돈">
         <ListRow
           name="모아둔 현금"
@@ -3552,6 +3591,21 @@ function ConditionsTab(p: ConditionsProps) {
       >
         한 문장으로 한 번에 넣기 ›
       </button>
+      </div>
+      {isDesktop && (
+        <aside aria-label="지금 결론" className="me-aside">
+          <p className="me-aside-label">
+            지금 숫자로 본 결론{isExample ? " · 예시 숫자 기준" : ""}
+          </p>
+          <p className="me-aside-headline">{p.guideHeadline}</p>
+          <div className="me-aside-ceiling">
+            <span className="me-aside-ceiling-label">살 수 있는 상한</span>
+            <CountUpMan className="me-aside-ceiling-num" valueMan={p.ceiling} />
+          </div>
+          <p className="me-aside-decisive">{p.guideDecisive}</p>
+        </aside>
+      )}
+      </div>
 
       {meSheet === "money" && (
         <Sheet label="내 돈 바꾸기" onClose={() => setMeSheet(null)}>

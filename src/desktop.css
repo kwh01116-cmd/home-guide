@@ -582,3 +582,227 @@
     padding-right: 24px;
   }
 }
+
+/* ============================================================
+   데스크톱 레이아웃 2b (2026-12-20): 홈 2열 · 방법 2열+카드 3열 ·
+   내 정보 목록+결론 카드. 규칙은 1·2a단계와 같다: 1023px 이하
+   무변경, 모든 규칙은 @media (min-width: 1024px) 안, 색·글꼴은
+   기존 토큰만. 데스크톱 전용 요소(경로 배지·숫자 줄, 내 정보
+   결론 카드)는 JS(useMediaQuery)가 데스크톱에서만 그려 모바일
+   DOM에 없고, 접힘 기본 펼침도 isDesktop으로만 정한다.
+   Revert: 이 섹션과 App.tsx·ui.tsx의 2b 마크업을 되돌리면 된다.
+   (카운트업 음수 가드는 별도 커밋이라 따로 revert할 수 있다.)
+   ============================================================ */
+@media (min-width: 1024px) {
+  /* ---------- 홈: 왼쪽 결론·다음 행동·근거, 오른쪽 경로 카드 ---------- */
+  .verdict-home {
+    display: grid;
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    /* 오른쪽 카드가 3행을 걸치므로, 남는 높이는 마지막 행이 흡수해
+       왼쪽 열 중간에 빈 간격이 생기지 않게 한다. */
+    grid-template-rows: auto auto minmax(0, 1fr);
+    gap: 24px;
+    align-items: start;
+  }
+  .verdict-home > .verdict-head { grid-column: 1; margin-top: 0; }
+  .verdict-home .fit-verdict { font-size: 44px; }
+  .verdict-home .ceiling-num { font-size: 40px; }
+  .verdict-home > .next-step-card { grid-column: 1; margin: 0; }
+  .verdict-home > .fold { grid-column: 1; margin-bottom: 0; }
+  /* 오른쪽 경로 카드는 왼쪽 열이 길어져도 화면에 붙어 따라온다. */
+  .verdict-home > .fold.home-paths {
+    grid-column: 2;
+    grid-row: 1 / -1;
+    position: sticky;
+    top: 24px;
+  }
+  .home-paths .fit-paths {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    margin: 6px 0 2px;
+  }
+  .home-paths .fit-paths-label { margin: 0 0 2px; }
+  /* 칩이던 경로를 카드로: 1줄 이름+판정 배지, 2줄 핵심 숫자.
+     모바일의 ✓/✕와 취소선은 데스크톱에서 배지가 대신한다. */
+  .home-paths .fit-path {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 14px 16px;
+    border-radius: 14px;
+    background: var(--surface-2);
+    color: var(--ink);
+    text-align: left;
+  }
+  .home-paths .fit-path.on {
+    background: var(--surface-2);
+    border-color: var(--ok);
+    box-shadow: inset 0 0 0 1px var(--ok);
+  }
+  .home-paths .fit-path.off { text-decoration: none; }
+  .home-paths .fit-path.active { border-color: var(--blue); color: var(--ink); }
+  .fit-path-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .fit-path-name { font-size: 16px; font-weight: 800; word-break: keep-all; }
+  .fit-path-badge {
+    flex: none;
+    font-size: 12px;
+    font-weight: 800;
+    border-radius: 999px;
+    padding: 4px 10px;
+    white-space: nowrap;
+  }
+  .fit-path-badge.ok { color: var(--ok); background: var(--ok-soft); }
+  .fit-path-badge.bad { color: var(--red); background: var(--red-soft); }
+  .fit-path-badge.warn { color: var(--warn); background: var(--warn-soft); }
+  .fit-path-number {
+    font-size: 17px;
+    font-weight: 800;
+    line-height: 1.35;
+    letter-spacing: -0.01em;
+    color: var(--ink-soft);
+    word-break: keep-all;
+  }
+
+  /* ---------- 방법: 왼쪽 히어로, 오른쪽 다음 행동·전제, 아래 비교 3열 ---------- */
+  .ways-tab {
+    display: grid;
+    grid-template-columns: minmax(0, 8fr) minmax(0, 4fr);
+    gap: 20px;
+    align-items: start;
+  }
+  .ways-tab > .verdict-head.ways-head {
+    grid-column: 1;
+    grid-row: 1 / 3;
+    margin-top: 0;
+  }
+  .ways-tab > .next-step-card {
+    grid-column: 2;
+    grid-row: 1;
+    margin: 0;
+    background: var(--surface);
+    border: 1px solid var(--line);
+  }
+  .ways-tab > .fold.ways-premise {
+    grid-column: 2;
+    grid-row: 2;
+    margin-bottom: 0;
+  }
+  .ways-tab > .fold.ways-compare {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    margin-bottom: 0;
+  }
+  /* 추천 경로가 없어 전제 접힘이 없을 때는 빈 행을 만들지 않는다. */
+  .ways-tab:not(:has(.ways-premise)) > .verdict-head.ways-head { grid-row: 1; }
+  .ways-tab:not(:has(.ways-premise)) > .fold.ways-compare { grid-row: 2; }
+
+  /* 비교 카드 3열: 경로별 래퍼 div는 투명하게 두고 카드와 열린
+     상세가 그리드 칸을 직접 차지한다. 상세는 전체 폭으로 편다. */
+  .ways-compare .fold-body {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+    padding-top: 8px;
+  }
+  .ways-compare .fold-body > div { display: contents; }
+  /* 상세가 전체 폭으로 끼어들면 뒤 카드가 상세 아래 행으로 밀리므로,
+     카드 세 장은 첫 행에 고정하고 상세는 둘째 행 전체 폭으로 둔다. */
+  .ways-compare .fold-body > div:nth-child(1) > .way-card { grid-column: 1; grid-row: 1; }
+  .ways-compare .fold-body > div:nth-child(2) > .way-card { grid-column: 2; grid-row: 1; }
+  .ways-compare .fold-body > div:nth-child(3) > .way-card { grid-column: 3; grid-row: 1; }
+  .ways-compare .fold-body > div > .way-card {
+    min-height: 200px;
+    margin-bottom: 0;
+  }
+  .ways-compare .fold-body > div > .way-card .path-next {
+    margin-top: auto;
+    padding-top: 8px;
+  }
+  .ways-compare .way-detail {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    margin: 0;
+    min-width: 0;
+  }
+
+  /* ---------- 내 정보: 왼쪽 목록, 오른쪽 지금 결론 카드 ---------- */
+  .me-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 400px;
+    gap: 24px;
+    align-items: start;
+  }
+  .me-list { min-width: 0; }
+  .me-list > .list-group:first-child { margin-top: 0; }
+  /* 홈·방법 히어로와 같은 딥그린 패널 토큰. 편집은 기존 오른쪽
+     드로어 그대로고, 적용하면 이 카드 숫자가 바로 바뀐다. */
+  .me-aside {
+    position: sticky;
+    top: 24px;
+    padding: 24px;
+    border-radius: 20px;
+    background: var(--hero-bg);
+    color: var(--hero-ink);
+  }
+  .me-aside-label {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--hero-sub);
+  }
+  .me-aside-headline {
+    margin: 10px 0 0;
+    font-family: var(--font-title);
+    font-size: 30px;
+    font-weight: 800;
+    line-height: 1.3;
+    letter-spacing: -0.02em;
+    word-break: keep-all;
+  }
+  .me-aside-ceiling {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 16px;
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid var(--hero-line);
+  }
+  .me-aside-ceiling-label {
+    flex: none;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--hero-sub);
+    word-break: keep-all;
+  }
+  .me-aside-ceiling-num {
+    margin-left: auto;
+    font-family: var(--font-title);
+    font-size: 36px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+  }
+  .me-aside-decisive {
+    margin: 14px 0 0;
+    font-size: 15px;
+    line-height: 1.55;
+    color: var(--hero-ink-soft);
+    word-break: keep-all;
+  }
+
+  @media (hover: hover) {
+    .home-paths .fit-path {
+      transition: background-color 120ms ease, border-color 120ms ease;
+      cursor: pointer;
+    }
+    .home-paths .fit-path:not(.on):hover { border-color: var(--faint); }
+  }
+}
