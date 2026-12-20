@@ -1008,10 +1008,14 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
                   <span className="pin-badge">{i + 1}</span>
                   <span className="pin-name">
                     {c.name}
-                    {isExampleCandidateId(c.id) && (
-                      <span className="example-tag">예시 후보</span>
-                    )}
-                    <span className="pin-approx"> 역 {c.stationWalkMin > 0 ? `${c.stationWalkMin}분` : "도보 미입력"}{c.coordApprox ? " · 좌표 근사" : ""}</span>
+                    {/* 데스크톱에서 배지+보조 정보를 한 줄로 묶기 위한 래퍼.
+                        모바일에서는 인라인이라 기존 렌더와 같다. */}
+                    <span className="pin-meta">
+                      {isExampleCandidateId(c.id) && (
+                        <span className="example-tag">예시 후보</span>
+                      )}
+                      <span className="pin-approx"> 역 {c.stationWalkMin > 0 ? `${c.stationWalkMin}분` : "도보 미입력"}{c.coordApprox ? " · 좌표 근사" : ""}</span>
+                    </span>
                   </span>
                   <span className="pin-price">{formatMan(c.priceMan)}</span>
                 </button>

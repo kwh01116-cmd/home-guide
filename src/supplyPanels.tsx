@@ -1121,7 +1121,7 @@ export function ApplyhomePanel({
       {result && result.status === "ok" && (
         <>
           {result.stale && (
-            <div className="dup-box" role="alert">
+            <div className="dup-box cheongyak-refresh-alert" role="alert">
               <p className="section-note" style={{ margin: 0 }}>
                 새로 불러오지 못해 {fetchedAtLabel(result.fetchedAt)} 결과를
                 보여줘요. 접수 일정은 공고 원문을 확인하세요.
@@ -1137,7 +1137,7 @@ export function ApplyhomePanel({
             </div>
           )}
           {result.partial && !result.stale && (
-            <div className="dup-box" role="alert">
+            <div className="dup-box cheongyak-refresh-alert" role="alert">
               <p className="section-note" style={{ margin: 0 }}>
                 일부 조회가 실패해 빠진 공고가 있을 수 있어요.
               </p>

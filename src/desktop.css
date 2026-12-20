@@ -468,6 +468,99 @@
   .map-side .pin-selected-note { margin: 8px 0 0; }
   .map-side .unlocated-note { margin: 8px 0 0; }
 
+  /* ---------- 2a 후속 수정 (2026-12-20, Kim 승인) ----------
+     빈 상태 버튼·지도 목록 선택 줄·배지 줄바꿈·청약 새로고침 알림.
+     전부 이 @media 안이라 1023px 이하는 무변경이다. */
+
+  /* 1. 집 찾기 빈 상태: 버튼 두 개를 가로로, 각각 내용 폭(최대 280px).
+     모바일 세로 전체 폭 버튼이 1200px 카드 폭으로 늘어나는 문제. */
+  .empty-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+  .empty-actions .btn {
+    flex: 0 1 auto;
+    width: fit-content;
+    max-width: 280px;
+    padding: 0 24px;
+  }
+
+  /* 2. 지도 목록 선택 줄: "괴리 · 부족" 노트를 카드 밖에 띄우지 않고
+     선택된 카드(li) 안 아래쪽에 붙인다. li가 카드 테두리·배경을 맡고
+     안쪽 .pin-row는 투명하게 비운다. */
+  .map-side .pin-list li:has(> .pin-selected-note) {
+    border: 1px solid var(--blue);
+    border-radius: 16px;
+    background: var(--blue-soft);
+    box-shadow: inset 0 0 0 1px var(--blue);
+  }
+  .map-side .pin-list li:has(> .pin-selected-note) > .pin-row.selected {
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+  }
+  .map-side .pin-selected-note {
+    margin: 0;
+    padding: 2px 16px 12px;
+  }
+
+  /* 3. 지도 목록 줄: 예시 배지와 "역 N분 · 좌표 근사"를 한 덩어리로
+     묶어 줄바꿈 없이 한 줄로 둔다. 이름 옆에 들어가면 같은 줄,
+     아니면 덩어리째 다음 줄로 내려가고, 그래도 넘치면 말줄임. */
+  .map-side .pin-row:not(.unlocated-row) .pin-name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 6px;
+    row-gap: 2px;
+  }
+  .map-side .pin-meta {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .map-side .pin-meta .example-tag { margin-left: 0; }
+
+  /* 4. 청약 새로 불러오기 실패(stale·partial) 알림: 별도 행으로
+     3열을 밀어내지 않고, 히어로(초록 대시보드) 안 아래쪽 한 줄로
+     얹는다. 알림은 히어로와 같은 그리드 행(grid-row: 2, 점프 칩
+     다음 행)에 겹쳐 놓고, 히어로 아래 여백을 알림 높이만큼 늘려
+     자리를 만든다. 다시 시도 버튼 포함 한 줄, 넘치면 말줄임. */
+  .cheongyak-tab:has(> #cheongyak-dashboard .cheongyak-refresh-alert)
+    .cheongyak-hero {
+    /* 알림만 행을 고정하면 히어로가 다음 행으로 밀리므로 같이 고정한다. */
+    grid-row: 2;
+    padding-bottom: 84px;
+  }
+  .cheongyak-dashboard > .cheongyak-refresh-alert {
+    grid-row: 2;
+    align-self: end;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0 16px 12px;
+    padding: 8px 12px;
+    /* --coral-soft는 반투명이라 초록 히어로 위에선 글자가 묻힌다.
+       테두리 코랄은 유지하고 바탕만 불투명 surface로. */
+    background: var(--surface);
+  }
+  .cheongyak-refresh-alert .section-note {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .cheongyak-refresh-alert .btn {
+    flex: none;
+    min-height: 44px;
+    margin-top: 0 !important; /* 인라인 marginTop: 10 무효화(데스크톱만) */
+    padding: 0 16px;
+    white-space: nowrap;
+  }
+
   /* ---------- 집 찾기 목록·전세 후보 카드 2열 ---------- */
   .candidate-card-list,
   .jeonse-card-list {
