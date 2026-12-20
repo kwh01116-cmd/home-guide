@@ -8,6 +8,7 @@ import { useEffect, useState, type CSSProperties } from "react";
 import {
   candidateSourceLine,
   isCandidateExpired,
+  isExampleCandidateId,
   isCandidateStale,
   type Candidate,
 } from "./data";
@@ -412,21 +413,26 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
   return (
     <section aria-label={`${c.name} 상세`}>
       <div className="sheet-head">
-        <div style={{ flex: 1, minWidth: 0 }}>
+        <div className="sheet-title-row" style={{ flex: 1, minWidth: 0 }}>
           <h2 className="sheet-title">{c.name}</h2>
-          {/* 스펙 행(목업 B안). 방·층·향·세대는 아래 접힘 안 메타 줄(삭제 아님).
-              전용 행 값에 전용면적 착지 앵커(data-input-field)를 유지한다. */}
-          <ComplexSpecRows
-            location={c.address.split(/\s+/).slice(0, 2).join(" ")}
-            areaSqm={c.areaSqm}
-            buildYear={c.builtYear > 0 ? c.builtYear : null}
-            areaAnchor={{ "data-input-field": "areaSqm", tabIndex: -1 }}
-          />
+          {isExampleCandidateId(c.id) && (
+            <span className="example-tag">예시 후보</span>
+          )}
         </div>
         <SaveIconButton candidateId={c.id} candidateName={c.name} onChange={onMarkChange} />
         <button type="button" className="sheet-close" onClick={onClose} aria-label="상세 닫기">
           ✕
         </button>
+      </div>
+      {/* 스펙 행(목업 B안)은 시트 폭 전체를 쓴다. 방·층·향·세대는 아래
+          접힘 안 메타 줄(삭제 아님). 전용면적 착지 앵커 유지. */}
+      <div className="detail-spec-full">
+        <ComplexSpecRows
+          location={c.address.split(/\s+/).slice(0, 2).join(" ")}
+          areaSqm={c.areaSqm}
+          buildYear={c.builtYear > 0 ? c.builtYear : null}
+          areaAnchor={{ "data-input-field": "areaSqm", tabIndex: -1 }}
+        />
       </div>
 
       <p className="sheet-verdict">
