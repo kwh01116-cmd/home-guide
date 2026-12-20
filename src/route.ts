@@ -2,14 +2,14 @@
 // App.tsx에서 떼어낸 순수 모듈이라 node 테스트가 직접 import할 수 있다.
 //
 // 주소 형식:
-//   #/home · #/find(/map|/jeonse|/<후보 id>) · #/cheongyak · #/ways(/<경로>) · #/me
+//   #/home · #/find(/map|/jeonse|/deck|/<후보 id>) · #/cheongyak · #/ways(/<경로>) · #/me
 //     - 청약 탭(#/cheongyak): 청약 대시보드·공공임대·청년안심 패널.
 //       옛 방법 탭 주소 #/ways/cheongyak(카드 없음)은 여기로 리다이렉트한다.
 //       방법 탭 청약 경로(탭 링크·가이드 카드)는 #/ways/cheongyak-guide로
 //       따로 적는다. 같은 주소를 쓰면 방법 탭으로 갈 때마다 청약 탭으로
 //       튕기기 때문이다. 카드 주소 #/ways/cheongyak/<카드>는 그대로다.
-//     - 집 찾기 보기: 목록(#/find)·지도(#/find/map)·전세(#/find/jeonse).
-//       "map"·"jeonse"는 예약어라 후보 id로 읽지 않는다.
+//     - 집 찾기 보기: 목록(#/find)·지도(#/find/map)·전세(#/find/jeonse)·
+//       한 장씩(#/find/deck). "map"·"jeonse"·"deck"은 예약어라 후보 id로 읽지 않는다.
 //   카드 시트: #/ways/<경로>/<카드 id>
 //     - 경로 맥락이 있으면 그 경로를 그대로 쓴다(검색·'전체' 칩에서 열어도
 //       지금 보고 있는 경로 화면으로 닫힌다).
@@ -33,7 +33,7 @@ import {
 
 export type { MeSheet };
 export type Tab = "home" | "find" | "cheongyak" | "ways" | "me";
-export type FindView = "list" | "map" | "jeonse";
+export type FindView = "list" | "map" | "jeonse" | "deck";
 export type GuidePath = "now" | "save" | "jeonse" | "cheongyak";
 /** 카드 주소의 경로 자리. "all"은 경로 맥락 없음(전체 보기)이다. */
 export type CardRoutePath = GuidePath | "all";
@@ -97,7 +97,7 @@ export function parseRoute(hash: string): Route {
   if (head === "conditions")
     return { ...base(candidateId ? "find" : "me"), candidateId };
   if (head === "find") {
-    if (second === "map" || second === "jeonse")
+    if (second === "map" || second === "jeonse" || second === "deck")
       return { ...base("find"), findView: second };
     return {
       ...base("find"),
@@ -169,7 +169,10 @@ export function routeHash(
       : "";
     return `#/me/${opts.meSheet}${field}`;
   }
-  if (tab === "find" && (opts?.findView === "map" || opts?.findView === "jeonse"))
+  if (
+    tab === "find" &&
+    (opts?.findView === "map" || opts?.findView === "jeonse" || opts?.findView === "deck")
+  )
     return `#/find/${opts.findView}`;
   if (tab === "ways" && opts?.waysPath)
     return opts.waysPath === "cheongyak"

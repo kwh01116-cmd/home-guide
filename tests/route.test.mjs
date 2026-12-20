@@ -241,3 +241,14 @@ test("청약 탭 주소와 옛 방법 탭 청약 주소 리다이렉트", () => 
   assert.equal(parseRoute("#/ways/save").waysPath, "save");
   assert.equal(parseRoute("#/ways/jeonse").waysPath, "jeonse");
 });
+
+test("집 찾기 한 장씩 보기: 예약어라 후보 id로 읽지 않고 왕복한다", () => {
+  const route = parseRoute("#/find/deck");
+  assert.equal(route.tab, "find");
+  assert.equal(route.findView, "deck");
+  assert.equal(route.candidateId, null);
+  assert.equal(routeHash("find", null, { findView: "deck" }), "#/find/deck");
+  assert.equal(routeHash(route.tab, route.candidateId, route), "#/find/deck");
+  // 한 장씩에서 연 후보 상세를 닫으면 한 장씩 보기로 돌아온다
+  assert.equal(routeHash("find", null, { findView: route.findView }), "#/find/deck");
+});
