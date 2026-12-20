@@ -1,5 +1,5 @@
 /**
- * 구조 테스트 — 4탭(홈·집 찾기·방법·내 정보), 추천 경로 도출, 후보 정렬,
+ * 구조 테스트 — 5탭(홈·집 찾기·청약·방법·내 정보), 추천 경로 도출, 후보 정렬,
  * 청약 카운트 단일 표시, 요약 행 핵심 숫자, 카드 지표 순서.
  * 실행: npm test
  */
@@ -29,17 +29,24 @@ const route = read("src/route.ts");
 const supply = read("src/supplyPanels.tsx");
 const styles = read("src/styles.css");
 
-test("탭 구성: 홈·집 찾기·방법·내 정보 4개, 옛 주소 리다이렉트", () => {
-  const labels = [...app.matchAll(/\{ id: "(home|find|ways|me)", label: "([^"]+)"/g)]
-    .map((m) => m[2]);
-  assert.deepEqual(labels, ["홈", "집 찾기", "방법", "내 정보"]);
-  assert.match(styles, /\.tabbar \{ grid-template-columns: repeat\(4,/);
+test("탭 구성: 홈·집 찾기·청약·방법·내 정보 5개, 옛 주소 리다이렉트", () => {
+  const labels = [
+    ...app.matchAll(/\{ id: "(home|find|cheongyak|ways|me)", label: "([^"]+)"/g),
+  ].map((m) => m[2]);
+  assert.deepEqual(labels, ["홈", "집 찾기", "청약", "방법", "내 정보"]);
+  assert.match(styles, /\.tabbar \{ grid-template-columns: repeat\(5,/);
   // 옛 주소는 새 탭으로 리다이렉트한다
   for (const legacy of ["today", "map", "candidates", "cheongyak", "conditions"]) {
     assert.match(route, new RegExp(`head === "${legacy}"`));
   }
-  // 청약 공고는 방법 탭 청약 카드 안에서만, 지도 보기는 집 찾기 안
-  assert.match(app, /pathId === "cheongyak" && \(/);
+  // 청약 대시보드·공공임대·청년안심은 청약 탭에만 한 번씩 마운트되고,
+  // 방법 탭 청약 경로에는 탭으로 가는 링크만 남는다(중복 조회 방지)
+  assert.match(app, /tab === "cheongyak" && \(/);
+  for (const panel of ["ApplyhomePanel", "PublicRentalPanel", "YouthHousingPanel"]) {
+    const mounts = app.match(new RegExp(`<${panel} `, "g")) ?? [];
+    assert.equal(mounts.length, 1, `${panel} 마운트 ${mounts.length}곳`);
+  }
+  assert.match(app, /청약 탭에서 공고 보기/);
   assert.match(app, /findView === "map" && \(/);
   assert.match(app, /<MapTab/);
 });

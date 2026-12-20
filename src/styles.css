@@ -599,8 +599,8 @@ img, svg { max-width: 100%; }
   .apply-bar .chip-btn, .apply-bar .btn { flex: 1 1 0; }
 }
 
-/* 경로 카드 (탭은 홈·집 찾기·방법·내 정보 4개) */
-.tabbar { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+/* 경로 카드 (탭은 홈·집 찾기·청약·방법·내 정보 5개) */
+.tabbar { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 
 .path-reason { display: block; font-size: 13px; color: var(--muted); line-height: 1.5; word-break: keep-all; }
 .path-next { display: block; font-size: 13px; font-weight: 700; color: var(--blue); line-height: 1.5; word-break: keep-all; }
@@ -1523,7 +1523,7 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 
 /* ============================================================
    청약 대시보드 (2026-12-20, 브랜치 cheongyak-dashboard-20261220)
-   방법 탭 청약 경로 첫 패널. 딥그린 히어로·티켓 레일·가격 막대는
+   청약 탭 첫 패널(공공임대·청년안심이 아래 이어짐). 딥그린 히어로·티켓 레일·가격 막대는
    위 대시보드 스타일 섹션 토큰을 재사용한다. 코랄은 마감 임박
    레일·온도계 오늘 구간에만. 고정 툴바는 얇게, 배경 블러 없음.
    Revert: 이 섹션과 supplyPanels의 ApplyhomePanel, cheongyak.ts를
@@ -1657,3 +1657,8 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
   display: flex; justify-content: space-between; gap: 12px;
   padding: 6px 0; border-top: 1px solid var(--line); font-size: 14px;
 }
+
+/* 청약 탭 바로가기 칩·앵커: 긴 대시보드 아래 공공임대·청년안심이
+   묻히지 않게. 앵커 착지는 고정 헤더에 가리지 않게 여백을 둔다. */
+.cheongyak-jump { margin: 2px 0 12px; }
+.cheongyak-anchor { scroll-margin-top: 76px; }

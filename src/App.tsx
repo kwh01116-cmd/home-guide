@@ -181,6 +181,7 @@ import {
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: "home", label: "홈", icon: "home" },
   { id: "find", label: "집 찾기", icon: "search" },
+  { id: "cheongyak", label: "청약", icon: "ticket" },
   { id: "ways", label: "방법", icon: "route" },
   { id: "me", label: "내 정보", icon: "me" },
 ];
@@ -955,12 +956,17 @@ export default function App() {
     setCardReturnCandidate(null);
     setCardId(null);
     setCardPath(null);
+    // 청약 카드 딥링크를 닫으면 대시보드가 있는 청약 탭으로 간다
+    // (#/ways/cheongyak은 이제 그쪽으로 리다이렉트되는 옛 주소다).
+    if (cardPath === "cheongyak") setTab("cheongyak");
     window.history.replaceState(
       null,
       "",
-      routeHash("ways", null, {
-        waysPath: cardPath && cardPath !== "all" ? cardPath : null,
-      }),
+      cardPath === "cheongyak"
+        ? routeHash("cheongyak")
+        : routeHash("ways", null, {
+            waysPath: cardPath && cardPath !== "all" ? cardPath : null,
+          }),
     );
   };
   /** 시트 안 뒤로가기: openCard를 부른 화면으로 한 칸 돌아간다(히스토리 안 쌓음). */
@@ -981,15 +987,22 @@ export default function App() {
     void id;
     cardBackStackRef.current = [];
     setCardReturnCandidate(null);
-    setCardNotice("링크의 카드를 찾을 수 없어요. 방법 화면으로 돌아왔어요.");
+    setCardNotice(
+      cardPath === "cheongyak"
+        ? "링크의 카드를 찾을 수 없어요. 청약 탭으로 돌아왔어요."
+        : "링크의 카드를 찾을 수 없어요. 방법 화면으로 돌아왔어요.",
+    );
     setCardId(null);
     setCardPath(null);
+    if (cardPath === "cheongyak") setTab("cheongyak");
     window.history.replaceState(
       null,
       "",
-      routeHash("ways", null, {
-        waysPath: cardPath && cardPath !== "all" ? cardPath : null,
-      }),
+      cardPath === "cheongyak"
+        ? routeHash("cheongyak")
+        : routeHash("ways", null, {
+            waysPath: cardPath && cardPath !== "all" ? cardPath : null,
+          }),
     );
   };
   useEffect(() => {
@@ -1652,7 +1665,11 @@ export default function App() {
             onChangeRegion={() => openFlow(2)}
             onOpenLoan={() => setMeToolSheet("loan")}
             onOpenSimulator={() => setMeToolSheet("simulator")}
-            onPath={(path) => navigate("ways", null, { waysPath: path })}
+            onPath={(path) =>
+              path === "cheongyak"
+                ? navigate("cheongyak", null, { waysPath: "cheongyak" })
+                : navigate("ways", null, { waysPath: path })
+            }
             activePath={guidePath}
             candidateStages={visibleCandidates
               .filter((c) => c.id.startsWith("custom-"))
@@ -1676,6 +1693,9 @@ export default function App() {
               }
               onGoFind={() => navigate("find", null, { findView: "list" })}
               onGoJeonse={() => navigate("find", null, { findView: "jeonse" })}
+              onGoCheongyak={() =>
+                navigate("cheongyak", null, { waysPath: "cheongyak" })
+              }
               onGoMe={() => navigate("me")}
               onGoSavingField={() =>
                 navigate("me", null, {
@@ -1687,6 +1707,9 @@ export default function App() {
               guideResetKey={guideResetKey}
             />
           </div>
+        )}
+        {!flowOpen && tab === "cheongyak" && (
+          <CheongyakTab prefs={prefs} conditions={conditions} />
         )}
         {!flowOpen && tab === "find" && (
           <div className={`find-head${findView === "map" ? " in-map" : ""}`}>
@@ -2463,6 +2486,68 @@ export function LoanWaterfall({
   );
 }
 
+/* ---------- 청약 ---------- */
+
+/**
+ * 청약 탭: 청약 대시보드(청약홈 분양·무순위·오피스텔)가 첫 화면이고,
+ * 공공임대(LH·마이홈)·청년안심 패널이 그 아래 이어진다. 방법 탭 청약
+ * 경로에는 링크와 가이드 카드만 남겼다(중복 마운트·이중 조회 방지).
+ * 대시보드 목록이 길어 아래 패널이 묻히지 않게 바로가기 칩을 둔다.
+ */
+function CheongyakTab(p: { prefs: SearchPrefs; conditions: Conditions }) {
+  const jump = (id: string) => {
+    document
+      .getElementById(id)
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  return (
+    <section aria-label="청약">
+      <div
+        className="chip-row chip-scroll cheongyak-jump"
+        role="group"
+        aria-label="청약 탭 바로가기"
+      >
+        <button
+          type="button"
+          className="chip"
+          onClick={() => jump("cheongyak-dashboard")}
+        >
+          청약 공고
+        </button>
+        <button
+          type="button"
+          className="chip"
+          onClick={() => jump("cheongyak-public-rental")}
+        >
+          공공임대 공고
+        </button>
+        <button
+          type="button"
+          className="chip"
+          onClick={() => jump("cheongyak-youth")}
+        >
+          청년안심주택
+        </button>
+      </div>
+      <div id="cheongyak-dashboard" className="cheongyak-anchor">
+        <Suspense fallback={<LazyFallback />}>
+          <ApplyhomePanel prefs={p.prefs} conditions={p.conditions} />
+        </Suspense>
+      </div>
+      <div id="cheongyak-public-rental" className="cheongyak-anchor">
+        <Suspense fallback={<LazyFallback />}>
+          <PublicRentalPanel prefs={p.prefs} />
+        </Suspense>
+      </div>
+      <div id="cheongyak-youth" className="cheongyak-anchor">
+        <Suspense fallback={<LazyFallback />}>
+          <YouthHousingPanel prefs={p.prefs} conditions={p.conditions} />
+        </Suspense>
+      </div>
+    </section>
+  );
+}
+
 /* ---------- 방법 ---------- */
 
 function WaysTab(p: {
@@ -2475,6 +2560,8 @@ function WaysTab(p: {
   onPath: (path: GuidePath) => void;
   onGoFind: () => void;
   onGoJeonse: () => void;
+  /** 청약 경로 링크·CTA → 청약 탭 (대시보드·공공임대·청년안심) */
+  onGoCheongyak: () => void;
   onGoMe: () => void;
   /** 저축 후 사기 '저축 계획 넣기' → 한 달 저축 칸으로 바로 */
   onGoSavingField: () => void;
@@ -2494,10 +2581,8 @@ function WaysTab(p: {
     ),
   ];
 
-  // 청약 경로를 골랐으면 대시보드를 CTA 바로 아래에 승격한다(비교 접힘
-  // 안에 묻히지 않게). 그때 detailFor에서는 대시보드를 빼 중복 마운트·
-  // 중복 조회를 막고, 공공임대·청년안심·가이드 카드는 아래에 남긴다.
-  const cheongyakPromoted = p.activePath === "cheongyak";
+  // 청약 대시보드·공공임대·청년안심은 청약 탭으로 옮겼다. 방법 탭 청약
+  // 경로에는 탭으로 가는 링크와 가이드 카드만 남긴다(중복 조회 방지).
   const detailFor = (pathId: GuidePath) => (
     <div className="way-detail">
       {pathId === "now" && (
@@ -2521,20 +2606,15 @@ function WaysTab(p: {
           <span className="path-next">열기 ›</span>
         </button>
       )}
-      {pathId === "cheongyak" && !cheongyakPromoted && (
-        <Suspense fallback={<LazyFallback />}>
-          <ApplyhomePanel prefs={p.prefs} conditions={p.conditions} />
-        </Suspense>
-      )}
       {pathId === "cheongyak" && (
-        <Suspense fallback={<LazyFallback />}>
-          <PublicRentalPanel prefs={p.prefs} />
-        </Suspense>
-      )}
-      {pathId === "cheongyak" && (
-        <Suspense fallback={<LazyFallback />}>
-          <YouthHousingPanel prefs={p.prefs} conditions={p.conditions} />
-        </Suspense>
+        <button type="button" className="way-card" onClick={p.onGoCheongyak}>
+          <span className="path-name">청약 탭에서 공고 보기</span>
+          <span className="path-reason">
+            청약 대시보드(분양·무순위·오피스텔)와 공공임대·청년안심 공고는
+            청약 탭에 모아 뒀어요.
+          </span>
+          <span className="path-next">열기 ›</span>
+        </button>
       )}
       <Suspense fallback={<LazyFallback />}>
         <GuideCards
@@ -2560,7 +2640,9 @@ function WaysTab(p: {
         ? { label: "전세 단지 찾기", onClick: p.onGoJeonse }
         : recommended?.id === "save"
           ? { label: "저축 계획 넣기", onClick: p.onGoSavingField }
-          : { label: "자격 정보 채우기", onClick: p.onGoMe };
+          : recommended?.id === "cheongyak"
+            ? { label: "청약 공고 보기", onClick: p.onGoCheongyak }
+            : { label: "자격 정보 채우기", onClick: p.onGoMe };
   const particle = (name: string) =>
     /[가-힣]$/.test(name) && (name.charCodeAt(name.length - 1) - 0xac00) % 28 !== 0
       ? "이"
@@ -2614,12 +2696,6 @@ function WaysTab(p: {
           </button>
         )}
       </div>
-
-      {cheongyakPromoted && (
-        <Suspense fallback={<LazyFallback />}>
-          <ApplyhomePanel prefs={p.prefs} conditions={p.conditions} />
-        </Suspense>
-      )}
 
       <Fold
         key={`others-${p.activePath ?? "none"}`}

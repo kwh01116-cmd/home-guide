@@ -44,6 +44,7 @@ test("기존 주소는 그대로 왕복한다", () => {
       { tab: "find", candidateId: "custom-1", candidateField: "areaSqm" },
     ],
     ["#/ways", { tab: "ways", waysPath: null, cardId: null }],
+    ["#/cheongyak", { tab: "cheongyak", waysPath: "cheongyak", cardId: null }],
     ["#/ways/jeonse", { tab: "ways", waysPath: "jeonse", cardId: null }],
     ["#/me", { tab: "me" }],
     ["", { tab: "home" }],
@@ -81,12 +82,16 @@ test("옛 주소 리다이렉트 유지", () => {
   assert.equal(parseRoute("#/today/abc").tab, "find");
   assert.equal(parseRoute("#/map").findView, "map");
   assert.equal(parseRoute("#/candidates/abc").tab, "find");
+  // #/cheongyak은 이제 청약 탭 자체 주소다. 후보 id가 붙은 옛 주소만
+  // 후보 상세로 보낸다.
   assert.equal(parseRoute("#/cheongyak").waysPath, "cheongyak");
-  assert.equal(parseRoute("#/cheongyak").tab, "ways");
+  assert.equal(parseRoute("#/cheongyak").tab, "cheongyak");
+  assert.equal(parseRoute("#/cheongyak/abc").tab, "find");
+  assert.equal(parseRoute("#/cheongyak/abc").candidateId, "abc");
   assert.equal(parseRoute("#/conditions").tab, "me");
   // canonical 주소로 바꾸면 새 주소가 된다
   const old = parseRoute("#/cheongyak");
-  assert.equal(routeHash(old.tab, old.candidateId, old), "#/ways/cheongyak");
+  assert.equal(routeHash(old.tab, old.candidateId, old), "#/cheongyak");
 });
 
 test("모르는 경로 자리는 방법 화면으로, 카드로 해석하지 않는다", () => {
@@ -199,4 +204,40 @@ test("상세에서 연 카드는 상세 시트를 살려 둬 접힘·스크롤�
   assert.match(ui, /visibility: "hidden"/);
   assert.match(ui, /if \(inactive\) return;/);
   assert.match(ui, /\}, \[inactive\]\);/);
+});
+
+test("청약 탭 주소와 옛 방법 탭 청약 주소 리다이렉트", () => {
+  // 새 탭 주소 왕복
+  assert.equal(routeHash("cheongyak"), "#/cheongyak");
+  const tab = parseRoute("#/cheongyak");
+  assert.equal(tab.tab, "cheongyak");
+  assert.equal(routeHash(tab.tab, tab.candidateId, tab), "#/cheongyak");
+  // 옛 #/ways/cheongyak(카드 없음)은 청약 탭으로 리다이렉트된다
+  const legacy = parseRoute("#/ways/cheongyak");
+  assert.equal(legacy.tab, "cheongyak");
+  assert.equal(legacy.waysPath, "cheongyak");
+  assert.equal(legacy.cardId, null);
+  assert.equal(routeHash(legacy.tab, legacy.candidateId, legacy), "#/cheongyak");
+  // 카드 주소는 방법 탭 카드 그대로다(회귀 금지)
+  const card = parseRoute("#/ways/cheongyak/cheongyak-cash");
+  assert.equal(card.tab, "ways");
+  assert.equal(card.waysPath, "cheongyak");
+  assert.equal(card.cardId, "cheongyak-cash");
+  assert.equal(card.cardPath, "cheongyak");
+  assert.equal(
+    routeHash(card.tab, card.candidateId, card),
+    "#/ways/cheongyak/cheongyak-cash",
+  );
+  // 방법 탭 청약 경로 화면(링크·가이드)은 따로 적어 왕복한다.
+  // 이게 없으면 방법 탭으로 갈 때마다 청약 탭으로 튕긴다.
+  const guide = parseRoute("#/ways/cheongyak-guide");
+  assert.equal(guide.tab, "ways");
+  assert.equal(guide.waysPath, "cheongyak");
+  assert.equal(guide.cardId, null);
+  assert.equal(routeHash(guide.tab, guide.candidateId, guide), "#/ways/cheongyak-guide");
+  assert.equal(routeHash("ways", null, { waysPath: "cheongyak" }), "#/ways/cheongyak-guide");
+  // 다른 경로 주소는 그대로다
+  assert.equal(parseRoute("#/ways/now").tab, "ways");
+  assert.equal(parseRoute("#/ways/save").waysPath, "save");
+  assert.equal(parseRoute("#/ways/jeonse").waysPath, "jeonse");
 });

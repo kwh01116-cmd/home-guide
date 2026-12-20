@@ -1,6 +1,8 @@
 // 우리살집 아이콘 세트 (브랜드 B). 24px 칸 · 선 2px · 둥근 끝.
 // faces: 같은 색 면(투명도는 CSS --icon-fill, 기본 0.2) · lines: 선만.
 // 이 파일은 brand-kit/icons/icons.json에서 만들었어요. 손으로 고치지 말고 키트를 다시 만드세요.
+// 예외: ticket(청약 탭)은 2026-12-20에 같은 규칙(24칸·선 2px·둥근 끝)으로 직접 추가했어요.
+// 키트를 다시 만들 때 ticket도 키트에 넣어 주세요.
 export const ICONS = {
   "home": { faces: ["M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"], lines: [] },
   "search": { faces: ["M18 11a7 7 0 1 1-14 0a7 7 0 1 1 14 0z"], lines: ["M16.2 16.2 20 20"] },
@@ -32,6 +34,7 @@ export const ICONS = {
   "chevron-down": { faces: [], lines: ["M5.5 9.5 12 16l6.5-6.5"] },
   "close": { faces: [], lines: ["M6.5 6.5l11 11M17.5 6.5l-11 11"] },
   "info": { faces: ["M20.5 12a8.5 8.5 0 1 1-17 0a8.5 8.5 0 1 1 17 0z"], lines: ["M12 11.2v5.3", "M12 7.9h.01"] },
+  "ticket": { faces: ["M5.5 6.5h13a2 2 0 0 1 2 2v1a2.5 2.5 0 0 0 0 5v1a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-1a2.5 2.5 0 0 0 0-5v-1a2 2 0 0 1 2-2z"], lines: ["M15 9v1.4M15 11.3v1.4M15 13.6v1.4"] },
   "bookmark": { faces: ["M7 4.5h10a.5.5 0 0 1 .5.5v14.6l-5.5-3.9-5.5 3.9V5a.5.5 0 0 1 .5-.5z"], lines: [] },
   "external": { faces: [], lines: ["M13.5 4.5h6v6", "M19.5 4.5l-8 8", "M17.5 13.5v5a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1h5"] },
 } as const satisfies Record<string, { faces: readonly string[]; lines: readonly string[] }>;
