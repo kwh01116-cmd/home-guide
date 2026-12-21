@@ -266,7 +266,7 @@ export function platformSearches(p: SearchPrefs): PlatformSearch[] {
     label: `네이버부동산 ${d === sidoName ? `${sidoName} 전역` : d}`,
     href: `https://m.land.naver.com/search/result/${encodeURIComponent(`${d} ${typeLabel}`)}`,
     phrase: searchPhrase({ ...p, districts: d === sidoName ? [] : [d] }),
-    note: "지역·유형은 검색어로 전달돼요. 예산·방·도보는 플랫폼 필터로 맞추세요.",
+    note: "지역·유형은 검색어로 전달 · 예산·방·도보는 플랫폼 필터 적용",
   }));
   const phrase = searchPhrase(p);
   return [
@@ -276,21 +276,21 @@ export function platformSearches(p: SearchPrefs): PlatformSearch[] {
       label: "직방 아파트 목록",
       href: "https://www.zigbang.com/home/apt/item-catalog",
       phrase,
-      note: "검색어 전달 링크가 확인되지 않아 문구를 복사해 붙여넣으세요.",
+      note: "검색어 전달 링크 미확인 · 문구 복사 후 붙여넣기",
     },
     {
       platform: "호갱노노",
       label: "호갱노노 홈",
       href: "https://hogangnono.com/",
       phrase,
-      note: "검색어 전달 링크가 확인되지 않아 문구를 복사해 붙여넣으세요.",
+      note: "검색어 전달 링크 미확인 · 문구 복사 후 붙여넣기",
     },
     {
       platform: "아실",
       label: "아실 홈",
       href: "https://asil.kr/",
       phrase,
-      note: "검색어 전달 링크가 확인되지 않아 문구를 복사해 붙여넣으세요.",
+      note: "검색어 전달 링크 미확인 · 문구 복사 후 붙여넣기",
     },
   ];
 }
@@ -515,13 +515,13 @@ function areasFromText(t: string): { areaSqm: number; supplyAreaSqm: number; not
     const barePyeong = t.match(/([\d.]+)\s*평(?![형])/);
     if (pyeongType) {
       supplyAreaSqm = round1(Number(pyeongType[1]) * PYEONG);
-      notes.push("평형 표기는 공급 기준일 수 있어요. 전용면적을 확인하세요");
+      notes.push("평형 표기는 공급 기준일 수 있습니다. 전용면적 확인이 필요합니다");
     } else if (barePyeong) {
       areaSqm = round1(Number(barePyeong[1]) * PYEONG);
-      notes.push("평을 ㎡로 환산한 값이에요. 전용면적인지 확인하세요");
+      notes.push("평을 ㎡로 환산한 값입니다. 전용면적인지 확인이 필요합니다");
     }
   } else if (!areaSqm && supplyAreaSqm) {
-    notes.push("공급면적만 찾았어요. 전용면적을 직접 입력하세요");
+    notes.push("공급면적만 확인됨 · 전용면적 직접 입력 필요");
   }
   return { areaSqm, supplyAreaSqm, notes };
 }
@@ -547,7 +547,7 @@ function stationFromText(t: string): { stationName: string; walkMin: number; not
     return {
       stationName: cleanStation(distOnly[1]),
       walkMin: walkOnly ? Number(walkOnly[1]) : 0,
-      note: walkOnly ? "" : `역까지 ${distOnly[2]}m 표기만 있어요. 도보 시간을 확인하세요`,
+      note: walkOnly ? "" : `역까지 ${distOnly[2]}m 표기만 있음 · 도보 시간 확인 필요`,
     };
   }
   return {
@@ -696,7 +696,7 @@ export function parseListing(text: string): ParsedListing {
 
   if (sourceKind === "url") {
     signals.push(
-      `${sourceLabel || "링크"} 링크만으로는 단지명·가격을 알 수 없어요. 매물 화면의 텍스트를 함께 붙여넣거나 직접 입력하세요`,
+      `${sourceLabel || "링크"} 링크만으로는 단지명·가격을 알 수 없습니다. 매물 화면 텍스트를 함께 붙여넣거나 직접 입력하시기 바랍니다`,
     );
   }
 
@@ -722,7 +722,7 @@ export function parseListing(text: string): ParsedListing {
   } else if (floorLabelPair) {
     totalFloors = Number(floorLabelPair[2]);
     floor = `${floorLabelPair[1]}/${floorLabelPair[2]}층`;
-    if (floorLabelPair[1] === "탑층") signals.push("탑층 표기 — 누수·단열 이력을 확인하세요");
+    if (floorLabelPair[1] === "탑층") signals.push("탑층 표기 — 누수·단열 이력 확인 필요");
   } else if (floorSingle) {
     floorNum = Number(floorSingle[2]) * (floorSingle[1] === "지하" ? -1 : 1);
     floor = `${floorSingle[1] === "지하" ? "지하" : ""}${floorSingle[2]}층`;
@@ -730,14 +730,14 @@ export function parseListing(text: string): ParsedListing {
     if (total) { totalFloors = Number(total[1]); floor = `${floor}/${total[1]}층`; }
   } else {
     floor = t.match(/(저층|중층|고층|최상층|탑층)/)?.[1] ?? "";
-    if (floor === "탑층") signals.push("탑층 표기 — 누수·단열 이력을 확인하세요");
+    if (floor === "탑층") signals.push("탑층 표기 — 누수·단열 이력 확인 필요");
   }
 
   const orientation = t.match(/(남동향|남서향|북동향|북서향|정남향|남향|동향|서향|북향)/)?.[1]
     ?? (t.match(/향\s*[:：]?\s*(남동|남서|북동|북서|남|동|서|북)(?=[\s,·]|$)/)
       ? `${t.match(/향\s*[:：]?\s*(남동|남서|북동|북서|남|동|서|북)(?=[\s,·]|$)/)![1]}향`
       : "");
-  if (orientation === "북향") signals.push("북향 — 채광을 현장에서 확인하세요");
+  if (orientation === "북향") signals.push("북향 — 채광 현장 확인 필요");
 
   // 방/욕실: "방3 화장실2", "3룸", "침실 3개", "방/욕실 3/2", 네이버 표 "방수/욕실수 3/2개"
   const roomBath = t.match(/방수?\s*\/\s*(?:욕실|화장실)수?\s*[:：]?\s*(\d)\s*\/\s*(\d)/);
@@ -783,7 +783,7 @@ export function parseListing(text: string): ParsedListing {
       ?? t.match(/((?:19|20)\d{2})\s*년\s*준공/)?.[1]
       ?? 0,
   );
-  if (/장기수선충당금/.test(t)) signals.push("장기수선충당금 언급 — 정산 주체를 확인하세요");
+  if (/장기수선충당금/.test(t)) signals.push("장기수선충당금 언급 — 정산 주체 확인 필요");
 
   // 입주·세입자·융자·급매 신호
   const moveInMatch = t.match(
@@ -804,18 +804,18 @@ export function parseListing(text: string): ParsedListing {
   if (hasTenant) signals.push("세입자 거주·승계 단서 — 만기·명도 일정 확인");
   if (hasLoan) signals.push("융자·근저당 언급 — 등기부 확인");
   if (/공실/.test(t)) signals.push("공실 표기 — 즉시 입주 가능 여부 확인");
-  if (mentionedPositively(t, /누수|결로|곰팡이/)) signals.push("누수·결로 언급 — 이력과 보수 범위를 확인하세요");
+  if (mentionedPositively(t, /누수|결로|곰팡이/)) signals.push("누수·결로 언급 — 이력·보수 범위 확인 필요");
   if (/엘리베이터\s*(?:없음|무)|승강기\s*(?:없음|무)/.test(t)) signals.push("엘리베이터 없음 표기");
-  if (/재건축|리모델링/.test(t)) signals.push("재건축·리모델링 언급 — 추진 단계와 분담금을 확인하세요");
+  if (/재건축|리모델링/.test(t)) signals.push("재건축·리모델링 언급 — 추진 단계·분담금 확인 필요");
 
   // 언덕/평지, 구조, 주차 단서
   const terrain = /언덕|경사|고지대|오르막/.test(t)
     ? "언덕"
     : /평지|평탄/.test(t) ? "평지" : "";
-  if (terrain === "언덕") signals.push("언덕·경사 단서 — 실제 경사를 확인하세요");
+  if (terrain === "언덕") signals.push("언덕·경사 단서 — 실제 경사 확인 필요");
 
   const structure = t.match(/(복도식|계단식|타워형|판상형|혼합식)/)?.[1] ?? "";
-  if (structure === "복도식") signals.push("복도식 — 방음·프라이버시를 확인하세요");
+  if (structure === "복도식") signals.push("복도식 — 방음·프라이버시 확인 필요");
 
   const parkingPerHousehold = Number(
     t.match(/세대당\s*(?:주차\s*)?(\d+(?:\.\d+)?)\s*대/)?.[1]
@@ -833,9 +833,9 @@ export function parseListing(text: string): ParsedListing {
     /기계식\s*주차/.test(t) ? "기계식 주차" : "",
   ].filter(Boolean).join(" · ");
   if (parkingPerHousehold > 0 && parkingPerHousehold < 1) {
-    signals.push(`세대당 주차 ${parkingPerHousehold}대 — 주차난 가능성을 확인하세요`);
+    signals.push(`세대당 주차 ${parkingPerHousehold}대 — 주차난 가능성 확인 필요`);
   }
-  if (parkingShort) signals.push("주차 부족 언급 — 야간 주차 상황을 확인하세요");
+  if (parkingShort) signals.push("주차 부족 언급 — 야간 주차 상황 확인 필요");
 
   // 거래 유형: 전세·월세 매물의 보증금을 매매가로 오인하지 않는다.
   const depositMan = amountAfterLabel(t, /전세\s*보증금|보증금|전세/);
@@ -851,18 +851,18 @@ export function parseListing(text: string): ParsedListing {
           : "";
   if (t && !priceMan && tradeType === "전세") {
     signals.push(
-      `전세 매물로 보여요. 보증금 ${depositMan.toLocaleString()}만원은 매매가가 아니에요 — 매수 후보로 넣으려면 매매가를 직접 입력하세요`,
+      `전세 매물로 보여요. 보증금 ${depositMan.toLocaleString()}만원은 매매가가 아닙니다 — 매수 후보로 넣으려면 매매가 직접 입력이 필요합니다`,
     );
   } else if (t && !priceMan && tradeType === "월세") {
     signals.push(
       `월세 매물로 보여요. 보증금 ${depositMan.toLocaleString()}만원·월세 ${monthlyRentMan.toLocaleString()}만원은 매매가가 아니에요`,
     );
   } else if (t && !priceMan) {
-    signals.push("가격을 못 찾았어요. 직접 입력하세요");
+    signals.push("가격 미확인 · 직접 입력 필요");
   }
   if (priceMan && depositMan > 0 && hasTenant) {
     signals.push(
-      `전세 보증금 ${depositMan.toLocaleString()}만원 승계 단서 — 갭(매매가−보증금)과 만기를 확인하세요`,
+      `전세 보증금 ${depositMan.toLocaleString()}만원 승계 단서 — 갭(매매가−보증금)·만기 확인 필요`,
     );
   }
 
@@ -1153,44 +1153,44 @@ export interface DraftLike extends CandidateLike {
 export function validateDraft(draft: DraftLike): string[] {
   const errors: string[] = [];
   const name = (draft.name ?? "").trim();
-  if (!name) errors.push("단지명을 입력하세요");
+  if (!name) errors.push("단지명 입력 필요");
   else if (name.length > 60) errors.push("단지명이 너무 길어요 (60자 이하)");
 
   const price = draft.priceMan ?? 0;
-  if (!Number.isFinite(price) || price <= 0) errors.push("가격을 입력하세요");
-  else if (price < 1_000) errors.push("가격이 너무 낮아요. 만원 단위인지 확인하세요 (예: 5억 = 50000)");
-  else if (price > 2_000_000) errors.push("가격이 너무 높아요. 만원 단위인지 확인하세요 (200억 초과)");
+  if (!Number.isFinite(price) || price <= 0) errors.push("가격 입력 필요");
+  else if (price < 1_000) errors.push("가격이 너무 낮습니다. 만원 단위인지 확인이 필요합니다 (예: 5억 = 50000)");
+  else if (price > 2_000_000) errors.push("가격이 너무 높습니다. 만원 단위인지 확인이 필요합니다 (200억 초과)");
 
   const area = draft.areaSqm ?? 0;
   if (area !== 0 && (!Number.isFinite(area) || area < 10 || area > 500)) {
-    errors.push("전용면적이 비정상 범위예요 (10~500㎡). 평을 넣었다면 ㎡로 바꿔 입력하세요");
+    errors.push("전용면적 비정상 범위 (10~500㎡). 평 입력 시 ㎡로 바꿔 입력 필요");
   }
 
   const walk = draft.walkMin ?? draft.stationWalkMin ?? 0;
   if (walk !== 0 && (!Number.isFinite(walk) || walk < 0 || walk > 60)) {
-    errors.push("역 도보 시간이 비정상 범위예요 (0~60분)");
+    errors.push("역 도보 시간 비정상 범위 (0~60분)");
   }
 
   const rooms = draft.rooms ?? 0;
   if (rooms !== 0 && (!Number.isInteger(rooms) || rooms < 1 || rooms > 10)) {
-    errors.push("방 개수가 비정상 범위예요 (1~10개)");
+    errors.push("방 개수 비정상 범위 (1~10개)");
   }
   const baths = draft.baths ?? 0;
   if (baths !== 0 && (!Number.isInteger(baths) || baths < 1 || baths > 6)) {
-    errors.push("욕실 개수가 비정상 범위예요 (1~6개)");
+    errors.push("욕실 개수 비정상 범위 (1~6개)");
   }
 
   const fee = draft.maintenanceFeeMan ?? 0;
   if (fee !== 0 && (!Number.isFinite(fee) || fee < 0 || fee > 500)) {
-    errors.push("관리비가 비정상 범위예요 (월 0~500만원)");
+    errors.push("관리비 비정상 범위 (월 0~500만원)");
   }
 
   const hasLat = draft.lat !== undefined && draft.lat !== 0;
   const hasLng = draft.lng !== undefined && draft.lng !== 0;
   if (hasLat !== hasLng) {
-    errors.push("좌표는 위도·경도를 함께 입력하세요");
+    errors.push("좌표는 위도·경도 함께 입력 필요");
   } else if (hasLat && hasLng && !isKoreaCoord(draft.lat as number, draft.lng as number)) {
-    errors.push("좌표가 한국 범위 밖이에요. 위도·경도 순서를 확인하세요");
+    errors.push("좌표가 한국 범위 밖입니다. 위도·경도 순서 확인이 필요합니다");
   }
 
   return errors;

@@ -342,31 +342,31 @@ export function analyzeDraft(
   const unknownLabels = checks.filter((c) => c.status === "unknown").map((c) => c.label);
   let conclusion: string;
   if (priceMan === null) {
-    conclusion = "가격 미입력 — 가격부터 입력하세요.";
+    conclusion = "가격 미입력 — 가격 입력 필요.";
   } else if (failedLabels.length > 0) {
     conclusion =
       `${verdictLabel} · ${failedLabels.join("·")} 미충족` +
       (shortfallMan !== null && shortfallMan > 0
-        ? `, 부족액 ${formatMan(shortfallMan)}예요.`
-        : "이에요.");
+        ? `, 부족액 ${formatMan(shortfallMan)}.`
+        : "입니다.");
   } else if (unknownLabels.length > 0) {
     conclusion =
       `조건 ${passCount}/${checks.length} 충족 · ${unknownLabels.join("·")} 확인 필요` +
       (shortfallMan !== null && shortfallMan > 0
-        ? `, 부족액 ${formatMan(shortfallMan)}예요.`
-        : "해요.");
+        ? `, 부족액 ${formatMan(shortfallMan)}.`
+        : "합니다.");
   } else if (gapPct !== null && gapPct >= GAP_WARN_PCT) {
     conclusion =
       `${verdictLabel}` +
       (shortfallMan !== null && shortfallMan > 0
-        ? ` · 부족액 ${formatMan(shortfallMan)}, 실거래 괴리 ${signedPct(gapPct)}부터 확인하세요.`
-        : ` · 실거래 괴리 ${signedPct(gapPct)}부터 확인하세요.`);
+        ? ` · 부족액 ${formatMan(shortfallMan)} · 실거래 괴리 ${signedPct(gapPct)} 확인 필요.`
+        : ` · 실거래 괴리 ${signedPct(gapPct)} 확인 필요.`);
   } else if (affordable) {
-    conclusion = `${verdictLabel} · 방공제·등기비용까지 반영해도 지금 현금으로 가능해요.`;
+    conclusion = `${verdictLabel} · 방공제·등기비용 포함 지금 현금으로 가능.`;
   } else if (affordabilityVerdict === "borderline") {
-    conclusion = `${verdictLabel} · 경계예요 — 방공제 면제(MCI·MCG)·등기비용 확인 전에는 확정할 수 없어요.`;
+    conclusion = `${verdictLabel} · 경계 — ※ 방공제 면제(MCI·MCG)·등기비용 확인 전에는 확정할 수 없습니다.`;
   } else {
-    conclusion = `${verdictLabel} · 부족액 ${formatMan(shortfallMan ?? 0)} 모으면 가능해요.`;
+    conclusion = `${verdictLabel} · 부족액 ${formatMan(shortfallMan ?? 0)} 저축 후 가능.`;
   }
 
   return {

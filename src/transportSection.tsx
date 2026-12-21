@@ -93,7 +93,7 @@ export function TransportLine({
         직선 {formatDistanceM(nearest.distanceM)}
       </p>
       <p className="section-note" style={{ margin: 0 }}>
-        직선거리예요. 도보 시간·실제 경로는 달라요.
+        직선거리 기준. 도보 시간·실제 경로는 다릅니다.
       </p>
     </div>
   );

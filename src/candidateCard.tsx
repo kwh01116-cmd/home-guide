@@ -164,7 +164,7 @@ export function CandidateCard(p: CandidateCardProps) {
         {p.shortfallMan > 0 && p.verdict !== "affordable" && (
           <span className="cand-shortfall-basis">
             부족액은 가격−상한이 아니라 필요현금 {formatMan(p.requiredCashMan)}에서
-            가진 현금을 뺀 값이에요
+            보유 현금 차감 후 값
           </span>
         )}
         {p.matchFailures && p.matchFailures.length > 0 && (

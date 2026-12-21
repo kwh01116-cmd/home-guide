@@ -216,7 +216,7 @@ export function LoanDashboard() {
         {formatMan(cond.incomeMan)} · 기존대출 {formatMan(cond.existingDebtMan)} · {AS_OF}
       </p>
       <p style={s.verdict}>
-        같은 약정금리(4.5% 가정)에서는 한도가 고정 &gt; 주기 &gt; 혼합 &gt; 변동 순이에요
+        같은 약정금리(4.5% 가정) 기준 한도 순서: 고정 &gt; 주기 &gt; 혼합 &gt; 변동
       </p>
       <Fold title="계산 전제" summary="지역 · LTV · 방공제">
         <p style={{ ...s.rowSub, margin: 0 }}>{assumptionText(cond)}</p>
@@ -317,7 +317,7 @@ export function LoanDashboard() {
         title="서류"
         source={`${AS_OF} 기준 · 체크는 이 기기에만 저장`}
       >
-        <p style={s.warn}>신청 직전 일괄 발급하세요. 일찍 떼면 유효기간이 지나요.</p>
+        <p style={s.warn}>신청 직전 일괄 발급. 일찍 떼면 유효기간이 지나요.</p>
         {DOCUMENTS.map((d) => (
           <label key={d.name} style={s.checkLabel}>
             <input
@@ -350,7 +350,7 @@ export function LoanDashboard() {
           </div>
         ))}
         <p style={{ ...s.rowSub, marginTop: 12 }}>
-          보금자리론: 신청 후 60일·승인 후 30일, 신청 90일 지나면 실행 불가예요.
+          보금자리론: 신청 후 60일·승인 후 30일, 신청 90일 경과 시 실행 불가.
         </p>
       </Section>
 

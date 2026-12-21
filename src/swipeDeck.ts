@@ -83,7 +83,7 @@ export function deckRiskItems(
   if (entry.eval.shortfallMan > 0) {
     push(
       "shortfall",
-      `현금 부족 ${formatMan(entry.eval.shortfallMan)} — 필요현금 ${formatMan(entry.eval.requiredCashMan)} 기준이에요`,
+      `현금 부족 ${formatMan(entry.eval.shortfallMan)} — 필요현금 ${formatMan(entry.eval.requiredCashMan)} 기준`,
     );
   }
   if (hasKnownGap(c) && c.gapPct >= 8) {
@@ -108,7 +108,7 @@ export function deckRiskItems(
   if (c.stationWalkMin > 10) {
     push(
       "walk",
-      `역 도보 ${c.stationWalkMin}분${c.stationName ? ` (${c.stationName})` : ""} — 출퇴근 체감을 확인하세요`,
+      `역 도보 ${c.stationWalkMin}분${c.stationName ? ` (${c.stationName})` : ""} — 출퇴근 체감 확인 필요`,
     );
   }
   if (c.lastTradeMan <= 0) {

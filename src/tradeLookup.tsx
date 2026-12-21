@@ -188,7 +188,7 @@ export function TradeLookup({
       ? tradeMatchWarnings({ result: state.result, name, areaSqm })
       : isNonApartmentName(name)
         ? [
-            "아파트 실거래만 조회돼요. 연립·빌라·다세대는 이 조회에 나오지 않을 수 있어 실거래를 직접 입력해 주세요.",
+            "아파트 실거래만 조회됩니다. 연립·빌라·다세대는 이 조회에 나오지 않을 수 있어 실거래 직접 입력이 필요합니다.",
           ]
         : [];
   return (
@@ -218,7 +218,7 @@ export function TradeLookup({
         </button>
         <span className="section-note" role="status">
           {name.trim().length < 2
-            ? "단지명을 먼저 입력하세요"
+            ? "단지명 입력 필요"
             : state.kind === "done"
               ? `최근 ${state.result.months}개월 ${state.result.trades.length}건`
               : `최근 ${months}개월 국토교통부 신고자료`}
@@ -230,7 +230,7 @@ export function TradeLookup({
           <p className="section-note" style={{ margin: 0 }}>
             {state.message}
             {state.code === "TRADE_KEY_NOT_SET"
-              ? " 자동 조회가 켜지기 전까지는 수동 입력이 그대로 동작해요."
+              ? " 자동 조회가 켜지기 전까지는 수동 입력이 그대로 동작합니다."
               : ""}
           </p>
           {state.diagnostic && state.diagnostic !== state.message && (
@@ -261,7 +261,7 @@ export function TradeLookup({
       {state.kind === "done" && state.result.trades.length === 0 && (
         <p className="section-note" role="status">
           최근 {state.result.months}개월 신고된 거래를 찾지 못했어요. 단지명과
-          주소(구·동)가 맞는지 확인하거나 조회 기간을 넓혀 보세요.
+          주소(구·동) 확인 또는 조회 기간 확대 필요.
         </p>
       )}
 

@@ -49,7 +49,7 @@ test("메타 나열 카드 전부 스펙 행 사용, 옛 나열식 제거", () =
   // 제안 카드는 이름·동·면적·준공 한 줄 + 값 + 판정 칩 + 담기만
   const discover = read("src/discover.tsx");
   assert.match(discover, /살 수 있어요/);
-  assert.match(discover, /빠듯해요/);
+  assert.match(discover, />경계</);
   assert.match(discover, /40㎡ 이상/);
   assert.match(discover, /유형 확인된 곳만/);
   // 상세 전용면적 착지 앵커 유지

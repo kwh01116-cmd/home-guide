@@ -244,9 +244,9 @@ export function CompareTable({ candidates, conditions }: CompareTableProps) {
       </p>
       {renderTable(coreRows, `후보 ${candidates.length}곳`)}
       <p className="section-note" style={{ margin: "10px 4px 12px" }}>
-        열 순서는 목록 순서예요. 실거래 괴리는 호가가 최근 실거래가보다
+        열 순서는 목록 순서. 실거래 괴리는 호가가 최근 실거래가보다
         얼마나 비싼지이고, 아래 작은 값은 그 사이 집값 상승률을 적용해
-        다시 계산한 괴리예요. 초록 = 행별 최선 · {isExample ? "예시" : "내"} 조건 기준 · 필요현금 세금·중개 포함
+        다시 계산한 괴리. 초록 = 행별 최선 · {isExample ? "예시" : "내"} 조건 기준 · 필요현금 세금·중개 포함
         {expiredCount > 0 ? ` · 만료 ${expiredCount}곳은 최선 계산에서 제외` : ""}
       </p>
       <Fold title="집·계약 상세" summary={`${candidates.length}곳 면적·강점·리스크`}>
@@ -435,7 +435,7 @@ export const JOURNEY_STAGES = [
       "경사·도보 체감 기록",
       "채광·소음·주차 실태 확인",
       "누수·결로·수압 확인",
-      "사진 기록 남기기",
+      "사진 기록 저장",
     ],
   },
   {

@@ -209,9 +209,9 @@ const TABS: { id: Tab; label: string; icon: TabIconName }[] = [
 /* 데스크톱(1024px+) 본문 맨 위 제목줄. 모바일에서는 desktop.css가 숨긴다. */
 const PAGE_HEADS: Record<Tab, { title: string; desc: string }> = {
   home: { title: "홈", desc: "지금 돈으로 어디까지 닿는지, 다음 행동 하나를 먼저 봐요." },
-  find: { title: "집 찾기", desc: "후보를 목록·지도·전세·한 장씩으로 나눠 보고, 살 수 있는지부터 확인해요." },
+  find: { title: "집 찾기", desc: "목록 · 지도 · 전세 · 한 장씩 · 현금 가능 여부 우선 표시" },
   cheongyak: { title: "청약", desc: "지금 신청할 수 있는 공고와 마감, 내 조건에 맞는지를 봐요." },
-  ways: { title: "방법", desc: "지금 사기부터 청약까지, 우리 상황에 맞는 길을 비교해요." },
+  ways: { title: "방법", desc: "경로 비교 · 지금 사기 · 저축 후 · 전세 · 청약 병행" },
   me: { title: "내 정보", desc: "돈·지역·상황 숫자를 바꾸면 모든 판정이 다시 계산돼요." },
 };
 
@@ -1677,7 +1677,7 @@ export default function App() {
         <p className="section-note" role="status">
           예시 후보는 서울 관악구 기준이라 지금 지역(
           {districtLabel(prefs.districts, prefs.sido ?? "seoul")}) 홈
-          결론에서는 뺐어요. 목록에서 참고만 하세요.
+          결론 제외 · 목록 참고용
         </p>
       )}
       {renderCandidateGroups(remainingExampleEntries)}
@@ -1779,7 +1779,7 @@ export default function App() {
   // 상단 재료 안내는 한 줄 짧은 형태만 내고(말줄임으로 뺀 개수가
   // 가려지지 않게), 긴 설명은 aria-label로 읽힌다.
   const deckPoolNoteLong = deckFromDiscover
-    ? `담은 후보가 없어 조건에 맞는 실거래 단지를 불러왔어요. 지금 매물이 있다는 뜻은 아니에요.${discoverDeckEntries.length <= 3 ? ` 닿는 범위(부족액을 월 저축 ${DISCOVER_SAVING_MONTHS}개월 안에 메울 수 있는 단지)가 ${discoverDeckEntries.length}곳뿐이에요. 소형 포함을 켜거나 목록에서 지역·예산을 넓히면 늘어요.` : ""}${deckFarCount > 0 ? ` 예산 밖 ${deckFarCount}곳은 추천에서 뺐어요.` : ""}${deckHiddenSmallCount > 0 ? ` ${DISCOVER_MIN_AREA_SQM}㎡ 미만·유형 미확인 ${deckHiddenSmallCount}곳은 뺐어요.` : ""}${deckIncludeSmall ? " 소형까지 포함해서 보고 있어요." : ""}`
+    ? `담은 후보 없음 · 조건에 맞는 실거래 단지 표시. ※ 실거래 기록입니다. 현재 매물이 있다는 뜻이 아닙니다.${discoverDeckEntries.length <= 3 ? ` 닿는 범위(부족액을 월 저축 ${DISCOVER_SAVING_MONTHS}개월 안에 메울 수 있는 단지)가 ${discoverDeckEntries.length}곳뿐입니다. 소형 포함을 켜거나 목록에서 지역·예산을 넓히면 늘어납니다.` : ""}${deckFarCount > 0 ? ` 예산 밖 ${deckFarCount}곳은 추천에서 제외했습니다.` : ""}${deckHiddenSmallCount > 0 ? ` ${DISCOVER_MIN_AREA_SQM}㎡ 미만·유형 미확인 ${deckHiddenSmallCount}곳은 제외했습니다.` : ""}${deckIncludeSmall ? " 소형 포함 표시 중." : ""}`
     : deckEntries.length > 0 && deckDiscoverFailed
       ? "실거래 제안을 불러오지 못해 예시 후보를 보여줘요."
       : deckEntries.length > 0 && deckDiscoverEmpty
@@ -1804,8 +1804,8 @@ export default function App() {
       : undefined;
   const deckEmptyNote = deckDiscoverEmpty
     ? deckFarCount > 0
-      ? `닿는 범위 실거래 제안은 없어요. 예산 밖 ${deckFarCount}곳은 목록에서 볼 수 있어요(추천 아님). 지역을 넓히거나 찾기 예산·저축 계획을 바꿔 보세요.`
-      : "조건에 맞는 최근 거래 단지가 없어요. 목록에서 지역을 넓히거나 찾기 예산을 올려 다시 적용해 보세요."
+      ? `닿는 범위 실거래 제안 없음. 예산 밖 ${deckFarCount}곳은 목록 표시(추천 아님). 지역·찾기 예산·저축 계획 조정 필요.`
+      : "조건에 맞는 최근 거래 단지 없음. 목록에서 지역·찾기 예산을 넓혀 다시 적용해 보세요."
     : undefined;
   const retryDiscover = () => {
     setShowDiscover(true);
@@ -1933,7 +1933,7 @@ export default function App() {
                   type="button"
                   className="example-chip"
                   onClick={() => navigate("me")}
-                  aria-label="예시 숫자로 계산 중이에요. 눌러서 내 정보에서 내 숫자로 바꾸기"
+                  aria-label="예시 숫자 적용 중. 내 정보에서 내 숫자로 변경"
                 >
                   예시 숫자
                 </button>
@@ -2131,7 +2131,7 @@ export default function App() {
                   type="button"
                   className="example-chip page-head-example"
                   onClick={() => navigate("me")}
-                  aria-label="예시 숫자로 계산 중이에요. 눌러서 내 정보에서 내 숫자로 바꾸기"
+                  aria-label="예시 숫자 적용 중. 내 정보에서 내 숫자로 변경"
                 >
                   예시 숫자
                 </button>
@@ -2379,7 +2379,7 @@ export default function App() {
                   상한 {formatMan(ceiling)} · 담은 집 {keptGroupCount}곳
                   {keptEntries.some((e) => e.eval.affordable)
                     ? ""
-                    : " 모두 현금이 부족해요"}
+                    : " 모두 현금 부족"}
                   {prefs.budgetMan > ceiling
                     ? ` · 찾기 예산 ${formatMan(prefs.budgetMan)}이 상한보다 높아 조건을 충족해도 못 살 수 있어요`
                     : ""}
@@ -2393,7 +2393,7 @@ export default function App() {
                   <h2 className="find-verdict">아직 담은 집이 없어요</h2>
                   <p className="find-verdict-sub">
                     예시 후보부터 보여줘요. 마음에 드는 집은 북마크를 눌러
-                    담아 두세요. 실거래 제안·직접 추가는 아래에 있어요.
+                    실거래 제안·직접 추가는 아래 목록.
                   </p>
                 </div>
                 {listCandidates.length >= 2 && (
@@ -2444,7 +2444,7 @@ export default function App() {
                         : "실거래 단지 제안 받기"}
                     </span>
                     <span className="discover-entry-sub">
-                      지금 살 수 있거나 저축으로 닿는 범위의 단지예요. 지금
+                      지금 살 수 있거나 저축으로 닿는 범위의 단지. 지금
                       매물이 있다는 뜻은 아니에요.
                     </span>
                   </span>
@@ -2459,10 +2459,9 @@ export default function App() {
             ) : keptCount === 0 &&
             !(showDiscover && discover.status === "done" && !discoverStale) ? (
               <div className="card empty-card" role="status">
-                <h3>아직 담은 집이 없어요</h3>
+                <h3>담은 집 없음</h3>
                 <p className="card-meta">
-                  두 분 돈으로 닿는 단지를 실거래로 받아 보거나, 직접
-                  추가해요.
+                  두 분 돈으로 닿는 단지를 실거래로 받아 보거나, 직접 추가해 보세요.
                 </p>
                 <div className="empty-actions">
                   <button
@@ -2521,7 +2520,7 @@ export default function App() {
                   <div className="card" role="status">
                     <h3>필터에 맞는 내 후보가 없어요</h3>
                     <p className="card-meta">
-                      검색 조건이나 단계 탭을 넓혀 보세요.
+                      검색 조건·단계 탭 범위 확대 필요
                     </p>
                     <div className="card-actions">
                       <button
@@ -2593,18 +2592,17 @@ export default function App() {
                         {discover.status === "loading"
                           ? "실거래 조회 중…"
                           : discoverStale
-                            ? "조건이 바뀌었어요 — 새 실거래 제안 받기"
+                            ? "조건 변경됨 — 새 실거래 제안 받기"
                             : "실거래 단지 제안 받기"}
                       </span>
                       <span className="discover-entry-sub">
-                        지금 살 수 있거나 저축으로 닿는 범위의 단지예요. 지금
-                        매물이 있다는 뜻은 아니고, 방·역도보·언덕은 실거래로
-                        알 수 없어요.
+                        지금 살 수 있거나 저축으로 닿는 범위의 단지. 지금
+                        매물이 있다는 뜻은 아니며, 방·역도보·언덕은 실거래로 알 수 없습니다.
                         {prefs.districts.length === 0
                           ? ` ${SIDO_LABEL[prefs.sido ?? "seoul"]} 전역은 최근 ${queryMonthsCap(
                               entriesForSido(prefs.sido ?? "seoul").length,
                               12,
-                            )}개월만 조회해요.`
+                             )}개월만 조회.`
                           : ""}
                       </span>
                     </span>
@@ -2879,7 +2877,7 @@ export default function App() {
               <MeRow
                 key={sort.id}
                 title={sort.label}
-                summary={candidateSort === sort.id ? "지금 이 순서예요" : ""}
+                summary={candidateSort === sort.id ? "현재 순서" : ""}
                 action={candidateSort === sort.id ? "선택됨" : "선택"}
                 onClick={() => {
                   setCandidateSort(sort.id);
@@ -3028,7 +3026,7 @@ interface TodayProps {
   onFitAction: (axis: FitAxis) => void;
   onChangeSituation: () => void;
   onChangeRegion: () => void;
-  /** '왜 이 상한인가요' 아래 링크: 금리 유형별 한도 비교(loan 시트) */
+  /** '산출 근거 보기' 아래 링크: 금리 유형별 한도 비교(loan 시트) */
   onOpenLoan: () => void;
   /** 저축액 바꿔 보기·숫자 바꿔 보기(simulator 시트) */
   onOpenSimulator: () => void;
@@ -3120,15 +3118,15 @@ export function LoanWaterfall({
       ))}
       <p className="card-meta" style={{ marginTop: 8 }}>
         대출은 가장 작은 항으로 정해져요. 방공제는 LTV 항에서만 빠져요
-        {wf.bangUnconfirmed ? " — 면제(MCI·MCG) 확인 전이라 차감 가정이에요" : ""}.
-        {isExample ? " 예시 숫자예요." : ""}
+        {wf.bangUnconfirmed ? " — 면제(MCI·MCG) 확인 전, 차감 가정" : ""}.
+        {isExample ? " 예시 숫자 기준." : ""}
       </p>
       <Fold title="용어 풀이" summary="방공제·LTV·DSR·괴리">
         <p className="section-note">
-          방공제: 세입자 보증금을 먼저 떼어 대출 한도에서 빼는 금액이에요.
-          LTV: 집값 대비 빌릴 수 있는 비율이에요. DSR: 소득 대비 갚아야
-          하는 빚 비율로 정해지는 한도예요. 괴리: 호가가 최근 실거래가보다
-          얼마나 비싼지예요. 규제지역: 대출 한도가 더 빡빡한 지역이에요.
+          방공제: 세입자 보증금을 먼저 떼어 대출 한도에서 빼는 금액.
+          LTV: 집값 대비 빌릴 수 있는 비율. DSR: 소득 대비 갚아야
+          하는 빚 비율로 정해지는 한도. 괴리: 호가가 최근 실거래가보다
+          얼마나 비싼지. 규제지역: 대출 한도가 더 빡빡한 지역.
         </p>
       </Fold>
     </div>
@@ -3238,7 +3236,7 @@ function WaysTab(p: {
       {pathId === "now" && (
         <div className="card" style={{ marginBottom: 12 }}>
           <p className="field-label" style={{ marginTop: 0 }}>
-            왜 이 상한인가요
+            산출 근거 보기
             <span className="field-hint">
               {isExample ? "예시 " : ""}현금 합산 {formatMan(cashBreakdown(p.conditions).totalMan)} · 연소득 {formatMan(c.incomeMan)} 기준
             </span>
@@ -3314,7 +3312,7 @@ function WaysTab(p: {
                 recommended.jeonseCashMan.bankMan,
                 recommended.jeonseCashMan.seoulMan ?? Number.POSITIVE_INFINITY,
               ) > recommended.jeonseCashMan.cashMan
-              ? "전세가 가깝지만 지금 현금으로는 부족해요"
+              ? "보유 현금이 부족해 매수는 저축 후로 밀리고, 전세는 지금 범위 안에 있어요."
               : `${recommended.name}${particle(recommended.name)} 맞아요`
             : "아직 하나로 정하지 않았어요"}
         </p>
@@ -3327,7 +3325,7 @@ function WaysTab(p: {
             <p className="fit-decisive">
               {recPlain.reason}
               {recommendation.uncertain
-                ? " 자격 확인 전이라 잠정 추천이에요 · 확정 아님."
+                ? " ※ 자격 확인 전 잠정 판정입니다. 확정 추천이 아니며, 표시 금액은 앱 계산 기준입니다."
                 : ""}
             </p>
           </>
@@ -3527,7 +3525,7 @@ function TodayTab(p: TodayProps) {
         ? `${p.candidateKind} ${p.candidateCount + p.expiredCount}곳 중 만료 ${p.expiredCount}곳을 빼고 ${p.candidateCount}곳 기준, 살 수 있는 곳 ${p.affordableCount}곳${p.borderlineCount > 0 ? ` · 경계 ${p.borderlineCount}곳` : ""}`
         : `${p.candidateKind} ${p.candidateCount}곳 중 살 수 있는 곳 ${p.affordableCount}곳${p.borderlineCount > 0 ? ` · 경계 ${p.borderlineCount}곳` : ""}`
       : p.exampleExcludedByRegion
-        ? `예시 후보는 서울 관악구 기준이라 ${p.regionLabel} 결론에서 뺐어요`
+        ? `예시 후보는 서울 관악구 기준이라 ${p.regionLabel} 결론에서 제외`
         : null,
     conclusionWhyLine(p.bottleneck),
   ]
@@ -3542,7 +3540,7 @@ function TodayTab(p: TodayProps) {
   // 지금 할 일 하나: 예시면 내 숫자 넣기, 아니면 판정 경로의 다음 행동.
   const primary = isExample
     ? {
-        label: "내 현금·소득 넣기",
+        label: "내 현금·소득 입력",
         hint: "넣으면 이 화면이 내 숫자로 바로 바뀌어요.",
         onClick: p.onEditConditions,
       }
@@ -3555,7 +3553,7 @@ function TodayTab(p: TodayProps) {
       : guide.headlinePath === "cheongyak"
         ? {
             label: "청약 공고 보기",
-            hint: "자격은 공고 원문으로 확인해요.",
+            hint: "※ 신청 자격은 공고문 확인이 필요합니다.",
             onClick: () => p.onPath("cheongyak"),
           }
         : guide.headlinePath === "save"
@@ -3566,13 +3564,13 @@ function TodayTab(p: TodayProps) {
               }
             : p.affordableCount >= 1
               ? {
-                  label: "살 수 있는 집 보기",
-                  hint: "실거래보다 얼마나 비싼지부터 보세요.",
+                  label: "후보 집 보기",
+                  hint: "호가와 최근 실거래의 차이(괴리)부터 표시",
                   onClick: p.onSeeCandidates,
                 }
               : {
                   label: "다른 방법 비교하기",
-                  hint: "전세·월세, 저축 후 사기, 청약을 같은 틀로 비교해요.",
+                  hint: "전세·월세 · 저축 후 사기 · 청약 · 같은 기준 비교",
                   onClick: p.onSeeWays,
                 };
 
@@ -3668,7 +3666,7 @@ function TodayTab(p: TodayProps) {
         )}
       </div>
 
-      <Fold title="왜 이 결론인가요" summary={axesSummary(guide.axes)} defaultOpen={isDesktop}>
+      <Fold title="판정 근거 보기" summary={axesSummary(guide.axes)} defaultOpen={isDesktop}>
         {isExample && (
           <p className="example-banner" role="status">
             {exampleBannerText(c.cashMan, c.incomeMan)}
@@ -3707,7 +3705,7 @@ function TodayTab(p: TodayProps) {
         </>
       )}
 
-      <h3 className="find-title">왜 이 상한인가요</h3>
+      <h3 className="find-title">산출 근거 보기</h3>
         <p className="card-meta">
           {isExample ? "예시 숫자" : "내 숫자"}: 본인 연소득{" "}
           {formatMan(c.incomeMan)}
@@ -3737,8 +3735,7 @@ function TodayTab(p: TodayProps) {
         {p.ceilingRangeLow < p.ceiling && (
           <div className="ceiling-note-box" role="note">
             <p>
-              확인이 끝나기 전에는 {formatMan(p.ceilingRangeLow)}까지만
-              확실해요.
+              ※ 확인이 끝나기 전에는 {formatMan(p.ceilingRangeLow)}까지만 확실합니다.
             </p>
             <p>구간 사유: {p.ceilingRangeNote}</p>
           </div>
@@ -3772,7 +3769,7 @@ function TodayTab(p: TodayProps) {
           ))}
         </ol>
         {progress.isExample && (
-          <p className="card-meta">예시 값 기준 진행 단계예요. 내 숫자를 넣으면 달라져요.</p>
+          <p className="card-meta">예시 값 기준 단계 · 내 숫자 입력 시 재계산</p>
         )}
       </div>
       </Fold>
@@ -4107,8 +4104,8 @@ function ConditionsTab(p: ConditionsProps) {
     <section aria-label="내 정보">
       <h2 className="me-title-big">내 정보</h2>
       <p className="me-sub-line">
-        두 분 숫자와 상황이에요. 바꾸면 결론이 바로 바뀌어요.
-        {isExample ? " 지금은 예시 숫자예요." : ""}
+        두 분 숫자와 상황 입력. 바꾸면 결론이 바로 다시 계산돼요.
+        {isExample ? " 예시 숫자 적용 중." : ""}
       </p>
 
       <div className="me-grid">
@@ -4274,7 +4271,7 @@ function ConditionsTab(p: ConditionsProps) {
           {dirty
             ? "바꾼 값은 아래 적용 버튼을 눌러야 반영돼요."
             : isExample
-              ? "지금은 예시 숫자예요. 내 숫자로 바꾸면 아래에 상한 변화와 적용 버튼이 나와요."
+              ? "예시 숫자 적용 중. 내 숫자로 바꾸면 상한 변화와 적용 버튼이 표시돼요."
               : "숫자를 바꾸면 아래에 상한 변화와 적용 버튼이 나와요. 눌러야 반영돼요."}
         </p>
         <p className="field-label" style={{ marginTop: 4 }}>
@@ -4292,7 +4289,7 @@ function ConditionsTab(p: ConditionsProps) {
             {optField(
               "jeonseReturnMan",
               "전세 보증금 반환액",
-              "만기·이사 때 돌려받는 돈. 잔금일 전에 받을 수 있을 때만 포함하세요",
+              "만기·이사 시 반환 · 잔금일 전 수령 가능 시에만 포함",
             )}
             {(c.jeonseReturnMan ?? 0) > 0 && (
               <div className="chip-row" role="group" aria-label="보증금 반환액 상한 포함 여부">
@@ -4372,7 +4369,7 @@ function ConditionsTab(p: ConditionsProps) {
           "incomeMan",
           "본인 연소득",
           c.incomeType === "business"
-            ? "사업소득은 매출이 아니라 소득금액(순소득) 기준이에요"
+            ? "사업소득은 소득금액(순소득) 기준 · 매출 아님"
             : "DSR 대출상한 산정 기준",
         )}
         <div className="chip-row" role="group" aria-label="본인 소득 종류" data-input-field="incomeType">
@@ -4400,14 +4397,14 @@ function ConditionsTab(p: ConditionsProps) {
         </div>
         {c.incomeType === "business" && (
           <p className="section-note" style={{ marginTop: -8, marginBottom: 8 }}>
-            사업소득은 종합소득세 신고 소득금액으로 넣으세요. 매출로 넣으면
-            대출상한이 과대평가돼요. 배우자 소득도 같은 기준이에요.
+            사업소득은 종합소득세 신고 소득금액 기준. 매출로 넣으면
+            대출상한이 과대평가됩니다. 배우자 소득도 같은 기준입니다.
           </p>
         )}
         {optField(
           "spouseIncomeMan",
           "배우자 연소득",
-          "합산 자동 계산용. 없으면 0을 입력하세요",
+          "합산 자동 계산용 · 없으면 0 입력",
         )}
         <p className="section-note">
           부부합산{" "}
@@ -4453,15 +4450,15 @@ function ConditionsTab(p: ConditionsProps) {
           ))}
         </div>
         <p className="section-note">
-          ✓ 켜짐은 지금 계산에 들어간 전제예요. 규제지역은 대출 한도가 더
+          ✓ 켜짐 = 지금 계산에 들어간 전제. 규제지역은 대출 한도가 더
           빡빡한 지역, 생애최초는 처음 집 사는 사람 우대(배우자 포함 세대원
           전원 무소유 이력일 때만), 서민·실수요는 합산소득 9,000만·가격 8억
-          이하 무주택 우대예요. 지역을 고르면 규제 여부는 자동으로 맞춰져요.
+          이하 무주택 우대. 지역 선택 시 규제 여부 자동 반영.
         </p>
         <p className="field-label" style={{ marginTop: 0 }}>
           기존대출 종류
           <span className="field-hint">
-            이미 있는 대출이 새 대출 한도를 얼마나 줄이는지 정해요.{" "}
+            기존대출이 새 대출 한도를 줄이는 정도.{" "}
             {draftDiagnosis.debtDeduction.note}
           </span>
         </p>
@@ -4515,8 +4512,8 @@ function ConditionsTab(p: ConditionsProps) {
         <p className="field-label" style={{ marginTop: 12 }}>
           방공제 면제
           <span className="field-hint">
-            방공제는 세입자 보증금을 먼저 떼어 대출 한도에서 빼는 금액이에요.
-            MCI·MCG 보증에 가입하면 면제될 수 있어요. 확인됐을 때만 고르세요
+            방공제: 세입자 보증금을 먼저 떼어 대출 한도에서 빼는 금액.
+            MCI·MCG 보증 가입 시 면제 가능. 확인된 경우에만 선택
           </span>
         </p>
         <div className="chip-row" role="group" aria-label="방공제 면제 여부" data-input-field="bangGongjeExempt">
@@ -4652,14 +4649,14 @@ function ConditionsTab(p: ConditionsProps) {
           "부부합산 소득 직접 입력",
           combinedSource === "auto"
             ? `비우면 본인+배우자 ${formatMan(combined as number)} 자동 계산을 써요`
-            : "정책·전세대출 판정 기준. 비우면 본인+배우자로 자동 계산해요",
+            : "정책·전세대출 판정 기준 · 비우면 본인+배우자 자동 계산",
         )}
         {optField("netAssetsMan", "순자산", withExpiredFactNotice(fillFactPlaceholders("버팀목 상한 {fact:beotimmok.net-asset-cap} · 청년월세 자산 요건"), ["fact:beotimmok.net-asset-cap"]), "만원")}
         {optField("homeCount", "주택 수", "1채 이상이면 정책 전세대출 불가 쪽", "채", false)}
         <p className="field-label" style={{ marginTop: 12 }}>
           정책대출 소득 상향 요건
           <span className="field-hint">
-            신혼(혼인 7년 이내)·자녀 수로 보금자리 상향 단계와 신혼 1인 소득특례를 판정해요
+            신혼(혼인 7년 이내)·자녀 수 기준 보금자리 상향·신혼 1인 소득특례 판정
           </span>
         </p>
         <div className="chip-row" role="group" aria-label="신혼 여부" data-input-field="newlywed">

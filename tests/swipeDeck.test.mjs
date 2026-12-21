@@ -142,7 +142,7 @@ test("괴리 표시: 구간·마커·부호", () => {
 
 test("덱 화면: 배우자 공유는 준비 중 자리만, 가짜 판정 없음", () => {
   const src = readFileSync(new URL("../src/swipeDeck.tsx", import.meta.url), "utf8");
-  assert.match(src, /배우자 공유는 준비 중/);
+  assert.match(src, /배우자 공유 준비 중/);
   assert.ok(!src.includes("둘 다 담음"), "배우자 판정을 지어내면 안 됨");
   assert.ok(!src.includes("배우자도 담음"), "배우자 판정을 지어내면 안 됨");
   // 기존 상세·비교 재사용 (상세는 덱 안 시트로 App이 본문을 넘긴다)
@@ -208,7 +208,7 @@ test("덱 재료: 담은 후보 없으면 실거래 제안 자동 조회, 라벨
   assert.match(deck, /example-tag">예시 후보/);
   assert.match(discover, /gapNote: "실거래 기준 · 호가 미확인"/);
   // 로딩·실패·빈 상태가 빈 화면으로 끝나지 않는다
-  assert.match(deck, /실거래 단지를 불러오는 중/);
+  assert.match(deck, /실거래 단지 조회 중/);
   assert.match(deck, /다시 시도/);
 });
 

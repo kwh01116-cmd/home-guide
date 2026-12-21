@@ -85,12 +85,12 @@ export function RentLookup({
   if (result && result.status === "ok" && result.rents.length > 0) {
     if (result.match?.kind === "partial") {
       matchWarnings.push(
-        `단지명이 정확히 같은 계약을 못 찾아 이름이 비슷한 단지(${result.match.matchedNames.join(", ")}) 계약을 보여줘요. 같은 단지인지 확인하세요.`,
+        `단지명이 정확히 같은 계약을 못 찾아 이름이 비슷한 단지(${result.match.matchedNames.join(", ")}) 계약을 표시합니다. 같은 단지인지 확인이 필요합니다.`,
       );
     }
     if (result.match?.dongStatus === "mismatch") {
       matchWarnings.push(
-        `주소 법정동(${result.match.requestedDong}) 계약이 없어 다른 동(${result.match.tradeDongs.join(", ")}) 계약을 보여줘요. 같은 단지인지 확인하세요.`,
+        `주소 법정동(${result.match.requestedDong}) 계약이 없어 다른 동(${result.match.tradeDongs.join(", ")}) 계약을 표시합니다. 같은 단지인지 확인이 필요합니다.`,
       );
     }
   }
@@ -122,7 +122,7 @@ export function RentLookup({
         </button>
         <span className="section-note" role="status">
           {name.trim().length < 2
-            ? "단지명을 먼저 입력하세요"
+            ? "단지명 입력 필요"
             : result && result.status === "ok"
               ? `최근 ${result.months}개월 ${result.rents.length}건`
               : `최근 ${months}개월 국토교통부 전월세 신고자료`}
@@ -144,7 +144,7 @@ export function RentLookup({
       {result && result.status !== "ok" && (
         <p className="section-note" role="status">
           {result.note ??
-            "전월세 실거래는 공공데이터 활용신청이 필요해요. 신청이 끝나면 이 자리에 바로 표시돼요."}{" "}
+            "전월세 실거래는 공공데이터 활용신청이 필요합니다. 신청이 끝나면 이 자리에 바로 표시됩니다."}{" "}
           <a href={result.applyUrl} target="_blank" rel="noreferrer">
             아파트 전월세 실거래 활용신청
           </a>
@@ -153,7 +153,7 @@ export function RentLookup({
 
       {result && result.status === "ok" && result.warnings && (
         <p className="section-note" role="status">
-          일부 기간 조회가 안 돼 부분 결과만 보여요. 기간을 넓히거나 잠시 후 다시 조회해 보세요.
+          일부 기간 조회 불가 · 부분 결과만 표시. 기간을 넓히거나 잠시 후 다시 조회해 보세요.
         </p>
       )}
 
@@ -168,7 +168,7 @@ export function RentLookup({
       {result && result.status === "ok" && result.rents.length === 0 && (
         <p className="section-note" role="status">
           최근 {result.months}개월 신고된 전월세 계약을 찾지 못했어요. 단지명과
-          주소(구·동)가 맞는지 확인하거나 조회 기간을 넓혀 보세요.
+          주소(구·동) 확인 또는 조회 기간 확대 필요.
         </p>
       )}
 
@@ -277,7 +277,7 @@ export function RentLookup({
             </table>
           </div>
           {result.rents.length > 10 && (
-            <p className="section-note">최근 10건만 표로 보여줘요. 요약은 전체 {result.rents.length}건 기준이에요.</p>
+            <p className="section-note">최근 10건만 표로 표시 · 요약은 전체 {result.rents.length}건 기준</p>
           )}
           <p className="section-note" style={{ marginTop: 8 }}>
             출처: {result.source}

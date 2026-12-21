@@ -96,7 +96,7 @@ export function discoverHeadline(counts: {
   shown: number;
   /** 지금 살 수 있는 단지 수 */
   affordable: number;
-  /** 경계(빠듯해요) 단지 수 */
+  /** 경계 단지 수 */
   borderline: number;
 }): { title: string; note: string | null } {
   const { shown, affordable, borderline } = counts;

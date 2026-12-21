@@ -262,7 +262,7 @@ export function NewsHomeCorner(p: {
       : failed || (result && !result.ok)
         ? "부동산 소식을 불러오지 못했어요"
         : majorCount > 0
-          ? `새 핵심은 없어요 · 주요 ${majorCount}건`
+          ? `새 핵심 없음 · 주요 ${majorCount}건`
           : "새 핵심 발표는 없어요";
     return (
       <button
@@ -462,7 +462,7 @@ export function PolicyNewsScreen(p: {
                 "소식을 불러오지 못했어요. 다른 탭은 그대로 볼 수 있어요."}
             </p>
             <button type="button" className="btn" onClick={reload}>
-              다시 불러오기
+              다시 조회하기
             </button>
           </div>
         )}
@@ -472,7 +472,7 @@ export function PolicyNewsScreen(p: {
               이 조건에 맞는 공식 발표가 아직 없어요.
               {mineOnly
                 ? " 내 상황 필터는 제목에 대상이 드러난 발표만 남겨서 비는 날이 많아요."
-                : " 등급을 넓혀 보세요."}
+                : " 등급 범위 확대 필요."}
             </p>
             <button type="button" className="btn" onClick={resetFilters}>
               전체 보기
@@ -498,7 +498,7 @@ export function PolicyNewsScreen(p: {
           한국은행·한국주택금융공사의 보도자료 목록을 조회 시점에 읽어
           제목·출처·날짜·원문 링크만 보여줍니다. 본문은 복제하지 않으며,
           금리 등 숫자는 원제목에 있는 경우에만 그대로 표시됩니다. 목록
-          반영이 늦어질 수 있어 확정 내용은 원문에서 확인해 주세요.
+          반영이 늦어질 수 있어 확정 내용은 원문에서 확인하시기 바랍니다.
         </p>
       </Fold>
     </section>

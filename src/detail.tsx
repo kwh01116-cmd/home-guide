@@ -85,7 +85,7 @@ const EXTRA: Record<string, DetailExtra> = {
       "실거주 리뷰: 조용함, 관악산 조망, 주차 여유. 단점: 언덕(유모차 힘듦), 복도식 구축.",
     ],
     risks: [
-      "급경사 입지예요. 언덕을 피하고 싶은 조건이면 정면으로 충돌해요.",
+      "급경사 입지 · 언덕 조건과 충돌.",
       "1994년 준공 복도식, 용적률 327%로 재건축 기대 낮음 (추정). 거래량 적어 환금성 낮음.",
       "2층 복도·놀이터 소음, 일조 차폐, 습기·결로는 현장 확인 필요.",
     ],
@@ -494,8 +494,8 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
       {ev.shortfallMan > 0 && !ev.affordable ? (
         <>
           <p className="detail-shortfall-note" role="note">
-            지금 현금으로는 필요현금이 {formatMan(ev.shortfallMan)} 부족해요.
-            중개사 질문보다, 담아두고 가격·조건 변화를 지켜보는 게 먼저예요.
+            지금 현금 기준 필요현금 {formatMan(ev.shortfallMan)} 부족.
+            중개사 질문보다 담아두고 가격·조건 변화를 지켜보는 편이 먼저예요.
           </p>
           <button
             type="button"

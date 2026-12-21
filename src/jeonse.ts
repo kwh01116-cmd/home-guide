@@ -443,7 +443,7 @@ export function evaluateReturnGuarantee(input: {
       debtRatioPct: ratio,
       maxDepositMan: valid(seniorDebtMan) ? limitMan - seniorDebtMan : limitMan,
       riskLabel: "가입 불가 가능",
-      message: `보증금만으로 주택가격의 ${ratio}% — 반환보증 가입이 어려워 계약 제외를 권해요.`,
+      message: `※ 보증금만으로 주택가격의 ${ratio}%입니다. 반환보증 가입이 어려워 계약 제외를 권합니다.`,
     };
   }
   if (!valid(seniorDebtMan)) {
@@ -467,7 +467,7 @@ export function evaluateReturnGuarantee(input: {
       debtRatioPct: ratio,
       maxDepositMan: limitMan - seniorDebtMan,
       riskLabel,
-      message: `보증금+선순위가 주택가격의 ${ratio}% — 반환보증 가입이 어려워 계약 제외를 권해요.`,
+      message: `※ 보증금+선순위가 주택가격의 ${ratio}%입니다. 반환보증 가입이 어려워 계약 제외를 권합니다.`,
     };
   }
   return {
@@ -476,7 +476,7 @@ export function evaluateReturnGuarantee(input: {
     debtRatioPct: ratio,
     maxDepositMan: limitMan - seniorDebtMan,
     riskLabel,
-    message: `보증금+선순위가 주택가격의 ${ratio}%로 90% 규칙 안이에요.`,
+    message: `보증금+선순위가 주택가격의 ${ratio}%로 90% 규칙 안입니다.`,
   };
 }
 

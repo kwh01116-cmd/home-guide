@@ -145,7 +145,7 @@ export function SearchPrefsEditor({ prefs, onChange, ceilingMan, regionOnly }: S
           {budgetOverCeiling
             ? ` — 예산이 상한보다 ${formatMan(prefs.budgetMan - ceilingMan)} 높아요. 조건을 충족해도 지금 현금으로는 못 살 수 있어요.`
             : prefs.budgetMan > 0
-              ? " — 예산이 상한 안이에요."
+              ? " — 예산 상한 안."
               : ""}
         </p>
       )}

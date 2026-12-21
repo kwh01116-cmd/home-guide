@@ -250,12 +250,12 @@ export function JeonseDetailSheet({
   const budgetOk = budgetMan > 0 && s.medianDepositMan <= budgetMan;
 
   const conclusion = loading
-    ? "계약 근거를 불러오는 중이에요."
+    ? "계약 근거 조회 중."
     : ratioPct !== null && ratioPct >= 80
-      ? `전세가율 ${ratioPct}%예요. 집값이 조금만 내려도 보증금 회수가 위험해요 — 반환보증부터 확인하세요.`
+      ? `※ 전세가율 ${ratioPct}%. 집값 하락 시 보증금 회수가 어려울 수 있습니다. 반환보증 가입 가능 여부를 먼저 확인하시기 바랍니다.`
       : ratioPct !== null
-        ? `${budgetOk ? `예산 ${formatMan(budgetMan)} 안에서 ` : ""}전세가율 ${ratioPct}%로 ${ratioPct >= 70 ? "높은 편이에요" : "무난한 편이에요"}. 단, 반환보증 가입 가능액은 계약 전에 꼭 확인하세요.`
-        : `전세 중앙값 ${formatMan(s.medianDepositMan)} · 최근 ${aggregateMonths}개월 계약 ${s.jeonseCount}건이에요. 같은 면적 매매 표본이 모자라 전세가율은 내지 않았어요.`;
+        ? `${budgetOk ? `예산 ${formatMan(budgetMan)} 안에서 ` : ""}전세가율 ${ratioPct}%로 ${ratioPct >= 70 ? "높은 편" : "무난한 편"}. ※ 반환보증 가입 가능액은 계약 전 확인이 필요합니다.`
+        : `전세 중앙값 ${formatMan(s.medianDepositMan)} · 최근 ${aggregateMonths}개월 계약 ${s.jeonseCount}건. 같은 면적 매매 표본 부족으로 전세가율 미산출.`;
   const conclusionTone =
     ratioPct !== null && ratioPct >= 80
       ? "warn"
@@ -330,7 +330,7 @@ export function JeonseDetailSheet({
         <h3 className="jeonse-block-title">가격 근거</h3>
         {rentsLoad.kind === "loading" && (
           <p className="section-note" role="status">
-            전월세 계약을 불러오는 중이에요…
+            전월세 계약 조회 중…
           </p>
         )}
         {rentsLoad.kind === "error" && (
@@ -348,7 +348,7 @@ export function JeonseDetailSheet({
         {rentsLoad.kind === "done" && rentsLoad.result.status !== "ok" && (
           <p className="section-note" role="status">
             {rentsLoad.result.note ??
-              "아파트 전월세 실거래는 공공데이터 활용신청이 필요해요."}{" "}
+              "아파트 전월세 실거래는 공공데이터 활용신청이 필요합니다."}{" "}
             <a href={rentsLoad.result.applyUrl} target="_blank" rel="noreferrer">
               활용신청
             </a>
@@ -360,14 +360,14 @@ export function JeonseDetailSheet({
               <p className="section-note">
                 단지명이 정확히 같은 계약을 못 찾아 이름이 비슷한 단지(
                 {rentsLoad.result.match.matchedNames.join(", ")}) 계약을
-                보여줘요. 같은 단지인지 확인하세요.
+                표시합니다. 같은 단지인지 확인이 필요합니다.
               </p>
             )}
             {rentsLoad.result.match?.dongStatus === "mismatch" && (
               <p className="section-note">
                 {s.dong} 계약이 없어 다른 동(
                 {rentsLoad.result.match.tradeDongs.join(", ")}) 계약을
-                보여줘요. 같은 단지인지 확인하세요.
+                표시합니다. 같은 단지인지 확인이 필요합니다.
               </p>
             )}
             {trend.length > 0 ? (
@@ -393,7 +393,7 @@ export function JeonseDetailSheet({
                 </div>
                 <p className="section-note">
                   월별 전세 중앙값(신규 계약 우선) · 최근 6개월 · 같은 면적형
-                  ±3㎡. 표본이 적거나 갱신만 있는 달은 흐리게 표시해요.
+                  ±3㎡. 표본이 적거나 갱신만 있는 달은 흐리게 표시.
                 </p>
               </>
             ) : (
@@ -459,7 +459,7 @@ export function JeonseDetailSheet({
               </p>
             )}
             <p className="section-note">
-              갱신 계약은 시세보다 낮을 수 있어 따로 표시해요. 카드 중앙값은
+              갱신 계약은 시세보다 낮을 수 있어 따로 표시. 카드 중앙값은
               최근 {aggregateMonths}개월, 상세는 최근 {DETAIL_MONTHS}개월
               조회 기준이라 다를 수 있어요. 최근 계약은 신고 지연으로 빠질 수
               있어요.
@@ -473,7 +473,7 @@ export function JeonseDetailSheet({
         <h3 className="jeonse-block-title">집값 대비 안전도</h3>
         {tradesLoad.kind === "loading" && (
           <p className="section-note" role="status">
-            같은 단지 매매 실거래를 불러오는 중이에요…
+            같은 단지 매매 실거래 조회 중…
           </p>
         )}
         {tradesLoad.kind === "error" && (
@@ -540,8 +540,8 @@ export function JeonseDetailSheet({
               <span>80% 넘으면 주의</span>
             </p>
             <p className="section-note">
-              전세가율은 같은 단지·같은 면적형 중앙값끼리 나눈 앱 계산이에요.
-              개별 집의 실제 가치는 등기부·시세 확인이 필요해요.
+              전세가율은 같은 단지·같은 면적형 중앙값끼리 나눈 앱 계산 기준입니다.
+              개별 집의 실제 가치는 등기부·시세 확인이 필요합니다.
             </p>
           </>
         ) : (
@@ -565,15 +565,15 @@ export function JeonseDetailSheet({
             </p>
           ) : hug && tradeMedianMan !== null ? (
             <p>
-              보증한도는 주택가격×90%−선순위예요. 매매 중앙값{" "}
+              보증한도 = 주택가격×90%−선순위. 매매 중앙값{" "}
               {formatMan(tradeMedianMan)}을 주택가격으로 대신하면 한도 약{" "}
               {formatMan(Math.floor(tradeMedianMan * 0.9))}, 보증금{" "}
               {formatMan(depositMan)} 기준{" "}
               {hug.status === "ineligible"
                 ? "90%를 넘어 가입이 어려워 보여요."
-                : `여유 약 ${formatMan(Math.max(0, (hug.maxDepositMan ?? 0) - depositMan))}예요.`}{" "}
+                : `여유 약 ${formatMan(Math.max(0, (hug.maxDepositMan ?? 0) - depositMan))}.`}{" "}
               보증금 상한 {capital ? "수도권" : "비수도권"}{" "}
-              {formatMan(hugCapMan)} 안이에요.
+              {formatMan(hugCapMan)} 안.
             </p>
           ) : (
             <p>
@@ -583,8 +583,8 @@ export function JeonseDetailSheet({
             </p>
           )}
           <p className="section-note" style={{ margin: 0 }}>
-            추정이에요 — 실제 주택가격 산정(KB시세·공시가격 140% 등)과
-            등기부 선순위에 따라 달라져요. 계약 전 HUG 사전심사로 확인하세요.
+            추정입니다 — 실제 주택가격 산정(KB시세·공시가격 140% 등)과
+            등기부 선순위에 따라 달라집니다. 계약 전 HUG 사전심사 확인이 필요합니다.
           </p>
         </div>
       </section>
@@ -600,7 +600,7 @@ export function JeonseDetailSheet({
         )}
         {(complex.kind === "loading" || tradesLoad.kind === "loading") && (
           <p className="section-note" role="status">
-            단지 정보를 불러오는 중이에요…
+            단지 정보 조회 중…
           </p>
         )}
         {complex.kind === "error" && (
@@ -618,7 +618,7 @@ export function JeonseDetailSheet({
         {complex.kind === "done" && complex.result.status !== "ok" && (
           <p className="section-note">
             {complex.result.status === "not_registered"
-              ? "건축물대장·공동주택 기본정보는 공공데이터 활용신청이 필요해요."
+              ? "건축물대장·공동주택 기본정보는 공공데이터 활용신청이 필요합니다."
               : "이 단지의 건축물대장·공동주택 정보를 찾지 못했어요."}
           </p>
         )}
@@ -665,7 +665,7 @@ export function JeonseDetailSheet({
             );
           })()}
         <p className="section-note">
-          관리비는 아직 연결하지 않았어요 — 매물·관리사무소에서 확인하세요.
+          관리비 미연결 — 매물·관리사무소에서 확인하시기 바랍니다.
         </p>
       </section>
 
@@ -700,7 +700,7 @@ export function JeonseDetailSheet({
               </dt>
               <dd>
                 {r.status === "ineligible"
-                  ? (r.reasons[0] ?? "자격 요건 밖이에요")
+                  ? (r.reasons[0] ?? "자격 요건 밖")
                   : r.loanMan !== null
                     ? `대출 약 ${formatMan(r.loanMan)}`
                     : "대출액 미계산"}
@@ -716,7 +716,7 @@ export function JeonseDetailSheet({
           ))}
         </dl>
         <p className="section-note">
-          추정이에요 — 자격 확인·심사 전이라 은행 승인 금액이 아니에요. 기준{" "}
+          추정입니다 — 자격 확인·심사 전이라 은행 승인 금액이 아닙니다. 기준{" "}
           {JEONSE_AS_OF} · {JEONSE_SOURCE}
         </p>
       </section>
@@ -752,7 +752,7 @@ export function JeonseDetailSheet({
           {copied === "done"
             ? "복사했어요"
             : copied === "fail"
-              ? "복사 실패 — 길게 눌러 복사하세요"
+              ? "복사 실패 — 길게 눌러 복사"
               : "질문 복사하기"}
         </button>
       </Fold>
@@ -763,7 +763,7 @@ export function JeonseDetailSheet({
         {rentsLoad.kind === "done" && rentsLoad.result.fetchedAt
           ? ` · 조회 ${rentsLoad.result.fetchedAt.slice(0, 10)}`
           : ""}
-        . 표본 수와 조회 기간을 숫자 옆에 함께 표시해요.
+        . 표본 수와 조회 기간을 숫자 옆에 함께 표시합니다.
       </p>
 
       <div className="sheet-footer jeonse-detail-footer">

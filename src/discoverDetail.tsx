@@ -209,7 +209,7 @@ export function DiscoverDetail({
   const verdict = ev.affordable
     ? { tone: "ok" as const, label: "살 수 있어요" }
     : ev.verdict === "borderline"
-      ? { tone: "warn" as const, label: "빠듯해요" }
+      ? { tone: "warn" as const, label: "경계" }
       : { tone: "bad" as const, label: `${formatMan(ev.shortfallMan)} 부족` };
   const ageYears = buildYear ? new Date().getFullYear() - buildYear : null;
 
@@ -258,14 +258,14 @@ export function DiscoverDetail({
           {formatMan(cashTotal)}
           {ev.shortfallMan > 0
             ? ` — ${formatMan(ev.shortfallMan)} 모자라요. 호가가 실거래보다 높으면 더 커져요.`
-            : ` — 필요 현금보다 ${formatMan(cashTotal - ev.requiredCashMan)} 남아요. 다만 지금 매물·호가는 미확인이에요.`}
+            : ` — 필요 현금보다 ${formatMan(cashTotal - ev.requiredCashMan)} 남습니다. 다만 현재 매물·호가는 미확인입니다.`}
         </p>
         <p className="detail-verdict-line">
           {ev.affordable
-            ? "최근 실거래가면 방공제·등기비용까지 반영해도 가능해요."
+            ? "최근 실거래가 기준 방공제·등기비용 포함 가능."
             : ev.verdict === "borderline"
               ? "방공제 면제(MCI·MCG)·등기비용 확인 전에는 확정할 수 없어요."
-              : "최근 실거래가 기준으로도 현금이 부족해요."}{" "}
+              : "최근 실거래가 기준 현금 부족."}{" "}
           기준가는 실거래라 호가와 다를 수 있어요.
         </p>
       </div>
@@ -285,7 +285,7 @@ export function DiscoverDetail({
           style={{ color: "var(--warn)", fontWeight: 700 }}
           role="note"
         >
-          주의: 유형 미확인이라 아파트 전제 계산을 그대로 믿지 마세요
+          ※ 유형 미확인입니다. 아파트 전제 계산을 그대로 적용하지 마시기 바랍니다.
         </p>
       )}
 
@@ -315,7 +315,7 @@ export function DiscoverDetail({
           disabled={alreadyAdded}
           onClick={() => onAdd(s)}
         >
-          {alreadyAdded ? "이미 후보에 있어요" : "내 후보로 담기"}
+          {alreadyAdded ? "이미 후보에 있음" : "후보로 담기"}
         </button>
         <a
           className="btn link-btn"
@@ -508,7 +508,7 @@ export function DiscoverDetail({
             {prefs.budgetMan > 0 ? "찾기 예산" : "닿는 범위 상한"}: 중앙값{" "}
             {formatMan(s.medianPriceMan)} {budgetOk ? "≤" : ">"}{" "}
             {formatMan(effectiveBudgetMan)}
-            {prefs.budgetMan > 0 ? "" : " (예산 무관이어도 이 범위만 제안해요)"}
+            {prefs.budgetMan > 0 ? "" : " (예산 무관 시에도 이 범위만 제안)"}
           </li>
           <li>
             대출 {formatMan(ev.loanMan)} · 필요현금 {formatMan(ev.requiredCashMan)}{" "}
@@ -527,7 +527,7 @@ export function DiscoverDetail({
           basePriceMan={s.medianPriceMan}
           areaSqm={s.areaSqm}
         />
-        <p className="section-note">전세가율은 실거래 중앙값 대비예요.</p>
+        <p className="section-note">전세가율 = 실거래 중앙값 대비</p>
       </Fold>
 
       <Fold title="단지 정보·위치" summary={`${s.district} ${s.dong}${jibun ? ` ${jibun}` : ""}`}>
@@ -547,7 +547,7 @@ export function DiscoverDetail({
         {complex.kind === "idle" && load.kind !== "loading" && (
           <p className="section-note" role="status">
             법정동·지번 정보가 없어 세대수·주차 정보를 조회할 수 없어요. 아래
-            외부 링크에서 확인하세요.
+            외부 링크에서 확인하시기 바랍니다.
           </p>
         )}
         {complex.kind === "error" && (
@@ -567,7 +567,7 @@ export function DiscoverDetail({
         )}
         {complex.kind === "done" && complex.result.status === "not_registered" && (
           <p className="section-note" role="status">
-            세대수·주차·난방 같은 단지 정보는 공공데이터 활용신청이 필요해요.
+            세대수·주차·난방 등 단지 정보는 공공데이터 활용신청이 필요합니다.
             신청이 끝나면 이 자리에 바로 표시돼요.{" "}
             <a
               href="https://www.data.go.kr/data/15134735/openapi.do"
@@ -589,7 +589,7 @@ export function DiscoverDetail({
         {complex.kind === "done" && complex.result.status === "not_found" && (
           <p className="section-note" role="status">
             공공데이터에서 이 단지의 세대수·주차 정보를 찾지 못했어요. 아래
-            외부 링크에서 확인하세요.
+            외부 링크에서 확인하시기 바랍니다.
           </p>
         )}
         {complex.kind === "done" && complex.result.status === "error" && (
@@ -617,7 +617,7 @@ export function DiscoverDetail({
               return (
                 <p className="section-note" role="status">
                   공공데이터에서 이 단지의 세대수·주차 정보를 찾지 못했어요.
-                  아래 외부 링크에서 확인하세요.
+                  아래 외부 링크에서 확인하시기 바랍니다.
                 </p>
               );
             }
@@ -684,7 +684,7 @@ export function DiscoverDetail({
         )}
         {geo.kind === "fail" && (
           <p className="section-note" role="status">
-            좌표를 찾지 못했어요. 네이버지도 검색을 이용해 주세요.
+            좌표를 찾지 못했어요. 네이버지도 검색을 이용해 보세요.
           </p>
         )}
       </Fold>
@@ -727,7 +727,7 @@ export function DiscoverDetail({
                 : "단지명 복사"}
           </button>
         </div>
-        <p className="section-note">호갱노노·아실은 단지명을 복사해 붙여넣어 검색하세요.</p>
+        <p className="section-note">호갱노노·아실: 단지명 복사 후 붙여넣어 검색</p>
       </Fold>
     </section>
   );

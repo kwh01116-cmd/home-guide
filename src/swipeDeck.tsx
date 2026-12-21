@@ -287,8 +287,8 @@ export function SwipeDeck(p: SwipeDeckProps) {
       );
       setAnnounce(
         remaining.length > 0
-          ? `${name}${objectParticle(name)} ${decision === "save" ? "남겼어요" : "뺐어요"}. 다음 카드 ${remaining[0].candidate.name}`
-          : `${name}${objectParticle(name)} ${decision === "save" ? "남겼어요" : "뺐어요"}. 다 봤어요.`,
+          ? `${name}${objectParticle(name)} ${decision === "save" ? "남김" : "제외"}. 다음 카드 ${remaining[0].candidate.name}`
+          : `${name}${objectParticle(name)} ${decision === "save" ? "남김" : "제외"}. 마지막 카드.`,
       );
     }
   };
@@ -739,7 +739,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
                   className="deck-act save"
                   onClick={() => decideFromSheet("save")}
                 >
-                  <span aria-hidden="true">♥</span> 남기기
+                  <span aria-hidden="true">♥</span> 후보로 유지
                 </button>
               </div>
             </Sheet>
@@ -760,7 +760,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
           </div>
           {savedEntries.length === 0 ? (
             <p className="card-meta">
-              아직 담은 집이 없어요. 카드에서 남기기를 누르면 담은 집에 모여요.
+              담은 집 없음. 카드에서 후보로 유지를 누르면 담은 집에 모여요.
             </p>
           ) : (
             <ul className="deck-saved-items">
@@ -781,7 +781,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
             </ul>
           )}
           <p className="deck-partner-note">
-            배우자 공유는 준비 중이에요. 지금 고른 집은 이 기기에서만 보여요.
+            배우자 공유 준비 중 · 고른 집은 이 기기에만 표시
           </p>
         </Sheet>
       )}
@@ -792,7 +792,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
           onClose={() => setCloseConfirm(false)}
         >
           <div className="sheet-head">
-            <h2 className="sheet-title">여기까지 볼까요?</h2>
+            <h2 className="sheet-title">여기까지 검토 완료</h2>
             <button
               type="button"
               className="sheet-close"
@@ -842,7 +842,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
     if (p.status === "loading") {
       body = (
         <div className="deck-card deck-message" role="status" aria-busy="true">
-          <h2>조건에 맞는 실거래 단지를 불러오는 중이에요</h2>
+          <h2>조건에 맞는 실거래 단지 조회 중</h2>
           <p className="card-meta">
             담은 후보가 없어, 지금 조건으로 닿는 단지를 최근 실거래에서
             찾고 있어요. 실거래 제안은 지금 매물이 있다는 뜻이 아니에요.
@@ -872,11 +872,11 @@ export function SwipeDeck(p: SwipeDeckProps) {
     } else if ((p.smallHiddenCount ?? 0) > 0 && !p.includeSmall && p.onToggleSmall) {
       body = (
         <div className="deck-card deck-message" role="status">
-          <h2>40㎡ 이상·유형 확인된 제안이 없어요</h2>
+          <h2>40㎡ 이상·유형 확인된 제안 없음</h2>
           <p className="card-meta">
             조건에 맞는 실거래 제안이 40㎡ 미만·유형 미확인{" "}
-            {p.smallHiddenCount}곳뿐이라 기본 거르기로 뺐어요. 소형까지
-            포함해서 보거나 목록에서 조건을 바꿔 보세요.
+            {p.smallHiddenCount}곳뿐이라 기본 거르기로 제외. 소형까지
+            포함 표시 또는 목록에서 조건 변경 필요.
           </p>
           <div className="empty-actions">
             <button type="button" className="btn primary" onClick={p.onToggleSmall}>
@@ -894,7 +894,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
           <h2>한 장씩 볼 후보가 없어요</h2>
           <p className="card-meta">
             {p.emptyNote ??
-              "검색 조건에 맞는 후보가 없어요. 목록에서 조건을 넓히거나 후보를 먼저 추가해 보세요."}
+              "검색 조건에 맞는 후보 없음. 목록에서 조건을 넓히거나 후보를 먼저 추가해 보세요."}
           </p>
           <div className="empty-actions">
             <button type="button" className="btn primary" onClick={p.onGoList}>
@@ -945,7 +945,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
                 담은 집 {savedEntries.length}개 · 뺀 집 {passedCount}개
                 <br />
                 {savedEntries.length >= 2
-                  ? "고른 집끼리 나란히 비교하고 임장 순서를 정해 보세요."
+                  ? "2곳 이상 남기면 비교표와 임장 순서를 볼 수 있어요."
                   : "2개 이상 남기면 비교표가 열려요. 되돌리기로 다시 볼 수 있어요."}
               </p>
               <div className="deck-end-actions">
@@ -961,7 +961,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
                 </button>
               </div>
               <p className="deck-partner-note">
-                배우자 공유는 준비 중이에요. 지금 고른 집은 이 기기에서만
+                배우자 공유 준비 중 · 고른 집은 이 기기에만
                 보여요.
               </p>
               {savedEntries.length >= 2 && (
@@ -1011,8 +1011,8 @@ export function SwipeDeck(p: SwipeDeckProps) {
                     </ol>
                     <p>
                       순서 기준: 보정 전 괴리 기준으로 가격 괴리가 낮고,
-                      부족액이 적고, 역이 가까운 순이에요. 실제 동선은
-                      지도에서 가까운 집끼리 다시 묶어 보세요.
+                      부족액·역 거리 순. 실제 동선은
+                      지도에서 가까운 집끼리 다시 묶기.
                     </p>
                   </div>
                 </div>
@@ -1070,7 +1070,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
                   <span>
                     {toast.name}
                     {objectParticle(toast.name)}{" "}
-                    {toast.decision === "save" ? "남겼어요" : "뺐어요"}
+                    {toast.decision === "save" ? "남김" : "제외"}
                   </span>
                   <button type="button" onClick={undo}>
                     되돌리기
@@ -1107,11 +1107,11 @@ export function SwipeDeck(p: SwipeDeckProps) {
                   onClick={() => decide("save")}
                   disabled={flying !== null}
                 >
-                  <span aria-hidden="true">♥</span> 남기기
+                  <span aria-hidden="true">♥</span> 후보로 유지
                 </button>
               </div>
               <p className="deck-keys-hint">
-                키보드 ← 빼기 · → 남기기 · Enter 상세 · Esc 닫기
+                키보드 ← 제외 · → 후보로 유지 · Enter 상세 · Esc 닫기
               </p>
             </>
           )
@@ -1146,7 +1146,7 @@ function DeckCard(props: {
   const affordChip = ev.affordable
     ? { tone: "ok", text: "지금 살 수 있어요" }
     : ev.verdict === "borderline"
-      ? { tone: "warn", text: "빠듯해요 · 확인 필요" }
+      ? { tone: "warn", text: "경계 · 확인 필요" }
       : { tone: "red", text: `현금 부족 ${formatMan(ev.shortfallMan)}` };
   const builtFact =
     c.builtYear > 0
@@ -1175,7 +1175,7 @@ function DeckCard(props: {
       aria-label={`${c.name} 후보 카드. 탭하면 전체 상세`}
     >
       <span ref={props.saveStampRef} className="deck-stamp save" style={{ opacity: 0 }} aria-hidden="true">
-        남기기 ♥
+        후보로 유지 ♥
       </span>
       <span ref={props.passStampRef} className="deck-stamp pass" style={{ opacity: 0 }} aria-hidden="true">
         빼기 ✕
@@ -1224,7 +1224,7 @@ function DeckCard(props: {
         {ev.shortfallMan > 0 && !ev.affordable && (
           <p className="deck-shortfall-basis">
             부족액은 집값−상한이 아니라 필요현금 {formatMan(ev.requiredCashMan)}에서
-            가진 현금을 뺀 값이에요
+            보유 현금 차감 후 값
             {isDiscover ? " · 실거래 기준이라 실제 호가면 더 커질 수 있어요" : ""}
           </p>
         )}
@@ -1310,8 +1310,8 @@ function DeckDetailExtras({ entry }: { entry: DeckEntry }) {
           <p>
             실거래 기준 · 호가 미확인이라 괴리를 계산하지 않아요. 기준가는
             최근 실거래 {formatMan(c.lastTradeMan)}
-            {c.lastTradeDate ? ` (${c.lastTradeDate})` : ""}예요. 실제 매물
-            호가를 확인해야 해요.
+            {c.lastTradeDate ? ` (${c.lastTradeDate})` : ""}입니다. 실제 매물
+            호가 확인이 필요합니다.
           </p>
         ) : (
           <p>최근 실거래가 없어 괴리를 계산할 수 없어요.</p>

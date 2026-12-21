@@ -149,7 +149,7 @@ test("합산소득이 정책 경계 근처면 절벽 트리거", () => {
 test("계약 단계 후보가 있으면 순서 트리거가 계약 문구로", () => {
   const fit = guideFit(baseArgs({ contractCandidateName: "예시 단지" }));
   const order = fit.triggers.find((t) => t.id === "order");
-  assert.match(order.line, /계약금부터 넣지 마세요/);
+  assert.match(order.line, /계약금 지급은 하지 마시기 바랍니다/);
 });
 
 test("전세 만기 임박이면 시기 축이 먼저 막는다", () => {
