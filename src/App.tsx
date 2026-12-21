@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { BrandLogo } from "./brand/BrandLogo";
 import { Icon } from "./brand/Icon";
-import type { IconName } from "./brand/icons";
+import { TabIcon, type TabIconName } from "./brand/TabIcon";
 import {
   applyUserTypeDefaults,
   cashBreakdown,
@@ -182,11 +182,11 @@ import {
   type UserStatePayload,
 } from "./auth";
 
-const TABS: { id: Tab; label: string; icon: IconName }[] = [
+const TABS: { id: Tab; label: string; icon: TabIconName }[] = [
   { id: "home", label: "홈", icon: "home" },
-  { id: "find", label: "집 찾기", icon: "search" },
-  { id: "cheongyak", label: "청약", icon: "ticket" },
-  { id: "ways", label: "방법", icon: "route" },
+  { id: "find", label: "집 찾기", icon: "find" },
+  { id: "cheongyak", label: "청약", icon: "cheongyak" },
+  { id: "ways", label: "방법", icon: "ways" },
   { id: "me", label: "내 정보", icon: "me" },
 ];
 
@@ -414,9 +414,15 @@ const LIST_FILTERS: { id: ListFilter; label: string }[] = [
 export default function App() {
   const [initialRoute] = useState(() => parseRoute(window.location.hash));
   const [tab, setTab] = useState<Tab>(initialRoute.tab);
-  // 탭 아이콘 선택 모션: 탭바/사이드바 버튼을 눌렀을 때만 1회 재생한다.
+  // 탭 아이콘 모션 v2: 탭바/사이드바 버튼을 눌렀을 때만 600ms 장면을 1회 재생한다.
   // 초기 진입·본문 CTA 이동에서는 움직이지 않고, seq가 같은 탭 재탭도 다시 재생한다.
+  // 재생이 끝나면(680ms) 클래스를 떼어 활성 상태 그림으로 조용히 남긴다.
   const [tabMotion, setTabMotion] = useState<{ id: Tab; seq: number } | null>(null);
+  useEffect(() => {
+    if (!tabMotion) return;
+    const t = setTimeout(() => setTabMotion(null), 680);
+    return () => clearTimeout(t);
+  }, [tabMotion]);
   const [findView, setFindView] = useState<FindView>(initialRoute.findView);
   const [storageError, setStorageError] = useState(false);
   useEffect(() => {
@@ -1597,10 +1603,10 @@ export default function App() {
                 navigate(t.id);
               }}
             >
-              <Icon
+              <TabIcon
                 key={tabMotion?.id === t.id ? `${t.id}-${tabMotion.seq}` : t.id}
                 name={t.icon}
-                size={25}
+                size={28}
                 className={
                   tabMotion?.id === t.id ? "tab-icon tab-icon-motion" : "tab-icon"
                 }
