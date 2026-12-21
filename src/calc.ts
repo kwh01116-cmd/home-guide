@@ -44,6 +44,7 @@
 
 import {
   evaluateJeonseLoans,
+  JEONSE_EXAMPLE_DEPOSIT_MAN,
   type MarriageStatus,
 } from "./jeonse.ts";
 import {
@@ -1683,8 +1684,19 @@ export interface PathVerdict {
   /** 카드 다음 행동 1줄. */
   nextAction: string;
   detail: string;
-  /** 전세 경로의 상품별 필요현금(만원). 쉬운 말 변환이 문장에서 금액을 다시 읽지 않게 숫자로 넘긴다. */
-  jeonseCashMan?: { newlywedMan: number; bankMan: number };
+  /**
+   * 전세 경로의 상품별 필요현금(만원). 쉬운 말 변환이 문장에서 금액을
+   * 다시 읽지 않게 숫자로 넘긴다. cashMan은 가진 현금(합산)이라
+   * 필요현금이 현금을 넘는지 화면이 같은 자리에서 비교할 수 있다.
+   * seoulMan은 서울 지역이고 서울시 이자지원이 불가 판정이 아닐 때만
+   * 채운다(자격 확인 전이면 '자격이 되면' 조건부로만 말한다).
+   */
+  jeonseCashMan?: {
+    newlywedMan: number;
+    bankMan: number;
+    seoulMan: number | null;
+    cashMan: number;
+  };
 }
 
 /** 경로 카드 공통 필드(근거·다음 행동)를 판정에서 도출한다. */
@@ -2050,7 +2062,7 @@ export function evaluatePaths(
   const jeonseDepositMan =
     c.jeonseDepositMan !== undefined && c.jeonseDepositMan > 0
       ? c.jeonseDepositMan
-      : 33_000;
+      : JEONSE_EXAMPLE_DEPOSIT_MAN;
   const jeonseRows = evaluateJeonseLoans(jeonseInputFromConditions(c, jeonseDepositMan));
   const newlywed = jeonseRows.find((r) => r.id === "newlywed")!;
   const bank = jeonseRows.find((r) => r.id === "bank")!;
@@ -2072,7 +2084,11 @@ export function evaluatePaths(
     detail:
       `상품별 판정 — 신혼 버팀목 ${newlywed.statusLabel}(월 ${newlywed.monthlyInterestExampleMan}만), ` +
       `은행 ${bank.statusLabel}(월 ${bank.monthlyInterestExampleMan}만). ` +
-      `필요현금 신혼 현금 ${formatMan(newlywed.requiredCashMan ?? 0)} · 은행 ${formatMan(bank.requiredCashMan ?? 0)}. ` +
+      `필요현금 신혼 현금 ${formatMan(newlywed.requiredCashMan ?? 0)} · 은행 ${formatMan(bank.requiredCashMan ?? 0)}` +
+      // 필요현금이 가진 현금을 넘으면 부족액을 같은 문장에서 밝힌다.
+      // 신혼 버팀목은 대출 최대 2.5억, 은행은 4억이라 둘 다 보증금
+      // 80%여도 상한에 걸리는 보증금에서는 신혼 쪽 현금이 더 든다.
+      ` (가진 현금 ${formatMan(effectiveCashMan(c))} 기준 신혼 ${formatMan(Math.max(0, (newlywed.requiredCashMan ?? 0) - effectiveCashMan(c)))} · 은행 ${formatMan(Math.max(0, (bank.requiredCashMan ?? 0) - effectiveCashMan(c)))} 부족 — 신혼 대출은 최대 ${formatMan(newlywed.loanCapMan)}까지라 은행(최대 ${formatMan(bank.loanCapMan)})보다 현금이 더 필요할 수 있어요). ` +
       (c.region === "seoul"
         ? `서울시 이자지원(서울 전용) ${seoul.statusLabel}: 현금 ${formatMan(seoul.requiredCashMan ?? 0)}·월 약 ${seoul.monthlyInterestExampleMan}만. `
         : "서울시 이자지원은 서울 전용이라 이 지역에는 적용하지 않아요. ") +
@@ -2081,6 +2097,11 @@ export function evaluatePaths(
     jeonseCashMan: {
       newlywedMan: newlywed.requiredCashMan ?? 0,
       bankMan: bank.requiredCashMan ?? 0,
+      seoulMan:
+        c.region === "seoul" && seoul.status !== "ineligible"
+          ? (seoul.requiredCashMan ?? null)
+          : null,
+      cashMan: effectiveCashMan(c),
     },
   };
 

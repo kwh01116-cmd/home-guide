@@ -1,0 +1,78 @@
+// 블라인드테스트(2026-12-21) 수정 회귀 테스트.
+// 숫자 정합성: 전세 필요현금 부족 고지, 예시 보증금 단일 소스,
+// 예시 후보 개인 전제 제거, 청약 마감 카운트 일치.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { DEFAULT_CONDITIONS, evaluatePaths } from "../src/calc.ts";
+import { JEONSE_EXAMPLE_DEPOSIT_MAN, jeonseDepositExample } from "../src/jeonse.ts";
+import { plainPathText } from "../src/plainWords.ts";
+import { closingThermometer, weekStrip } from "../src/cheongyak.ts";
+
+test("전세 경로는 필요현금과 가진 현금의 부족액을 함께 낸다", () => {
+  const paths = evaluatePaths(DEFAULT_CONDITIONS, [56_500]);
+  const jeonse = paths.find((p) => p.id === "jeonse");
+  assert.ok(jeonse.jeonseCashMan);
+  // 예시 현금 5,000만, 보증금 3.3억 예시: 신혼 8,000만·은행 6,600만 필요
+  assert.equal(jeonse.jeonseCashMan.cashMan, 5_000);
+  assert.equal(jeonse.jeonseCashMan.newlywedMan, 8_000);
+  assert.equal(jeonse.jeonseCashMan.bankMan, 6_600);
+  assert.equal(jeonse.jeonseCashMan.seoulMan, 3_300);
+  assert.match(jeonse.detail, /부족/);
+  const plain = plainPathText(jeonse);
+  assert.match(plain.reason, /가진 현금은 5,000만원/);
+  assert.match(plain.reason, /3,000만원 부족/);
+  assert.match(plain.reason, /1,600만원 부족/);
+  assert.match(plain.reason, /서울시 신혼 이자지원 자격이 되면 현금 3,300만원/);
+});
+
+test("현금이 필요현금 이상이면 부족 문구가 사라진다", () => {
+  const paths = evaluatePaths(
+    { ...DEFAULT_CONDITIONS, cashMan: 10_000 },
+    [56_500],
+  );
+  const jeonse = paths.find((p) => p.id === "jeonse");
+  const plain = plainPathText(jeonse);
+  assert.doesNotMatch(plain.reason, /부족/);
+});
+
+test("전세 예시 보증금은 단일 소스에서 온다", () => {
+  assert.equal(JEONSE_EXAMPLE_DEPOSIT_MAN, 33_000);
+  const ex = jeonseDepositExample();
+  assert.equal(ex.newlywed.requiredCashMan, 8_000);
+  const paths = evaluatePaths(DEFAULT_CONDITIONS, [56_500]);
+  const jeonse = paths.find((p) => p.id === "jeonse");
+  assert.equal(jeonse.numberMan, JEONSE_EXAMPLE_DEPOSIT_MAN);
+});
+
+test("예시 후보 데이터에 개인 전제 문구가 없다", () => {
+  for (const file of ["../src/data.ts", "../src/detail.tsx"]) {
+    const src = readFileSync(new URL(file, import.meta.url), "utf8");
+    assert.doesNotMatch(src, /언덕 기피 조건과 정면 충돌/);
+    assert.doesNotMatch(src, /5억 5,000만원 매물/);
+    assert.doesNotMatch(src, /관리비 표기 23만원 vs 16만원/);
+    assert.doesNotMatch(src, /\d+년차 복도식/);
+  }
+});
+
+test("청약 마감 온도계 내일 마감과 7일 일정 내일 마감이 일치한다", () => {
+  const today = "2026-12-21";
+  const notices = [
+    // 내일 시작해 내일 마감: 접수 중이 아니어도 내일 마감 건수에는 들어가야 한다
+    { status: "upcoming", receiptBegin: "2026-12-22", receiptEnd: "2026-12-22" },
+    { status: "open", receiptBegin: "2026-12-20", receiptEnd: "2026-12-22" },
+    { status: "open", receiptBegin: "2026-12-20", receiptEnd: "2026-12-21" },
+    { status: "upcoming", receiptBegin: "2026-12-25", receiptEnd: "2026-12-29" },
+  ];
+  const thermo = closingThermometer(notices, today);
+  const week = weekStrip(notices, today);
+  const tomorrowBucket = thermo.buckets.find((b) => b.id === "tomorrow");
+  assert.equal(tomorrowBucket.count, week[1].ends);
+  const todayBucket = thermo.buckets.find((b) => b.id === "today");
+  assert.equal(todayBucket.count, week[0].ends);
+  // 구간 합 = 전체 공고 수 (분모 유지)
+  assert.equal(
+    thermo.buckets.reduce((sum, b) => sum + b.count, 0),
+    notices.length,
+  );
+});

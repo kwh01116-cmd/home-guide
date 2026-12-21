@@ -1134,7 +1134,7 @@ function DeckCard(props: {
     ? { tone: "ok", text: "지금 살 수 있어요" }
     : ev.verdict === "borderline"
       ? { tone: "warn", text: "빠듯해요 · 확인 필요" }
-      : { tone: "red", text: `부족 ${formatMan(ev.shortfallMan)}` };
+      : { tone: "red", text: `현금 부족 ${formatMan(ev.shortfallMan)}` };
   const builtFact =
     c.builtYear > 0
       ? `${c.builtYear}년${c.households ? ` · ${c.households}세대` : ""}`
@@ -1208,6 +1208,13 @@ function DeckCard(props: {
         </div>
 
         <p className="deck-verdict-v2">{c.detail.verdict}</p>
+        {ev.shortfallMan > 0 && !ev.affordable && (
+          <p className="deck-shortfall-basis">
+            부족액은 집값−상한이 아니라 필요현금 {formatMan(ev.requiredCashMan)}에서
+            가진 현금을 뺀 값이에요
+            {isDiscover ? " · 실거래 기준이라 실제 호가면 더 커질 수 있어요" : ""}
+          </p>
+        )}
 
         <dl className="deck-facts">
           <div className={small ? "warn" : undefined}>

@@ -39,7 +39,7 @@ test('전세 경로는 상품별 필요현금을 한 줄로 풀어 쓴다', () =
     id: 'jeonse',
     name: '전세·월세',
     verdict: { code: 'verdict:eligibility-check-needed', text: '자격 확인 필요' },
-    jeonseCashMan: { newlywedMan: 8000, bankMan: 6600 },
+    jeonseCashMan: { newlywedMan: 8000, bankMan: 6600, seoulMan: 3300, cashMan: 5000 },
     ok: false,
     numberMan: 33000,
     numberLabel: '보증금 3.3억 예시',

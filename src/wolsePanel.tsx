@@ -18,6 +18,7 @@ import {
 } from "./wolse";
 import { entryByName, SIDO_LABEL, sidoFromRegionLabel } from "./regions";
 import { Fold } from "./ui";
+import { JEONSE_EXAMPLE_DEPOSIT_MAN } from "./jeonse";
 
 const th: CSSProperties = {
   textAlign: "left",
@@ -65,7 +66,7 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
   const [jeonseDepositMan, setJeonseDepositMan] = useState(
     c.jeonseDepositMan !== undefined && c.jeonseDepositMan > 0
       ? c.jeonseDepositMan
-      : 20_000,
+      : JEONSE_EXAMPLE_DEPOSIT_MAN,
   );
   const [fundingRatePct, setFundingRatePct] = useState(4.6);
   const [stats, setStats] = useState<StatsState>({ kind: "idle" });
@@ -172,7 +173,7 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
       {numField("월세", "관리비 제외", rentMan, setRentMan, "만원/월")}
       {numField(
         "같은 집 전세 보증금",
-        c.jeonseDepositMan ? "내 정보의 전세 보증금 재사용" : "예시 2억 — 같은 집 전세라면 얼마인지",
+        c.jeonseDepositMan ? "내 정보의 전세 보증금 재사용" : "방법 탭과 같은 전세 예시 보증금 — 같은 집 전세라면 얼마인지",
         jeonseDepositMan,
         setJeonseDepositMan,
         "만원",

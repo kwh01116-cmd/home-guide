@@ -88,15 +88,26 @@ export function closingThermometer(
     const { receiptBegin, receiptEnd } = n;
     if (!receiptBegin && !receiptEnd) {
       byId.get("unknown")!.count += 1;
-    } else if (receiptBegin && today < receiptBegin) {
-      byId.get("upcoming")!.count += 1;
-    } else if (receiptEnd) {
+      continue;
+    }
+    // 마감일이 임박 구간(오늘~D-3)이면 접수 시작 전이어도 마감 구간으로
+    // 센다. 7일 일정표의 날짜별 마감 건수와 같은 기준이어야 숫자가
+    // 갈리지 않는다(내일 시작해 내일 마감하는 공고 등).
+    if (receiptEnd) {
       const left = dayDiffISO(today, receiptEnd);
-      if (left < 0) byId.get("unknown")!.count += 1;
-      else if (left === 0) byId.get("today")!.count += 1;
-      else if (left === 1) byId.get("tomorrow")!.count += 1;
-      else if (left <= CLOSING_SOON_DAYS) byId.get("soon")!.count += 1;
-      else byId.get("open")!.count += 1;
+      if (left >= 0 && left <= CLOSING_SOON_DAYS) {
+        if (left === 0) byId.get("today")!.count += 1;
+        else if (left === 1) byId.get("tomorrow")!.count += 1;
+        else byId.get("soon")!.count += 1;
+        continue;
+      }
+      if (left < 0) {
+        byId.get("unknown")!.count += 1;
+        continue;
+      }
+    }
+    if (receiptBegin && today < receiptBegin) {
+      byId.get("upcoming")!.count += 1;
     } else {
       byId.get("open")!.count += 1;
     }

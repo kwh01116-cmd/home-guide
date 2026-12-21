@@ -13,6 +13,7 @@ import {
   evaluateReturnGuarantee,
   jeonseDepositExample,
   JEONSE_AS_OF,
+  JEONSE_EXAMPLE_DEPOSIT_MAN,
 } from "./jeonse";
 import { Fold } from "./ui";
 
@@ -117,7 +118,7 @@ export function JeonseLoanSection({
   const rows = evaluateJeonseLoans(jeonseInputFromConditions(c));
   const checkCount = rows.filter((r) => r.status === "check").length;
   const ineligibleCount = rows.filter((r) => r.status === "ineligible").length;
-  const example = jeonseDepositExample(33_000);
+  const example = jeonseDepositExample(JEONSE_EXAMPLE_DEPOSIT_MAN);
   const regionLabel =
     c.region === "seoul" ? "서울(수도권)" : c.region === "capital" ? "수도권" : "비수도권";
 
@@ -193,7 +194,7 @@ export function JeonseLoanSection({
 
       <div className="card" style={{ marginBottom: 12 }}>
         <p className="field-label" style={{ marginTop: 0 }}>
-          보증금 3.3억 예시 — 상품별 분리
+          보증금 {formatMan(JEONSE_EXAMPLE_DEPOSIT_MAN)} 예시 — 상품별 분리
           <span className="field-hint">같은 보증금이어도 상품이 다르면 현금·월이자가 달라요</span>
         </p>
         <ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.7, fontSize: 15 }}>

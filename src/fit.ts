@@ -451,6 +451,17 @@ export function guideFit(args: GuideFitArgs): GuideFit {
   // 나란히 놓고 부족액을 붙이면 뺄셈이 안 맞는 문장으로 읽히므로,
   // 필요현금 기준으로 풀어 쓴다(보유현금 = 필요현금 - 부족액).
   const closestKind = args.candidateKind === "예시 후보" ? "예시 후보" : "후보";
+  // 전세 추천이면 전세 필요현금이 가진 현금을 넘는지 결론 문장에서도
+  // 밝힌다. 서울시 이자지원으로 닿는 경우와 버팀목·은행만으로는
+  // 부족한 경우를 구분해 말한다(자격 확인 전 확정 금지).
+  const jeonseCash = recommended?.id === "jeonse" ? recommended.jeonseCashMan : undefined;
+  const jeonseCashLine = !jeonseCash
+    ? ""
+    : jeonseCash.seoulMan !== null && jeonseCash.seoulMan <= jeonseCash.cashMan
+      ? ` 전세는 서울시 신혼 이자지원 자격이 되면 현금 ${formatMan(jeonseCash.seoulMan)}으로 닿지만, 신혼·은행 대출만으로는 필요현금 ${formatMan(Math.min(jeonseCash.newlywedMan, jeonseCash.bankMan))}~${formatMan(Math.max(jeonseCash.newlywedMan, jeonseCash.bankMan))}이라 가진 현금 ${formatMan(jeonseCash.cashMan)}으로는 부족해요.`
+      : Math.min(jeonseCash.newlywedMan, jeonseCash.bankMan) > jeonseCash.cashMan
+        ? ` 전세도 지금 현금으로는 부족해요 — 필요현금이 최소 ${formatMan(Math.min(jeonseCash.newlywedMan, jeonseCash.bankMan))}인데 가진 현금은 ${formatMan(jeonseCash.cashMan)}이에요.`
+        : ` 전세 필요현금은 가진 현금 ${formatMan(jeonseCash.cashMan)} 안에 들어요.`;
   const decisive = !recommended
     ? `${recommendation.reason}. 상한은 ${ceiling}이에요.`
     : recommended.id === "now"
@@ -462,11 +473,11 @@ export function guideFit(args: GuideFitArgs): GuideFit {
           : `상한은 ${ceiling}이에요. 비교할 후보부터 모아 보세요.`;
 
   return {
+    decisive: decisive + jeonseCashLine,
     headline: headlinePath
       ? PATH_HEADLINE[headlinePath]
       : "아직 한 경로로 정하기 어려워요",
     headlinePath,
-    decisive,
     axes: [
       money,
       workAxis(
