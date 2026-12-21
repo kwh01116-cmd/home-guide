@@ -4,8 +4,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
+  deckFrontRisks,
   deckIndex,
+  deckRiskItems,
   deckRisks,
+  gapChipText,
   gapMarkerPct,
   gapText,
   gapTone,
@@ -141,9 +144,10 @@ test("덱 화면: 배우자 공유는 준비 중 자리만, 가짜 판정 없음
   assert.match(src, /배우자 공유는 준비 중/);
   assert.ok(!src.includes("둘 다 담음"), "배우자 판정을 지어내면 안 됨");
   assert.ok(!src.includes("배우자도 담음"), "배우자 판정을 지어내면 안 됨");
-  // 기존 상세·비교 재사용
+  // 기존 상세·비교 재사용 (상세는 덱 안 시트로 App이 본문을 넘긴다)
   assert.match(src, /CompareTable/);
-  assert.match(src, /onOpen\(current\.candidate\.id\)/);
+  assert.match(src, /renderDetail/);
+  assert.match(src, /deckSheet/);
   // 남기기/빼기·고른 집 문구, 저장 키 유지
   assert.match(src, /남기기/);
   assert.match(src, /빼기/);
@@ -154,13 +158,13 @@ test("덱 화면: 배우자 공유는 준비 중 자리만, 가짜 판정 없음
   // 다음 카드가 제자리에서 바로 보이게 카드마다 key
   assert.match(src, /key=\{current\.candidate\.id\}/);
   // 리스크 0개면 목록 숨김, 임장 순서는 보정 전 괴리 기준 명시
-  assert.match(src, /risks\.length > 0/);
+  assert.match(src, /frontRisks\.length > 0/);
   assert.match(src, /보정 전 괴리 기준/);
-  // 데스크톱 키보드: 1024px 이상, 입력창 포커스 제외
-  assert.match(src, /min-width: 1024px/);
+  // 키보드: 입력창 포커스 제외, ←/→/Enter/Esc
   assert.match(src, /ArrowLeft/);
   assert.match(src, /ArrowRight/);
   assert.match(src, /input, textarea, select/);
+  assert.match(src, /aria-live="polite"/);
 });
 
 test("실거래 제안 카드: 괴리 0%를 리스크·임장 순서에서 앞세우지 않는다", () => {
@@ -196,9 +200,60 @@ test("덱 재료: 담은 후보 없으면 실거래 제안 자동 조회, 라벨
   // 괴리 +0% 오해 방지 라벨, 예시 태그와 구분
   assert.match(deck, /실거래 기준 · 호가 미확인/);
   assert.match(deck, /discover-tag">실거래 제안/);
+  assert.match(deck, /호가 미확인 · 괴리 계산 안 함/);
   assert.match(deck, /example-tag">예시 후보/);
   assert.match(discover, /gapNote: "실거래 기준 · 호가 미확인"/);
   // 로딩·실패·빈 상태가 빈 화면으로 끝나지 않는다
   assert.match(deck, /실거래 단지를 불러오는 중/);
   assert.match(deck, /다시 시도/);
+});
+
+test("리스크 종류: 앞면은 칩과 겹치는 종류를 빼고 다음 순위를 보여준다", () => {
+  const e = entry(
+    {
+      gapPct: 13.6,
+      gapNote: "상승률 적용 시 +1.1%",
+      weakness: "언덕",
+      detail: {
+        verdict: "결론",
+        priceBasis: "",
+        neighborhood: "",
+        risk: "주차 부족",
+        nextAction: "다음",
+      },
+    },
+    { shortfallMan: 5000, requiredCashMan: 25000 },
+  );
+  assert.deepEqual(
+    deckRiskItems(e, NOW).map((r) => r.kind),
+    ["shortfall", "gap", "weakness", "detailRisk"],
+  );
+  assert.deepEqual(
+    deckFrontRisks(e, NOW).map((r) => r.kind),
+    ["weakness", "detailRisk"],
+  );
+  // 기존 deckRisks는 앞 2개 텍스트 유지
+  assert.equal(deckRisks(e, NOW).length, 2);
+});
+
+test("리스크 종류: 현재 매물·호가 미확인은 listingUnknown으로 분류", () => {
+  const discover = entry({
+    id: "custom-discover-관악구|봉천동|테스트|84",
+    gapPct: 0,
+    lastTradeMan: 60000,
+    weakness: "현재 매물·호가 미확인",
+  });
+  const items = deckRiskItems(discover, NOW);
+  assert.equal(items[0].kind, "listingUnknown");
+  assert.ok(
+    deckFrontRisks(discover, NOW).every((r) => r.kind !== "listingUnknown"),
+  );
+});
+
+test("괴리 칩: 보정 수치가 있으면 함께, 없으면 괴리만", () => {
+  assert.equal(
+    gapChipText({ gapPct: 13.6, gapNote: "상승률 적용 시 +1.1%" }),
+    "괴리 +13.6% (보정 +1.1%)",
+  );
+  assert.equal(gapChipText({ gapPct: 2.2 }), "괴리 +2.2%");
 });

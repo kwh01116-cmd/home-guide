@@ -7,8 +7,13 @@
 // 기존 CompareTable을 그대로 쓴다. 실거래 제안 카드는 기준가가 최근
 // 실거래가라 "실거래 기준 · 호가 미확인"으로 표시하고 괴리 숫자를
 // 만들지 않는다. 배우자 공유는 범위 밖이라 자리만 명시한다.
+//
+// 화면은 전체화면 레이어다(모바일 fixed inset 0, 데스크톱 가운데 기둥).
+// 상세는 덱 안 바텀시트로 열고 history에 한 칸 쌓아 뒤로가기가 시트만
+// 닫는다. 판정은 버튼만으로도 전부 가능하고, 제스처는 deckGesture
+// 상태머신이 맡는다(축 잠금·취소 무판정·속도 판정).
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { formatMan, type Conditions } from "./calc";
 import {
   candidateSourceLine,
@@ -19,6 +24,7 @@ import {
 } from "./data";
 import { CompareTable } from "./compare";
 import { safeSetItem } from "./storage";
+import { Sheet } from "./ui";
 import {
   cancel as cancelGesture,
   dragOffset,
@@ -29,11 +35,14 @@ import {
   type GestureState,
 } from "./deckGesture";
 import {
+  deckFrontRisks,
   deckIndex,
-  deckRisks,
+  deckRiskItems,
+  gapChipText,
   gapMarkerPct,
   gapText,
   gapTone,
+  tradeYearMonth,
   visitOrder,
   type DeckDecision,
   type DeckEntry,
@@ -66,6 +75,10 @@ function loadDeckState(): DeckState {
   }
 }
 
+type DeckSheet =
+  | { kind: "detail"; candidateId: string }
+  | { kind: "saved" };
+
 export interface SwipeDeckProps {
   entries: DeckEntry[];
   conditions: Conditions;
@@ -85,40 +98,74 @@ export interface SwipeDeckProps {
   /** 소형까지 포함해서 보는 중인가 (지역 상태, 저장 안 함) */
   includeSmall?: boolean;
   onToggleSmall?: () => void;
-  onOpen: (candidateId: string) => void;
+  /** 덱 닫기 (App이 history back / #/find replace를 정한다) */
+  onCloseDeck: () => void;
   onGoList: () => void;
+  /**
+   * 덱 안 상세 시트 본문. 담은 후보는 기존 CandidateDetail, 실거래
+   * 제안은 DiscoverDetail을 App이 그대로 넘긴다. onClose는 시트 닫기
+   * (history back)다.
+   */
+  renderDetail?: (
+    candidateId: string,
+    opts: { onClose: () => void },
+  ) => ReactNode;
 }
 
 export function SwipeDeck(p: SwipeDeckProps) {
   const [state, setState] = useState<DeckState>(loadDeckState);
-  const [compareOpen, setCompareOpen] = useState(false);
   const [flying, setFlying] = useState<DeckDecision | null>(null);
+  const [sheetStack, setSheetStack] = useState<DeckSheet[]>([]);
+  const [closeConfirm, setCloseConfirm] = useState(false);
+  const [toast, setToast] = useState<{
+    id: string;
+    name: string;
+    decision: DeckDecision;
+    key: number;
+  } | null>(null);
+  const [announce, setAnnounce] = useState("");
   // 제스처 상태는 렌더와 분리한다: 드래그 중 transform은 rAF에서
   // 카드 요소 style에 직접 써서 React 재렌더 없이 손가락을 따라간다.
   const gestureRef = useRef<GestureState | null>(null);
   const cardRef = useRef<HTMLElement | null>(null);
+  const titleRef = useRef<HTMLHeadingElement | null>(null);
   const saveStampRef = useRef<HTMLSpanElement | null>(null);
   const passStampRef = useRef<HTMLSpanElement | null>(null);
   const saveBtnRef = useRef<HTMLButtonElement | null>(null);
   const passBtnRef = useRef<HTMLButtonElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const timerRef = useRef<number | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const suppressClickRef = useRef(false);
   // 스프링 복귀 중 다시 잡으면 지금 보이는 위치에서 이어 끌 수 있게
   // 시각 오프셋의 기준점을 따로 둔다(판정 거리는 제스처 dx만 본다).
   const baseOffsetRef = useRef(0);
   const springingRef = useRef(false);
+  const sheetStackRef = useRef<DeckSheet[]>([]);
+  sheetStackRef.current = sheetStack;
+  const sessionDecisionsRef = useRef(0);
+  const enteringRef = useRef<{ id: string; from: DeckDecision } | null>(null);
+  const prevCurrentIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     safeSetItem(DECK_KEY, JSON.stringify(state));
   }, [state]);
-  useEffect(
-    () => () => {
+
+  // 덱이 열려 있는 동안 배경 스크롤 잠금, 닫힐 때 복원.
+  useEffect(() => {
+    const prevHtml = document.documentElement.style.overflow;
+    const prevBody = document.body.style.overflow;
+    document.documentElement.style.overflow = "hidden";
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.documentElement.style.overflow = prevHtml;
+      document.body.style.overflow = prevBody;
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      if (toastTimerRef.current !== null)
+        window.clearTimeout(toastTimerRef.current);
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-    },
-    [],
-  );
+    };
+  }, []);
 
   const idx = deckIndex(p.entries, state.decisions);
   const current = p.entries[idx] ?? null;
@@ -134,6 +181,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
   const canUndo = state.history.some((id) =>
     p.entries.some((e) => e.candidate.id === id),
   );
+  const sheet = sheetStack[sheetStack.length - 1] ?? null;
 
   const reducedMotion = () =>
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -173,13 +221,36 @@ export function SwipeDeck(p: SwipeDeckProps) {
     springingRef.current = false;
   };
 
+  const focusCardTitle = () => {
+    requestAnimationFrame(() => {
+      titleRef.current?.focus({ preventScroll: true });
+    });
+  };
+
   const commitDecision = (id: string, decision: DeckDecision) => {
+    const entry = p.entries.find((e) => e.candidate.id === id);
+    sessionDecisionsRef.current += 1;
     setState((prev) => ({
       decisions: { ...prev.decisions, [id]: decision },
       history: [...prev.history.filter((h) => h !== id), id],
     }));
     setFlying(null);
     resetCardStyle();
+    if (entry) {
+      const name = entry.candidate.name;
+      setToast({ id, name, decision, key: Date.now() });
+      if (toastTimerRef.current !== null)
+        window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = window.setTimeout(() => setToast(null), 4500);
+      const remaining = p.entries.filter(
+        (e) => e.candidate.id !== id && !state.decisions[e.candidate.id],
+      );
+      setAnnounce(
+        remaining.length > 0
+          ? `${name}를 ${decision === "save" ? "남겼어요" : "뺐어요"}. 다음 카드 ${remaining[0].candidate.name}`
+          : `${name}를 ${decision === "save" ? "남겼어요" : "뺐어요"}. 다 봤어요.`,
+      );
+    }
   };
 
   const decide = (decision: DeckDecision) => {
@@ -197,7 +268,6 @@ export function SwipeDeck(p: SwipeDeckProps) {
     const width = card?.offsetWidth ?? 350;
     if (card) {
       card.style.transition = "transform 0.26s ease, opacity 0.26s ease";
-      // 다음 프레임에 목표 위치를 써야 현재 위치에서 날아간다.
       requestAnimationFrame(() => {
         if (cardRef.current !== card) return;
         const target = (width + 90) * (decision === "save" ? 1 : -1);
@@ -206,7 +276,10 @@ export function SwipeDeck(p: SwipeDeckProps) {
       });
     }
     clearHot();
-    timerRef.current = window.setTimeout(() => commitDecision(id, decision), 260);
+    timerRef.current = window.setTimeout(
+      () => commitDecision(id, decision),
+      260,
+    );
   };
 
   /** 판정에 못 미치면 스프링으로 제자리 복귀. 동작 줄이기면 바로 복귀. */
@@ -231,11 +304,133 @@ export function SwipeDeck(p: SwipeDeckProps) {
     timerRef.current = window.setTimeout(resetCardStyle, 290);
   };
 
+  const undo = () => {
+    if (flying) return;
+    let undoneId: string | undefined;
+    let undoneDecision: DeckDecision | undefined;
+    setState((prev) => {
+      const history = [...prev.history];
+      let last: string | undefined;
+      while (history.length > 0) {
+        last = history.pop();
+        if (last && p.entries.some((e) => e.candidate.id === last)) break;
+        last = undefined;
+      }
+      if (!last) return prev;
+      undoneId = last;
+      undoneDecision = prev.decisions[last];
+      const decisions = { ...prev.decisions };
+      delete decisions[last];
+      return { decisions, history };
+    });
+    if (undoneId && undoneDecision) {
+      // 나간 방향에서 다시 들어온다 (동작 줄이기면 바로 교체).
+      enteringRef.current = { id: undoneId, from: undoneDecision };
+      setToast(null);
+      const entry = p.entries.find((e) => e.candidate.id === undoneId);
+      if (entry) setAnnounce(`${entry.candidate.name} 판정을 되돌렸어요.`);
+    }
+  };
+
+  const restart = () => {
+    if (flying) return;
+    const ids = new Set(p.entries.map((e) => e.candidate.id));
+    sessionDecisionsRef.current = 0;
+    setToast(null);
+    setState((prev) => ({
+      decisions: Object.fromEntries(
+        Object.entries(prev.decisions).filter(([id]) => !ids.has(id)),
+      ),
+      history: prev.history.filter((id) => !ids.has(id)),
+    }));
+  };
+
+  // 되돌린 카드 진입 애니메이션 + 판정 뒤 다음 카드 제목 포커스.
+  useEffect(() => {
+    const currentId = current?.candidate.id ?? null;
+    const prevId = prevCurrentIdRef.current;
+    prevCurrentIdRef.current = currentId;
+    if (!currentId || prevId === null || prevId === currentId) return;
+    focusCardTitle();
+    const entering = enteringRef.current;
+    if (entering && entering.id === currentId && !reducedMotion()) {
+      enteringRef.current = null;
+      const card = cardRef.current;
+      if (card) {
+        const from = (card.offsetWidth * 0.7 + 60) * (entering.from === "save" ? 1 : -1);
+        card.style.transition = "none";
+        card.style.transform = `translateX(${from}px) rotate(${from / 22}deg)`;
+        card.style.opacity = "0";
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            if (cardRef.current !== card) return;
+            card.style.transition =
+              "transform 0.28s cubic-bezier(0.2, 1.2, 0.4, 1), opacity 0.28s ease";
+            card.style.transform = "translateX(0px) rotate(0deg)";
+            card.style.opacity = "1";
+            window.setTimeout(resetCardStyle, 300);
+          });
+        });
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current?.candidate.id]);
+
+  /* ---------- 시트 + history ---------- */
+  const openSheet = (nextSheet: DeckSheet) => {
+    window.history.pushState(
+      { deckSheet: nextSheet.kind === "detail" ? nextSheet.candidateId : "saved" },
+      "",
+      window.location.href,
+    );
+    setSheetStack((prev) => [...prev, nextSheet]);
+  };
+
+  const requestCloseSheet = () => {
+    if (sheetStackRef.current.length === 0) return;
+    window.history.back();
+    // popstate가 안 오는 경우(히스토리가 바뀐 경우)에도 시트는 닫는다.
+    window.setTimeout(() => {
+      if (sheetStackRef.current.length > 0) {
+        setSheetStack((prev) => prev.slice(0, -1));
+        focusCardTitle();
+      }
+    }, 350);
+  };
+
+  useEffect(() => {
+    const onPopState = () => {
+      if (sheetStackRef.current.length === 0) return;
+      // 뒤로가기는 시트만 닫고 보던 카드로 돌아간다.
+      setSheetStack((prev) => prev.slice(0, -1));
+      focusCardTitle();
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const decideFromSheet = (decision: DeckDecision) => {
+    // 시트를 닫고 카드가 날아간다. history 칸도 함께 되돌린다.
+    setSheetStack([]);
+    window.history.back();
+    window.setTimeout(() => decide(decision), 70);
+  };
+
+  const requestCloseDeck = () => {
+    if (sessionDecisionsRef.current > 0 && !done && p.entries.length > 0) {
+      setCloseConfirm(true);
+      return;
+    }
+    p.onCloseDeck();
+  };
+
+  /* ---------- 제스처 ---------- */
   const onCardPointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (flying || gestureRef.current) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
+    if ((e.target as HTMLElement).closest("button, a")) return;
     const card = e.currentTarget;
-    // 스프링 복귀 중 다시 잡기: 지금 보이는 위치를 기준점으로 삼는다.
     if (springingRef.current) {
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
       springingRef.current = false;
@@ -264,9 +459,15 @@ export function SwipeDeck(p: SwipeDeckProps) {
   const onCardPointerMove = (e: React.PointerEvent<HTMLElement>) => {
     const gesture = gestureRef.current;
     if (!gesture || flying) return;
-    const next = moveGesture(gesture, e.pointerId, e.clientX, e.clientY, e.timeStamp);
-    if (next === gesture) return;
-    gestureRef.current = next;
+    const nextGesture = moveGesture(
+      gesture,
+      e.pointerId,
+      e.clientX,
+      e.clientY,
+      e.timeStamp,
+    );
+    if (nextGesture === gesture) return;
+    gestureRef.current = nextGesture;
     if (rafRef.current !== null) return;
     rafRef.current = requestAnimationFrame(() => {
       rafRef.current = null;
@@ -279,7 +480,10 @@ export function SwipeDeck(p: SwipeDeckProps) {
     });
   };
 
-  const finishGesture = (result: { decision: DeckDecision | null; suppressClick: boolean }) => {
+  const finishGesture = (result: {
+    decision: DeckDecision | null;
+    suppressClick: boolean;
+  }) => {
     gestureRef.current = null;
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
@@ -293,58 +497,37 @@ export function SwipeDeck(p: SwipeDeckProps) {
   const onCardPointerUp = (e: React.PointerEvent<HTMLElement>) => {
     const gesture = gestureRef.current;
     if (!gesture || gesture.pointerId !== e.pointerId) return;
-    // release는 이벤트 좌표를 쓰지 않고 마지막 move 좌표만 본다.
     finishGesture(releaseGesture(gesture, e.pointerId));
   };
 
   const onCardPointerCancel = (e: React.PointerEvent<HTMLElement>) => {
     const gesture = gestureRef.current;
     if (!gesture || gesture.pointerId !== e.pointerId) return;
-    // 취소(세로 스크롤 인계 등)는 절대 판정하지 않는다.
     finishGesture(cancelGesture(gesture));
   };
 
-  const undo = () => {
-    if (flying) return;
-    setState((prev) => {
-      const history = [...prev.history];
-      let last: string | undefined;
-      while (history.length > 0) {
-        last = history.pop();
-        if (last && p.entries.some((e) => e.candidate.id === last)) break;
-        last = undefined;
-      }
-      if (!last) return prev;
-      const decisions = { ...prev.decisions };
-      delete decisions[last];
-      return { decisions, history };
-    });
-    setCompareOpen(false);
-  };
-
-  const restart = () => {
-    if (flying) return;
-    const ids = new Set(p.entries.map((e) => e.candidate.id));
-    setState((prev) => ({
-      decisions: Object.fromEntries(
-        Object.entries(prev.decisions).filter(([id]) => !ids.has(id)),
-      ),
-      history: prev.history.filter((id) => !ids.has(id)),
-    }));
-    setCompareOpen(false);
-  };
-
-  // 데스크톱(1024px 이상) 키보드: ← 빼기 · → 남기기 · Enter 상세.
-  // 입력창에 포커스가 있으면 글자 입력을 방해하지 않게 건너뛴다.
+  /* ---------- 키보드 ---------- */
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!window.matchMedia("(min-width: 1024px)").matches) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       if (
         target?.closest("input, textarea, select") ||
         target?.isContentEditable
       ) {
+        return;
+      }
+      if (sheetStackRef.current.length > 0) return; // 시트 Esc·Tab은 Sheet가 맡는다
+      if (closeConfirm) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          setCloseConfirm(false);
+        }
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        requestCloseDeck();
         return;
       }
       if (!current || flying) return;
@@ -355,325 +538,495 @@ export function SwipeDeck(p: SwipeDeckProps) {
         e.preventDefault();
         decide("save");
       } else if (e.key === "Enter") {
-        // 버튼·링크에 포커스가 있으면 그 요소의 기본 동작(클릭)에 맡긴다.
         if (target?.closest("button, a")) return;
         e.preventDefault();
-        p.onOpen(current.candidate.id);
+        openSheet({ kind: "detail", candidateId: current.candidate.id });
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   });
 
-  if (p.entries.length === 0) {
-    if (p.status === "loading") {
-      return (
-        <section className="deck" aria-label="한 장씩 보기">
-          <div className="card empty-card" role="status" aria-busy="true">
-            <h3>조건에 맞는 실거래 단지를 불러오는 중이에요</h3>
-            <p className="card-meta">
-              담은 후보가 없어, 지금 조건으로 닿는 단지를 최근 실거래에서
-              찾고 있어요. 실거래 제안은 지금 매물이 있다는 뜻이 아니에요.
-            </p>
-          </div>
-        </section>
-      );
-    }
-    if (p.status === "error") {
-      return (
-        <section className="deck" aria-label="한 장씩 보기">
-          <div className="card empty-card" role="alert">
-            <h3>실거래 제안을 불러오지 못했어요</h3>
-            <p className="card-meta">
-              {p.errorMessage ??
-                "단지 제안을 불러오지 못했어요. 잠시 후 다시 시도해 주세요."}
-            </p>
-            <div className="empty-actions">
-              {p.onRetry && (
-                <button type="button" className="btn primary" onClick={p.onRetry}>
-                  다시 시도
+  const progressNow = Math.min(idx + 1, p.entries.length);
+  const decidedCount = p.entries.filter(
+    (e) => state.decisions[e.candidate.id],
+  ).length;
+
+  const topBar = (
+    <header className="deck-topbar">
+      <button
+        type="button"
+        className="deck-icon-btn"
+        aria-label="한 장씩 닫기"
+        onClick={requestCloseDeck}
+      >
+        ✕
+      </button>
+      <button
+        type="button"
+        className="deck-icon-btn"
+        aria-label="되돌리기"
+        onClick={undo}
+        disabled={!canUndo || flying !== null}
+      >
+        ↩
+      </button>
+      <div
+        className="deck-segments"
+        role="img"
+        aria-label={`진행 ${progressNow} / ${p.entries.length}, 남긴 집 ${savedEntries.length}개`}
+      >
+        {p.entries.length > 0 && p.entries.length <= 30 ? (
+          p.entries.map((e, i) => {
+            const d = state.decisions[e.candidate.id];
+            return (
+              <span
+                key={e.candidate.id}
+                className={`deck-segment${d === "save" ? " saved" : d === "pass" ? " passed" : i === idx ? " current" : ""}`}
+              />
+            );
+          })
+        ) : (
+          <span className="deck-segment-bar">
+            <span
+              style={{
+                width: `${p.entries.length ? (decidedCount / p.entries.length) * 100 : 0}%`,
+              }}
+            />
+          </span>
+        )}
+      </div>
+      <span className="deck-count" aria-hidden="true">
+        {p.entries.length > 0 ? `${progressNow}/${p.entries.length}` : ""}
+      </span>
+      <button
+        type="button"
+        className="deck-saved-chip"
+        onClick={() => openSheet({ kind: "saved" })}
+        aria-label={`남긴 집 ${savedEntries.length}개 목록 보기`}
+      >
+        남긴 집 {savedEntries.length}
+      </button>
+    </header>
+  );
+
+  const poolLine = (
+    <div className="deck-pool-line">
+      <p className="deck-pool-text" role="status">
+        {p.poolLabel}
+        {p.entries.length > 0 ? ` ${p.entries.length}곳` : ""}
+        {p.poolNote ? ` · ${p.poolNote}` : ""}
+        {p.onRetry && (
+          <>
+            {" "}
+            <button type="button" className="text-btn" onClick={p.onRetry}>
+              다시 시도
+            </button>
+          </>
+        )}
+      </p>
+      {p.onToggleSmall && ((p.smallHiddenCount ?? 0) > 0 || p.includeSmall) && (
+        <button
+          type="button"
+          className="deck-small-toggle"
+          aria-pressed={Boolean(p.includeSmall)}
+          onClick={p.onToggleSmall}
+        >
+          {p.includeSmall
+            ? "40㎡ 이상·유형 확인된 곳만 보기"
+            : "소형까지 포함해서 보기"}
+        </button>
+      )}
+    </div>
+  );
+
+  const sheets = (
+    <>
+      {sheet?.kind === "detail" &&
+        (() => {
+          const entry = p.entries.find(
+            (e) => e.candidate.id === sheet.candidateId,
+          );
+          if (!entry) return null;
+          return (
+            <Sheet
+              label={`${entry.candidate.name} 상세`}
+              onClose={requestCloseSheet}
+            >
+              <DeckDetailExtras entry={entry} />
+              {p.renderDetail?.(sheet.candidateId, {
+                onClose: requestCloseSheet,
+              })}
+              <div className="deck-sheet-actions">
+                <button
+                  type="button"
+                  className="deck-act pass"
+                  onClick={() => decideFromSheet("pass")}
+                >
+                  <span aria-hidden="true">✕</span> 빼기
                 </button>
-              )}
-              <button type="button" className="btn" onClick={p.onGoList}>
-                목록으로 가기
-              </button>
-            </div>
+                <button
+                  type="button"
+                  className="deck-act save"
+                  onClick={() => decideFromSheet("save")}
+                >
+                  <span aria-hidden="true">♥</span> 남기기
+                </button>
+              </div>
+            </Sheet>
+          );
+        })()}
+      {sheet?.kind === "saved" && (
+        <Sheet label="남긴 집 목록" onClose={requestCloseSheet}>
+          <div className="sheet-head">
+            <h2 className="sheet-title">남긴 집 {savedEntries.length}개</h2>
+            <button
+              type="button"
+              className="sheet-close"
+              aria-label="닫기"
+              onClick={requestCloseSheet}
+            >
+              ✕
+            </button>
           </div>
-        </section>
-      );
-    }
-    if ((p.smallHiddenCount ?? 0) > 0 && !p.includeSmall && p.onToggleSmall) {
-      return (
-        <section className="deck" aria-label="한 장씩 보기">
-          <div className="card empty-card" role="status">
-            <h3>40㎡ 이상·유형 확인된 제안이 없어요</h3>
+          {savedEntries.length === 0 ? (
             <p className="card-meta">
-              조건에 맞는 실거래 제안이 40㎡ 미만·유형 미확인{" "}
-              {p.smallHiddenCount}곳뿐이라 기본 거르기로 뺐어요. 소형까지
-              포함해서 보거나 목록에서 조건을 바꿔 보세요.
+              아직 남긴 집이 없어요. 카드에서 남기기를 누르면 여기 모여요.
             </p>
-            <div className="empty-actions">
-              <button type="button" className="btn primary" onClick={p.onToggleSmall}>
-                소형까지 포함해서 보기
-              </button>
-              <button type="button" className="btn" onClick={p.onGoList}>
-                목록에서 조건 바꾸기
-              </button>
-            </div>
+          ) : (
+            <ul className="deck-saved-items">
+              {savedEntries.map((e) => (
+                <li key={e.candidate.id}>
+                  <button
+                    type="button"
+                    className="deck-saved-item"
+                    onClick={() =>
+                      openSheet({ kind: "detail", candidateId: e.candidate.id })
+                    }
+                  >
+                    <span>{e.candidate.name}</span>
+                    <strong>{formatMan(e.candidate.priceMan)}</strong>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="deck-partner-note">
+            배우자 공유는 준비 중이에요. 지금 고른 집은 이 기기에서만 보여요.
+          </p>
+        </Sheet>
+      )}
+      {closeConfirm && (
+        <Sheet label="한 장씩 그만하기" onClose={() => setCloseConfirm(false)}>
+          <div className="sheet-head">
+            <h2 className="sheet-title">여기까지 볼까요?</h2>
+            <button
+              type="button"
+              className="sheet-close"
+              aria-label="닫기"
+              onClick={() => setCloseConfirm(false)}
+            >
+              ✕
+            </button>
           </div>
-        </section>
+          <p className="card-meta">
+            이번에 {sessionDecisionsRef.current}곳을 골랐고 아직{" "}
+            {p.entries.length - decidedCount}장이 남았어요. 고른 판정은 이
+            기기에 저장돼 있어요.
+          </p>
+          <div className="empty-actions">
+            <button
+              type="button"
+              className="btn primary"
+              onClick={() => setCloseConfirm(false)}
+            >
+              계속
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setCloseConfirm(false);
+                p.onCloseDeck();
+              }}
+            >
+              그만
+            </button>
+          </div>
+        </Sheet>
+      )}
+    </>
+  );
+
+  const liveRegion = (
+    <p className="deck-live" role="status" aria-live="polite">
+      {announce}
+    </p>
+  );
+
+  if (p.entries.length === 0) {
+    let body: ReactNode;
+    if (p.status === "loading") {
+      body = (
+        <div className="deck-card deck-message" role="status" aria-busy="true">
+          <h2>조건에 맞는 실거래 단지를 불러오는 중이에요</h2>
+          <p className="card-meta">
+            담은 후보가 없어, 지금 조건으로 닿는 단지를 최근 실거래에서
+            찾고 있어요. 실거래 제안은 지금 매물이 있다는 뜻이 아니에요.
+          </p>
+        </div>
       );
-    }
-    return (
-      <section className="deck" aria-label="한 장씩 보기">
-        <div className="card empty-card" role="status">
-          <h3>한 장씩 볼 후보가 없어요</h3>
+    } else if (p.status === "error") {
+      body = (
+        <div className="deck-card deck-message" role="alert">
+          <h2>실거래 제안을 불러오지 못했어요</h2>
+          <p className="card-meta">
+            {p.errorMessage ??
+              "단지 제안을 불러오지 못했어요. 잠시 후 다시 시도해 주세요."}
+          </p>
+          <div className="empty-actions">
+            {p.onRetry && (
+              <button type="button" className="btn primary" onClick={p.onRetry}>
+                다시 시도
+              </button>
+            )}
+            <button type="button" className="btn" onClick={p.onGoList}>
+              목록에서 조건 바꾸기
+            </button>
+          </div>
+        </div>
+      );
+    } else if ((p.smallHiddenCount ?? 0) > 0 && !p.includeSmall && p.onToggleSmall) {
+      body = (
+        <div className="deck-card deck-message" role="status">
+          <h2>40㎡ 이상·유형 확인된 제안이 없어요</h2>
+          <p className="card-meta">
+            조건에 맞는 실거래 제안이 40㎡ 미만·유형 미확인{" "}
+            {p.smallHiddenCount}곳뿐이라 기본 거르기로 뺐어요. 소형까지
+            포함해서 보거나 목록에서 조건을 바꿔 보세요.
+          </p>
+          <div className="empty-actions">
+            <button type="button" className="btn primary" onClick={p.onToggleSmall}>
+              소형까지 포함해서 보기
+            </button>
+            <button type="button" className="btn" onClick={p.onGoList}>
+              목록에서 조건 바꾸기
+            </button>
+          </div>
+        </div>
+      );
+    } else {
+      body = (
+        <div className="deck-card deck-message" role="status">
+          <h2>한 장씩 볼 후보가 없어요</h2>
           <p className="card-meta">
             {p.emptyNote ??
               "검색 조건에 맞는 후보가 없어요. 목록에서 조건을 넓히거나 후보를 먼저 추가해 보세요."}
           </p>
           <div className="empty-actions">
             <button type="button" className="btn primary" onClick={p.onGoList}>
-              목록으로 가기
+              목록에서 조건 바꾸기
             </button>
           </div>
         </div>
+      );
+    }
+    return (
+      <section className="deck deck-layer" aria-label="한 장씩 보기">
+        <div className="deck-frame">
+          {topBar}
+          {poolLine}
+          <div className="deck-stage deck-stage-message">{body}</div>
+        </div>
+        {sheets}
+        {liveRegion}
       </section>
     );
   }
 
-  const progressNow = Math.min(idx + 1, p.entries.length);
-
   return (
-    <section className="deck" aria-label="한 장씩 보기">
-      <div className="deck-head">
-        <div className="deck-head-text">
-          <h2 className="deck-title">한 장씩 고르기</h2>
-          <p className="deck-sub">
-            {p.poolLabel} {p.entries.length}곳 · 끌거나 버튼으로 골라요
-          </p>
-          {p.poolNote && (
-            <p className="deck-pool-note" role="status">
-              {p.poolNote}
-              {p.onRetry && (
-                <>
-                  {" "}
-                  <button type="button" className="text-btn" onClick={p.onRetry}>
-                    다시 시도
-                  </button>
-                </>
-              )}
-            </p>
-          )}
-          {p.onToggleSmall && ((p.smallHiddenCount ?? 0) > 0 || p.includeSmall) && (
-            <button
-              type="button"
-              className="deck-small-toggle"
-              aria-pressed={Boolean(p.includeSmall)}
-              onClick={p.onToggleSmall}
-            >
-              {p.includeSmall
-                ? "40㎡ 이상·유형 확인된 곳만 보기"
-                : "소형까지 포함해서 보기"}
-            </button>
-          )}
-        </div>
-        <button
-          type="button"
-          className="deck-undo"
-          onClick={undo}
-          disabled={!canUndo || flying !== null}
-        >
-          ↩ 되돌리기
-        </button>
-      </div>
-
-      <div className="deck-progress" aria-label={`진행 ${progressNow} / ${p.entries.length}, 고른 집 ${savedEntries.length}개`}>
-        <span className="deck-progress-num">
-          {progressNow} <span>/ {p.entries.length}</span>
-        </span>
-        <span className="deck-progress-bar" aria-hidden="true">
-          <span
-            style={{ width: `${(progressNow / p.entries.length) * 100}%` }}
-          />
-        </span>
-        <span className="deck-saved-count">
-          고른 집 <strong>{savedEntries.length}개</strong>
-        </span>
-      </div>
-
-      {done ? (
-        <div className="deck-card deck-end" role="status">
-          <p className="deck-end-emoji" aria-hidden="true">🏠</p>
-          <h3>{p.entries.length}장 다 봤어요</h3>
-          <p>
-            고른 집 {savedEntries.length}개 · 뺀 집 {passedCount}개
-            <br />
-            {savedEntries.length >= 2
-              ? "고른 집끼리 나란히 비교하고 임장 순서를 정해 보세요."
-              : "2개 이상 남기면 비교표가 열려요. 되돌리기로 다시 볼 수 있어요."}
-          </p>
-          <div className="deck-end-actions">
-            <button type="button" className="btn" onClick={restart}>
-              처음부터 다시
-            </button>
-            <button
-              type="button"
-              className="btn primary"
-              disabled={savedEntries.length < 2}
-              onClick={() => setCompareOpen(true)}
-            >
-              비교하러 가기 →
-            </button>
-          </div>
-        </div>
-      ) : (
-        current && (
-          <>
-            <div className="deck-stage">
-              {next && (
-                <div className="deck-card deck-behind" aria-hidden="true">
-                  <p className="deck-behind-name">{next.candidate.name}</p>
-                  <p className="deck-behind-price">
-                    {formatMan(next.candidate.priceMan)}
-                    {isDiscoverCandidateId(next.candidate.id) && (
-                      <span className="deck-behind-basis">실거래 기준</span>
-                    )}
-                  </p>
+    <section className="deck deck-layer" aria-label="한 장씩 보기">
+      <div className="deck-frame">
+        {topBar}
+        {poolLine}
+        {done ? (
+          <div className="deck-stage deck-stage-end">
+            <div className="deck-end" role="status">
+              <p className="deck-end-emoji" aria-hidden="true">🏠</p>
+              <h2>{p.entries.length}장 다 봤어요</h2>
+              <p>
+                남긴 집 {savedEntries.length}개 · 뺀 집 {passedCount}개
+                <br />
+                {savedEntries.length >= 2
+                  ? "고른 집끼리 나란히 비교하고 임장 순서를 정해 보세요."
+                  : "2개 이상 남기면 비교표가 열려요. 되돌리기로 다시 볼 수 있어요."}
+              </p>
+              <div className="deck-end-actions">
+                <button type="button" className="btn" onClick={restart}>
+                  처음부터
+                </button>
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={() => p.onCloseDeck()}
+                >
+                  덱 닫기
+                </button>
+              </div>
+              <p className="deck-partner-note">
+                배우자 공유는 준비 중이에요. 지금 고른 집은 이 기기에서만
+                보여요.
+              </p>
+              {savedEntries.length >= 2 && (
+                <div className="deck-compare">
+                  <h3 className="deck-compare-title">
+                    고른 집 {savedEntries.length}개 비교
+                  </h3>
+                  <CompareTable
+                    candidates={savedEntries.map((e) => e.candidate)}
+                    conditions={p.conditions}
+                  />
+                  <div className="deck-visit">
+                    <h4>임장 순서 제안</h4>
+                    <ol>
+                      {visitOrder(savedEntries).map((e) => (
+                        <li key={e.candidate.id}>
+                          <button
+                            type="button"
+                            className="deck-visit-name"
+                            onClick={() =>
+                              openSheet({
+                                kind: "detail",
+                                candidateId: e.candidate.id,
+                              })
+                            }
+                          >
+                            {e.candidate.name}
+                          </button>{" "}
+                          <span className="deck-visit-why">
+                            {hasKnownGap(e.candidate)
+                              ? `괴리 ${gapText(e.candidate.gapPct)}`
+                              : isDiscoverCandidateId(e.candidate.id)
+                                ? "괴리 미확인(호가 없음)"
+                                : "괴리 미입력"}
+                            {" · "}
+                            {e.eval.shortfallMan > 0
+                              ? `부족 ${formatMan(e.eval.shortfallMan)}`
+                              : "지금 살 수 있음"}
+                            {e.candidate.stationWalkMin > 0
+                              ? ` · 역 도보 ${e.candidate.stationWalkMin}분`
+                              : ""}
+                            {" — "}
+                            {e.candidate.detail.nextAction}
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                    <p>
+                      순서 기준: 보정 전 괴리 기준으로 가격 괴리가 낮고,
+                      부족액이 적고, 역이 가까운 순이에요. 실제 동선은
+                      지도에서 가까운 집끼리 다시 묶어 보세요.
+                    </p>
+                  </div>
                 </div>
               )}
-              <DeckCard
-                key={current.candidate.id}
-                entry={current}
-                flying={flying !== null}
-                cardRef={cardRef}
-                saveStampRef={saveStampRef}
-                passStampRef={passStampRef}
-                onPointerDown={onCardPointerDown}
-                onPointerMove={onCardPointerMove}
-                onPointerUp={onCardPointerUp}
-                onPointerCancel={onCardPointerCancel}
-                onClickCapture={(e) => {
-                  // 끌고 난 뒤의 클릭은 카드 탭으로 읽지 않는다.
-                  if (suppressClickRef.current) {
-                    suppressClickRef.current = false;
-                    e.preventDefault();
-                    e.stopPropagation();
-                  }
-                }}
-              />
             </div>
-            <p className="deck-hint">
-              카드를 좌우로 끌거나 아래 버튼으로 골라 보세요. 뺀 집은
-              제외되지 않고 되돌리기로 복구돼요.
-              <span className="deck-keys-hint">
-                {" "}
-                키보드 ← 빼기 · → 남기기 · Enter 상세
-              </span>
-            </p>
-            <div className={`deck-actions${compareOpen ? " static" : ""}`}>
-              <button
-                ref={passBtnRef}
-                type="button"
-                className="deck-act pass"
-                onClick={() => decide("pass")}
-                disabled={flying !== null}
-              >
-                <span aria-hidden="true">✕</span> 빼기
-              </button>
-              <button
-                type="button"
-                className="deck-act detail"
-                onClick={() => p.onOpen(current.candidate.id)}
-                disabled={flying !== null}
-              >
-                <span aria-hidden="true">≡</span> 상세
-              </button>
-              <button
-                ref={saveBtnRef}
-                type="button"
-                className="deck-act save"
-                onClick={() => decide("save")}
-                disabled={flying !== null}
-              >
-                <span aria-hidden="true">♥</span> 남기기
-              </button>
-            </div>
-          </>
-        )
-      )}
-
-      <button
-        type="button"
-        className="deck-compare-btn"
-        disabled={savedEntries.length < 2}
-        aria-expanded={compareOpen}
-        onClick={() => setCompareOpen((v) => !v)}
-      >
-        {savedEntries.length < 2
-          ? `비교하려면 ${2 - savedEntries.length}개 더 남겨 주세요`
-          : compareOpen
-            ? `고른 집 ${savedEntries.length}개 비교 접기`
-            : `고른 집 ${savedEntries.length}개 비교하기 →`}
-      </button>
-
-      <p className="deck-partner-note">
-        배우자 공유는 준비 중이에요. 지금 고른 집은 이 기기에서만 보여요.
-      </p>
-
-      {savedEntries.length > 0 && (
-        <p className="deck-saved-list">
-          고른 집: {savedEntries.map((e) => e.candidate.name).join(" · ")}
-        </p>
-      )}
-
-      {compareOpen && savedEntries.length >= 2 && (
-        <div className="deck-compare">
-          <h3 className="deck-compare-title">
-            고른 집 {savedEntries.length}개 비교
-          </h3>
-          <CompareTable
-            candidates={savedEntries.map((e) => e.candidate)}
-            conditions={p.conditions}
-          />
-          <div className="deck-visit">
-            <h4>임장 순서 제안</h4>
-            <ol>
-              {visitOrder(savedEntries).map((e) => (
-                <li key={e.candidate.id}>
-                  <button
-                    type="button"
-                    className="deck-visit-name"
-                    onClick={() => p.onOpen(e.candidate.id)}
-                  >
-                    {e.candidate.name}
-                  </button>{" "}
-                  <span className="deck-visit-why">
-                    {hasKnownGap(e.candidate)
-                      ? `괴리 ${gapText(e.candidate.gapPct)}`
-                      : isDiscoverCandidateId(e.candidate.id)
-                        ? "괴리 미확인(호가 없음)"
-                        : "괴리 미입력"}
-                    {" · "}
-                    {e.eval.shortfallMan > 0
-                      ? `부족 ${formatMan(e.eval.shortfallMan)}`
-                      : "지금 살 수 있음"}
-                    {e.candidate.stationWalkMin > 0
-                      ? ` · 역 도보 ${e.candidate.stationWalkMin}분`
-                      : ""}
-                    {" — "}
-                    {e.candidate.detail.nextAction}
-                  </span>
-                </li>
-              ))}
-            </ol>
-            <p>
-              순서 기준: 보정 전 괴리 기준으로 가격 괴리가 낮고, 부족액이 적고, 역이 가까운 순이에요.
-              실제 동선은 지도에서 가까운 집끼리 다시 묶어 보세요.
-            </p>
           </div>
-        </div>
-      )}
+        ) : (
+          current && (
+            <>
+              <div className="deck-stage">
+                {next && (
+                  <div className="deck-card deck-behind" aria-hidden="true">
+                    <p className="deck-behind-name">{next.candidate.name}</p>
+                    <p className="deck-behind-price">
+                      {formatMan(next.candidate.priceMan)}
+                      {isDiscoverCandidateId(next.candidate.id) && (
+                        <span className="deck-behind-basis">실거래 기준</span>
+                      )}
+                    </p>
+                  </div>
+                )}
+                <DeckCard
+                  key={current.candidate.id}
+                  entry={current}
+                  flying={flying !== null}
+                  cardRef={cardRef}
+                  titleRef={titleRef}
+                  saveStampRef={saveStampRef}
+                  passStampRef={passStampRef}
+                  onPointerDown={onCardPointerDown}
+                  onPointerMove={onCardPointerMove}
+                  onPointerUp={onCardPointerUp}
+                  onPointerCancel={onCardPointerCancel}
+                  onClickCapture={(e) => {
+                    if (suppressClickRef.current) {
+                      suppressClickRef.current = false;
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }
+                  }}
+                  onTap={() =>
+                    openSheet({
+                      kind: "detail",
+                      candidateId: current.candidate.id,
+                    })
+                  }
+                />
+              </div>
+              {toast && (
+                <div className="deck-toast" key={toast.key} role="status">
+                  <span>
+                    {toast.name}를{" "}
+                    {toast.decision === "save" ? "남겼어요" : "뺐어요"}
+                  </span>
+                  <button type="button" onClick={undo}>
+                    되돌리기
+                  </button>
+                </div>
+              )}
+              <div className="deck-actions">
+                <button
+                  ref={passBtnRef}
+                  type="button"
+                  className="deck-act pass"
+                  onClick={() => decide("pass")}
+                  disabled={flying !== null}
+                >
+                  <span aria-hidden="true">✕</span> 빼기
+                </button>
+                <button
+                  type="button"
+                  className="deck-act detail"
+                  onClick={() =>
+                    openSheet({
+                      kind: "detail",
+                      candidateId: current.candidate.id,
+                    })
+                  }
+                  disabled={flying !== null}
+                >
+                  <span aria-hidden="true">≡</span> 상세
+                </button>
+                <button
+                  ref={saveBtnRef}
+                  type="button"
+                  className="deck-act save"
+                  onClick={() => decide("save")}
+                  disabled={flying !== null}
+                >
+                  <span aria-hidden="true">♥</span> 남기기
+                </button>
+              </div>
+              <p className="deck-keys-hint">
+                키보드 ← 빼기 · → 남기기 · Enter 상세 · Esc 닫기
+              </p>
+            </>
+          )
+        )}
+      </div>
+      {sheets}
+      {liveRegion}
     </section>
   );
 }
@@ -682,6 +1035,7 @@ function DeckCard(props: {
   entry: DeckEntry;
   flying: boolean;
   cardRef: React.RefObject<HTMLElement | null>;
+  titleRef: React.RefObject<HTMLHeadingElement | null>;
   saveStampRef: React.RefObject<HTMLSpanElement | null>;
   passStampRef: React.RefObject<HTMLSpanElement | null>;
   onPointerDown: (e: React.PointerEvent<HTMLElement>) => void;
@@ -689,23 +1043,27 @@ function DeckCard(props: {
   onPointerUp: (e: React.PointerEvent<HTMLElement>) => void;
   onPointerCancel: (e: React.PointerEvent<HTMLElement>) => void;
   onClickCapture: (e: React.MouseEvent<HTMLElement>) => void;
+  onTap: () => void;
 }) {
   const c: Candidate = props.entry.candidate;
   const ev = props.entry.eval;
   const isDiscover = isDiscoverCandidateId(c.id);
   const gapKnown = hasKnownGap(c);
-  const risks = deckRisks(props.entry);
-  const meta = [
-    c.address,
-    c.areaSqm > 0 ? `전용 ${c.areaSqm}㎡` : "전용 미입력",
-    c.rooms ? `방 ${c.rooms}` : null,
-    c.floor,
-    c.stationWalkMin > 0
-      ? `${c.stationName ? `${c.stationName} ` : ""}도보 ${c.stationWalkMin}분`
-      : "역 도보 미입력",
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const frontRisks = deckFrontRisks(props.entry);
+  const small = c.areaSqm > 0 && c.areaSqm < 40;
+  const affordChip = ev.affordable
+    ? { tone: "ok", text: "지금 살 수 있어요" }
+    : ev.verdict === "borderline"
+      ? { tone: "warn", text: "빠듯해요 · 확인 필요" }
+      : { tone: "red", text: `부족 ${formatMan(ev.shortfallMan)}` };
+  const builtFact =
+    c.builtYear > 0
+      ? `${c.builtYear}년${c.households ? ` · ${c.households}세대` : ""}`
+      : c.floor || "미입력";
+  const tradeFact =
+    c.lastTradeMan > 0
+      ? `${formatMan(c.lastTradeMan)}${tradeYearMonth(c.lastTradeDate) ? ` · ${tradeYearMonth(c.lastTradeDate)}` : ""}`
+      : "미입력";
 
   return (
     <article
@@ -717,8 +1075,12 @@ function DeckCard(props: {
       onPointerCancel={props.onPointerCancel}
       onLostPointerCapture={props.onPointerCancel}
       onClickCapture={props.onClickCapture}
+      onClick={(e) => {
+        if ((e.target as HTMLElement).closest("button, a")) return;
+        props.onTap();
+      }}
       onDragStart={(e) => e.preventDefault()}
-      aria-label={`${c.name} 후보 카드`}
+      aria-label={`${c.name} 후보 카드. 탭하면 전체 상세`}
     >
       <span ref={props.saveStampRef} className="deck-stamp save" style={{ opacity: 0 }} aria-hidden="true">
         남기기 ♥
@@ -727,43 +1089,106 @@ function DeckCard(props: {
         빼기 ✕
       </span>
 
-      <div className="deck-card-head">
-        <div className="deck-card-title">
-          <h3>
-            {c.name}
-            {isDiscover ? (
-              <span className="discover-tag">실거래 제안</span>
-            ) : (
-              isExampleCandidateId(c.id) && (
-                <span className="example-tag">예시 후보</span>
-              )
-            )}
-            {c.areaSqm > 0 && c.areaSqm < 40 && (
-              <span className="deck-small-chip">소형 {c.areaSqm}㎡</span>
-            )}
-          </h3>
-          <p>{meta}</p>
+      <div className="deck-card-body">
+        <div className="deck-card-head">
+          <div className="deck-card-title">
+            <h2 ref={props.titleRef} tabIndex={-1}>
+              {c.name}
+              {isDiscover ? (
+                <span className="discover-tag">실거래 제안</span>
+              ) : (
+                isExampleCandidateId(c.id) && (
+                  <span className="example-tag">예시 후보</span>
+                )
+              )}
+            </h2>
+            <p className="deck-address">{c.address}</p>
+          </div>
+          <div className="deck-price">
+            <span className="deck-price-basis">
+              {isDiscover ? "실거래 기준" : "호가"}
+            </span>
+            <strong>{formatMan(c.priceMan)}</strong>
+          </div>
         </div>
-        <div className="deck-price">
-          <strong>{formatMan(c.priceMan)}</strong>
-          {isDiscover && (
-            <span className="deck-price-basis">실거래 기준 · 호가 미확인</span>
+
+        <div className="deck-chip-row">
+          <span className={`deck-chip ${affordChip.tone}`}>{affordChip.text}</span>
+          {gapKnown ? (
+            <span className={`deck-chip gap ${gapTone(c.gapPct)}`}>
+              {gapChipText(c)}
+            </span>
+          ) : isDiscover ? (
+            <span className="deck-chip outline">
+              호가 미확인 · 괴리 계산 안 함
+            </span>
+          ) : (
+            <span className="deck-chip outline">괴리 미입력</span>
           )}
-          <span>
-            {ev.affordable
-              ? "지금 살 수 있음"
-              : ev.verdict === "borderline"
-                ? "경계 · 확인 필요"
-                : `부족 ${formatMan(ev.shortfallMan)}`}
-          </span>
+          {small && <span className="deck-chip warn">소형 {c.areaSqm}㎡</span>}
         </div>
+
+        <p className="deck-verdict-v2">{c.detail.verdict}</p>
+
+        <dl className="deck-facts">
+          <div className={small ? "warn" : undefined}>
+            <dt>전용</dt>
+            <dd>{c.areaSqm > 0 ? `${c.areaSqm}㎡` : "미입력"}</dd>
+          </div>
+          <div>
+            <dt>역 도보</dt>
+            <dd>
+              {c.stationWalkMin > 0
+                ? `${c.stationName ? `${c.stationName} ` : ""}${c.stationWalkMin}분`
+                : "미입력"}
+            </dd>
+          </div>
+          <div>
+            <dt>준공</dt>
+            <dd>{builtFact}</dd>
+          </div>
+          <div>
+            <dt>최근 실거래</dt>
+            <dd>{tradeFact}</dd>
+          </div>
+        </dl>
+
+        {frontRisks.length > 0 && (
+          <ul className="deck-risks" aria-label="핵심 리스크">
+            {frontRisks.map((risk) => (
+              <li key={risk.kind + risk.text}>
+                <span aria-hidden="true">!</span>
+                <span>{risk.text}</span>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
-      <p className="deck-verdict">
-        <span>결론</span>
-        {c.detail.verdict}
-      </p>
+      <footer className="deck-card-foot">
+        <p className="deck-next-v2">
+          <span>다음 행동</span>
+          {c.detail.nextAction}
+        </p>
+        <p className="deck-source-row">
+          <span className="deck-source">{candidateSourceLine(c)}</span>
+          <span className="deck-tap-hint" aria-hidden="true">
+            탭하면 전체 ›
+          </span>
+        </p>
+      </footer>
+    </article>
+  );
+}
 
+/** 상세 시트 맨 위: 앞면에서 뺀 괴리 막대·전체 리스크·근거. */
+function DeckDetailExtras({ entry }: { entry: DeckEntry }) {
+  const c = entry.candidate;
+  const isDiscover = isDiscoverCandidateId(c.id);
+  const gapKnown = hasKnownGap(c);
+  const risks = deckRiskItems(entry);
+  return (
+    <section className="deck-detail-extras" aria-label="가격 괴리와 리스크 근거">
       <div className="deck-gap">
         <div className="deck-gap-head">
           <span>가격 괴리 · 호가 vs 최근 실거래</span>
@@ -784,31 +1209,33 @@ function DeckCard(props: {
           </>
         ) : isDiscover ? (
           <p>
-            기준가가 최근 실거래 {formatMan(c.lastTradeMan)}
-            {c.lastTradeDate ? ` (${c.lastTradeDate})` : ""}라 괴리를 계산할
-            수 없어요. 실제 매물 호가를 확인해야 해요.
+            실거래 기준 · 호가 미확인이라 괴리를 계산하지 않아요. 기준가는
+            최근 실거래 {formatMan(c.lastTradeMan)}
+            {c.lastTradeDate ? ` (${c.lastTradeDate})` : ""}예요. 실제 매물
+            호가를 확인해야 해요.
           </p>
         ) : (
-          <p>최근 실거래가 없어 괴리를 계산할 수 없어요. 상세에서 확인하세요.</p>
+          <p>최근 실거래가 없어 괴리를 계산할 수 없어요.</p>
         )}
       </div>
-
       {risks.length > 0 && (
-        <ul className="deck-risks" aria-label="핵심 리스크">
-          {risks.map((risk) => (
-            <li key={risk}>
-              <span aria-hidden="true">!</span>
-              <span>{risk}</span>
-            </li>
-          ))}
-        </ul>
+        <>
+          <h3 className="deck-detail-risks-title">리스크 전체</h3>
+          <ul className="deck-risks" aria-label="리스크 전체">
+            {risks.map((risk) => (
+              <li key={risk.kind + risk.text}>
+                <span aria-hidden="true">!</span>
+                <span>{risk.text}</span>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
-
-      <p className="deck-next">
+      <p className="deck-next-v2 deck-detail-next">
         <span>다음 행동</span>
         {c.detail.nextAction}
       </p>
       <p className="deck-source">{candidateSourceLine(c)}</p>
-    </article>
+    </section>
   );
 }

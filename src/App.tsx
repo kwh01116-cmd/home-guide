@@ -614,15 +614,12 @@ export default function App() {
     error?: string;
     forKey?: string;
   }>({ status: "idle" });
-  /** 한 장씩 덱에서 연 실거래 제안 상세 (담기 전이라 후보 상세로 못 연다) */
   // 한 장씩 덱 소형 포함 토글. 지역 상태라 저장하지 않는다(기본은
   // 40㎡ 이상·유형 확인된 제안만). 목록 거르기와 같은 기준을 쓴다.
   const [deckIncludeSmall, setDeckIncludeSmall] = useState(false);
-  const [deckDetail, setDeckDetail] = useState<{
-    suggestion: DiscoverSuggestion;
-    variants: DiscoverSuggestion[];
-    groupKey: string;
-  } | null>(null);
+  // 덱을 앱 안에서 열었는가. ✕ 닫기 때 history back으로 돌아갈지,
+  // 직접 진입이라 #/find로 replace할지를 가른다.
+  const deckEnteredInAppRef = useRef(false);
   /** 제안 단지 그룹 키 → 좌표 상태. 집 찾기 카드와 지도 핀이 공유한다. */
   const [suggestionCoords, setSuggestionCoords] = useState<
     Record<string, SuggestionCoordState>
@@ -862,6 +859,9 @@ export default function App() {
     // 카드로 가는 이동이 아니면 카드 아래 살려 둔 상세는 버린다
     // (다른 화면으로 확정 이동한 뒤 옛 상세가 되살아나지 않게).
     if (!opts?.cardId) setCardReturnCandidate(null);
+    if (opts?.findView === "deck" && findView !== "deck") {
+      deckEnteredInAppRef.current = true;
+    }
     setTab(nextTab);
     setExpandedId(candidateId);
     if (opts?.findView) setFindView(opts.findView);
@@ -1705,22 +1705,95 @@ export default function App() {
     // runDiscover는 currentSettingKey가 바뀔 때만 새로 잡으면 된다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [deckNeedsDiscover, discover.status, discoverStale, currentSettingKey]);
-  /** 덱 상세: 실거래 제안 카드는 담기 전이라 제안 상세 시트로 연다. */
-  const openDeckEntry = (candidateId: string) => {
-    if (deckFromDiscover && discoverGrouping) {
+  /** 덱 닫기: 앱 안에서 열었으면 뒤로가기, 직접 진입이면 #/find replace. */
+  const closeDeck = () => {
+    if (deckEnteredInAppRef.current) {
+      deckEnteredInAppRef.current = false;
+      window.history.back();
+      return;
+    }
+    setFindView("list");
+    window.history.replaceState(
+      null,
+      "",
+      routeHash("find", null, { findView: "list" }),
+    );
+  };
+
+  /**
+   * 덱 안 상세 시트 본문: 실거래 제안은 DiscoverDetail, 담은·예시
+   * 후보는 기존 CandidateDetail을 그대로 재사용한다. 주소는 바꾸지
+   * 않는다(덱 레이어 위 시트, history 칸은 SwipeDeck이 쌓는다).
+   */
+  const renderDeckDetail = (
+    candidateId: string,
+    opts: { onClose: () => void },
+  ) => {
+    if (deckFromDiscover && discoverGrouping && discover.result) {
       const group = discoverDeckGroups.find(
         (g) => suggestionCandidateId(deckRepresentative(g)) === candidateId,
       );
       if (group) {
-        setDeckDetail({
-          suggestion: deckRepresentative(group),
-          variants: group.variants,
-          groupKey: group.key,
-        });
-        return;
+        const suggestion = deckRepresentative(group);
+        return (
+          <DiscoverDetail
+            key={suggestionKey(suggestion)}
+            suggestion={suggestion}
+            variants={group.variants}
+            months={discover.result.months}
+            conditions={conditions}
+            prefs={prefs}
+            alreadyAdded={existingSuggestionKeys.has(
+              suggestionKey(suggestion),
+            )}
+            onShowOnMap={
+              suggestionCoords[group.key]?.status === "located"
+                ? () => {
+                    setFocusSuggestionKey(group.key);
+                    navigate("find", null, { findView: "map" });
+                  }
+                : undefined
+            }
+            onAdd={(picked) => {
+              const coord = suggestionCoords[group.key];
+              addDiscoverCandidate(
+                suggestionToCandidate(
+                  picked,
+                  coord?.status === "located" ? coord : null,
+                ),
+              );
+            }}
+            onClose={opts.onClose}
+          />
+        );
       }
     }
-    openCandidate(candidateId);
+    const candidate = candidates.find((c) => c.id === candidateId);
+    if (!candidate) return null;
+    return (
+      <Suspense fallback={<LazyFallback />}>
+        <CandidateDetail
+          candidate={candidate}
+          conditions={conditions}
+          fitInput={fitInput}
+          stations={stations}
+          recommendedPathId={guide.recommendation.pathId}
+          inChosenRegion={candidateInChosenRegion(candidate, prefs)}
+          regionLabel={districtLabel(prefs.districts, prefs.sido ?? "seoul")}
+          onFitAction={onFitAxisAction}
+          onSolveInput={(inputId) => goToInput(inputId, candidate.id)}
+          onClose={opts.onClose}
+          onMarkChange={() => setMarks(loadMarks())}
+          onDelete={
+            candidate.id.startsWith("custom-")
+              ? () => deleteCandidate(candidate)
+              : undefined
+          }
+          onJourneyChange={() => setJourneyVersion((v) => v + 1)}
+          onTradesUpdate={(result) => updateCustomTrades(candidate, result)}
+        />
+      </Suspense>
+    );
   };
 
   return (
@@ -2123,48 +2196,11 @@ export default function App() {
                     : undefined
                 }
                 conditions={conditions}
-                onOpen={openDeckEntry}
+                onCloseDeck={closeDeck}
+                renderDetail={renderDeckDetail}
                 onGoList={() => navigate("find", null, { findView: "list" })}
               />
             </Suspense>
-            {deckDetail && discover.result && (
-              <Sheet
-                label={`${deckDetail.suggestion.name} 단지 상세`}
-                onClose={() => setDeckDetail(null)}
-              >
-                <DiscoverDetail
-                  key={suggestionKey(deckDetail.suggestion)}
-                  suggestion={deckDetail.suggestion}
-                  variants={deckDetail.variants}
-                  months={discover.result.months}
-                  conditions={conditions}
-                  prefs={prefs}
-                  alreadyAdded={existingSuggestionKeys.has(
-                    suggestionKey(deckDetail.suggestion),
-                  )}
-                  onShowOnMap={
-                    suggestionCoords[deckDetail.groupKey]?.status === "located"
-                      ? () => {
-                          setDeckDetail(null);
-                          setFocusSuggestionKey(deckDetail.groupKey);
-                          navigate("find", null, { findView: "map" });
-                        }
-                      : undefined
-                  }
-                  onAdd={(picked) => {
-                    const coord = suggestionCoords[deckDetail.groupKey];
-                    setDeckDetail(null);
-                    addDiscoverCandidate(
-                      suggestionToCandidate(
-                        picked,
-                        coord?.status === "located" ? coord : null,
-                      ),
-                    );
-                  }}
-                  onClose={() => setDeckDetail(null)}
-                />
-              </Sheet>
-            )}
           </>
         )}
 
