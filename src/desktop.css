@@ -328,7 +328,8 @@
     text-align: left;
   }
   .cheongyak-day-label { flex: none; font-size: 13px; }
-  .cheongyak-day-date { flex: none; }
+  /* 모바일 넘침 수정으로 줄어든 날짜 크기를 데스크톱 행 배치에서는 복원 */
+  .cheongyak-day-date { flex: none; font-size: 14px; letter-spacing: normal; }
   .cheongyak-day-date::after { content: " ·"; color: var(--muted); }
   .cheongyak-day-counts {
     flex-direction: row;
