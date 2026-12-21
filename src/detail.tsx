@@ -4,7 +4,7 @@
 // 센텀은 seoul-home-intel/weekly_2026-12-14.md (2026-12-14, eolith·집품 교차).
 // 금액은 예시 프로필 기준이며 개인 재무값이 아니다.
 
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import {
   candidateSourceLine,
   hasKnownGap,
@@ -324,9 +324,11 @@ export interface CandidateDetailProps {
   focusField?: "areaSqm" | null;
   /** 사유 '해결' 칩: input ID가 가리키는 입력칸 주소로 이동한다. */
   onSolveInput?: (inputId: string) => void;
+  /** 헤더(단지명+닫기) 바로 아래에 끼우는 블록. 덱 상세의 괴리·리스크 근거용. */
+  afterHead?: ReactNode;
 }
 
-export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpdate, onMarkChange, onDelete, onJourneyChange, fitInput, stations, recommendedPathId, inChosenRegion, regionLabel, onFitAction, focusField, onSolveInput }: CandidateDetailProps) {
+export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpdate, onMarkChange, onDelete, onJourneyChange, fitInput, stations, recommendedPathId, inChosenRegion, regionLabel, onFitAction, focusField, onSolveInput, afterHead }: CandidateDetailProps) {
   const [copied, setCopied] = useState<"idle" | "done" | "fail">("idle");
   const [detailTab, setDetailTab] = useState<"summary" | "money" | "basis" | "area" | "progress">("summary");
   // 전용면적 주소 착지: 편집 UI를 새로 만들지 않고 표시 위치로 이동한다.
@@ -426,6 +428,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
           ✕
         </button>
       </div>
+      {afterHead}
       {/* 스펙 행(목업 B안)은 시트 폭 전체를 쓴다. 방·층·향·세대는 아래
           접힘 안 메타 줄(삭제 아님). 전용면적 착지 앵커 유지. */}
       <div className="detail-spec-full">

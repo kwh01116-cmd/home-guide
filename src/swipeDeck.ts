@@ -44,47 +44,118 @@ function isStaleTradeDate(lastTradeDate: string, now: Date): boolean {
   return trade < cutoff;
 }
 
+export type DeckRiskKind =
+  | "shortfall"
+  | "gap"
+  | "stale"
+  | "weakness"
+  | "detailRisk"
+  | "walk"
+  | "noTrade"
+  | "listingUnknown";
+
+export interface DeckRiskItem {
+  kind: DeckRiskKind;
+  text: string;
+}
+
 /**
- * 카드 핵심 리스크 최대 2개. 전부 기존 필드에서 가져오고, 없는 정보는
- * 지어내지 않는다(2개 미만이면 있는 것만, 0개면 빈 배열).
+ * 카드 리스크 전체를 종류와 함께 우선순위순으로 모은다. 전부 기존
+ * 필드에서 가져오고, 없는 정보는 지어내지 않는다.
  * 우선순위: 현금 부족 → 큰 가격 괴리(보정 내용 포함) → 오래된 실거래 →
- * 약점 → 상세 리스크 → 먼 역. 같은 말을 두 번 하지 않게 부분 문자열로 거른다.
+ * 약점(현재 매물·호가 미확인은 listingUnknown) → 상세 리스크 → 먼 역 →
+ * 실거래 미입력. 같은 말을 두 번 하지 않게 부분 문자열로 거른다.
+ * 카드 앞면은 칩으로 이미 보여준 종류(현금 부족·가격 괴리·현재
+ * 매물/호가 미확인)를 빼고 다음 순위를 보여준다(deckFrontRisks).
  */
-export function deckRisks(entry: DeckEntry, now: Date = new Date()): string[] {
+export function deckRiskItems(
+  entry: DeckEntry,
+  now: Date = new Date(),
+): DeckRiskItem[] {
   const c = entry.candidate;
-  const risks: string[] = [];
-  const push = (text: string | undefined) => {
+  const items: DeckRiskItem[] = [];
+  const push = (kind: DeckRiskKind, text: string | undefined) => {
     const t = text?.trim();
     if (!t) return;
-    if (risks.some((r) => r.includes(t) || t.includes(r))) return;
-    risks.push(t);
+    if (items.some((r) => r.text.includes(t) || t.includes(r.text))) return;
+    items.push({ kind, text: t });
   };
   if (entry.eval.shortfallMan > 0) {
     push(
+      "shortfall",
       `현금 부족 ${formatMan(entry.eval.shortfallMan)} — 필요현금 ${formatMan(entry.eval.requiredCashMan)} 기준이에요`,
     );
   }
   if (hasKnownGap(c) && c.gapPct >= 8) {
     push(
+      "gap",
       `가격 괴리 ${gapText(c.gapPct)} — 호가가 최근 실거래 ${formatMan(c.lastTradeMan)}보다 높아요${
         c.gapNote?.trim() ? ` (보정: ${c.gapNote.trim()})` : ""
       }`,
     );
   }
   if (c.lastTradeMan > 0 && isStaleTradeDate(c.lastTradeDate, now)) {
-    push(`최근 실거래가 오래됐어요(${c.lastTradeDate.trim()})`);
+    push("stale", `최근 실거래가 오래됐어요(${c.lastTradeDate.trim()})`);
   }
-  push(c.weakness);
-  push(c.detail.risk);
+  const weakness = c.weakness?.trim();
+  if (weakness) {
+    push(
+      /현재 매물|호가 미확인/.test(weakness) ? "listingUnknown" : "weakness",
+      weakness,
+    );
+  }
+  push("detailRisk", c.detail.risk);
   if (c.stationWalkMin > 10) {
     push(
+      "walk",
       `역 도보 ${c.stationWalkMin}분${c.stationName ? ` (${c.stationName})` : ""} — 출퇴근 체감을 확인하세요`,
     );
   }
   if (c.lastTradeMan <= 0) {
-    push("최근 실거래 미입력 — 가격 괴리를 계산할 수 없어요");
+    push("noTrade", "최근 실거래 미입력 — 가격 괴리를 계산할 수 없어요");
   }
-  return risks.slice(0, 2);
+  return items;
+}
+
+/** 카드 핵심 리스크 최대 2개 (기존 동작 유지). */
+export function deckRisks(entry: DeckEntry, now: Date = new Date()): string[] {
+  return deckRiskItems(entry, now)
+    .slice(0, 2)
+    .map((r) => r.text);
+}
+
+/**
+ * 카드 앞면 리스크 최대 2개. 앞면 칩이 이미 말한 종류(현금 부족·
+ * 가격 괴리·현재 매물/호가 미확인)는 빼고 다음 순위를 보여준다.
+ */
+export function deckFrontRisks(
+  entry: DeckEntry,
+  now: Date = new Date(),
+): DeckRiskItem[] {
+  return deckRiskItems(entry, now)
+    .filter(
+      (r) =>
+        r.kind !== "shortfall" && r.kind !== "gap" && r.kind !== "listingUnknown",
+    )
+    .slice(0, 2);
+}
+
+/** 괴리 칩 문구: "괴리 +13.6% (보정 +1.1%)". 보정 수치가 없으면 괴리만. */
+export function gapChipText(candidate: {
+  gapPct: number;
+  gapNote?: string;
+}): string {
+  const base = `괴리 ${gapText(candidate.gapPct)}`;
+  const note = candidate.gapNote?.trim();
+  if (!note) return base;
+  const m = /([+-]?\d+(?:\.\d+)?%)/.exec(note);
+  return m ? `${base} (보정 ${m[1]})` : base;
+}
+
+/** 실거래일 "2026-11-20" → "26.11". 읽을 수 없으면 빈 문자열. */
+export function tradeYearMonth(lastTradeDate: string): string {
+  const m = /^(\d{4})-(\d{2})-\d{2}$/.exec(lastTradeDate.trim());
+  return m ? `${m[1].slice(2)}.${m[2]}` : "";
 }
 
 /**
@@ -107,6 +178,22 @@ export function visitOrder(entries: DeckEntry[]): DeckEntry[] {
       walkOf(a) - walkOf(b) ||
       a.candidate.priceMan - b.candidate.priceMan,
   );
+}
+
+/**
+ * 목적격 조사 "을"/"를": 이름의 마지막 한글 음절 받침으로 고른다.
+ * 마지막 글자가 숫자·괄호 등이면 앞쪽 마지막 한글 음절을 기준으로
+ * 하고(예: "신동아아파트1" → 트 받침 없음 → "를"), 한글 음절이
+ * 아예 없으면 "을(를)"로 둔다.
+ */
+export function objectParticle(name: string): "을" | "를" | "을(를)" {
+  for (let i = name.length - 1; i >= 0; i -= 1) {
+    const code = name.charCodeAt(i);
+    if (code >= 0xac00 && code <= 0xd7a3) {
+      return (code - 0xac00) % 28 !== 0 ? "을" : "를";
+    }
+  }
+  return "을(를)";
 }
 
 /** 덱 진행: 아직 판정 안 한 첫 카드 위치. 전부 판정했으면 길이와 같다. */

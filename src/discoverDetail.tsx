@@ -3,7 +3,7 @@
 // 플랫폼 매물은 수집하지 않으며, 외부 링크는 단지명 검색(확인된 패턴) 또는
 // 홈 열기+단지명 복사(검색 패턴 미확인)로 정직하게 연결한다.
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   cashBreakdown,
   evaluateCandidate,
@@ -84,6 +84,7 @@ export function DiscoverDetail({
   onAdd,
   onShowOnMap,
   onClose,
+  afterHead,
 }: {
   suggestion: DiscoverSuggestion;
   /** 같은 단지의 면적형들. 위쪽 선택칸으로 바꾼다. */
@@ -97,6 +98,8 @@ export function DiscoverDetail({
   /** 좌표가 확인된 경우에만 지도에서 보기로 잇는다. */
   onShowOnMap?: () => void;
   onClose: () => void;
+  /** 헤더(단지명+닫기) 바로 아래에 끼우는 블록. 덱 상세의 괴리·리스크 근거용. */
+  afterHead?: ReactNode;
 }) {
   const [pickedKey, setPickedKey] = useState(
     `${initial.name}|${initial.areaSqm}`,
@@ -213,6 +216,7 @@ export function DiscoverDetail({
   return (
     <section aria-label={`${s.name} 단지 상세`}>
       <SheetHead title={s.name} onClose={onClose} closeLabel="상세 닫기" />
+      {afterHead}
       <p className="detail-meta">
         {`${s.district} ${s.dong}`.trim()} · {housingTypeChipText(cls)} ·{" "}
         {buildYear
