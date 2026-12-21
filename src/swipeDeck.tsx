@@ -80,6 +80,11 @@ export interface SwipeDeckProps {
   /** status가 ready인데 비었을 때의 이유 (예: 닿는 범위 제안 없음) */
   emptyNote?: string;
   onRetry?: () => void;
+  /** 기본 거르기(40㎡ 미만·유형 미확인)로 뺀 실거래 제안 그룹 수 */
+  smallHiddenCount?: number;
+  /** 소형까지 포함해서 보는 중인가 (지역 상태, 저장 안 함) */
+  includeSmall?: boolean;
+  onToggleSmall?: () => void;
   onOpen: (candidateId: string) => void;
   onGoList: () => void;
 }
@@ -397,6 +402,28 @@ export function SwipeDeck(p: SwipeDeckProps) {
         </section>
       );
     }
+    if ((p.smallHiddenCount ?? 0) > 0 && !p.includeSmall && p.onToggleSmall) {
+      return (
+        <section className="deck" aria-label="한 장씩 보기">
+          <div className="card empty-card" role="status">
+            <h3>40㎡ 이상·유형 확인된 제안이 없어요</h3>
+            <p className="card-meta">
+              조건에 맞는 실거래 제안이 40㎡ 미만·유형 미확인{" "}
+              {p.smallHiddenCount}곳뿐이라 기본 거르기로 뺐어요. 소형까지
+              포함해서 보거나 목록에서 조건을 바꿔 보세요.
+            </p>
+            <div className="empty-actions">
+              <button type="button" className="btn primary" onClick={p.onToggleSmall}>
+                소형까지 포함해서 보기
+              </button>
+              <button type="button" className="btn" onClick={p.onGoList}>
+                목록에서 조건 바꾸기
+              </button>
+            </div>
+          </div>
+        </section>
+      );
+    }
     return (
       <section className="deck" aria-label="한 장씩 보기">
         <div className="card empty-card" role="status">
@@ -437,6 +464,18 @@ export function SwipeDeck(p: SwipeDeckProps) {
                 </>
               )}
             </p>
+          )}
+          {p.onToggleSmall && ((p.smallHiddenCount ?? 0) > 0 || p.includeSmall) && (
+            <button
+              type="button"
+              className="deck-small-toggle"
+              aria-pressed={Boolean(p.includeSmall)}
+              onClick={p.onToggleSmall}
+            >
+              {p.includeSmall
+                ? "40㎡ 이상·유형 확인된 곳만 보기"
+                : "소형까지 포함해서 보기"}
+            </button>
           )}
         </div>
         <button
@@ -698,6 +737,9 @@ function DeckCard(props: {
               isExampleCandidateId(c.id) && (
                 <span className="example-tag">예시 후보</span>
               )
+            )}
+            {c.areaSqm > 0 && c.areaSqm < 40 && (
+              <span className="deck-small-chip">소형 {c.areaSqm}㎡</span>
             )}
           </h3>
           <p>{meta}</p>
