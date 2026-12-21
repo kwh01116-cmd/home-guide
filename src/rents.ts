@@ -409,6 +409,7 @@ export type ApplyhomeNoticeStatus =
   | "closing"
   | "open"
   | "upcoming"
+  | "waiting"
   | "closed"
   | "unknown";
 
@@ -462,8 +463,11 @@ export function applyhomeNoticeKey(
 export interface ApplyhomeCounts {
   total: number;
   closing: number;
+  /** 마감 임박을 뺀 접수 중 구간. 접수 중 전체는 closing+open이다. */
   open: number;
   upcoming: number;
+  /** 접수 종료 후 발표·계약 일정이 남은 공고. 구버전 캐시에는 없을 수 있다. */
+  waiting?: number;
   unknown: number;
   remndr: number;
 }
@@ -579,8 +583,7 @@ export type ApplyhomeSortMode =
   | "deadline"
   | "start"
   | "priceAsc"
-  | "householdsDesc"
-  | "name";
+  | "householdsDesc";
 
 export const APPLYHOME_SORT_LABELS: Record<ApplyhomeSortMode, string> = {
   recommended: "마감 임박·무순위 먼저",
@@ -588,7 +591,6 @@ export const APPLYHOME_SORT_LABELS: Record<ApplyhomeSortMode, string> = {
   start: "접수 시작 빠른 순",
   priceAsc: "최저 분양가 낮은 순",
   householdsDesc: "공급세대 많은 순",
-  name: "단지명 순",
 };
 
 /**
@@ -604,23 +606,34 @@ export function sortApplyhomeNotices(
     if (n.category === "remndr") return 1;
     if (n.status === "open") return 2;
     if (n.status === "upcoming") return 3;
-    if (n.status === "closed") return 5;
+    if (n.status === "waiting") return 5;
+    if (n.status === "closed") return 6;
     return 4;
   };
   const dateKey = (n: ApplyhomeNotice): string =>
     n.status === "upcoming"
       ? (n.receiptBegin ?? "9999-12-31")
-      : (n.receiptEnd ?? n.receiptBegin ?? n.recruitDate ?? "9999-12-31");
+      : n.status === "waiting"
+        ? (n.winnerDate ?? n.contractBegin ?? n.contractEnd ?? "9999-12-31")
+        : (n.receiptEnd ?? n.receiptBegin ?? n.recruitDate ?? "9999-12-31");
   const byName = (a: ApplyhomeNotice, b: ApplyhomeNotice) =>
     a.name.localeCompare(b.name);
   const sorted = [...notices];
   switch (mode) {
     case "deadline":
-      return sorted.sort(
-        (a, b) =>
-          (a.receiptEnd ?? "9999-12-31").localeCompare(b.receiptEnd ?? "9999-12-31") ||
-          byName(a, b),
-      );
+      // 접수 마감 빠른 순은 아직 마감 전 공고가 먼저다. 접수 종료
+      // (발표·계약 대기·담은 종료 공고)는 뒤로 보낸다.
+      return sorted.sort((a, b) => {
+        const ended = (n: ApplyhomeNotice) =>
+          n.status === "waiting" || n.status === "closed" ? 1 : 0;
+        return (
+          ended(a) - ended(b) ||
+          (a.receiptEnd ?? "9999-12-31").localeCompare(
+            b.receiptEnd ?? "9999-12-31",
+          ) ||
+          byName(a, b)
+        );
+      });
     case "start":
       return sorted.sort(
         (a, b) =>
@@ -637,8 +650,6 @@ export function sortApplyhomeNotices(
       return sorted.sort(
         (a, b) => (b.totalHouseholds ?? -1) - (a.totalHouseholds ?? -1) || byName(a, b),
       );
-    case "name":
-      return sorted.sort(byName);
     default:
       return sorted.sort(
         (a, b) =>
@@ -654,6 +665,8 @@ export type ApplyhomeStatusFilter =
   | "closing"
   | "open"
   | "upcoming"
+  | "waiting"
+  | "unknown"
   | "remndr";
 
 export interface ApplyhomeFilters {
@@ -680,6 +693,9 @@ export function filterApplyhomeNotices(
   return notices.filter((n) => {
     if (filters.status === "remndr") {
       if (n.category !== "remndr") return false;
+    } else if (filters.status === "open") {
+      // 접수 중 건수는 마감 임박을 포함한다(온도계 구간만 임박을 뺀다).
+      if (n.status !== "open" && n.status !== "closing") return false;
     } else if (filters.status !== "all" && n.status !== filters.status) {
       return false;
     }

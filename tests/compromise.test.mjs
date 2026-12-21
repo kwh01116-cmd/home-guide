@@ -177,15 +177,12 @@ test("청약 피드: 마감 임박·무순위 맨 위, 지역/유형/상태/분�
   assert.equal(filterApplyhomeNotices(notices, { ...base, priceCapMan: 50000 }).length, 4);
 });
 
-test("청약 카운트는 요약 한 곳에만 (필터 칩·탭 배지 중복 금지)", () => {
-  // counts.* 렌더는 요약 한 줄뿐
-  const countRenders = supply.match(/counts\.(closing|open|upcoming|remndr)/g) ?? [];
-  const summary = supply.slice(
-    supply.indexOf('className="conclusion"'),
-    supply.indexOf("</p>", supply.indexOf('className="conclusion"')),
-  );
-  const summaryRenders = summary.match(/counts\.(closing|open|upcoming|remndr)/g) ?? [];
-  assert.equal(countRenders.length, summaryRenders.length);
+test("청약 카운트는 결론·KPI·건수 병기 칩에만 (탭 배지 금지)", () => {
+  // Space 이식(2026-12-22): KPI 3개와 유형·상태 칩 건수 병기가
+  // 의도된 표시다. 분모(전체/표시) 병기 문구가 함께 있어야 한다.
+  assert.match(supply, /cheongyak-kpis/);
+  assert.match(supply, /표시 \{allNotices\.length\}곳 기준/);
+  assert.match(supply, /접수 중은\s*마감 임박 포함/);
   assert.doesNotMatch(supply, /countFor\(/);
   // 탭 배지는 후보 수만, 청약 카운트 배지 없음
   assert.doesNotMatch(app, /t\.id === "cheongyak" && <span className="tab-count"/);

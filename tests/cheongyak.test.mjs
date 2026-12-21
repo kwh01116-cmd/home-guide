@@ -11,10 +11,16 @@ import {
   areaHeat,
   CHEONGYAK_SAVED_KEY,
   closingThermometer,
+  deriveNoticeStatus,
+  groupNoticesBySection,
+  nearestClosing,
   noticeDdayLabel,
   parseSavedKeys,
+  parseSavedNotices,
   priceBarRatios,
+  statusCounts,
   toggleSavedKey,
+  typeCounts,
   weekStrip,
 } from "../src/cheongyak.ts";
 import {
@@ -71,14 +77,18 @@ test("마감 온도계: 구간 합계가 분모와 같고 D-3 기준을 쓴다",
     notice({ receiptBegin: "2026-12-18", receiptEnd: "2026-12-30" }), // 접수 중
     notice({ receiptBegin: "2026-12-25", receiptEnd: "2026-12-27" }), // 예정
     notice({ receiptBegin: null, receiptEnd: null }), // 미확인
+    // 접수 종료 + 발표 남음 = 발표·계약 대기 구간
+    notice({ receiptBegin: "2026-12-10", receiptEnd: "2026-12-12", winnerDate: "2026-12-28" }),
   ];
   const { buckets, total } = closingThermometer(notices, TODAY);
-  assert.equal(total, 6);
-  assert.equal(buckets.reduce((sum, b) => sum + b.count, 0), 6);
+  assert.equal(total, 7);
+  assert.equal(buckets.reduce((sum, b) => sum + b.count, 0), 7);
   assert.deepEqual(
     buckets.map((b) => [b.id, b.count]),
-    [["today", 1], ["tomorrow", 1], ["soon", 1], ["open", 1], ["upcoming", 1], ["unknown", 1]],
+    [["today", 1], ["tomorrow", 1], ["soon", 1], ["open", 1], ["upcoming", 1], ["waiting", 1], ["unknown", 1]],
   );
+  // 온도계 접수 중 구간은 임박 제외, 상태 칩 접수 중은 임박 포함
+  assert.equal(buckets.find((b) => b.id === "open").label, "접수 중 · 임박 제외");
 });
 
 test("7일 일정 스트립: 오늘부터 7일, 시작/마감 건수 분리", () => {
@@ -192,4 +202,68 @@ test("주택형 상세 파싱: 세대·금액, 없는 필드는 null로 비운�
     { type: "084.9800A", households: 19, topAmountMan: 85830 },
     { type: "059.9899A", households: null, topAmountMan: 65570 },
   ]);
+});
+
+test("발표·계약 대기: 라벨·상태 재계산·섹션·집계", () => {
+  const waiting = notice({
+    status: "waiting", receiptBegin: "2026-12-10", receiptEnd: "2026-12-12",
+    winnerDate: "2026-12-28",
+  });
+  assert.equal(noticeDdayLabel(waiting, TODAY), "발표 대기 · 발표 12.28 (D-8)");
+  assert.equal(deriveNoticeStatus(waiting, TODAY), "waiting");
+  assert.equal(
+    deriveNoticeStatus({ ...waiting, winnerDate: "2026-12-18", contractBegin: "2027-01-05", contractEnd: "2027-01-07" }, TODAY),
+    "waiting",
+  );
+  assert.equal(
+    deriveNoticeStatus({ ...waiting, winnerDate: "2026-12-18" }, TODAY),
+    "closed",
+  );
+  const sections = groupNoticesBySection([
+    notice({ status: "waiting", name: "대기" }),
+    notice({ status: "closing", name: "임박" }),
+    notice({ status: "open", name: "접수중" }),
+    notice({ status: "closed", name: "종료담음" }),
+  ]);
+  assert.deepEqual(
+    sections.map((s) => [s.id, s.notices.length]),
+    [["closing", 1], ["open", 1], ["waiting", 1], ["closed", 1]],
+  );
+});
+
+test("유형·상태 칩 건수와 가장 가까운 마감, 접수 중 필터는 임박 포함", () => {
+  const notices = [
+    notice({ houseManageNo: "1", name: "임박", status: "closing", categoryLabel: "APT 분양", houseTypeName: "민영", receiptEnd: "2026-12-21" }),
+    notice({ houseManageNo: "2", name: "접수중", status: "open", categoryLabel: "APT 분양", houseTypeName: "국민", receiptEnd: "2026-12-30" }),
+    notice({ houseManageNo: "3", name: "무순위대기", status: "waiting", category: "remndr", categoryLabel: "무순위·잔여세대", houseTypeName: "계약취소", receiptEnd: "2026-12-10", winnerDate: "2026-12-28" }),
+  ];
+  const counts = statusCounts(notices);
+  assert.equal(counts.all, 3);
+  assert.equal(counts.closing, 1);
+  assert.equal(counts.open, 2); // 임박 포함
+  assert.equal(counts.waiting, 1);
+  assert.equal(counts.remndr, 1);
+  const types = typeCounts(notices);
+  assert.equal(types.find((t) => t.type === "APT 분양").count, 2);
+  assert.equal(types.find((t) => t.type === "민영").count, 1);
+  // 없는 구분은 만들지 않는다
+  assert.ok(!types.some((t) => t.type === "공공분양" || t.type === "민간임대"));
+  assert.equal(nearestClosing(notices, TODAY).name, "임박");
+  const base = { area: "", type: "", priceCapMan: null };
+  assert.deepEqual(
+    filterApplyhomeNotices(notices, { ...base, status: "open" }).map((n) => n.name),
+    ["임박", "접수중"],
+  );
+  assert.deepEqual(
+    filterApplyhomeNotices(notices, { ...base, status: "waiting" }).map((n) => n.name),
+    ["무순위대기"],
+  );
+  // 마감 빠른 순에서 접수 종료(대기)는 뒤로
+  assert.equal(sortApplyhomeNotices(notices, "deadline").at(-1).name, "무순위대기");
+});
+
+test("담은 공고 스냅샷 파싱: 깨진 값은 빈 목록", () => {
+  assert.deepEqual(parseSavedNotices(null), []);
+  assert.deepEqual(parseSavedNotices("깨진값"), []);
+  assert.equal(parseSavedNotices(JSON.stringify([notice({}), { name: 3 }])).length, 1);
 });

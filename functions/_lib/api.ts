@@ -3740,10 +3740,11 @@ async function handleComplexInfo(request: Request, env: Env): Promise<Response> 
 
 export type ApplyhomeCategory = "apt" | "remndr" | "urbty";
 export type ApplyhomeNoticeStatus =
-  | "closing" // 마감 임박: 접수 중이고 종료까지 1일 이내
-  | "open" // 접수 중
+  | "closing" // 마감 임박: 접수 중이고 마감까지 D-3 이내
+  | "open" // 접수 중(마감 임박 제외 구간)
   | "upcoming" // 접수 예정
-  | "closed" // 접수 종료
+  | "waiting" // 접수 종료 후 당첨자 발표·계약 일정이 남은 공고
+  | "closed" // 접수·발표·계약 일정 모두 종료(목록 제외)
   | "unknown"; // 일정 미확인
 
 const APPLYHOME_OPERATIONS: {
@@ -3897,7 +3898,10 @@ export const APPLYHOME_CLOSING_SOON_DAYS = 3;
  * receiptDays로 따로 표시한다.
  */
 export function applyhomeNoticeStatus(
-  notice: Pick<ApplyhomeNotice, "receiptBegin" | "receiptEnd">,
+  notice: Pick<ApplyhomeNotice, "receiptBegin" | "receiptEnd"> &
+    Partial<
+      Pick<ApplyhomeNotice, "winnerDate" | "contractBegin" | "contractEnd">
+    >,
   today: string,
 ): { status: ApplyhomeNoticeStatus; statusLabel: string; receiptDays: number | null } {
   const { receiptBegin, receiptEnd } = notice;
@@ -3925,6 +3929,33 @@ export function applyhomeNoticeStatus(
     };
   }
   if (receiptEnd && today > receiptEnd) {
+    // 접수 종료 후에도 발표·계약 일정이 남으면 발표·계약 대기로 남긴다.
+    // 날짜가 없으면 지어내지 않고 접수 종료로 목록에서 뺀다.
+    const short = (d: string) =>
+      `${Number(d.slice(5, 7))}.${Number(d.slice(8, 10))}`;
+    if (notice.winnerDate && notice.winnerDate >= today) {
+      const d = dayDiff(today, notice.winnerDate);
+      return {
+        status: "waiting",
+        statusLabel:
+          d === 0
+            ? "오늘 당첨자 발표"
+            : `발표 대기 · 발표 ${short(notice.winnerDate)} (D-${d})`,
+        receiptDays,
+      };
+    }
+    const contractEnd = notice.contractEnd ?? notice.contractBegin;
+    if (contractEnd && contractEnd >= today) {
+      const begin = notice.contractBegin;
+      return {
+        status: "waiting",
+        statusLabel:
+          begin && begin > today
+            ? `계약 대기 · 계약 ${short(begin)}부터 (D-${dayDiff(today, begin)})`
+            : `계약 기간 · ${begin ? `${short(begin)}~` : ""}${short(contractEnd)}`,
+        receiptDays,
+      };
+    }
     return { status: "closed", statusLabel: "접수 종료", receiptDays };
   }
   if (receiptEnd) {
@@ -3988,8 +4019,14 @@ export function applyhomeNoticesFromItems(
       odcloudDate(item.GNRL_RCEPT_ENDDE),
       odcloudDate(item.RCEPT_ENDDE),
     ]);
+    const winnerDate = odcloudDate(item.PRZWNER_PRESNATN_DE);
+    const contractBegin = odcloudDate(item.CNTRCT_CNCLS_BGNDE);
+    const contractEnd = odcloudDate(item.CNTRCT_CNCLS_ENDDE);
     const classified = today
-      ? applyhomeNoticeStatus({ receiptBegin, receiptEnd }, today)
+      ? applyhomeNoticeStatus(
+          { receiptBegin, receiptEnd, winnerDate, contractBegin, contractEnd },
+          today,
+        )
       : { status: "unknown" as ApplyhomeNoticeStatus, statusLabel: "일정 미확인", receiptDays: null };
     notices.push({
       houseManageNo: (item.HOUSE_MANAGE_NO ?? "").trim(),
@@ -4017,9 +4054,9 @@ export function applyhomeNoticesFromItems(
       recruitDate: odcloudDate(item.RCRIT_PBLANC_DE),
       receiptBegin,
       receiptEnd,
-      winnerDate: odcloudDate(item.PRZWNER_PRESNATN_DE),
-      contractBegin: odcloudDate(item.CNTRCT_CNCLS_BGNDE),
-      contractEnd: odcloudDate(item.CNTRCT_CNCLS_ENDDE),
+      winnerDate,
+      contractBegin,
+      contractEnd,
       totalHouseholds: positiveInt(item.TOT_SUPLY_HSHLDCO),
       builder: (item.CNSTRCT_ENTRPS_NM ?? "").trim(),
       url: safeApplyhomeUrl(item.PBLANC_URL),
@@ -4034,9 +4071,11 @@ export function applyhomeNoticesFromItems(
 
 /**
  * 지금 볼 공고만 남기고 상태까지 분류한다.
- * 접수 종료된 공고는 뺀다(실시간 목록). 일정이 없으면 모집공고일
- * 60일 이내만 남긴다. 정렬: 마감 임박(종료 임박순) → 접수 중(종료순) →
- * 예정(시작순) → 미확인. 같은 상태에서는 무순위·잔여세대를 먼저 둔다
+ * 접수·발표·계약 일정이 모두 끝난 공고는 뺀다. 접수만 끝나고 발표·계약이
+ * 남은 공고는 발표·계약 대기(waiting)로 맨 뒤에 남긴다. 일정이 없으면
+ * 모집공고일 60일 이내만 남긴다. 정렬: 마감 임박(종료 임박순) → 접수 중
+ * (종료순) → 예정(시작순) → 미확인 → 발표·계약 대기(발표·계약 빠른 순).
+ * 같은 상태에서는 무순위·잔여세대를 먼저 둔다
  * (순간 공고라 놓치면 끝이다). today는 YYYY-MM-DD(KST).
  */
 export function filterUpcomingNotices(
@@ -4049,7 +4088,8 @@ export function filterUpcomingNotices(
     open: 1,
     upcoming: 2,
     unknown: 3,
-    closed: 4,
+    waiting: 4,
+    closed: 5,
   };
   return notices
     .map((n) => ({ ...n, ...applyhomeNoticeStatus(n, today) }))
@@ -4065,14 +4105,14 @@ export function filterUpcomingNotices(
       if (rank !== 0) return rank;
       const lotto = Number(b.category === "remndr") - Number(a.category === "remndr");
       if (lotto !== 0) return lotto;
-      const aKey =
-        a.status === "upcoming"
-          ? (a.receiptBegin ?? "9999-12-31")
-          : (a.receiptEnd ?? a.receiptBegin ?? a.recruitDate ?? "9999-12-31");
-      const bKey =
-        b.status === "upcoming"
-          ? (b.receiptBegin ?? "9999-12-31")
-          : (b.receiptEnd ?? b.receiptBegin ?? b.recruitDate ?? "9999-12-31");
+      const keyOf = (n: ApplyhomeNotice) =>
+        n.status === "upcoming"
+          ? (n.receiptBegin ?? "9999-12-31")
+          : n.status === "waiting"
+            ? (n.winnerDate ?? n.contractBegin ?? n.contractEnd ?? "9999-12-31")
+            : (n.receiptEnd ?? n.receiptBegin ?? n.recruitDate ?? "9999-12-31");
+      const aKey = keyOf(a);
+      const bKey = keyOf(b);
       return aKey.localeCompare(bKey) || a.name.localeCompare(b.name);
     })
     .slice(0, limit);
@@ -4184,8 +4224,11 @@ async function fetchOdcloud(
 export interface ApplyhomeCounts {
   total: number;
   closing: number;
+  /** 마감 임박을 뺀 접수 중 구간. 접수 중 전체는 closing+open이다. */
   open: number;
   upcoming: number;
+  /** 접수 종료 후 발표·계약 일정이 남은 공고. */
+  waiting: number;
   unknown: number;
   remndr: number;
 }
@@ -4392,14 +4435,21 @@ function recomputeApplyhomePayload(
     kstToday,
     Number.MAX_SAFE_INTEGER,
   );
+  // 표시 목록에서 빠진 건수(일정 종료)만큼 전체도 줄인다. 상한 때문에
+  // 표시 목록보다 많던 전체를 그대로 두면 분모가 실제보다 커진다.
+  const dropped = payload.notices.length - notices.length;
   return {
     ...payload,
     notices,
     counts: {
-      total: Math.max(payload.counts?.total ?? 0, notices.length),
+      total: Math.max(
+        notices.length,
+        (payload.counts?.total ?? notices.length) - dropped,
+      ),
       closing: notices.filter((n) => n.status === "closing").length,
       open: notices.filter((n) => n.status === "open").length,
       upcoming: notices.filter((n) => n.status === "upcoming").length,
+      waiting: notices.filter((n) => n.status === "waiting").length,
       unknown: notices.filter((n) => n.status === "unknown").length,
       remndr: notices.filter((n) => n.category === "remndr").length,
     },
@@ -4430,7 +4480,7 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
   const scope = nationwide ? "nationwide" : (sido ?? "seoul");
   const areaName = nationwide ? "전국" : (areaNames as string[]).join("·");
   const kstToday = kstDateString();
-  const cacheKey = `applyhome:v3:${nationwide ? "nationwide" : (areaNames as string[]).join("+")}`;
+  const cacheKey = `applyhome:v4:${nationwide ? "nationwide" : (areaNames as string[]).join("+")}`;
   const cached =
     (await readApplyhomeEdgeCache(cacheKey, isApplyhomePayload, APPLYHOME_CACHE_TTL_MS)) ??
     readApplyhomeMemoryCache(cacheKey, isApplyhomePayload, APPLYHOME_CACHE_TTL_MS) ??
@@ -4534,6 +4584,7 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
     closing: allCurrent.filter((n) => n.status === "closing").length,
     open: allCurrent.filter((n) => n.status === "open").length,
     upcoming: allCurrent.filter((n) => n.status === "upcoming").length,
+    waiting: allCurrent.filter((n) => n.status === "waiting").length,
     unknown: allCurrent.filter((n) => n.status === "unknown").length,
     remndr: allCurrent.filter((n) => n.category === "remndr").length,
   };
