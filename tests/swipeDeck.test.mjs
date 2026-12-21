@@ -153,7 +153,10 @@ test("덱 화면: 배우자 공유는 준비 중 자리만, 가짜 판정 없음
   assert.match(src, /남기기/);
   assert.match(src, /빼기/);
   assert.match(src, /고른 집/);
-  assert.ok(!src.includes("담은 집"), "옛 담은 집 문구가 남으면 안 됨");
+  // 블라인드테스트(2026-12-21): 저장/담기/남기기 3개 개념이 혼란이라
+  // 남기기 결과를 담은 집으로 통일했다. 옛 분리 문구(남긴 집)는 없어야 한다.
+  assert.ok(src.includes("담은 집"), "남기기 결과는 담은 집으로 통일");
+  assert.ok(!src.includes("남긴 집"), "옛 남긴 집 분리 문구가 남으면 안 됨");
   assert.ok(!src.includes("넘기기"), "옛 넘기기 문구가 남으면 안 됨");
   assert.match(src, /home-guide:swipe-deck:v1/);
   // 다음 카드가 제자리에서 바로 보이게 카드마다 key

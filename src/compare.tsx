@@ -314,16 +314,16 @@ export function SaveExcludeButtons({ candidateId, onChange }: SaveExcludeButtons
   });
 
   return (
-    <div style={{ display: "flex", gap: 6 }} role="group" aria-label="저장 또는 제외">
+    <div style={{ display: "flex", gap: 6 }} role="group" aria-label="담기 또는 빼기">
       <button type="button" style={btn(mark === "saved")} onClick={() => toggle("saved")}>
-        {mark === "saved" ? "저장됨" : "저장"}
+        {mark === "saved" ? "담은 집" : "담기"}
       </button>
       <button
         type="button"
         style={btn(mark === "excluded", true)}
         onClick={() => toggle("excluded")}
       >
-        {mark === "excluded" ? "제외됨" : "제외"}
+        {mark === "excluded" ? "뺀 집" : "빼기"}
       </button>
     </div>
   );
@@ -349,7 +349,7 @@ export function SaveIconButton({
       type="button"
       className={`save-icon${saved ? " on" : ""}`}
       aria-pressed={saved}
-      aria-label={`${candidateName ?? "후보"} ${saved ? "저장 취소" : "저장"}`}
+      aria-label={`${candidateName ?? "후보"} ${saved ? "담기 취소" : "담은 집에 담기"}`}
       onClick={() => {
         const value: CandidateMark = saved ? null : "saved";
         const marks = loadMarks();

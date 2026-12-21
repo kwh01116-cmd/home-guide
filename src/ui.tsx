@@ -58,14 +58,31 @@ export function Fold({
     onOpenChange?.(value);
   };
   const bodyId = useId();
+  const headRef = useRef<HTMLButtonElement | null>(null);
   return (
     <section className={`fold ${className ?? ""}`}>
       <button
+        ref={headRef}
         type="button"
         className="fold-head"
         aria-expanded={open}
         aria-controls={bodyId}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          const next = !open;
+          setOpen(next);
+          if (next) {
+            // 펼친 내용이 화면 아래에 열리면 아무 일도 안 일어난 것처럼
+            // 보인다. 머리말이 화면 아래쪽에 있으면 위로 끌어올린다.
+            requestAnimationFrame(() => {
+              const head = headRef.current;
+              if (!head) return;
+              const rect = head.getBoundingClientRect();
+              if (rect.top > window.innerHeight * 0.45) {
+                head.scrollIntoView({ behavior: "smooth", block: "start" });
+              }
+            });
+          }
+        }}
       >
         <span className="fold-title">{title}</span>
         {summary && <span className="fold-summary">{summary}</span>}
@@ -136,8 +153,10 @@ export function Sheet({
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const sheet = sheetRef.current;
-    const first = sheet?.querySelector<HTMLElement>(FOCUSABLE);
-    (first ?? sheet)?.focus();
+    // 첫 입력칸에 자동 포커스하면 시트가 중간부터 스크롤된 채 열려
+    // 상단 안내가 잘린다. 시트 자체에 포커스하고 맨 위부터 보여준다.
+    if (sheet) sheet.scrollTop = 0;
+    sheet?.focus({ preventScroll: true });
     return () => {
       document.body.style.overflow = prevOverflow;
       if (previouslyFocused && document.contains(previouslyFocused)) {

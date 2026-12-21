@@ -22,7 +22,7 @@ import {
   isExampleCandidateId,
   type Candidate,
 } from "./data";
-import { CompareTable } from "./compare";
+import { CompareTable, setCandidateMark } from "./compare";
 import { safeSetItem } from "./storage";
 import { Sheet } from "./ui";
 import {
@@ -104,6 +104,8 @@ export interface SwipeDeckProps {
   /** 덱 닫기 (App이 history back / #/find replace를 정한다) */
   onCloseDeck: () => void;
   onGoList: () => void;
+  /** 남기기=담은 집 반영 후 App의 marks 상태를 다시 읽게 한다. */
+  onMarkChange?: () => void;
   /**
    * 덱 안 상세 시트 본문. 담은 후보는 기존 CandidateDetail, 실거래
    * 제안은 DiscoverDetail을 App이 그대로 넘긴다. onClose는 시트 닫기
@@ -260,6 +262,13 @@ export function SwipeDeck(p: SwipeDeckProps) {
 
   const commitDecision = (id: string, decision: DeckDecision) => {
     const entry = p.entries.find((e) => e.candidate.id === id);
+    // 남기기는 목록의 담은 집과 같은 개념이다. 실거래 제안은 아직
+    // 후보로 담은 게 아니라 marks에 넣지 않고(담으면 그때 반영),
+    // 예시·내 후보만 담은 집에 바로 반영한다.
+    if (decision === "save" && entry && !isDiscoverCandidateId(id)) {
+      setCandidateMark(id, "saved");
+      p.onMarkChange?.();
+    }
     sessionDecisionsRef.current += 1;
     setState((prev) => ({
       decisions: { ...prev.decisions, [id]: decision },
@@ -355,6 +364,10 @@ export function SwipeDeck(p: SwipeDeckProps) {
       return { decisions, history };
     });
     if (undoneId && undoneDecision) {
+      if (undoneDecision === "save" && !isDiscoverCandidateId(undoneId)) {
+        setCandidateMark(undoneId, null);
+        p.onMarkChange?.();
+      }
       // 나간 방향에서 다시 들어온다 (동작 줄이기면 바로 교체).
       enteringRef.current = { id: undoneId, from: undoneDecision };
       setToast(null);
@@ -619,7 +632,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
       <div
         className="deck-segments"
         role="img"
-        aria-label={`진행 ${progressNow} / ${p.entries.length}, 남긴 집 ${savedEntries.length}개`}
+        aria-label={`진행 ${progressNow} / ${p.entries.length}, 담은 집 ${savedEntries.length}개`}
       >
         {p.entries.length > 0 && p.entries.length <= 30 ? (
           p.entries.map((e, i) => {
@@ -648,9 +661,9 @@ export function SwipeDeck(p: SwipeDeckProps) {
         type="button"
         className="deck-saved-chip"
         onClick={() => openSheet({ kind: "saved" })}
-        aria-label={`남긴 집 ${savedEntries.length}개 목록 보기`}
+        aria-label={`담은 집 ${savedEntries.length}개 목록 보기`}
       >
-        남긴 집 {savedEntries.length}
+        담은 집 {savedEntries.length}
       </button>
     </header>
   );
@@ -733,9 +746,9 @@ export function SwipeDeck(p: SwipeDeckProps) {
           );
         })()}
       {sheet?.kind === "saved" && (
-        <Sheet label="남긴 집 목록" onClose={requestCloseSheet}>
+        <Sheet label="담은 집 목록" onClose={requestCloseSheet}>
           <div className="sheet-head">
-            <h2 className="sheet-title">남긴 집 {savedEntries.length}개</h2>
+            <h2 className="sheet-title">담은 집 {savedEntries.length}개</h2>
             <button
               type="button"
               className="sheet-close"
@@ -747,7 +760,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
           </div>
           {savedEntries.length === 0 ? (
             <p className="card-meta">
-              아직 남긴 집이 없어요. 카드에서 남기기를 누르면 여기 모여요.
+              아직 담은 집이 없어요. 카드에서 남기기를 누르면 담은 집에 모여요.
             </p>
           ) : (
             <ul className="deck-saved-items">
@@ -929,7 +942,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
               <p className="deck-end-emoji" aria-hidden="true">🏠</p>
               <h2>{p.entries.length}장 다 봤어요</h2>
               <p>
-                남긴 집 {savedEntries.length}개 · 뺀 집 {passedCount}개
+                담은 집 {savedEntries.length}개 · 뺀 집 {passedCount}개
                 <br />
                 {savedEntries.length >= 2
                   ? "고른 집끼리 나란히 비교하고 임장 순서를 정해 보세요."

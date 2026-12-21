@@ -25,17 +25,17 @@ export const SITUATION_OPTIONS: {
   {
     id: "newlywed-buy",
     label: "신혼이에요",
-    hint: "둘이서 첫 집을 보고 있어요",
+    hint: "둘이서 첫 집을 보고 있어요. 지금 전세·월세 중이어도 이걸 골라요",
   },
   {
     id: "wolse",
     label: "월세 살면서 첫 집을 봐요",
-    hint: "무주택으로 처음 사요",
+    hint: "신혼이 아니고, 무주택으로 처음 사요",
   },
   {
     id: "jeonse",
     label: "전세 살면서 첫 집을 봐요",
-    hint: "보증금 돌려받는 시점도 함께 봐요",
+    hint: "신혼이 아니고, 보증금 돌려받는 시점도 함께 봐요",
   },
   {
     id: "owner",

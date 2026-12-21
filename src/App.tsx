@@ -631,7 +631,9 @@ export default function App() {
   );
   const [showExamples, setShowExamples] = useState<boolean>(() => {
     try {
-      return localStorage.getItem("home-guide:show-examples-v2") === "1";
+      // 처음 온 게스트는 예시 후보를 바로 본다(빈 상태가 주인공이 되지
+      // 않게). 사용자가 직접 접은 기록("0")만 존중한다.
+      return localStorage.getItem("home-guide:show-examples-v2") !== "0";
     } catch {
       return true;
     }
@@ -1044,8 +1046,32 @@ export default function App() {
           }),
     );
   };
+  // 탭 전환 시 상단부터: 브라우저 스크롤 복원이 이전 위치를 되살리지
+  // 않게 manual로 두고, 탭이 실제로 바뀐 뒤 렌더 후 상단으로 보낸다.
+  useEffect(() => {
+    if ("scrollRestoration" in window.history) {
+      window.history.scrollRestoration = "manual";
+    }
+  }, []);
+  const prevTabRef = useRef(tab);
+  useEffect(() => {
+    if (prevTabRef.current !== tab) {
+      prevTabRef.current = tab;
+      if (!cardId && !expandedId) {
+        requestAnimationFrame(() => window.scrollTo({ top: 0 }));
+      }
+    }
+  }, [tab, cardId, expandedId]);
   useEffect(() => {
     const applyRoute = () => {
+      // 주소가 바뀌면(뒤로가기 포함) 주소에 없는 로컬 시트는 닫는다.
+      // 검색 조건 시트를 연 채 뒤로가기하면 시트만 남던 문제 방지.
+      setShowFind(false);
+      setFilterSheet(false);
+      setSortSheet(false);
+      setCompareSheet(false);
+      setSettingsOpen(false);
+      setMeToolSheet(null);
       const route = parseRoute(window.location.hash);
       // 카드 아래 살려 둔 상세 처리: 브라우저 뒤로가기로 상세 주소에
       // 닿으면 그 상세를 그대로 활성화하고(접힘·스크롤 유지), 앞으로
@@ -1570,11 +1596,16 @@ export default function App() {
       </>
     );
   };
-  const myGroupCount = groupCandidateEntries(myList).length;
   // 담은 후보 = 직접 담은 내 후보(예시 제외, 제외 표시 제외). 탭 숫자·빈 상태 기준.
   const myCandidateCount = visibleCandidates.filter((c) =>
     c.id.startsWith("custom-"),
   ).length;
+  // 담은 집 = 직접 담은 후보 + 북마크(담기)한 예시 후보. 저장·담기·
+  // 덱 남기기가 하나의 개념으로 보이게 같은 개수를 쓴다.
+  const savedExampleCount = visibleCandidates.filter(
+    (c) => isExampleCandidateId(c.id) && marks[c.id] === "saved",
+  ).length;
+  const keptCount = myCandidateCount + savedExampleCount;
   const exampleEntries: CandidateEntry[] = [
     ...exampleList,
     ...listExpired.map((candidate) => ({
@@ -1585,6 +1616,42 @@ export default function App() {
     })),
   ];
   const exampleGroupCount = groupCandidateEntries(exampleEntries).length;
+  // 담은 집 목록: 직접 담은 후보 + 담기(북마크)한 예시 후보.
+  // 예시 목록에서는 담은 집을 빼서 같은 집이 두 번 나오지 않게 한다.
+  const keptEntries: CandidateEntry[] = [
+    ...myList,
+    ...exampleEntries.filter((e) => marks[e.candidate.id] === "saved"),
+  ];
+  const keptGroupCount = groupCandidateEntries(keptEntries).length;
+  const remainingExampleEntries = exampleEntries.filter(
+    (e) => marks[e.candidate.id] !== "saved",
+  );
+  const remainingExampleGroupCount =
+    groupCandidateEntries(remainingExampleEntries).length;
+
+  const examplesSection = showExamples ? (
+    <>
+      <h2 className="section-title">
+        예시 후보 {remainingExampleGroupCount}곳
+        {savedExampleCount > 0
+          ? ` (담은 집 ${savedExampleCount}곳은 위에 있어요)`
+          : ""}
+        {listExpired.some(
+          (c) => isExampleCandidateId(c.id) && marks[c.id] !== "saved",
+        )
+          ? ` (만료 ${listExpired.filter((c) => isExampleCandidateId(c.id) && marks[c.id] !== "saved").length}곳 포함 · 홈 결론에서는 만료를 빼요)`
+          : ""}
+      </h2>
+      {exampleExcludedByRegion && (
+        <p className="section-note" role="status">
+          예시 후보는 서울 관악구 기준이라 지금 지역(
+          {districtLabel(prefs.districts, prefs.sido ?? "seoul")}) 홈
+          결론에서는 뺐어요. 목록에서 참고만 하세요.
+        </p>
+      )}
+      {renderCandidateGroups(remainingExampleEntries)}
+    </>
+  ) : null;
 
   /* ---------- 한 장씩 덱 재료 ----------
    * 담은 후보(조건 통과)가 있으면 그 후보만 본다. 없으면 조건에 맞는
@@ -1883,8 +1950,8 @@ export default function App() {
               />
               <span>
                 {t.label}
-                {t.id === "find" && myCandidateCount > 0 && (
-                  <span className="tab-count">{myCandidateCount}</span>
+                {t.id === "find" && keptCount > 0 && (
+                  <span className="tab-count">{keptCount}</span>
                 )}
               </span>
             </button>
@@ -2096,7 +2163,7 @@ export default function App() {
               onGoCheongyak={() =>
                 navigate("cheongyak", null, { waysPath: "cheongyak" })
               }
-              onGoMe={() => navigate("me")}
+              onGoMe={() => navigate("me", null, { meSheet: "qual" })}
               onGoSavingField={() =>
                 navigate("me", null, {
                   meSheet: "money",
@@ -2225,6 +2292,7 @@ export default function App() {
                 }
                 conditions={conditions}
                 onCloseDeck={closeDeck}
+                onMarkChange={() => setMarks(loadMarks())}
                 renderDetail={renderDeckDetail}
                 onGoList={() => navigate("find", null, { findView: "list" })}
               />
@@ -2234,16 +2302,16 @@ export default function App() {
 
         {!flowOpen && tab === "find" && findView === "list" && (
           <section aria-label="집 찾기 목록">
-            {myCandidateCount > 0 && myList.length > 0 && (
+            {keptCount > 0 && keptEntries.length > 0 && (
               <>
                 <h2 className="find-verdict">
-                  {myList.some((e) => e.eval.affordable)
-                    ? `살 수 있는 곳이 ${myList.filter((e) => e.eval.affordable).length}곳 있어요`
+                  {keptEntries.some((e) => e.eval.affordable)
+                    ? `살 수 있는 곳이 ${keptEntries.filter((e) => e.eval.affordable).length}곳 있어요`
                     : "지금 살 수 있는 곳은 없어요"}
                 </h2>
                 <p className="find-verdict-sub" role="status">
-                  상한 {formatMan(ceiling)} · 내 후보 {myGroupCount}곳
-                  {myList.some((e) => e.eval.affordable)
+                  상한 {formatMan(ceiling)} · 담은 집 {keptGroupCount}곳
+                  {keptEntries.some((e) => e.eval.affordable)
                     ? ""
                     : " 모두 현금이 부족해요"}
                   {prefs.budgetMan > ceiling
@@ -2252,7 +2320,68 @@ export default function App() {
                 </p>
               </>
             )}
-            {myCandidateCount === 0 &&
+            {keptCount === 0 && showExamples &&
+            !(showDiscover && discover.status === "done" && !discoverStale) ? (
+              <>
+                <div className="find-intro" role="status">
+                  <h2 className="find-verdict">아직 담은 집이 없어요</h2>
+                  <p className="find-verdict-sub">
+                    예시 후보부터 보여줘요. 마음에 드는 집은 북마크를 눌러
+                    담아 두세요. 실거래 제안·직접 추가는 아래에 있어요.
+                  </p>
+                </div>
+                {examplesSection}
+                <div className="dashed-row">
+                  <span>담은 집 0</span>
+                  <span className="dashed-row-actions">
+                    <button
+                      type="button"
+                      className="text-btn"
+                      onClick={() => setShowFind(true)}
+                    >
+                      + 직접 추가
+                    </button>
+                    <span aria-hidden="true">·</span>
+                    <button
+                      type="button"
+                      className="text-btn"
+                      aria-expanded={showExamples}
+                      onClick={() => setShowExamples(false)}
+                    >
+                      예시 접기
+                    </button>
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="discover-entry"
+                  aria-expanded={showDiscover}
+                  disabled={discover.status === "loading"}
+                  onClick={() => {
+                    setShowDiscover(true);
+                    void runDiscover();
+                  }}
+                >
+                  <span className="discover-entry-main">
+                    <span className="discover-entry-title">
+                      {discover.status === "loading"
+                        ? "실거래 조회 중…"
+                        : "실거래 단지 제안 받기"}
+                    </span>
+                    <span className="discover-entry-sub">
+                      지금 살 수 있거나 저축으로 닿는 범위의 단지예요. 지금
+                      매물이 있다는 뜻은 아니에요.
+                    </span>
+                  </span>
+                  <span className="me-row-action">받기 ›</span>
+                </button>
+                {showDiscover && discover.status === "error" && !discoverStale && (
+                  <p className="card-meta" role="alert">
+                    단지 제안을 받지 못했어요. {discover.error}
+                  </p>
+                )}
+              </>
+            ) : keptCount === 0 &&
             !(showDiscover && discover.status === "done" && !discoverStale) ? (
               <div className="card empty-card" role="status">
                 <h3>아직 담은 집이 없어요</h3>
@@ -2298,13 +2427,13 @@ export default function App() {
               </div>
             ) : (
               <>
-                {myList.length > 0 && (
+                {keptEntries.length > 0 && (
                   <>
-                    <h2 className="section-title">내 후보 {myGroupCount}곳</h2>
-                    {renderCandidateGroups(myList)}
+                    <h2 className="section-title">담은 집 {keptGroupCount}곳</h2>
+                    {renderCandidateGroups(keptEntries)}
                   </>
                 )}
-                {myCandidateCount > 0 && myList.length === 0 && (
+                {keptCount > 0 && keptEntries.length === 0 && (
                   <div className="card" role="status">
                     <h3>필터에 맞는 내 후보가 없어요</h3>
                     <p className="card-meta">
@@ -2325,7 +2454,7 @@ export default function App() {
                   </div>
                 )}
                 <div className="dashed-row">
-                  <span>내 후보 {myCandidateCount}</span>
+                  <span>담은 집 {keptCount}</span>
                   <span className="dashed-row-actions">
                     <button
                       type="button"
@@ -2341,7 +2470,7 @@ export default function App() {
                       aria-expanded={showExamples}
                       onClick={() => setShowExamples((v) => !v)}
                     >
-                      예시 집 {exampleGroupCount}곳 ›
+                      예시 집 {remainingExampleGroupCount}곳 ›
                     </button>
                   </span>
                 </div>
@@ -2400,24 +2529,9 @@ export default function App() {
                 )}
               </>
             )}
-            {showExamples && (
-              <>
-                <h2 className="section-title">
-                  예시 후보 {exampleGroupCount}곳
-                  {listExpired.some((c) => isExampleCandidateId(c.id))
-                    ? ` (만료 ${listExpired.filter((c) => isExampleCandidateId(c.id)).length}곳 포함 · 홈 결론에서는 만료를 빼요)`
-                    : ""}
-                </h2>
-                {exampleExcludedByRegion && (
-                  <p className="section-note" role="status">
-                    예시 후보는 서울 관악구 기준이라 지금 지역(
-                    {districtLabel(prefs.districts, prefs.sido ?? "seoul")}) 홈
-                    결론에서는 뺐어요. 목록에서 참고만 하세요.
-                  </p>
-                )}
-                {renderCandidateGroups(exampleEntries)}
-              </>
-            )}
+            {(keptCount > 0 ||
+              (showDiscover && discover.status === "done" && !discoverStale)) &&
+              examplesSection}
             <Fold
               title="후보 더 찾기"
               summary={[
@@ -3406,7 +3520,17 @@ function TodayTab(p: TodayProps) {
   return (
     <section aria-label="홈 결론" className="verdict-home">
       <div className="verdict-head">
-        <p className="hero-label">{isExample ? "예시 숫자 기준, 두 분 상황에선" : "두 분 상황에선"}</p>
+        <p className="hero-label">
+          {c.userType === "newlywed-buy"
+            ? isExample
+              ? "예시 숫자 기준, 두 분 상황에선"
+              : "두 분 상황에선"
+            : c.userType
+              ? isExample
+                ? "예시 숫자 기준, 지금 상황에선"
+                : "지금 상황에선"
+              : "상황을 정하지 않은 예시 기준에선"}
+        </p>
         <p className="fit-verdict">
           <MarkedHeadline headline={guide.headline} path={guide.headlinePath} />
         </p>
