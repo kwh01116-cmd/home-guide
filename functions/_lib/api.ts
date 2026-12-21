@@ -4251,6 +4251,21 @@ interface ApplyhomePayload {
   /** 일부 조회 실패로 빠진 공고가 있을 수 있을 때 true. */
   partial?: boolean;
   note?: string;
+  /**
+   * 업스트림 원본 건수 진단(키·URL 없음). 0건이 서버 필터 결과인지
+   * 업스트림 원본 자체가 0인지 화면 밖에서 분리하기 위한 메타다.
+   */
+  diagnostics?: {
+    recruitFrom: string;
+    fallback: "none" | "odcloud-unconditioned" | "applyhome-html";
+    upstream: {
+      category: ApplyhomeCategory;
+      status: string;
+      totalCount: number | null;
+      fetchedItems: number;
+    }[];
+    mergedNotices: number;
+  };
 }
 
 // D1 trade_cache 테이블이 없는 환경(마이그레이션 미적용)에서도 갱신 주기를
@@ -4382,9 +4397,15 @@ async function fetchApplyhomeOperation(
   serviceKey: string,
   recruitFrom: string,
   areaNames: string[] | null,
-): Promise<{ status: OdcloudOutcome["status"]; items: Record<string, string>[]; partial: boolean }> {
+): Promise<{
+  status: OdcloudOutcome["status"];
+  items: Record<string, string>[];
+  partial: boolean;
+  totalCount: number | null;
+}> {
   const queries = areaNames ?? [null];
   const items: Record<string, string>[] = [];
+  let totalCount: number | null = null;
   let sawOk = false;
   let sawNotRegistered = false;
   let partial = false;
@@ -4407,6 +4428,9 @@ async function fetchApplyhomeOperation(
       }
       sawOk = true;
       items.push(...outcome.items);
+      if (outcome.totalCount !== null) {
+        totalCount = (totalCount ?? 0) + outcome.totalCount;
+      }
       const total = outcome.totalCount;
       if (
         outcome.items.length < APPLYHOME_PAGE_SIZE ||
@@ -4422,7 +4446,274 @@ async function fetchApplyhomeOperation(
     items,
     // 한 지역만 성공한 결과도 불완전하다.
     partial: partial || (sawOk && sawNotRegistered),
+    totalCount,
   };
+}
+
+/**
+ * cond 조회가 0건을 만들 때의 복구 조회. 조건 없이 받아 모집공고일 창을
+ * 클라이언트에서 거른다. 정렬이 오래된 순이면 최근 공고가 마지막
+ * 페이지에 있으므로, 첫 페이지에 최근 공고가 없으면 totalCount로
+ * 마지막 페이지들을 읽는다. (2026-12-22 라이브 전국 0건 대응)
+ */
+async function fetchApplyhomeOperationUnconditioned(
+  op: (typeof APPLYHOME_OPERATIONS)[number],
+  serviceKey: string,
+  recruitFrom: string,
+): Promise<Record<string, string>[]> {
+  const recentOnly = (items: Record<string, string>[]) =>
+    items.filter((item) => {
+      const recruit = odcloudDate(item.RCRIT_PBLANC_DE);
+      return recruit === null || recruit >= recruitFrom;
+    });
+  const probe = await fetchOdcloud(op.detailEndpoint, serviceKey, {
+    page: "1",
+    perPage: String(APPLYHOME_PAGE_SIZE),
+  });
+  if (probe.status !== "ok") return [];
+  const probeRecent = recentOnly(probe.items);
+  const total = probe.totalCount;
+  if (probeRecent.length > 0 || total === null || total <= APPLYHOME_PAGE_SIZE) {
+    const items = [...probeRecent];
+    // 첫 페이지가 최근 공고면 이어지는 페이지도 같은 창일 수 있다.
+    for (
+      let page = 2;
+      page <= APPLYHOME_MAX_PAGES && total !== null && (page - 1) * APPLYHOME_PAGE_SIZE < total;
+      page += 1
+    ) {
+      const outcome = await fetchOdcloud(op.detailEndpoint, serviceKey, {
+        page: String(page),
+        perPage: String(APPLYHOME_PAGE_SIZE),
+      });
+      if (outcome.status !== "ok") break;
+      const recent = recentOnly(outcome.items);
+      items.push(...recent);
+      if (recent.length === 0) break;
+    }
+    return items;
+  }
+  const lastPage = Math.ceil(total / APPLYHOME_PAGE_SIZE);
+  const firstPage = Math.max(2, lastPage - APPLYHOME_MAX_PAGES + 1);
+  const items: Record<string, string>[] = [];
+  for (let page = firstPage; page <= lastPage; page += 1) {
+    const outcome = await fetchOdcloud(op.detailEndpoint, serviceKey, {
+      page: String(page),
+      perPage: String(APPLYHOME_PAGE_SIZE),
+    });
+    if (outcome.status !== "ok") break;
+    items.push(...recentOnly(outcome.items));
+  }
+  return items;
+}
+
+// ── 청약홈 원문 목록 복구 경로 ───────────────────────────────────────────────
+// odcloud 원본 자체가 0건이어도 청약홈 공식 공고 목록에는 실제 공고가
+// 있다(2026-12-22 실측). Space 청약 대시보드가 쓰던 공식 원문 목록
+// 파싱을 앱 서버 복구 경로로 가져온다. 읽지 못한 필드는 비운다.
+const APPLYHOME_HTML_BASE = "https://www.applyhome.co.kr/ai/aia";
+const APPLYHOME_HTML_LISTS: {
+  category: ApplyhomeCategory;
+  list: string;
+  detail: string;
+}[] = [
+  { category: "apt", list: "selectAPTLttotPblancListView.do", detail: "selectAPTLttotPblancDetail.do" },
+  { category: "remndr", list: "selectAPTRemndrLttotPblancListView.do", detail: "selectAPTRemndrLttotPblancDetailView.do" },
+  { category: "urbty", list: "selectOtherLttotPblancListView.do", detail: "selectPRMOLttotPblancDetailView.do" },
+];
+const APPLYHOME_HTML_SOURCE = "한국부동산원 청약홈 공고 목록 (공식 원문)";
+
+function decodeHtmlText(text: string): string {
+  return text
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&#(\d+);/g, (_, n: string) => String.fromCodePoint(Number(n)));
+}
+
+function stripHtmlTags(html: string): string {
+  return decodeHtmlText(
+    html
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<[^>]+>/g, " "),
+  )
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+async function fetchApplyhomeHtml(url: string): Promise<string | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12_000);
+  try {
+    const res = await fetch(url, {
+      headers: {
+        "User-Agent": "home-guide/1.0 (+https://home-guide-b6q.pages.dev)",
+        "Accept-Language": "ko-KR,ko;q=0.9",
+      },
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    return await res.text();
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** 청약홈 목록 표 한 페이지 → 공고 목록. 열 순서는 2026-12-22 원문 실측. */
+export function parseApplyhomeListHtml(
+  category: ApplyhomeCategory,
+  detail: string,
+  html: string,
+  today: string,
+): ApplyhomeNotice[] {
+  const notices: ApplyhomeNotice[] = [];
+  const rowRe =
+    /<tr\s+data-pbno="(\d+)"\s+data-hmno="(\d+)"(?:\s+data-hsecd="(\d+)")?\s+data-honm="([^"]*)"[^>]*>([\s\S]*?)<\/tr>/g;
+  for (const match of html.matchAll(rowRe)) {
+    const [, pbno = "", hmno = "", hsecd, honm = "", body = ""] = match;
+    const cells = [...body.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((c) =>
+      stripHtmlTags(c[1] ?? ""),
+    );
+    const name = decodeHtmlText(honm).trim();
+    if (!name || cells.length < 7) continue;
+    // apt: 지역,주택구분,분양/임대,주택명,시공사,문의처,모집공고일,청약기간,발표
+    // remndr: 지역,구분,주택명,시행사,모집공고일,청약기간,발표
+    // urbty(other): 지역,주택구분,주택명,시행사,문의처,모집공고일,청약기간,발표
+    const idx =
+      category === "apt"
+        ? { region: 0, cat: 1, rent: 2, builder: 4, notice: 6, apply: 7, winner: 8 }
+        : category === "remndr"
+          ? { region: 0, cat: 1, rent: -1, builder: 3, notice: 4, apply: 5, winner: 6 }
+          : { region: 0, cat: 1, rent: -1, builder: 3, notice: 5, apply: 6, winner: 7 };
+    const applyDates = (cells[idx.apply] ?? "").match(/\d{4}-\d{2}-\d{2}/g) ?? [];
+    const receiptBegin = applyDates[0] ?? null;
+    const receiptEnd = applyDates[1] ?? applyDates[0] ?? null;
+    const winnerDate =
+      (cells[idx.winner] ?? "").match(/\d{4}-\d{2}-\d{2}/)?.[0] ?? null;
+    const classified = applyhomeNoticeStatus(
+      { receiptBegin, receiptEnd, winnerDate, contractBegin: null, contractEnd: null },
+      today,
+    );
+    const houseTypeName = [
+      cells[idx.cat] ?? "",
+      idx.rent >= 0 ? (cells[idx.rent] ?? "") : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    notices.push({
+      houseManageNo: hmno,
+      pblancNo: pbno,
+      category,
+      categoryLabel: APPLYHOME_CATEGORY_LABEL[category],
+      status: classified.status,
+      statusLabel: classified.statusLabel,
+      receiptDays: classified.receiptDays,
+      name,
+      areaName: cells[idx.region] ?? "",
+      address: "",
+      houseTypeName,
+      recruitDate: odcloudDate(cells[idx.notice]),
+      receiptBegin,
+      receiptEnd,
+      winnerDate,
+      contractBegin: null,
+      contractEnd: null,
+      totalHouseholds: null,
+      builder: cells[idx.builder] ?? "",
+      url: safeApplyhomeUrl(
+        `${APPLYHOME_HTML_BASE}/${detail}?houseManageNo=${hmno}&pblancNo=${pbno}${hsecd ? `&houseSecd=${hsecd}` : ""}`,
+      ),
+      minPriceMan: null,
+      maxPriceMan: null,
+      houseTypes: [],
+      houseTypeDetails: [],
+    });
+  }
+  return notices;
+}
+
+/** 상세 원문에서 공급규모·계약일·공급금액 범위만 읽는다. 없으면 비운다. */
+export function parseApplyhomeDetailHtml(html: string): {
+  totalHouseholds: number | null;
+  contractBegin: string | null;
+  contractEnd: string | null;
+  minPriceMan: number | null;
+  maxPriceMan: number | null;
+} {
+  const text = stripHtmlTags(html);
+  const units = text.match(/공급규모\s*([\d,]+)\s*세대/);
+  const totalHouseholds = units?.[1]
+    ? Number(units[1].replace(/,/g, ""))
+    : null;
+  const contract = text.match(
+    /계약일\s*(\d{4}-\d{2}-\d{2})(?:\s*~\s*(\d{4}-\d{2}-\d{2}))?/,
+  );
+  let amounts: number[] = [];
+  const aptAt = text.indexOf("공급금액(최고가 기준)");
+  const otherAt = text.indexOf("공급금액 및 입주예정월");
+  if (aptAt >= 0) {
+    amounts = [...text.slice(aptAt, aptAt + 3000).matchAll(/\d{3}\.\d{4}[A-Z]?\s+([\d,]+)/g)].map(
+      (m) => Number((m[1] ?? "").replace(/,/g, "")),
+    );
+  } else if (otherAt >= 0) {
+    amounts = [...text.slice(otherAt, otherAt + 4000).matchAll(/\d{2,3}[A-Z]\s+([\d,]{4,})/g)].map(
+      (m) => Number((m[1] ?? "").replace(/,/g, "")),
+    );
+  }
+  const valid = amounts.filter((n) => n >= 1000 && n <= 2_000_000);
+  return {
+    totalHouseholds:
+      totalHouseholds !== null && totalHouseholds > 0 && totalHouseholds <= 100_000
+        ? totalHouseholds
+        : null,
+    contractBegin: contract?.[1] ?? null,
+    contractEnd: contract?.[2] ?? contract?.[1] ?? null,
+    minPriceMan: valid.length ? Math.min(...valid) : null,
+    maxPriceMan: valid.length ? Math.max(...valid) : null,
+  };
+}
+
+async function fetchApplyhomeHtmlNotices(
+  areaNames: string[] | null,
+  today: string,
+): Promise<ApplyhomeNotice[]> {
+  const seen = new Set<string>();
+  const notices: ApplyhomeNotice[] = [];
+  await Promise.all(
+    APPLYHOME_HTML_LISTS.map(async ({ category, list, detail }) => {
+      for (let page = 1; page <= 8; page += 1) {
+        const html = await fetchApplyhomeHtml(
+          `${APPLYHOME_HTML_BASE}/${list}?pageIndex=${page}`,
+        );
+        if (!html) break;
+        const rows = parseApplyhomeListHtml(category, detail, html, today);
+        if (rows.length === 0) break;
+        let fresh = 0;
+        let live = 0;
+        for (const row of rows) {
+          const key = `${row.houseManageNo}:${row.pblancNo}`;
+          const isLive =
+            (row.receiptEnd !== null && row.receiptEnd >= today) ||
+            (row.winnerDate !== null && row.winnerDate >= today) ||
+            (row.receiptEnd === null && row.winnerDate === null);
+          if (isLive) live += 1;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          fresh += 1;
+          if (areaNames && !areaNames.includes(row.areaName)) continue;
+          notices.push(row);
+        }
+        // 공고일 최신순 목록이라 전부 종료된 페이지 뒤는 더 오래됐다.
+        if (fresh === 0 || live === 0) break;
+      }
+    }),
+  );
+  return notices;
 }
 
 /** 캐시된 공고의 상태·정렬·건수를 오늘 기준으로 다시 계산한다. */
@@ -4480,7 +4771,7 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
   const scope = nationwide ? "nationwide" : (sido ?? "seoul");
   const areaName = nationwide ? "전국" : (areaNames as string[]).join("·");
   const kstToday = kstDateString();
-  const cacheKey = `applyhome:v4:${nationwide ? "nationwide" : (areaNames as string[]).join("+")}`;
+  const cacheKey = `applyhome:v5:${nationwide ? "nationwide" : (areaNames as string[]).join("+")}`;
   const cached =
     (await readApplyhomeEdgeCache(cacheKey, isApplyhomePayload, APPLYHOME_CACHE_TTL_MS)) ??
     readApplyhomeMemoryCache(cacheKey, isApplyhomePayload, APPLYHOME_CACHE_TTL_MS) ??
@@ -4556,29 +4847,80 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
     );
   }
   // 유형 간·지역 간 중복 제거: 같은 공고가 양쪽에 걸리면 한 번만 남긴다.
-  const seen = new Set<string>();
-  const merged = okResults
-    .flatMap((r) => applyhomeNoticesFromItems(r.items, r.op.category, kstToday))
-    // 시도 조회에서는 공급지역명이 어긋난 공고를 버린다(지역 오분류 방지).
-    .filter(
-      (notice) =>
-        nationwide ||
-        !notice.areaName ||
-        (areaNames as string[]).includes(notice.areaName),
-    )
-    .filter((notice) => {
-      const key = notice.houseManageNo
-        ? `${notice.houseManageNo}:${notice.pblancNo}`
-        : `${notice.category}:${notice.name}:${notice.address}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
+  const dedupeNotices = (list: ApplyhomeNotice[]): ApplyhomeNotice[] => {
+    const seen = new Set<string>();
+    return list
+      // 시도 조회에서는 공급지역명이 어긋난 공고를 버린다(지역 오분류 방지).
+      .filter(
+        (notice) =>
+          nationwide ||
+          !notice.areaName ||
+          (areaNames as string[]).includes(notice.areaName),
+      )
+      .filter((notice) => {
+        const key = notice.houseManageNo
+          ? `${notice.houseManageNo}:${notice.pblancNo}`
+          : `${notice.category}:${notice.name}:${notice.address}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+  };
+  let merged = dedupeNotices(
+    okResults.flatMap((r) =>
+      applyhomeNoticesFromItems(r.items, r.op.category, kstToday),
+    ),
+  );
   const listLimit = nationwide
     ? APPLYHOME_LIST_LIMIT_NATIONWIDE
     : APPLYHOME_LIST_LIMIT_SIDO;
-  const allCurrent = filterUpcomingNotices(merged, kstToday, Number.MAX_SAFE_INTEGER);
-  const notices = allCurrent.slice(0, listLimit);
+  let allCurrent = filterUpcomingNotices(merged, kstToday, Number.MAX_SAFE_INTEGER);
+  // 0건 자가 복구(2026-12-22 라이브 전국 0건): cond 조회가 비었거나
+  // 페이지 상한에 잘려 현재 공고가 하나도 안 남으면, 조건 없는 조회로
+  // 다시 찾고, 그래도 비면 청약홈 공식 원문 목록으로 채운다.
+  let fallback: "none" | "odcloud-unconditioned" | "applyhome-html" = "none";
+  if (allCurrent.length === 0) {
+    const recovered = await Promise.all(
+      okResults.map(async (r) => ({
+        op: r.op,
+        items: await fetchApplyhomeOperationUnconditioned(
+          r.op,
+          normalizedKey,
+          recruitFrom,
+        ),
+      })),
+    );
+    const recoveredMerged = dedupeNotices(
+      recovered.flatMap((r) =>
+        applyhomeNoticesFromItems(r.items, r.op.category, kstToday),
+      ),
+    );
+    const recoveredCurrent = filterUpcomingNotices(
+      recoveredMerged,
+      kstToday,
+      Number.MAX_SAFE_INTEGER,
+    );
+    if (recoveredCurrent.length > 0) {
+      fallback = "odcloud-unconditioned";
+      merged = recoveredMerged;
+      allCurrent = recoveredCurrent;
+    } else {
+      const htmlNotices = dedupeNotices(
+        await fetchApplyhomeHtmlNotices(areaNames, kstToday),
+      );
+      const htmlCurrent = filterUpcomingNotices(
+        htmlNotices,
+        kstToday,
+        Number.MAX_SAFE_INTEGER,
+      );
+      if (htmlCurrent.length > 0) {
+        fallback = "applyhome-html";
+        merged = htmlNotices;
+        allCurrent = htmlCurrent;
+      }
+    }
+  }
+  let notices = allCurrent.slice(0, listLimit);
   const counts: ApplyhomeCounts = {
     total: allCurrent.length,
     closing: allCurrent.filter((n) => n.status === "closing").length,
@@ -4598,7 +4940,39 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
     APPLYHOME_OPERATIONS.map((op) => [op.category, op.mdlEndpoint]),
   );
   const priceTargets = notices.slice(0, priceLimit).filter((n) => n.houseManageNo);
-  for (let i = 0; i < priceTargets.length; i += APPLYHOME_PRICE_CONCURRENCY) {
+  if (fallback === "applyhome-html") {
+    // 원문 목록에는 세대수·계약일·분양가가 없어 상세 원문에서만 보강한다.
+    for (let i = 0; i < priceTargets.length; i += APPLYHOME_PRICE_CONCURRENCY) {
+      await Promise.all(
+        priceTargets.slice(i, i + APPLYHOME_PRICE_CONCURRENCY).map(async (notice) => {
+          if (!notice.url) return;
+          const html = await fetchApplyhomeHtml(notice.url);
+          if (!html) return;
+          const detail = parseApplyhomeDetailHtml(html);
+          notice.totalHouseholds = detail.totalHouseholds;
+          notice.contractBegin = detail.contractBegin;
+          notice.contractEnd = detail.contractEnd;
+          notice.minPriceMan = detail.minPriceMan;
+          notice.maxPriceMan = detail.maxPriceMan;
+          const reclassified = applyhomeNoticeStatus(notice, kstToday);
+          notice.status = reclassified.status;
+          notice.statusLabel = reclassified.statusLabel;
+          notice.receiptDays = reclassified.receiptDays;
+        }),
+      );
+    }
+    // 계약 일정 보강으로 종료가 확정된 공고는 빼고 건수를 다시 센다.
+    allCurrent = filterUpcomingNotices(allCurrent, kstToday, Number.MAX_SAFE_INTEGER);
+    notices = allCurrent.slice(0, listLimit);
+    counts.total = allCurrent.length;
+    counts.closing = allCurrent.filter((n) => n.status === "closing").length;
+    counts.open = allCurrent.filter((n) => n.status === "open").length;
+    counts.upcoming = allCurrent.filter((n) => n.status === "upcoming").length;
+    counts.waiting = allCurrent.filter((n) => n.status === "waiting").length;
+    counts.unknown = allCurrent.filter((n) => n.status === "unknown").length;
+    counts.remndr = allCurrent.filter((n) => n.category === "remndr").length;
+  }
+  for (let i = 0; fallback !== "applyhome-html" && i < priceTargets.length; i += APPLYHOME_PRICE_CONCURRENCY) {
     await Promise.all(
       priceTargets.slice(i, i + APPLYHOME_PRICE_CONCURRENCY).map(async (notice) => {
         const priceCacheKey =
@@ -4645,7 +5019,7 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
     scope,
     notices,
     counts,
-    source: APPLYHOME_SOURCE,
+    source: fallback === "applyhome-html" ? APPLYHOME_HTML_SOURCE : APPLYHOME_SOURCE,
     applyUrl: APPLYHOME_APPLY_URL,
     fetchedAt: new Date().toISOString(),
     areaName,
@@ -4654,13 +5028,27 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
     partial,
     note:
       "접수 일정·자격은 청약홈 공고 원문이 기준이에요. 분양가는 주택형별 분양최고금액 범위예요." +
+      (fallback === "applyhome-html"
+        ? " 분양정보 API 조회가 비어 청약홈 공고 목록 원문에서 불러왔어요."
+        : "") +
       (partial ? " 일부 조회가 실패해 빠진 공고가 있을 수 있어요." : "") +
       (allCurrent.length > notices.length
         ? ` 전체 ${allCurrent.length}건 중 ${notices.length}건만 표시해요.`
         : ""),
+    diagnostics: {
+      recruitFrom,
+      fallback,
+      upstream: results.map((r) => ({
+        category: r.op.category,
+        status: r.status,
+        totalCount: r.totalCount,
+        fetchedItems: r.items.length,
+      })),
+      mergedNotices: merged.length,
+    },
   };
-  // 부분 실패 결과는 캐시하지 않는다. 다음 조회에서 다시 시도한다.
-  if (!partial) {
+  // 부분 실패·0건 결과는 캐시하지 않는다. 다음 조회에서 다시 시도한다.
+  if (!partial && counts.total > 0) {
     writeApplyhomeMemoryCache(cacheKey, payload);
     await writeApplyhomeEdgeCache(cacheKey, payload);
     await writePayloadCache(env, cacheKey, payload);
