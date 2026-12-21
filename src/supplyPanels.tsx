@@ -642,7 +642,7 @@ export function JeonseSupplyPanel({
                           <p className="stat-note">{formatMan(s.minDepositMan)}~{formatMan(s.maxDepositMan)}</p>
                         </div>
                         <div>
-                          <p className="stat-label">전세가율</p>
+                          <p className="stat-label">전세가율(보증금÷집값)</p>
                           <p className={`stat-num${ratioPct !== undefined && ratioPct >= 80 ? " warn" : ""}`}>
                             {ratioPct !== undefined ? `${ratioPct}%` : "상세 확인"}
                           </p>
@@ -1011,8 +1011,9 @@ export function ApplyhomePanel({
 }) {
   const cond = resolveConditions(conditions);
   const mySido = prefs.sido ?? "seoul";
-  // 대시보드는 전국이 기본이다. 내 지역만은 명시적 선택.
-  const [scope, setScope] = useState<string>("nationwide");
+  // 고른 지역이 기본이다. 전국 대시보드가 먼저 나오면 서울 0곳인
+  // 날에도 전국 숫자가 주인공이 된다(블라인드테스트).
+  const [scope, setScope] = useState<string>(mySido);
   const [state, setState] = useState<LoadState<ApplyhomeResult>>({ kind: "idle" });
   const [statusFilter, setStatusFilter] = useState<ApplyhomeStatusFilter>("all");
   const [areaFilter, setAreaFilter] = useState<string>("");
@@ -1189,7 +1190,10 @@ export function ApplyhomePanel({
     resetVisible();
   };
 
-  const scopeLabel = scope === "nationwide" ? "전국" : SIDO_LABEL[mySido];
+  const scopeLabel =
+    scope === "nationwide"
+      ? "전국"
+      : (SIDO_LABEL[scope as keyof typeof SIDO_LABEL] ?? scope);
   const cashCapMan = cond.cashMan > 0 ? cond.cashMan * 10 : null;
 
   const railClass = (n: ApplyhomeNotice) =>
@@ -1233,9 +1237,9 @@ export function ApplyhomePanel({
         </div>
         {counts ? (
           <p className="conclusion">
-            {scopeLabel} 공고 {counts.total}곳 중 마감 임박(접수 마감 D-3 이내){" "}
-            {counts.closing}곳 · 그 밖 접수 중 {counts.open}곳 · 접수 예정{" "}
-            {counts.upcoming}곳
+            {scopeLabel} 공고 {counts.total}곳 중 마감 임박{" "}
+            {counts.closing}곳(오늘 시작해 3일 안에 마감하는 공고 포함) ·
+            그 밖 접수 중 {counts.open}곳 · 접수 예정 {counts.upcoming}곳
             {counts.remndr > 0 ? ` · 무순위·잔여 ${counts.remndr}곳 포함` : ""}
           </p>
         ) : (
@@ -1269,6 +1273,16 @@ export function ApplyhomePanel({
           >
             {SIDO_LABEL[mySido]}만
           </button>
+          {mySido === "seoul" && (
+            <button
+              type="button"
+              className={scope === "gyeonggi" ? "chip on" : "chip"}
+              aria-pressed={scope === "gyeonggi"}
+              onClick={() => setScope("gyeonggi")}
+            >
+              경기(인근)
+            </button>
+          )}
           <button
             type="button"
             className="chip"
@@ -1293,6 +1307,38 @@ export function ApplyhomePanel({
         </div>
       </div>
 
+      {result &&
+        result.status === "ok" &&
+        scope !== "nationwide" &&
+        allNotices.length === 0 && (
+          <div className="card" role="status" style={{ marginBottom: 12 }}>
+            <h3 style={{ marginTop: 0 }}>
+              지금 {scopeLabel}에서 접수 중이거나 예정인 청약 공고가 없어요
+            </h3>
+            <p className="card-meta">
+              공고가 없는 날이에요. 인근 지역이나 전국을 보거나, 아래
+              공공임대·청년안심주택을 확인해 보세요.
+            </p>
+            <div className="card-actions">
+              {scope === "seoul" && (
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={() => setScope("gyeonggi")}
+                >
+                  경기 공고 보기
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setScope("nationwide")}
+              >
+                전국 공고 보기
+              </button>
+            </div>
+          </div>
+        )}
       {state.kind === "loading" && (
         <p className="section-note" role="status">청약 공고를 불러오는 중이에요…</p>
       )}
@@ -1363,6 +1409,10 @@ export function ApplyhomePanel({
             </div>
           )}
 
+          <Fold
+            title="마감 온도계·이번 주·지역 분포"
+            summary={`마감 임박 ${counts?.closing ?? 0}곳 · 표시 ${thermometer.total}곳 기준`}
+          >
           <div className="card cheongyak-widget">
             <div className="card-head">
               <h4 className="cheongyak-widget-title">마감 온도계</h4>
@@ -1471,6 +1521,7 @@ export function ApplyhomePanel({
                 : `${scopeLabel} 조회 중이라 다른 지역은 0으로 보여요. 지역을 누르면 전국으로 바꿔 조회해요.`}
             </p>
           </div>
+          </Fold>
 
           <div className="cheongyak-center">
           <div className="cheongyak-toolbar">
@@ -1958,11 +2009,20 @@ export function ApplyhomePanel({
  * (공고 원문에서 자격 확인) 3블록, 나머지 공고·출처는 접힘.
  * 자격은 판정하지 않는다 — 소득·자산·무주택 구조화 필드가 API에 없다.
  */
+/** 공공임대 자격 유형 순위: 신혼·청년 먼저, 고령자는 뒤로. */
+export function publicRentalRank(n: PublicRentalNotice): number {
+  const text = `${n.title} ${n.supplyType}`;
+  if (/신혼|청년|신생아/.test(text)) return 0;
+  if (/고령자|어르신/.test(text)) return 2;
+  return 1;
+}
+
 export function PublicRentalPanel({ prefs }: { prefs: SearchPrefs }) {
   const mySido = prefs.sido ?? "seoul";
   const [state, setState] = useState<LoadState<PublicRentalResult>>({
     kind: "idle",
   });
+  const [audience, setAudience] = useState<"all" | "young" | "other">("all");
 
   const lookup = async () => {
     setState((prev) => (prev.kind === "done" ? prev : { kind: "loading" }));
@@ -1996,8 +2056,18 @@ export function PublicRentalPanel({ prefs }: { prefs: SearchPrefs }) {
   const monthlies = notices
     .map((n) => n.minMonthlyWon)
     .filter((v): v is number => v !== null);
-  const visible = notices.slice(0, 5);
-  const rest = notices.slice(5);
+  const sortedNotices = [...notices].sort(
+    (a, b) => publicRentalRank(a) - publicRentalRank(b),
+  );
+  const filteredNotices = sortedNotices.filter((n) =>
+    audience === "all"
+      ? true
+      : audience === "young"
+        ? publicRentalRank(n) === 0
+        : publicRentalRank(n) !== 0,
+  );
+  const visible = filteredNotices.slice(0, 5);
+  const rest = filteredNotices.slice(5);
 
   const noticeRow = (n: PublicRentalNotice) => (
     <article className="card" key={n.id}>
@@ -2091,7 +2161,24 @@ export function PublicRentalPanel({ prefs }: { prefs: SearchPrefs }) {
           다음 행동: 마음에 드는 공고 원문에서 자격(소득·자산·무주택)을
           확인하세요. 여기서 가능·불가를 판정하지 않아요.
         </p>
-        <div className="chip-row chip-scroll" role="group" aria-label="공공임대 조회">
+        <div className="chip-row chip-scroll" role="group" aria-label="공공임대 자격 유형">
+          {(
+            [
+              ["all", "전체"],
+              ["young", "신혼·청년"],
+              ["other", "그 외 자격"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              className={audience === id ? "chip on" : "chip"}
+              aria-pressed={audience === id}
+              onClick={() => setAudience(id)}
+            >
+              {label}
+            </button>
+          ))}
           <button
             type="button"
             className="chip"
@@ -2101,6 +2188,10 @@ export function PublicRentalPanel({ prefs }: { prefs: SearchPrefs }) {
             {state.kind === "loading" ? "조회 중…" : "다시 불러오기"}
           </button>
         </div>
+        <p className="section-note" style={{ marginTop: 0 }}>
+          신혼·청년 공고를 먼저 보여줘요. 자격 판정은 하지 않으니 공고
+          원문에서 확인하세요.
+        </p>
         {state.kind === "loading" && (
           <p className="section-note" role="status">
             공공임대 공고를 불러오는 중이에요…
