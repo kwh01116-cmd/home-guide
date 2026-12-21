@@ -52,6 +52,7 @@ import {
   fetchApplyhome,
   fetchPublicRental,
   fetchRents,
+  mergeRentResults,
   formatWonShort,
   filterApplyhomeNotices,
   noticeReceiptRange,
@@ -244,6 +245,15 @@ export function JeonseSupplyPanel({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [budgetText, setBudgetText] = useState(capMan > 0 ? (capMan % 100 === 0 ? formatMan(capMan) : formatManFull(capMan)) : "");
   const [state, setState] = useState<LoadState<RentsResult>>({ kind: "idle" });
+  // 나눠 조회 진행 상태: 완료한 구 수/전체 구 수 + 경과 초 + 부분 결과.
+  const [progress, setProgress] = useState<{
+    doneDistricts: number;
+    totalDistricts: number;
+    elapsedSec: number;
+    partial: RentsResult | null;
+  } | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const resultRef = useRef<HTMLDivElement | null>(null);
   const [selectedByGroup, setSelectedByGroup] = useState<Record<string, string>>({});
   // 전세 단지 상세: 열린 그룹 키와, 상세에서 계산해 카드에 되돌린 전세가율.
   // 카드 첫 화면에서는 매매 표본이 없어 전세가율을 만들지 않는다.
@@ -272,29 +282,118 @@ export function JeonseSupplyPanel({
     seniorDebtMan: cond.jeonseSeniorDebtMan,
   });
 
-  const lookup = async (nextDistricts: string[] = districts) => {
+  /**
+   * 구를 5개씩 나눠 조회한다. 한 번에 25개 구를 부르면 20초 넘게
+   * 아무것도 안 보이고, 일부 구가 실패하면 전체 순위가 흔들린다.
+   * 나눠 부르면 도착한 구부터 부분 결과를 보여주고 진행 상태를
+   * 알릴 수 있다. 단지는 한 구에만 속해 합치기는 정확하다.
+   * baseResult가 있으면 실패 구 재조회로 보고 기존 결과에 합친다.
+   */
+  const lookup = async (
+    nextDistricts: string[] = districts,
+    baseResult: RentsResult | null = null,
+  ) => {
+    const all =
+      nextDistricts.length > 0
+        ? nextDistricts
+        : entriesForSido(sido).map((e) => e.name);
+    const months = queryMonthsCap(
+      baseResult?.districtCount ?? all.length,
+      3,
+    );
+    const chunks: string[][] = [];
+    for (let i = 0; i < all.length; i += 5) chunks.push(all.slice(i, i + 5));
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const startedAt = Date.now();
     setState({ kind: "loading" });
+    setProgress({
+      doneDistricts: 0,
+      totalDistricts: all.length,
+      elapsedSec: 0,
+      partial: baseResult,
+    });
+    const timer = window.setInterval(() => {
+      setProgress((prev) =>
+        prev
+          ? { ...prev, elapsedSec: Math.floor((Date.now() - startedAt) / 1000) }
+          : prev,
+      );
+    }, 1000);
+    const results: RentsResult[] = [];
+    let doneDistricts = 0;
+    let cursor = 0;
     try {
-      // 빈 배열이면 서버가 sido 전역(전체)으로 집계한다.
-      const result = await fetchRents({
-        sido,
-        districts: nextDistricts,
-        budgetMan,
-        months: 3,
+      const worker = async () => {
+        while (cursor < chunks.length) {
+          const chunk = chunks[cursor]!;
+          cursor += 1;
+          const r = await fetchRents(
+            { sido, districts: chunk, budgetMan, months },
+            fetch,
+            controller.signal,
+          );
+          results.push(r);
+          doneDistricts += chunk.length;
+          const merged = mergeRentResults(
+            baseResult
+              ? [{ ...baseResult, warnings: undefined }, ...results]
+              : results,
+            baseResult?.districtCount ?? all.length,
+          );
+          setProgress((prev) =>
+            prev
+              ? { ...prev, doneDistricts, partial: merged }
+              : prev,
+          );
+        }
+      };
+      await Promise.all(
+        Array.from({ length: Math.min(3, chunks.length) }, worker),
+      );
+      const merged = mergeRentResults(
+        baseResult
+          ? [{ ...baseResult, warnings: undefined }, ...results]
+          : results,
+        baseResult?.districtCount ?? all.length,
+      );
+      if (!merged) throw new Error("empty");
+      setState({ kind: "done", result: merged });
+      // 완료하면 결과로 이동한다. 폼 맨 위에 머물러 결과가 생긴 줄
+      // 모르는 문제를 막는다.
+      requestAnimationFrame(() => {
+        resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
       });
-      setState({ kind: "done", result });
     } catch (err) {
-      setState({
-        kind: "error",
-        message:
-          err instanceof SupplyError
-            ? err.message
-            : "전세 실거래를 조회하지 못했어요. 잠시 후 다시 시도해 주세요.",
-      });
+      if (err instanceof DOMException && err.name === "AbortError") {
+        const partial = mergeRentResults(results, all.length);
+        if (partial && partial.status === "ok") {
+          setState({ kind: "done", result: partial });
+        } else {
+          setState({ kind: "idle" });
+        }
+      } else {
+        setState({
+          kind: "error",
+          message:
+            err instanceof SupplyError
+              ? err.message
+              : "전세 실거래를 조회하지 못했어요. 잠시 후 다시 시도해 주세요.",
+        });
+      }
+    } finally {
+      window.clearInterval(timer);
+      setProgress(null);
+      abortRef.current = null;
     }
   };
 
-  const result = state.kind === "done" ? state.result : null;
+  const result =
+    state.kind === "done"
+      ? state.result
+      : state.kind === "loading"
+        ? (progress?.partial ?? null)
+        : null;
   return (
     <section aria-label="전세 실거래 단지 제안" className="card" style={{ marginBottom: 12 }}>
       <h3 style={{ marginTop: 0 }}>전세 실거래로 단지 찾기</h3>
@@ -365,21 +464,45 @@ export function JeonseSupplyPanel({
         </p>
       )}
       <div className="find-links">
-        <button
-          type="button"
-          className="btn"
-          disabled={state.kind === "loading"}
-          onClick={() => void lookup()}
-        >
-          {state.kind === "loading" ? "전세 실거래 조회 중…" : "전세 단지 제안 받기"}
-        </button>
+        {state.kind === "loading" ? (
+          <button
+            type="button"
+            className="btn"
+            onClick={() => abortRef.current?.abort()}
+          >
+            조회 취소
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn"
+            onClick={() => void lookup()}
+          >
+            전세 단지 제안 받기
+          </button>
+        )}
         <span className="section-note" role="status">
-          {selectionLabel} · 최근 {expectedMonths}개월
-          {budgetMan > 0
-            ? ` · 보증금 중앙값 ${formatMan(budgetMan)} 이하`
-            : " · 예산 무관"}
+          {state.kind === "loading" && progress
+            ? `전세 실거래 조회 중… ${progress.totalDistricts}개 시군구 중 ${progress.doneDistricts}개 완료 · ${progress.elapsedSec}초 지남. 도착한 구부터 아래에 보여줘요. 공공데이터 응답이 느리면 20초 넘게 걸릴 수 있어요.`
+            : `${selectionLabel} · 최근 ${expectedMonths}개월${budgetMan > 0 ? ` · 보증금 중앙값 ${formatMan(budgetMan)} 이하` : " · 예산 무관"}`}
         </span>
       </div>
+      {state.kind === "loading" && progress && (
+        <div
+          className="jeonse-progress"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={progress.totalDistricts}
+          aria-valuenow={progress.doneDistricts}
+          aria-label="전세 조회 진행"
+        >
+          <span
+            style={{
+              width: `${progress.totalDistricts > 0 ? (progress.doneDistricts / progress.totalDistricts) * 100 : 0}%`,
+            }}
+          />
+        </div>
+      )}
       <Fold
         title="조회 기준·보증금 상한"
         summary={cond.cashMan > 0 ? `상한 최대 약 ${formatMan(maxCapMan)}` : "중앙값 기준"}
@@ -429,7 +552,12 @@ export function JeonseSupplyPanel({
         </p>
       )}
       {result && result.status === "ok" && (
-        <>
+        <div ref={resultRef} className="jeonse-results-anchor">
+          {state.kind === "loading" && (
+            <p className="section-note" role="status">
+              조회 중 부분 결과예요. 남은 구가 도착하면 순위가 바뀔 수 있어요.
+            </p>
+          )}
           <p className="section-note" role="status">
             {result.districts.length <= 2
               ? result.districts.join("·")
@@ -467,7 +595,9 @@ export function JeonseSupplyPanel({
                   const guarantee = evaluateReturnGuarantee({ depositMan: s.medianDepositMan });
                   const ratioPct = ratioByVariant[variantKey(s)];
                   const conclusion =
-                    ratioPct !== undefined && ratioPct >= 80
+                    s.jeonseCount < 3
+                      ? `최근 ${result.months}개월 전세 계약이 ${s.jeonseCount}건뿐이라 중앙값 ${formatMan(s.medianDepositMan)}이 흔들릴 수 있어요. 계약 범위 ${formatMan(s.minDepositMan)}~${formatMan(s.maxDepositMan)}를 함께 보세요.`
+                      : ratioPct !== undefined && ratioPct >= 80
                       ? `싸 보여도 전세가율 ${ratioPct}%예요. 집값이 조금만 내려도 보증금 회수가 위험해요.`
                       : budgetMan > 0 && s.medianDepositMan <= budgetMan
                         ? `예산 ${formatMan(budgetMan)} 안이에요. 최근 ${result.months}개월 계약 ${s.jeonseCount}건으로 거래는 ${s.jeonseCount >= 5 ? "활발해요" : "있는 편이에요"}.`
@@ -615,7 +745,20 @@ export function JeonseSupplyPanel({
             </>
           )}
           <p className="section-note">계약 전 반환보증 가입 가능액과 등기부를 확인하세요.</p>
-        </>
+          {state.kind === "done" &&
+            result.warnings?.failedDistricts &&
+            result.warnings.failedDistricts.length > 0 && (
+              <button
+                type="button"
+                className="btn"
+                onClick={() =>
+                  void lookup(result.warnings!.failedDistricts!, result)
+                }
+              >
+                빠진 {result.warnings.failedDistricts.length}개 구만 다시 조회
+              </button>
+            )}
+        </div>
       )}
     </section>
   );

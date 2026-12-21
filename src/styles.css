@@ -998,6 +998,9 @@ body { text-wrap: pretty; }
 .find-links { align-items: center; }
 .find-links .btn { font-size: 14px; padding: 0 10px; }
 .find-links .section-note { margin: 0; }
+.jeonse-progress { height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; margin: 0 0 12px; }
+.jeonse-progress > span { display: block; height: 100%; background: var(--green, #1d5c3f); border-radius: 999px; transition: width 0.4s ease; }
+.jeonse-results-anchor { scroll-margin-top: 76px; }
 
 /* 지도 후보 핀 메타가 핀 폭을 넘어 양쪽으로 잘리던 것: 제안 핀과 같은 말줄임 */
 .price-pin-meta { max-width: 116px; overflow: hidden; text-overflow: ellipsis; }

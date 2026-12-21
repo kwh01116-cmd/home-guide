@@ -85,6 +85,7 @@ async function postJson(
   input: unknown,
   fetchFn: typeof fetch,
   fallbackMessage: string,
+  signal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
   let res: Response;
   try {
@@ -92,8 +93,10 @@ async function postJson(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(input),
+      signal,
     });
-  } catch {
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") throw err;
     throw new SupplyError("NETWORK_ERROR", fallbackMessage, 0);
   }
   let body: unknown = null;
@@ -137,12 +140,14 @@ export interface FetchRentsInput {
 export async function fetchRents(
   input: FetchRentsInput,
   fetchFn: typeof fetch = fetch,
+  signal?: AbortSignal,
 ): Promise<RentsResult> {
   const record = await postJson(
     "/api/rents",
     input,
     fetchFn,
     "전월세 실거래를 조회하지 못했어요. 잠시 후 다시 시도해 주세요.",
+    signal,
   );
   const status = record.status;
   return {
@@ -176,6 +181,42 @@ export async function fetchRents(
     ...(record.warnings && typeof record.warnings === "object"
       ? { warnings: record.warnings as RentsResult["warnings"] }
       : {}),
+  };
+}
+
+/**
+ * 구를 나눠 조회한 집계 결과를 하나로 합친다. 단지는 한 구에만 속해
+ * 그룹이 겹치지 않으므로 제안 목록 합치기는 정확하다(중앙값 재계산
+ * 없음). 정렬은 서버와 같은 전세 계약 많은 순, 상한 30개.
+ * 실패 구는 합쳐서 드러낸다 — 부분 결과를 전체처럼 보이지 않게.
+ */
+export function mergeRentResults(
+  results: RentsResult[],
+  districtCount: number,
+): RentsResult | null {
+  const ok = results.filter((r) => r.status === "ok");
+  if (ok.length === 0) return results[0] ?? null;
+  const suggestions = ok
+    .flatMap((r) => r.suggestions)
+    .sort((a, b) => b.jeonseCount - a.jeonseCount)
+    .slice(0, 30);
+  const failedDistricts = [
+    ...new Set(ok.flatMap((r) => r.warnings?.failedDistricts ?? [])),
+  ];
+  const failedMonths = ok.reduce(
+    (sum, r) => sum + (r.warnings?.failedMonths ?? 0),
+    0,
+  );
+  const first = ok[0]!;
+  return {
+    ...first,
+    suggestions,
+    districts: [...new Set(ok.flatMap((r) => r.districts))],
+    districtCount,
+    fetchedAt: ok.map((r) => r.fetchedAt).sort().at(-1) ?? first.fetchedAt,
+    ...(failedDistricts.length > 0 || failedMonths > 0
+      ? { warnings: { failedMonths, failedDistricts } }
+      : { warnings: undefined }),
   };
 }
 
