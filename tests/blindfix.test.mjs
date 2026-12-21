@@ -117,3 +117,10 @@ test("전세 나눠 조회 결과 합치기: 실패 구를 드러내고 계약 �
   assert.deepEqual(merged.warnings.failedDistricts, ["강남구"]);
   assert.equal(merged.districtCount, 25);
 });
+
+test("공공임대 신혼·청년 먼저, 고령자 뒤로", async () => {
+  const src = readFileSync(new URL("../src/supplyPanels.tsx", import.meta.url), "utf8");
+  assert.match(src, /publicRentalRank/);
+  assert.match(src, /신혼·청년 공고를 먼저 보여줘요/);
+  assert.match(src, /useState<string>\(mySido\)/);
+});

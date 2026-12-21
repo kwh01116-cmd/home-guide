@@ -171,6 +171,7 @@ import {
   type SuggestionMapItem,
 } from "./discover";
 import { DiscoverDetail } from "./discoverDetail";
+import { DISCOVER_SAVING_MONTHS } from "./discoverRange";
 import {
   DISCOVER_MIN_AREA_SQM,
   defaultSuggestionFilter,
@@ -1748,7 +1749,7 @@ export default function App() {
   // 상단 재료 안내는 한 줄 짧은 형태만 내고(말줄임으로 뺀 개수가
   // 가려지지 않게), 긴 설명은 aria-label로 읽힌다.
   const deckPoolNoteLong = deckFromDiscover
-    ? `담은 후보가 없어 조건에 맞는 실거래 단지를 불러왔어요. 지금 매물이 있다는 뜻은 아니에요.${deckFarCount > 0 ? ` 예산 밖 ${deckFarCount}곳은 추천에서 뺐어요.` : ""}${deckHiddenSmallCount > 0 ? ` ${DISCOVER_MIN_AREA_SQM}㎡ 미만·유형 미확인 ${deckHiddenSmallCount}곳은 뺐어요.` : ""}${deckIncludeSmall ? " 소형까지 포함해서 보고 있어요." : ""}`
+    ? `담은 후보가 없어 조건에 맞는 실거래 단지를 불러왔어요. 지금 매물이 있다는 뜻은 아니에요.${discoverDeckEntries.length <= 3 ? ` 닿는 범위(부족액을 월 저축 ${DISCOVER_SAVING_MONTHS}개월 안에 메울 수 있는 단지)가 ${discoverDeckEntries.length}곳뿐이에요. 소형 포함을 켜거나 목록에서 지역·예산을 넓히면 늘어요.` : ""}${deckFarCount > 0 ? ` 예산 밖 ${deckFarCount}곳은 추천에서 뺐어요.` : ""}${deckHiddenSmallCount > 0 ? ` ${DISCOVER_MIN_AREA_SQM}㎡ 미만·유형 미확인 ${deckHiddenSmallCount}곳은 뺐어요.` : ""}${deckIncludeSmall ? " 소형까지 포함해서 보고 있어요." : ""}`
     : deckEntries.length > 0 && deckDiscoverFailed
       ? "실거래 제안을 불러오지 못해 예시 후보를 보여줘요."
       : deckEntries.length > 0 && deckDiscoverEmpty
@@ -1760,6 +1761,9 @@ export default function App() {
   ].filter(Boolean);
   const deckPoolNote = deckFromDiscover
     ? [
+        discoverDeckEntries.length <= 3
+          ? `닿는 범위 ${discoverDeckEntries.length}곳뿐`
+          : null,
         deckHiddenParts.length > 0 ? `${deckHiddenParts.join(", ")} 뺌` : null,
         deckIncludeSmall ? "소형 포함" : null,
       ]
@@ -2330,6 +2334,15 @@ export default function App() {
                     담아 두세요. 실거래 제안·직접 추가는 아래에 있어요.
                   </p>
                 </div>
+                {listCandidates.length >= 2 && (
+                  <button
+                    type="button"
+                    className="btn find-open"
+                    onClick={() => setCompareSheet(true)}
+                  >
+                    {listCandidates.length}곳 비교표 열기
+                  </button>
+                )}
                 {examplesSection}
                 <div className="dashed-row">
                   <span>담은 집 0</span>
@@ -2430,6 +2443,15 @@ export default function App() {
                 {keptEntries.length > 0 && (
                   <>
                     <h2 className="section-title">담은 집 {keptGroupCount}곳</h2>
+                    {listCandidates.length >= 2 && (
+                      <button
+                        type="button"
+                        className="btn find-open"
+                        onClick={() => setCompareSheet(true)}
+                      >
+                        {listCandidates.length}곳 비교표 열기
+                      </button>
+                    )}
                     {renderCandidateGroups(keptEntries)}
                   </>
                 )}
@@ -3017,6 +3039,14 @@ export function LoanWaterfall({
         {wf.bangUnconfirmed ? " — 면제(MCI·MCG) 확인 전이라 차감 가정이에요" : ""}.
         {isExample ? " 예시 숫자예요." : ""}
       </p>
+      <Fold title="용어 풀이" summary="방공제·LTV·DSR·괴리">
+        <p className="section-note">
+          방공제: 세입자 보증금을 먼저 떼어 대출 한도에서 빼는 금액이에요.
+          LTV: 집값 대비 빌릴 수 있는 비율이에요. DSR: 소득 대비 갚아야
+          하는 빚 비율로 정해지는 한도예요. 괴리: 호가가 최근 실거래가보다
+          얼마나 비싼지예요. 규제지역: 대출 한도가 더 빡빡한 지역이에요.
+        </p>
+      </Fold>
     </div>
   );
 }
