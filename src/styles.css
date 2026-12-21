@@ -2269,3 +2269,84 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 @media (max-width: 420px) {
   .deck-price strong { font-size: 19px; }
 }
+
+/* ============================================================
+   박스 간격 전수 통일 (2026-12-21, Kim 지적: 점선 박스가 위 카드에
+   붙고 아래 박스와는 벌어져 완성도가 떨어져 보임)
+   실측(390/1440, 라이트/다크, 전 탭+시트+덱)으로 찾은 붙음·과잉·
+   비대칭을 규칙 하나로 모은다. 계산·판정·데이터 무변경.
+   규칙:
+   ① 쌓인 박스(카드·접힘·행·제안·점선 줄) 사이 세로 간격은
+      --box-gap(12px) 하나. 목록 gap도 같은 값.
+   ② 섹션 제목 위는 --section-gap(24px), 아래는 --box-gap.
+      단, 버튼 박스 바로 뒤 제목은 버튼 margin과 합쳐 24가 되게
+      제목 위를 --box-gap으로 줄인다(합산 38px 방지).
+   ③ 박스 내부 패딩은 카드 16, 행 박스 12/16, 히어로 20.
+   ④ 페이지 좌우 인셋은 20 하나로(배너·지도 아래 박스 포함).
+   Revert: 이 섹션과 brand.css 토큰 2줄, 같은 PR의 인라인 margin
+   숫자 변경을 되돌린다.
+   ============================================================ */
+
+/* ① 박스 사이 간격 */
+.card-list, .fold-body .card-list { gap: var(--box-gap); }
+.dashed-row { margin: var(--box-gap) 0; }
+.discover-entry, .fold, .way-card, .jeonse-block,
+.cheongyak-hero, .cheongyak-widget, .me-row,
+.hero.compact, .account-card, .find-panel, .empty-card,
+.cheongyak-empty, .dup-box, .error-list, .mode-row {
+  margin-bottom: var(--box-gap);
+}
+.next-step-card, .verdict-home .next-step-card { margin: var(--box-gap) 0; }
+.way-detail { margin-bottom: var(--box-gap); }
+.ceiling-note-box { margin-top: var(--box-gap); }
+.discover-head { margin-top: var(--box-gap); }
+.find-open { margin-bottom: var(--box-gap); }
+.find-head { margin-bottom: var(--box-gap); }
+.segmented, .find-filter-line, .stage-tabs { margin-bottom: var(--box-gap); }
+.cheongyak-toolbar { margin-bottom: var(--box-gap); }
+.chip-row { margin-bottom: var(--box-gap); }
+.chip-row + .section-note { margin-top: 0; }
+.fold-body > .chip-row:last-child { margin-bottom: 0; }
+.pin-list { gap: var(--box-gap); }
+.cheongyak-board { gap: var(--box-gap); }
+.conclusion { margin-bottom: var(--box-gap); }
+.verdict-head { margin-top: var(--box-gap); }
+.find-verdict-sub { margin-bottom: var(--space-4); }
+
+/* margin이 없는 박스 뒤에 접힘·카드가 바로 붙던 자리
+   (청약 빈 카드→접힘, 공공임대 카드 목록→더 보기 접힘,
+    내 돈 시트 안내 카드→접힘) */
+.card + .fold, .card-list + .fold, .empty-card + .fold {
+  margin-top: var(--box-gap);
+}
+:where(section, div, main, li):not(.card-list, .candidate-card-list, .jeonse-card-list) > .card + .card {
+  margin-top: var(--box-gap);
+}
+
+/* ② 섹션 제목 */
+.section-title { margin: var(--section-gap) 4px var(--box-gap); }
+.find-open + .section-title { margin-top: var(--box-gap); }
+.sheet .section-title { margin-left: 0; margin-right: 0; }
+
+/* ③ 박스 내부 패딩 */
+.way-card { padding: var(--space-4); }
+.verdict-head { padding: var(--space-5); }
+.cheongyak-hero { padding: var(--space-5) var(--space-4) var(--space-4); }
+.cheongyak-hero .chip-row { margin-bottom: 0; }
+.empty-card { padding: var(--space-4); }
+
+/* ④ 좌우 인셋 20 통일 */
+.main { padding-top: var(--box-gap); }
+.applied-banner, .storage-banner {
+  margin: var(--box-gap) var(--space-5) 0;
+}
+.find-head.in-map { padding: var(--box-gap) var(--space-5) 0; margin-bottom: var(--box-gap); }
+.pin-list { padding: 0 var(--space-5); }
+.unlocated-note { margin: var(--box-gap) var(--space-5); }
+.map-mini-card { margin: var(--box-gap) var(--space-5) 0; }
+.map-rest-btn { width: calc(100% - 40px); margin: var(--box-gap) var(--space-5); }
+
+/* 한 장씩 덱: 카드 위 간격(풀 줄 8+스테이지 4=12)과
+   카드 아래 간격(스테이지 8+액션 4=12)을 맞춘다 */
+.deck-stage { padding-bottom: var(--space-2); }
+.deck-behind { height: min(calc(100% - 12px), 600px); }

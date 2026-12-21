@@ -1348,7 +1348,7 @@ export function ApplyhomePanel({
           <button
             type="button"
             className="btn primary"
-            style={{ marginTop: 10 }}
+            style={{ marginTop: 12 }}
             onClick={() => void lookup(scope)}
           >
             다시 시도
@@ -1367,7 +1367,7 @@ export function ApplyhomePanel({
           <button
             type="button"
             className="btn primary"
-            style={{ marginTop: 10 }}
+            style={{ marginTop: 12 }}
             onClick={() => void lookup(scope)}
           >
             다시 시도
@@ -1386,7 +1386,7 @@ export function ApplyhomePanel({
               <button
                 type="button"
                 className="btn"
-                style={{ marginTop: 10 }}
+                style={{ marginTop: 12 }}
                 onClick={() => void lookup(scope)}
               >
                 다시 시도
@@ -1401,7 +1401,7 @@ export function ApplyhomePanel({
               <button
                 type="button"
                 className="btn"
-                style={{ marginTop: 10 }}
+                style={{ marginTop: 12 }}
                 onClick={() => void lookup(scope)}
               >
                 다시 시도

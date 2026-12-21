@@ -613,7 +613,7 @@ export function JourneyChecklist({ candidateId, candidateName, onChange }: Journ
           />
         </span>
       </label>
-      <div className="chip-row" style={{ marginTop: 10 }}>
+      <div className="chip-row" style={{ marginTop: 12 }}>
         {terminal ? (
           <button
             type="button"

@@ -2497,7 +2497,7 @@ export default function App() {
                   </span>
                 </div>
                 {showDiscover && discover.status === "error" && !discoverStale && (
-                  <div className="card" role="alert" style={{ marginBottom: 16 }}>
+                  <div className="card" role="alert" style={{ marginBottom: 12 }}>
                     <h3>단지 제안을 받지 못했어요</h3>
                     <p className="card-meta">{discover.error}</p>
                   </div>

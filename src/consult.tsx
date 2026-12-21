@@ -358,7 +358,7 @@ export function Consult({
           <button
             type="button"
             className="chip-btn"
-            style={{ marginTop: 10 }}
+            style={{ marginTop: 12 }}
             onClick={() => setText("")}
           >
             지우기

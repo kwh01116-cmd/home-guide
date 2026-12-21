@@ -740,7 +740,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
       <div className="map-side">
       <div
         className="map-info-wrap"
-        style={isDesktop ? undefined : { margin: "12px 16px 0" }}
+        style={isDesktop ? undefined : { margin: "12px 20px 0" }}
       >
       <Fold
         title="지도 정보"
@@ -859,7 +859,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
         <div
           className="card"
           role="status"
-          style={isDesktop ? undefined : { margin: "12px 16px" }}
+          style={isDesktop ? undefined : { margin: "12px 20px" }}
         >
           <h3>지도에 찍을 집이 아직 없어요</h3>
           <p className="card-meta">
@@ -888,7 +888,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
         return (
           <article
             className="card"
-            style={isDesktop ? undefined : { margin: "12px 16px" }}
+            style={isDesktop ? undefined : { margin: "12px 20px" }}
             aria-label={`제안 단지 ${item.name} 정보`}
           >
             <div className="card-head">

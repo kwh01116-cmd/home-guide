@@ -165,7 +165,7 @@ export function Simulator({
         </Fold>
       </div>
 
-      <div className="card" style={{ marginTop: 14 }}>
+      <div className="card" style={{ marginTop: 12 }}>
         <SliderField
           label="보유 현금"
           hint={
