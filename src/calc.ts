@@ -1279,7 +1279,7 @@ export function ceilingRangeForConditions(conditions: Conditions): CeilingRange 
     pointMan,
     lowMan: Math.min(lowMan, pointMan),
     highMan: Math.max(highMan, pointMan),
-    note: `구간은 ${parts.join("·")} 미확인 때문이에요.`,
+    note: `구간 사유: ${parts.join("·")} 미확인.`,
   };
 }
 
@@ -1628,11 +1628,11 @@ export function diagnose(conditions: Conditions): Diagnosis {
   let explanation: string;
   if (cash <= 0) {
     bottleneck = "cash";
-    explanation = "현금이 없어 대출만으로는 살 수 없어요. 자기자본이 먼저예요.";
+    explanation = "현금이 없어 대출만으로는 살 수 없어요. 자기자본이 먼저 필요해요.";
   } else if (incomeCap < ltvLoanRoomMan && c.existingDebtMan > 0 && cap >= ltvLoanRoomMan && dtiCap >= ltvLoanRoomMan) {
     bottleneck = "existingDebt";
     explanation =
-      `기존대출 차감으로 대출상한이 ${formatMan(cap)}에서 ${formatMan(effectiveCap)}로 줄아 병목이에요.`;
+      `기존대출 차감으로 대출상한이 ${formatMan(cap)}에서 ${formatMan(effectiveCap)}로 줄어 병목.`;
   } else if (incomeCap < ltvLoanRoomMan) {
     bottleneck = "dsr";
     explanation =
@@ -1640,13 +1640,13 @@ export function diagnose(conditions: Conditions): Diagnosis {
       (c.existingDebtMan > 0 && incomeCapLabel === "DSR"
         ? `, 기존대출 차감 ${formatMan(debt.appliedMan)} 반영 후`
         : "") +
-      ")이 현금 기준 대출 여력보다 작아 병목이에요.";
+      ")이 현금 기준 대출 여력보다 작아 병목.";
   } else {
     bottleneck = "cash";
     explanation =
-      "현금(자기자본)이 병목이에요. 현금이 늘면 LTV 범위에서 상한도 같이 늘어요." +
+      "현금(자기자본)이 병목. 현금이 늘면 LTV 범위에서 상한도 같이 늘어요." +
       (cash > c.cashMan
-        ? ` 보유 ${formatMan(c.cashMan)}에 반환·매도 포함분까지 합쳐 ${formatMan(cash)} 기준이에요.`
+        ? ` 보유 ${formatMan(c.cashMan)}에 반환·매도 포함분까지 합쳐 ${formatMan(cash)} 기준.`
         : "");
   }
 
@@ -1738,12 +1738,12 @@ function pathCardFields(
       };
     if (verdict.code === "verdict:no-candidate")
       return {
-        reason: "목표 후보가 없어 도달 기간을 못 구해요",
+        reason: "목표 후보 없음 · 도달 기간 산출 불가",
         nextAction: "후보 추가 또는 제외 해제",
       };
     if (verdict.code === "verdict:monthly-saving-input-needed")
       return {
-        reason: "월 저축액이 없어 도달 기간을 못 구해요",
+        reason: "월 저축액 없음 · 도달 기간 산출 불가",
         nextAction: "내 정보에서 월 저축액 입력",
       };
     if (verdict.code === "verdict:realistic")
@@ -1773,7 +1773,7 @@ function pathCardFields(
         nextAction: "내 정보에서 현금 입력 확인",
       };
     return {
-      reason: "혼인·합산소득·순자산 입력이 부족해요",
+      reason: "혼인·합산소득·순자산 입력 부족",
       nextAction: "내 정보 자격 정보 채우기",
     };
   }
@@ -1899,7 +1899,7 @@ export function recommendPath(
     uncertain,
     reason:
       (uncertain
-        ? `${top.path.name} 판정(${top.path.verdict.text})이 확정 전이라 잠정 추천이에요`
+        ? `※ ${top.path.name} 판정(${top.path.verdict.text}) 확정 전 잠정 추천입니다`
         : `${top.path.name} 판정(${top.path.verdict.text})이 다른 경로보다 앞서요`) +
       (userType && userTypeBonus(top.path.id, userType) !== 0
         ? ` · ${userTypeLabel(userType)} 기준 가중 반영`
@@ -1968,7 +1968,7 @@ export function evaluatePaths(
           ok: false,
           numberMan: null,
           numberLabel: "후보 0곳",
-          detail: "비교할 후보가 없어 판정할 수 없어요. 후보를 추가하거나 제외를 해제하세요.",
+          detail: "비교할 후보 없음. 후보를 추가하거나 제외를 해제해 보세요.",
         }
       : {
           id: "now",
@@ -1995,7 +1995,7 @@ export function evaluatePaths(
                 ? hasHardRestriction
                   ? "돈은 닿지만 신용대출·전세대출 자격 제한 확인 전에는 확정할 수 없어요."
                   : "점값으로는 닿지만 방공제 실제 영향·등기비용·기존대출 종류 확인 전에는 확정할 수 없어요."
-                : "필요현금 구간 하단 기준으로도 모든 후보가 현금 부족이에요.",
+                : "필요현금 구간 하단 기준 전 후보 현금 부족.",
         };
 
   let save: Omit<PathVerdict, "reason" | "nextAction">;
@@ -2039,7 +2039,7 @@ export function evaluatePaths(
       ok: false,
       numberMan: cheapestShortfall,
       numberLabel: `부족 ${formatMan(cheapestShortfall ?? 0)}`,
-      detail: "월 저축 가능액을 입력하면 도달 기간을 계산해요.",
+      detail: "월 저축 가능액 입력 시 도달 기간 계산.",
     };
   } else {
     const months = Math.ceil((cheapestShortfall ?? 0) / c.monthlySavingMan);
@@ -2127,7 +2127,7 @@ function cheongyakPath(
         : "계약금 현금 없음",
     detail:
       "통장 가입기간·무주택·혼인기간 입력이 없어 자격은 판정하지 않아요. " +
-      "당첨돼도 계약금·중도금 현금은 매수와 같은 병목이에요.",
+      "당첨 후에도 계약금·중도금 현금은 매수와 같은 병목입니다.",
   };
 }
 
@@ -2265,7 +2265,7 @@ export function evaluatePolicyLoans(conditions: Conditions): PolicyLoanVerdict[]
             code: "policy-verdict:single-income-exception",
             text:
               `${incomeLabel}은 합산 상한 ${formatMan(confirmed)}을 넘지만 신혼 1인 소득특례로 신청 가능 — ` +
-              `신청인 소득 ${formatMan(applicantIncomeMan)}이 ${formatMan(singleLimitMan)} 이하예요. ${singleNote}`,
+              `신청인 소득 ${formatMan(applicantIncomeMan)} · ${formatMan(singleLimitMan)} 이하. ${singleNote}`,
           },
         };
       }

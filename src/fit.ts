@@ -234,7 +234,7 @@ function workAxis(
     return {
       ...base,
       mark: "q",
-      line: `${stationDisplayName(known.name)}만 넣었어요 — 나머지 한쪽도 필요해요`,
+      line: `${stationDisplayName(known.name)}만 입력됨 — 나머지 한쪽도 필요`,
       actionLabel: "나머지 직장역 넣기",
       actionInput: fit.workMine ? "input:workSpouse" : "input:workMine",
     };
@@ -282,15 +282,15 @@ function timingAxis(conditions: Conditions, fit: FitInput, now: Date): FitAxis {
         mark: "no",
         line:
           left < 0
-            ? `전세 만기(${fit.jeonseExpiry})가 지났어요 — 갱신·이사 결정이 먼저예요`
-            : `전세 만기 ${fit.jeonseExpiry} — 갱신·이사 결정이 먼저예요`,
+            ? `전세 만기(${fit.jeonseExpiry}) 경과 — 갱신·이사 결정 우선`
+            : `전세 만기 ${fit.jeonseExpiry} — 갱신·이사 결정 우선`,
       };
     }
     if (left <= 6) {
       return {
         ...base,
         mark: "q",
-        line: `전세 만기 ${fit.jeonseExpiry} — 그 전에 경로를 정해야 해요${childNote}`,
+        line: `전세 만기 ${fit.jeonseExpiry} — 만기 전 경로 확정 필요${childNote}`,
       };
     }
   }
@@ -463,14 +463,14 @@ export function guideFit(args: GuideFitArgs): GuideFit {
         ? ` 전세도 지금 현금으로는 부족해요 — 필요현금이 최소 ${formatMan(Math.min(jeonseCash.newlywedMan, jeonseCash.bankMan))}인데 가진 현금은 ${formatMan(jeonseCash.cashMan)}이에요.`
         : ` 전세 필요현금은 가진 현금 ${formatMan(jeonseCash.cashMan)} 안에 들어요.`;
   const decisive = !recommended
-    ? `${recommendation.reason}. 상한은 ${ceiling}이에요.`
+    ? `${recommendation.reason}. 상한 ${ceiling}.`
     : recommended.id === "now"
       ? `상한 ${ceiling} 안에 드는 후보가 ${affordable.length}곳 있어요.`
       : closest && closest.ev.shortfallMan > 0
-        ? `가장 가까운 ${closestKind}는 ${formatMan(closest.candidate.priceMan)}이에요. 대출을 빼고도 필요현금이 ${formatMan(closest.ev.requiredCashMan)}인데 가진 현금은 ${formatMan(closest.ev.requiredCashMan - closest.ev.shortfallMan)}이라 ${formatMan(closest.ev.shortfallMan)} 모자라요. 상한은 ${ceiling}이에요.`
+        ? `가장 가까운 ${closestKind}는 ${formatMan(closest.candidate.priceMan)}이에요. 대출을 빼고도 필요현금이 ${formatMan(closest.ev.requiredCashMan)}인데 가진 현금은 ${formatMan(closest.ev.requiredCashMan - closest.ev.shortfallMan)}이라 ${formatMan(closest.ev.shortfallMan)} 모자라요. 상한 ${ceiling}.`
         : closest
-          ? `가장 가까운 ${closestKind}는 ${formatMan(closest.candidate.priceMan)}이에요. 필요현금 ${formatMan(closest.ev.requiredCashMan)}은 닿지만 확정 전 확인이 남았어요. 상한은 ${ceiling}이에요.`
-          : `상한은 ${ceiling}이에요. 비교할 후보부터 모아 보세요.`;
+          ? `가장 가까운 ${closestKind}는 ${formatMan(closest.candidate.priceMan)}이에요. 필요현금 ${formatMan(closest.ev.requiredCashMan)}은 닿지만 확정 전 확인이 남았어요. 상한 ${ceiling}.`
+          : `상한 ${ceiling}. 비교할 후보부터 모아 보세요.`;
 
   return {
     decisive: decisive + jeonseCashLine,
@@ -512,12 +512,12 @@ function fitTriggers(
   if (args.contractCandidateName) {
     triggers.push({
       id: "order",
-      line: `계약 단계 후보(${args.contractCandidateName})가 있어요. 대출 사전심사와 배우자 확인이 끝나기 전엔 계약금부터 넣지 마세요.`,
+      line: `※ 계약 단계 후보(${args.contractCandidateName})가 있습니다. 대출 사전심사와 배우자 확인 전 계약금 지급은 하지 마시기 바랍니다.`,
     });
   } else if (args.fit.marriageRegistered === false) {
     triggers.push({
       id: "order",
-      line: "혼인신고 순서가 자격을 바꿔요. 신고 전에 신혼특공·신혼 대출 자격부터 확인하세요.",
+      line: "※ 혼인신고 순서가 자격을 바꿉니다. 신고 전 신혼특공·신혼 대출 자격 확인이 필요합니다.",
       whyCard: { cardId: "marriage-timing", label: "혼인신고 시점" },
     });
   }
@@ -540,12 +540,12 @@ function fitTriggers(
   if (cliffLimit !== undefined && combined !== undefined) {
     triggers.push({
       id: "cliff",
-      line: `합산소득 ${formatMan(combined)}이 정책대출 경계 ${formatMan(cliffLimit)} 근처예요. 소득이 조금 오르면 자격이 닫힐 수 있어요.`,
+      line: `합산소득 ${formatMan(combined)} · 정책대출 경계 ${formatMan(cliffLimit)} 근처. 소득 상승 시 자격이 닫힐 수 있습니다.`,
     });
   } else if (c.marriageYears !== undefined && c.marriageYears >= 6 && c.marriageYears <= 7) {
     triggers.push({
       id: "cliff",
-      line: "혼인 7년 경계가 가까워요. 신혼 자격이 끝나기 전에 쓸지 정하세요.",
+      line: "혼인 7년 경계 임박. 신혼 자격 종료 전 사용 여부 확정 필요.",
     });
   }
 
@@ -558,7 +558,7 @@ function fitTriggers(
   if (oneSided || farLeg) {
     triggers.push({
       id: "veto",
-      line: "한쪽 출퇴근이 길면 배우자가 반대할 수 있어요. 두 직장 거리를 같이 보세요.",
+      line: "한쪽 출퇴근이 길면 배우자 반대 가능. 두 직장 거리 병기 확인.",
       whyCard: { cardId: "work-parent-distance", label: "거리 읽는 법" },
     });
   }
@@ -571,7 +571,7 @@ function fitTriggers(
   ) {
     triggers.push({
       id: "total-cost",
-      line: `집값만으론 닿아 보여도 세금·중개·등기까지 필요현금은 ${formatMan(closest.ev.requiredCashRangeMan.highMan)}예요.`,
+      line: `집값만으론 닿아 보여도 세금·중개·등기 포함 필요현금은 ${formatMan(closest.ev.requiredCashRangeMan.highMan)}입니다.`,
     });
   }
 
@@ -608,7 +608,7 @@ export function candidateFitAxes(args: CandidateFitArgs): FitAxis[] {
         id: "money",
         name: "돈",
         mark: "ok",
-        line: `필요현금 ${formatMan(ev.requiredCashMan)} · 지금 가능해요`,
+        line: `필요현금 ${formatMan(ev.requiredCashMan)} · 지금 가능`,
       }
     : ev.verdict === "borderline"
       ? {
@@ -640,7 +640,7 @@ export function candidateFitAxes(args: CandidateFitArgs): FitAxis[] {
             id: "work",
             name: "두 직장",
             mark: "q",
-            line: `${legs[0].who} ${legs[0].stationName}만 넣었어요 — 나머지 한쪽도 필요해요`,
+            line: `${legs[0].who} ${legs[0].stationName}만 입력됨 — 나머지 한쪽도 필요`,
             actionLabel: "나머지 직장역 넣기",
             actionInput: args.fit.workMine ? "input:workSpouse" : "input:workMine",
           }
@@ -660,7 +660,7 @@ export function candidateFitAxes(args: CandidateFitArgs): FitAxis[] {
 
   const path: FitAxis =
     args.recommendedPathId === null
-      ? { id: "path", name: "경로", mark: "q", line: "경로 판정이 아직 확정 전이에요" }
+      ? { id: "path", name: "경로", mark: "q", line: "경로 판정 확정 전" }
       : args.recommendedPathId === "now" && ev.affordable
         ? { id: "path", name: "경로", mark: "ok", line: "지금 매수 판정과 맞아요" }
         : args.recommendedPathId === "now"
@@ -673,13 +673,13 @@ export function candidateFitAxes(args: CandidateFitArgs): FitAxis[] {
         id: "region",
         name: "지역",
         mark: "ok",
-        line: `${district} · 고른 지역(${args.regionLabel}) 안이에요`,
+        line: `${district} · 고른 지역(${args.regionLabel}) 안`,
       }
     : {
         id: "region",
         name: "지역",
         mark: "no",
-        line: `${district} · 고른 지역(${args.regionLabel}) 밖이에요`,
+        line: `${district} · 고른 지역(${args.regionLabel}) 밖`,
       };
 
   return [
@@ -777,6 +777,6 @@ export function regionCompare(args: GuideFitArgs): RegionCompare | null {
         ? `${a.candidate.name} 쪽만 지금 돈으로 닿아요.`
         : b.ev.affordable && !a.ev.affordable
           ? `${b.candidate.name} 쪽만 지금 돈으로 닿아요.`
-          : "둘 다 돈은 닿아요. 두 직장 거리로 갈라 보세요.",
+          : "둘 다 현금 범위 안. 두 직장 거리로 구분.",
   };
 }

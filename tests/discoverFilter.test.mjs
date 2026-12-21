@@ -96,7 +96,7 @@ test("목록 hiddenByFilter와 덱이 동일 공유 함수를 쓴다 (회귀)", 
   assert.match(app, /defaultSuggestionFilter\(group, \{/);
   assert.match(app, /representativeMode: "atLeast"/);
   assert.match(app, /representativeAtLeast\(/);
-  assert.match(app, /㎡ 미만·유형 미확인 \$\{deckHiddenSmallCount\}곳은 뺐어요/);
+  assert.match(app, /㎡ 미만·유형 미확인 \$\{deckHiddenSmallCount\}곳은 제외했습니다/);
   // 소형 토글은 저장하지 않는 지역 상태, 카드에 소형 칩
   assert.match(app, /useState\(false\)/);
   assert.ok(!app.includes("deckIncludeSmall") || !/localStorage[^\n]*deckIncludeSmall/.test(app));

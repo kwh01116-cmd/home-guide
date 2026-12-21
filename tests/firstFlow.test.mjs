@@ -39,8 +39,8 @@ test('돈을 안 건드리면 예시는 예시로 남고, 건드리면 내 숫�
 
 test('예시 경고는 예시임과 기준 금액을 함께 말한다', () => {
   const text = exampleBannerText(5000, 6000);
-  assert.match(text, /예시 숫자로 계산했어요/);
-  assert.match(text, /내 숫자가 아니에요/);
+  assert.match(text, /예시 숫자 기준 계산/);
+  assert.match(text, /내 숫자 아님/);
   assert.match(text, /5,000만원/);
   assert.match(text, /6,000만원/);
 });

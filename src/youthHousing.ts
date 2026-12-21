@@ -189,8 +189,8 @@ export function evaluateYouthEligibility(
   if (ageYears !== undefined && (ageYears < 19 || ageYears > 39)) {
     return {
       kind: "basic-ineligible",
-      headline: "기본자격 불가 쪽이에요",
-      detail: `만 ${ageYears}세 — 청년안심주택 기본자격은 만 19~39세예요.`,
+      headline: "기본자격 불가",
+      detail: `만 ${ageYears}세 — 청년안심주택 기본자격은 만 19~39세입니다.`,
       missing: [],
       assetCapMan: null,
       assetBasis: null,
@@ -199,7 +199,7 @@ export function evaluateYouthEligibility(
   if (homeCount !== undefined && homeCount > 0) {
     return {
       kind: "basic-ineligible",
-      headline: "기본자격 불가 쪽이에요",
+      headline: "기본자격 불가",
       detail: "보유 주택이 있으면 무주택 요건에 걸려요.",
       missing: [],
       assetCapMan: null,
@@ -214,7 +214,7 @@ export function evaluateYouthEligibility(
     return {
       kind: "check",
       headline: "자격 확인 필요",
-      detail: `${missingBasic.join("·")} 입력이 비어 있어요. 기본자격은 만 19~39세·무주택이에요.`,
+      detail: `${missingBasic.join("·")} 입력 없음. 기본자격은 만 19~39세·무주택입니다.`,
       missing: missingBasic,
       assetCapMan: null,
       assetBasis: null,
@@ -275,8 +275,8 @@ function specialPossible(
 ): YouthVerdict {
   return {
     kind: "special-possible",
-    headline: "특별공급 가능권이에요",
-    detail: `순자산이 ${assetBasis} 기준 안쪽이에요. 소득 기준은 공고문 확인 필요해요.`,
+    headline: "특별공급 가능권",
+    detail: `순자산이 ${assetBasis} 기준 안쪽입니다. 소득 기준은 공고문 확인이 필요합니다.`,
     missing: [],
     assetCapMan,
     assetBasis,
@@ -289,7 +289,7 @@ function generalOnly(
 ): YouthVerdict {
   return {
     kind: "general-only",
-    headline: "특별은 어렵고 일반공급 가능 쪽이에요",
+    headline: "특별공급 어려움 · 일반공급 가능권",
     detail: `순자산이 ${assetBasis} 특별공급 기준을 넘어요. 일반공급은 소득·자산 기준 없이 기본자격으로 신청할 수 있어요.`,
     missing: [],
     assetCapMan,

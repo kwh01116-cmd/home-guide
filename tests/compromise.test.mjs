@@ -190,7 +190,7 @@ test("청약 카운트는 요약 한 곳에만 (필터 칩·탭 배지 중복 �
   // 탭 배지는 후보 수만, 청약 카운트 배지 없음
   assert.doesNotMatch(app, /t\.id === "cheongyak" && <span className="tab-count"/);
   // 상세 시트: 일정·분양가·계약금 추정·원문·자격 원문 기준
-  assert.match(supply, /자격·순위·거주요건은 확인 필요예요/);
+  assert.match(supply, /신청 자격은 공고문 확인이 필요합니다/);
   assert.match(supply, /청약홈 공고 원문 보기/);
   assert.match(supply, /계약금/);
   assert.match(supply, /<Sheet label=/);
@@ -198,7 +198,7 @@ test("청약 카운트는 요약 한 곳에만 (필터 칩·탭 배지 중복 �
 
 test("요약 행 핵심 숫자 + 후보 카드 지표 순서 통일", () => {
   // 왜 이 상한인가는 방법 탭 지금 사기 상세에 현금 합산과 함께
-  assert.match(app, /왜 이 상한인가요[\s\S]{0,200}현금 합산/);
+  assert.match(app, /산출 근거 보기[\s\S]{0,200}현금 합산/);
   // 비교표는 후보 더 찾기 접힘(목록)·지도 정보 접힘(지도) 안 버튼 → 시트,
   // 판단 리포트는 그 안 접힘 (정보 축소 목업, Kim 승인 2026-12-17)
   assert.doesNotMatch(app, /className="compare-float"/);

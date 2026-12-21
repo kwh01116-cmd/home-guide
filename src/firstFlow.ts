@@ -24,7 +24,7 @@ export const SITUATION_OPTIONS: {
 }[] = [
   {
     id: "newlywed-buy",
-    label: "신혼이에요",
+    label: "신혼",
     hint: "둘이서 첫 집을 보고 있어요. 지금 전세·월세 중이어도 이걸 골라요",
   },
   {
@@ -40,7 +40,7 @@ export const SITUATION_OPTIONS: {
   {
     id: "owner",
     label: "집이 있는데 옮기고 싶어요",
-    hint: "갈아타는 경우예요",
+    hint: "갈아타기",
   },
   {
     id: "undecided",
@@ -75,7 +75,7 @@ export function moneySourceAfterFlow(input: {
 
 /** 결론 위 예시 경고. 자기 숫자로 오해하지 않게 금액까지 적는다. */
 export function exampleBannerText(cashMan: number, incomeMan: number): string {
-  return `예시 숫자로 계산했어요 — 내 숫자가 아니에요. 현금 ${formatMan(cashMan)} · 연소득 ${formatMan(incomeMan)} 기준이에요.`;
+  return `예시 숫자 기준 계산 — 내 숫자 아님. 현금 ${formatMan(cashMan)} · 연소득 ${formatMan(incomeMan)} 기준.`;
 }
 
 /** 결론 아래 "왜" 한 줄. 병목 코드(calc의 diagnose)를 쉬운 말로만 바꾼다. */

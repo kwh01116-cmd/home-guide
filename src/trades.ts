@@ -266,24 +266,24 @@ export function tradeMatchWarnings(input: {
   const { result, name, areaSqm } = input;
   if (isNonApartmentName(name)) {
     warnings.push(
-      "아파트 실거래만 조회돼요. 연립·빌라·다세대는 이 조회에 나오지 않을 수 있어 실거래를 직접 입력해 주세요.",
+      "아파트 실거래만 조회됩니다. 연립·빌라·다세대는 이 조회에 나오지 않을 수 있어 실거래 직접 입력이 필요합니다.",
     );
   }
   const match = result.match;
   if (result.trades.length > 0 && match?.kind === "partial") {
     warnings.push(
-      `단지명이 정확히 같은 거래를 못 찾아 이름이 비슷한 단지(${match.matchedNames.join(", ")}) 거래를 보여줘요. 같은 단지인지 확인하세요.`,
+      `단지명이 정확히 같은 거래를 못 찾아 이름이 비슷한 단지(${match.matchedNames.join(", ")}) 거래를 표시합니다. 같은 단지인지 확인이 필요합니다.`,
     );
   }
   if (result.trades.length > 0 && match?.dongStatus === "mismatch") {
     warnings.push(
-      `주소 법정동(${match.requestedDong}) 거래가 없어 다른 동(${match.tradeDongs.join(", ")}) 거래를 보여줘요. 같은 단지인지 확인하세요.`,
+      `주소 법정동(${match.requestedDong}) 거래가 없어 다른 동(${match.tradeDongs.join(", ")}) 거래를 표시합니다. 같은 단지인지 확인이 필요합니다.`,
     );
   }
   const { reference, areaFallback } = referenceTradeInfo(result.trades, areaSqm);
   if (reference && areaFallback) {
     warnings.push(
-      `전용면적 ±3㎡ 거래가 없어 ${reference.areaSqm > 0 ? `${reference.areaSqm}㎡` : "면적 미상"} 거래를 기준으로 썼어요. 괴리율은 참고만 하세요.`,
+      `전용면적 ±3㎡ 거래가 없어 ${reference.areaSqm > 0 ? `${reference.areaSqm}㎡` : "면적 미상"} 거래를 기준으로 썼습니다. 괴리율은 참고용입니다.`,
     );
   }
   return warnings;

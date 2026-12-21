@@ -215,14 +215,14 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
       await navigator.clipboard.writeText(text);
       setCopied(`${label} 복사됨`);
     } catch {
-      setCopied(`${label} 복사 실패 — 길게 눌러 복사하세요`);
+      setCopied(`${label} 복사 실패 — 길게 눌러 복사`);
     }
   };
   const geocode = async () => {
     const query = [draft.address, draft.name].filter(Boolean).join(" ");
     if (!query.trim()) {
       setGeoState("fail");
-      setGeoName("주소를 먼저 입력하세요");
+      setGeoName("주소 입력 필요");
       return;
     }
     setGeoState("loading");
@@ -233,7 +233,7 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
       setGeoState("done");
     } else {
       setGeoState("fail");
-      setGeoName("좌표를 못 찾았어요. 주소를 구체적으로 쓰거나 좌표를 직접 입력하세요");
+      setGeoName("좌표를 찾지 못했어요. 주소를 구체적으로 쓰거나 좌표를 직접 입력해 보세요");
     }
   };
 
@@ -245,7 +245,7 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
       maintenanceFeeMan: draft.maintenanceFeeMan,
       lat: draft.lat || undefined, lng: draft.lng || undefined,
     });
-    if (highDup && !dupAck) errs.push("같은 매물로 보이는 후보가 있어요. 아래에서 확인 후 체크하세요");
+    if (highDup && !dupAck) errs.push("같은 매물로 보이는 후보 있음. 아래에서 확인 후 체크 필요");
     setErrors(errs);
     if (errs.length > 0) return;
     // 좌표가 없으면 추가 버튼을 누른 이 시점에 한 번만 지오코딩해 지도 핀에 반영한다.
@@ -354,18 +354,18 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
     .filter((c) => c.status === "unknown")
     .map((c) => c.label);
   const verdict = !draft.priceMan
-    ? "가격부터 입력하세요."
+    ? "가격 입력 필요."
     : failLabels.length > 0
-      ? `${failLabels.join("·")} 미충족이에요.`
+      ? `${failLabels.join("·")} 미충족.`
       : unknownLabels.length > 0
-        ? `${unknownLabels.join("·")} 확인이 필요해요.`
+        ? `${unknownLabels.join("·")} 확인 필요.`
         : analysis.gapPct !== null && analysis.gapPct >= GAP_WARN_PCT
-          ? "실거래 괴리부터 확인하세요."
+          ? "실거래 괴리 확인 필요."
           : analysis.affordable
-            ? "조건 충족 · 방공제·등기비용까지 반영해도 지금 현금으로 가능해요."
+            ? "조건 충족 · 방공제·등기비용 포함 지금 현금으로 가능."
             : analysis.affordabilityVerdict === "borderline"
-              ? "조건 충족 · 경계예요 — 방공제 면제·등기비용 확인이 필요해요."
-              : "조건 충족 · 부족액을 모으면 가능해요.";
+              ? "조건 충족 · 경계 — 방공제 면제·등기비용 확인 필요."
+              : "조건 충족 · 부족액 저축 후 가능.";
 
   // 접힌 그룹 요약: 붙여넣기로 채워진 값을 열지 않고 확인할 수 있게 핵심만.
   const homeSummary =
@@ -440,7 +440,7 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
       {/* 2. 후보 추가: 필수(단지명·가격)만 열고 나머지는 그룹 접힘 */}
       <h3 className="find-title">후보 추가</h3>
       <p className="section-note" style={{ margin: "0 0 10px" }}>
-        매물 화면을 복사해 아래 텍스트 탭에 붙여넣으세요.
+        매물 화면 복사 후 아래 텍스트 탭에 붙여넣기.
       </p>
       <div className="mode-row" role="tablist" aria-label="입력 방식">
         {([["link", "링크"], ["text", "텍스트"], ["manual", "직접 입력"]] as [Mode, string][]).map(
@@ -468,7 +468,7 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
             </span>
           </label>
           <p className="section-note">
-            링크 페이지는 열어 읽지 않아요 — 단지명·가격은 아래 칸에 직접 입력하세요.
+            링크 페이지는 열어 읽지 않습니다 — 단지명·가격은 아래 칸에 직접 입력.
             {parsedInfo?.sourceLabel ? ` 출처 ${parsedInfo.sourceLabel}` : ""}
             {parsedInfo?.sourceArticleId ? ` · 매물번호 ${parsedInfo.sourceArticleId}` : ""}
           </p>
@@ -494,7 +494,7 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
           </div>
           <Fold title="링크 입력 자세히" summary="설명 복사 방법">
             <p className="section-note">
-              링크만으론 못 읽어요. 단지명·가격을 직접 입력하거나 설명을 복사해 붙여넣으세요.
+              링크만으로는 읽을 수 없어요. 단지명·가격을 직접 입력하거나 설명을 복사해 붙여넣어 보세요.
             </p>
           </Fold>
         </>
@@ -545,10 +545,10 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
       </p>
       <Fold title="붙여넣는 법" summary="복사 범위·예시">
         <ol className="section-note" style={{ margin: "0 0 10px", paddingLeft: 20, lineHeight: 1.7 }}>
-          <li>네이버부동산·직방 등에서 매물을 여세요.</li>
-          <li><strong>단지명부터 정보 표까지</strong> 복사하세요.</li>
-          <li>텍스트 탭에 붙여넣으세요. 링크도 함께 붙이면 출처가 남아요.</li>
-          <li>링크만 있으면 단지명·가격은 직접 입력하세요.</li>
+          <li>네이버부동산·직방 등에서 매물 열기</li>
+          <li><strong>단지명부터 정보 표까지</strong> 복사</li>
+          <li>텍스트 탭에 붙여넣기. 링크도 함께 붙이면 출처가 남아요.</li>
+          <li>링크만 있으면 단지명·가격 직접 입력</li>
         </ol>
         <div className="chip-row">
           <button

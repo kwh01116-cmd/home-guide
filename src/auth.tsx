@@ -423,14 +423,14 @@ export function parseImportJson(text: string): ImportResult {
     parsed.app === "home-guide" && parsed.kind === "backup" ? parsed.payload : parsed;
   if (!isRecord(raw)) return { ok: false, error: "백업 데이터가 비어 있어요." };
   if (!isRecord(raw.conditions)) {
-    return { ok: false, error: "조건 데이터가 없는 파일이에요." };
+    return { ok: false, error: "조건 데이터가 없는 파일입니다." };
   }
   const { cashMan, incomeMan } = raw.conditions;
   if (
     typeof cashMan !== "number" || !Number.isFinite(cashMan) ||
     typeof incomeMan !== "number" || !Number.isFinite(incomeMan)
   ) {
-    return { ok: false, error: "현금·소득 숫자가 올바르지 않은 파일이에요." };
+    return { ok: false, error: "현금·소득 숫자가 올바르지 않은 파일입니다." };
   }
   if (raw.customCandidates !== undefined && !Array.isArray(raw.customCandidates)) {
     return { ok: false, error: "후보 목록 형식이 올바르지 않아요." };
@@ -455,7 +455,7 @@ type ApiResult =
   | { kind: "offline"; message: string };
 
 const UNAVAILABLE_MSG = "서버 동기화를 아직 쓸 수 없어요.";
-const OFFLINE_MSG = "연결이 없어요. 연결되면 다시 동기화해요.";
+const OFFLINE_MSG = "연결 없음. 연결되면 다시 동기화돼요.";
 
 async function api(
   path: string,
@@ -684,7 +684,7 @@ export function useAuthSync({ buildPayload, applyPayload, watchKey }: HookArgs):
               updatedAt:
                 typeof fresh.body.updatedAt === "string" ? fresh.body.updatedAt : null,
             });
-            setNotice("다른 기기에서 먼저 저장됐어요. 어느 쪽을 쓸지 골라 주세요.");
+            setNotice("다른 기기에서 먼저 저장됐어요. 어느 쪽을 쓸지 골라 보세요.");
             return false;
           }
         }
@@ -846,7 +846,7 @@ export function useAuthSync({ buildPayload, applyPayload, watchKey }: HookArgs):
       } else if (res.status === 401) {
         setError("이메일 또는 비밀번호가 맞지 않아요.");
       } else if (res.status === 409) {
-        setError("이미 가입된 이메일이에요. 로그인해 보세요.");
+        setError("이미 가입된 이메일입니다. 로그인해 보세요.");
       } else {
         setError(res.message);
       }
@@ -942,7 +942,7 @@ export function useAuthSync({ buildPayload, applyPayload, watchKey }: HookArgs):
   const applyImported = useCallback(
     async (payload: UserStatePayload, label: string): Promise<string | null> => {
       if (conflictRef.current) {
-        return "서버 데이터 선택을 먼저 끝내 주세요.";
+        return "서버 데이터 선택을 먼저 마쳐 주세요.";
       }
       saveAutoBackup(localPayload(), `${label} 전 이 기기 데이터`);
       refreshBackupInfo();
@@ -986,7 +986,7 @@ export function useAuthSync({ buildPayload, applyPayload, watchKey }: HookArgs):
           await reconcile();
         } else {
           setSyncStatus("failed");
-          setNotice("가져온 데이터는 이 기기에 적용됐어요. 서버 동기화는 연결되면 다시 해요.");
+          setNotice("가져온 데이터 적용 완료. 서버 동기화는 연결 시 재시도돼요.");
         }
       }
       return null;
@@ -1138,7 +1138,7 @@ export function AccountCard({ auth }: { auth: AuthSync }) {
     e.preventDefault();
     const email = emailInput.trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      setFormError("이메일 형식을 확인해 주세요.");
+      setFormError("이메일 형식 확인 필요.");
       return;
     }
     if (mode === "forgot") {
@@ -1147,11 +1147,11 @@ export function AccountCard({ auth }: { auth: AuthSync }) {
       return;
     }
     if (mode === "signup" && password.length < 8) {
-      setFormError("비밀번호는 8자 이상으로 정해 주세요.");
+      setFormError("비밀번호 8자 이상 필요.");
       return;
     }
     if (!password) {
-      setFormError("비밀번호를 입력해 주세요.");
+      setFormError("비밀번호 입력 필요.");
       return;
     }
     setFormError(null);
@@ -1199,7 +1199,7 @@ export function AccountCard({ auth }: { auth: AuthSync }) {
           onSubmit={(e) => {
             e.preventDefault();
             if (newPassword.length < 8) {
-              setFormError("새 비밀번호는 8자 이상으로 정해 주세요.");
+              setFormError("새 비밀번호 8자 이상 필요.");
               return;
             }
             void auth.confirmPasswordReset(resetToken, newPassword).then((err) => {
@@ -1207,7 +1207,7 @@ export function AccountCard({ auth }: { auth: AuthSync }) {
               else {
                 setFormError(null);
                 setNewPassword("");
-                setInfo("비밀번호를 바꿨어요. 새 비밀번호로 로그인해 주세요.");
+                setInfo("비밀번호 변경 완료. 새 비밀번호로 로그인해 보세요.");
                 try {
                   const url = new URL(window.location.href);
                   url.searchParams.delete("reset_token");
@@ -1219,7 +1219,7 @@ export function AccountCard({ auth }: { auth: AuthSync }) {
             });
           }}
         >
-          <p className="account-note">재설정 링크로 들어왔어요. 새 비밀번호를 정해 주세요.</p>
+          <p className="account-note">재설정 링크 접속. 새 비밀번호를 정해 보세요.</p>
           <label className="find-field">
             <span>새 비밀번호 (8자 이상)</span>
             <span className="field-input">
@@ -1242,7 +1242,7 @@ export function AccountCard({ auth }: { auth: AuthSync }) {
           <p className="account-email">{auth.email}</p>
           {auth.syncStatus === "conflict" ? (
             <div className="account-conflict" role="alert">
-              <p>서버 데이터가 이 기기와 달라요. 어느 쪽을 쓸지 골라 주세요.</p>
+              <p>서버 데이터가 이 기기와 달라요. 어느 쪽을 쓸지 골라 보세요.</p>
               {preview && (
                 <>
                   <ul className="account-diff">
@@ -1257,7 +1257,7 @@ export function AccountCard({ auth }: { auth: AuthSync }) {
                   <p className="account-note">
                     {preview.backupSaved
                       ? "선택 전에 양쪽 데이터를 이 기기에 자동 백업했어요. 아래에서 되돌릴 수 있어요."
-                      : "자동 백업에 실패했어요. 먼저 내보내기로 백업하는 게 안전해요."}
+                      : "자동 백업 실패. 먼저 내보내기로 백업해 두는 편이 안전해요."}
                   </p>
                 </>
               )}
@@ -1324,7 +1324,7 @@ export function AccountCard({ auth }: { auth: AuthSync }) {
                 >
                   <p className="account-note warn">
                     서버 계정과 동기화 데이터가 지워져요. 이 기기 데이터는 남아요.
-                    비밀번호를 입력해 확인해 주세요.
+                    비밀번호 입력 후 확인.
                   </p>
                   <label className="find-field">
                     <span>비밀번호</span>

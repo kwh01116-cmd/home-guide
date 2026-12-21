@@ -181,8 +181,8 @@ export function JeonseLoanSection({
   return (
     <div>
       <p className="section-note" style={{ marginTop: 0 }}>
-        상품별로 따로 판정해요 · {regionLabel} 기준 · 자격 정보는 내 정보
-        상단에서 입력해요 (전세대출·정책대출·청년월세 공유)
+        상품별 판정 · {regionLabel} 기준 · 자격 정보는 내 정보
+        상단에서 입력 (전세대출·정책대출·청년월세 공유)
       </p>
       <div className="chip-row" aria-label="공유 자격 정보">
         {sharedChips.map((chip) => (
@@ -335,7 +335,7 @@ export function JeonseLoanSection({
       </div>
 
       <p className="section-note">
-        승인 보장이 아니니 신청 전 주택도시기금·취급은행에서 재확인하세요.
+        승인 보장이 아니므로 신청 전 주택도시기금·취급은행 재확인이 필요합니다.
       </p>
       <Fold title="기준일·제외 항목" summary={`${JEONSE_AS_OF} 기준`}>
         <p className="section-note" style={{ margin: 0 }}>

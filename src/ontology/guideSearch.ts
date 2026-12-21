@@ -205,7 +205,7 @@ export function searchGuide(
     painResults.push({
       kind: "out-of-scope",
       title: "범위 밖",
-      reason: "집값 전망은 이 앱 범위 밖이에요 — 지금 숫자로 살 수 있는지만 계산해요",
+      reason: "집값 전망은 이 앱 범위 밖 — 지금 숫자로 살 수 있는지만 계산",
       related: null,
     });
   }

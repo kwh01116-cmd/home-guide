@@ -710,7 +710,7 @@ test("플랫폼 문구: 구별 네이버 링크와 지역·유형·예산·방·
   // 검색어 전달이 확인 안 된 플랫폼은 홈/목록 + 복사 문구로만 연결한다.
   const zigbang = searches.find((s) => s.platform === "직방");
   assert.equal(zigbang.href, "https://www.zigbang.com/home/apt/item-catalog");
-  assert.match(zigbang.note, /복사해 붙여넣으세요/);
+  assert.match(zigbang.note, /복사 후 붙여넣기/);
 
   assert.equal(
     jeonseSearchPhrase({ ...prefs, districts: ["관악구"], housingTypes: [] }, 33_000),

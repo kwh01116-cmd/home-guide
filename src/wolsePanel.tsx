@@ -165,7 +165,7 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
       <p className="field-label" style={{ marginTop: 0 }}>
         월세 vs 전세 — 월 총비용
         <span className="field-hint">
-          보증금·월세는 예시값이에요. 나이·소득·순자산·주택 수는 내 정보 입력을 재사용해요
+          보증금·월세는 예시값 · 나이·소득·순자산·주택 수는 내 정보 입력 재사용
         </span>
       </p>
 
@@ -226,7 +226,7 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
         summary={`은행 예시 80%·최대 4억 · 법정 상한 ${LEGAL_CONVERSION_CAP_PCT}%`}
       >
         <p className="section-note" style={{ margin: 0 }}>
-          은행 예시 기준이에요. 정책대출이 되면 자금비용률을 그 금리로 낮춰 보세요.{" "}
+          은행 예시 기준. 정책대출이 되면 자금비용률을 그 금리로 낮춰 보세요.{" "}
           {LEGAL_CONVERSION_NOTE}
         </p>
       </Fold>
@@ -299,7 +299,7 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
           </p>
           <Fold title="지원 참고 전제" summary="다음 공고·선정 전제">
             <p className="section-note" style={{ margin: 0 }}>
-              다음 공고·선정 전제 참고값이에요. 주거급여·월세 세액공제는 별도 제도라 미반영이에요.
+              다음 공고·선정 전제 참고값입니다. 주거급여·월세 세액공제는 별도 제도라 미반영입니다.
             </p>
           </Fold>
         </>
@@ -410,7 +410,7 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
               summary={`최근 ${stats.result.months}개월 · 신고 지연 가능`}
             >
               <p className="section-note" style={{ margin: 0 }}>
-                최근 {stats.result.months}개월 신고자료예요. 최근 계약은 신고 지연으로 빠질 수 있어요.
+                최근 {stats.result.months}개월 신고자료입니다. 최근 계약은 신고 지연으로 빠질 수 있습니다.
               </p>
             </Fold>
           </div>
@@ -419,7 +419,7 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
 
       <Fold title="간이 판정 한계" summary={`${WOLSE_AS_OF} 기준`}>
         <p className="section-note" style={{ margin: 0 }}>
-          {WOLSE_AS_OF} 기준 간이 판정이라 실제 심사와 다를 수 있어요. 신청 전 공고로 재확인하세요.
+          ※ {WOLSE_AS_OF} 기준 간이 판정이라 실제 심사와 다를 수 있습니다. 신청 전 공고 재확인이 필요합니다.
         </p>
       </Fold>
     </section>

@@ -286,11 +286,11 @@ export function summarizeRents(
   if (jeonseRatioPct !== null) {
     if (jeonseRatioPct >= 80) {
       signals.push(
-        `전세가율 ${jeonseRatioPct}% — 전세금이 매매가에 붙어 있어요. 역전세·보증 반환 위험과 임차 승계 조건을 먼저 확인하세요`,
+        `※ 전세가율 ${jeonseRatioPct}% — 전세금이 매매가에 붙어 있습니다. 역전세·보증 반환 위험과 임차 승계 조건 확인이 필요합니다`,
       );
     } else if (jeonseRatioPct >= 70) {
       signals.push(
-        `전세가율 ${jeonseRatioPct}% — 높은 편이에요. 전세 안고 사는 경우 만기·명도 일정 확인이 필요해요`,
+        `전세가율 ${jeonseRatioPct}% — 높은 편. 전세 안고 사는 경우 만기·명도 일정 확인 필요`,
       );
     } else {
       signals.push(`전세가율 ${jeonseRatioPct}% — 전세금이 매매가보다 낮게 형성돼 있어요`);
@@ -300,7 +300,7 @@ export function summarizeRents(
     signals.push("전세 표본이 갱신 계약뿐이라 보증금이 현재 시세보다 낮을 수 있어요");
   }
   if (areaFallback) {
-    signals.push("전용면적 ±3㎡ 전세 표본이 없어 다른 면적 계약을 섞었어요. 전세가율은 참고만 하세요");
+    signals.push("전용면적 ±3㎡ 전세 표본 없음 · 다른 면적 계약 혼합. 전세가율은 참고용");
   }
   if (jeonseBasis.length > 0 && jeonseBasis.length < 3) {
     signals.push(`전세 표본 ${jeonseBasis.length}건뿐이라 중앙값이 흔들릴 수 있어요`);
@@ -805,7 +805,7 @@ export async function fetchPublicRental(
 
 /** 원 단위 금액 짧은 표기: 34700000 → "3,470만원", 149500 → "14.9만원". */
 export function formatWonShort(won: number | null): string {
-  if (won === null || !Number.isFinite(won) || won <= 0) return "공고 확인";
+  if (won === null || !Number.isFinite(won) || won <= 0) return "공고문 원문 보기";
   const man = won / 10_000;
   if (man >= 10_000) {
     const eok = man / 10_000;

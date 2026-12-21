@@ -66,14 +66,14 @@ export function plainPathText(path: PathVerdict): {
   }
   if (path.id === "cheongyak" && path.numberMan !== null) {
     reason =
-      "당첨되면 분양가의 10%를 계약금으로 먼저 내야 해요. 내 현금으로 감당할 수 있는 분양가 상한이에요.";
+      "당첨 시 분양가의 10%를 계약금으로 먼저 냅니다. 내 현금으로 감당할 수 있는 분양가 상한입니다.";
   }
   if (
     path.id === "now" &&
     (path.verdict.code === "verdict:borderline-check" ||
       path.verdict.code === "verdict:impossible")
   ) {
-    reason = `가장 가까운 집도 내 현금이 이만큼 더 필요해요. ${reason}`;
+    reason = `가장 가까운 집도 내 현금이 이만큼 더 필요합니다. ${reason}`;
   }
   return { numberLabel, reason };
 }

@@ -224,11 +224,11 @@ export function suggestionToCandidate(
     strength: `최근 6개월 실거래 ${s.tradeCount}건 · 중앙값 ${formatMan(s.medianPriceMan)}`,
     weakness: "현재 매물·호가 미확인",
     detail: {
-      verdict: "실거래로 찾은 단지예요. 실제 매물 호가를 확인해야 판단할 수 있어요.",
-      priceBasis: `기준가 ${formatMan(s.latestPriceMan)}는 ${s.latestDate} 실거래예요 (호가 아님). 최근 거래 ${s.tradeCount}건, ${formatMan(s.minPriceMan)}~${formatMan(s.maxPriceMan)}.`,
+      verdict: "실거래로 찾은 단지입니다. 실제 매물 호가를 확인해야 판단할 수 있어요.",
+      priceBasis: `기준가 ${formatMan(s.latestPriceMan)}는 ${s.latestDate} 실거래 (호가 아님). 최근 거래 ${s.tradeCount}건, ${formatMan(s.minPriceMan)}~${formatMan(s.maxPriceMan)}.`,
       neighborhood: `${s.district} ${s.dong}. 역 도보·언덕은 아직 확인하지 않았어요.`,
       risk: "지금 팔리는 매물이 없을 수 있어요. 호가가 실거래보다 높으면 부족액이 커져요.",
-      nextAction: "플랫폼에서 이 단지 매물을 찾아 호가를 붙여넣어 다시 분석하세요.",
+      nextAction: "플랫폼에서 매물 호가 확인 후 붙여넣어 재분석",
     },
     ...(coord
       ? {
@@ -308,7 +308,7 @@ export function DiscoverPanel({
     const ev = evaluateCandidate(s.latestPriceMan, conditions);
     if (ev.affordable) return <StatusChip tone="ok">살 수 있어요</StatusChip>;
     if (ev.verdict === "borderline")
-      return <StatusChip tone="warn">빠듯해요</StatusChip>;
+      return <StatusChip tone="warn">경계</StatusChip>;
     return (
       <StatusChip tone="bad">{formatMan(ev.shortfallMan)} 부족</StatusChip>
     );
@@ -343,7 +343,7 @@ export function DiscoverPanel({
             className={`suggest-save${added ? " on" : ""}`}
             aria-pressed={added}
             aria-label={
-              added ? `${s.name} 이미 내 후보에 있어요` : `${s.name} 내 후보로 담기`
+              added ? `${s.name} 이미 후보에 있음` : `${s.name} 후보로 담기`
             }
             disabled={added || addingKey !== null}
             onClick={() => void addSuggestion(s, group.key)}
@@ -363,8 +363,8 @@ export function DiscoverPanel({
   const hiddenCount = groups.length - shownGroups.length;
   const rangeNote =
     shortfallCapMan > 0
-      ? `지금 살 수 있거나 부족액이 월 저축 ${DISCOVER_SAVING_MONTHS}개월분(${formatMan(shortfallCapMan)}) 이내인 단지만 제안해요.`
-      : "월 저축이 0이라 지금 살 수 있는 단지만 제안해요.";
+      ? `지금 살 수 있거나 부족액이 월 저축 ${DISCOVER_SAVING_MONTHS}개월분(${formatMan(shortfallCapMan)}) 이내인 단지만 제안.`
+      : "월 저축 0 · 지금 살 수 있는 단지만 제안";
   const openGroup = openSuggestion
     ? [...groups, ...farGroups].find((g) =>
         g.variants.some(
@@ -467,7 +467,7 @@ export function DiscoverPanel({
         <div className="card" role="status">
           <h3>조건에 맞는 최근 거래 단지가 없어요</h3>
           <p className="card-meta">
-            찾기 예산을 올리거나 지역을 넓혀 다시 적용해 보세요. 거래가 드문
+            찾기 예산·지역을 넓혀 다시 적용해 보세요. 거래가 드문
             지역은 제안이 비어 있을 수 있어요.
           </p>
         </div>
@@ -496,8 +496,7 @@ export function DiscoverPanel({
           {farGroups.length > 0 &&
             (groups.length > 0 ? (
               <p className="section-note" role="status">
-                예산 밖 {farGroups.length}곳은 추천에서 뺐어요. 부족액이 월
-                저축 {DISCOVER_SAVING_MONTHS}개월분을 넘어요.
+                예산 밖 {farGroups.length}곳은 추천에서 제외. 부족액이 월 저축 {DISCOVER_SAVING_MONTHS}개월분을 넘습니다.
               </p>
             ) : (
               <>
@@ -505,10 +504,7 @@ export function DiscoverPanel({
                   예산 밖 {farGroups.length}곳 (추천 아님)
                 </h3>
                 <p className="section-note">
-                  닿는 범위 단지가 없어 가장 가까운 순으로만 보여줘요. 부족액이
-                  월 저축 {DISCOVER_SAVING_MONTHS}개월분을 넘어 지금 계획으로는
-                  닿지 않아요. 지역을 넓히거나 찾기 예산·저축 계획을 바꿔
-                  보세요.
+                  닿는 범위 단지 없음 · 가장 가까운 순으로만 표시. 부족액이 월 저축 {DISCOVER_SAVING_MONTHS}개월분을 넘어 지금 계획으로는 닿지 않아요. 지역을 넓히거나 찾기 예산·저축 계획을 바꿔 보세요.
                 </p>
                 <ListGroup>
                   <div className="suggest-list">

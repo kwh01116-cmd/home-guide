@@ -125,8 +125,8 @@ export function FirstFlow(p: FirstFlowProps) {
         <>
           <h2 className="flow-question">지금 상황이 어떻게 되세요?</h2>
           <p className="flow-sub">
-            가장 가까운 걸 골라주세요. 신혼이면 지금 전세·월세 중이어도
-            &lsquo;신혼이에요&rsquo;를 고르면 돼요. 나중에 바꿀 수 있어요.
+            가장 가까운 걸 골라 보세요. 신혼이면 지금 전세·월세 중이어도
+            &lsquo;신혼&rsquo;을 고르면 돼요. 나중에 바꿀 수 있어요.
           </p>
           <div className="flow-options" role="group" aria-label="지금 상황">
             {SITUATION_OPTIONS.map((opt) => (
@@ -181,7 +181,7 @@ export function FirstFlow(p: FirstFlowProps) {
           </div>
           <p className="flow-district-label">
             {SIDO_LABEL[sido]} 안에서 좁히기{" "}
-            <span>· 안 고르면 {SIDO_LABEL[sido]} 전역이에요</span>
+            <span>· 미선택 시 {SIDO_LABEL[sido]} 전역</span>
           </p>
           {sidoEntries.length > 12 && (
             <div className="find-field">
@@ -233,8 +233,8 @@ export function FirstFlow(p: FirstFlowProps) {
           <p className="flow-sub">
             현금과 연소득으로 살 수 있는 집 값을 계산해요.{" "}
             {p.isExample
-              ? `입력 안 하면 예시 숫자(현금 ${formatMan(p.initialCashMan)} · 연소득 ${formatMan(p.initialIncomeMan)})로 계산해요.`
-              : "안 바꾸면 지금 숫자로 계산해요."}
+              ? `미입력 시 예시 숫자(현금 ${formatMan(p.initialCashMan)} · 연소득 ${formatMan(p.initialIncomeMan)})로 계산해요.`
+              : "미변경 시 지금 숫자로 계산해요."}
           </p>
           {moneyField(
             "모아둔 현금",
@@ -244,7 +244,7 @@ export function FirstFlow(p: FirstFlowProps) {
           )}
           {moneyField(
             "본인 한 해 소득",
-            "매수 상한은 본인 소득 기준이에요. 정책·전세대출의 부부합산 소득은 뒤에서 따로 물어요",
+            "매수 상한은 본인 소득 기준. 정책·전세대출 부부합산 소득은 뒤에서 따로 입력",
             incomeText,
             setIncomeText,
           )}
@@ -266,7 +266,7 @@ export function FirstFlow(p: FirstFlowProps) {
           }}
         >
           {step === 1 && situation === null
-            ? "상황을 골라주세요"
+            ? "상황 선택 필요"
             : step === 3
               ? "결론 보기"
               : "다음으로"}

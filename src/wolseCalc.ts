@@ -32,7 +32,7 @@ export const MEDIAN_INCOME_2026_MAN: Record<number, number> = {
 /** 법정 전환율 상한: min(연 10%, 기준금리+2%). 기준금리 3.25%(2026-11-26 공시). */
 export const LEGAL_CONVERSION_CAP_PCT = 5.25;
 export const LEGAL_CONVERSION_NOTE =
-  "법정 상한은 기존 계약 전환에만 적용돼요. 신규 계약은 참고선이에요.";
+  "법정 상한은 기존 계약 전환에만 적용됩니다. 신규 계약은 참고선입니다.";
 
 /** 서울시 청년월세지원 자격 판정용 보증금 환산율(2026년 공고 명시). 법정 상한과 별개. */
 export const SEOUL_SUPPORT_CONVERSION_PCT = 4.5;
@@ -107,10 +107,10 @@ export function compareWolseJeonse(input: WolseCompareInput): WolseCompareResult
   let verdictLabel: string;
   if (jd <= 0 || (rent <= 0 && wd <= 0)) {
     verdict = "invalid";
-    verdictLabel = "보증금·월세를 입력하면 전세와 비교해요";
+    verdictLabel = "보증금·월세 입력 시 전세와 비교";
   } else if (Math.abs(diffMonthlyMan) < 1) {
     verdict = "similar";
-    verdictLabel = "월 총비용이 거의 같아요 — 현금 묶임과 이사 계획으로 고르세요";
+    verdictLabel = "월 총비용 거의 동일 — 현금 묶임·이사 계획으로 선택";
   } else if (diffMonthlyMan > 0) {
     verdict = "wolse";
     verdictLabel = `월세가 월 ${diffMonthlyMan}만원 싸요 (자금비용률 연 ${input.fundingRatePct}% 전제)`;
@@ -292,7 +292,7 @@ export function evaluateWolseSupport(
   if (income.monthlyMan === null) sCheck("소득 미입력 — 중위 48% 초과~150% 이하 확인 필요");
   else if (income.monthlyMan <= sIncomeLow)
     sFail(
-      `${income.label} 연소득 월환산 ${round1(income.monthlyMan)}만원 ≤ 중위 48%(월 ${round1(sIncomeLow)}만원) — 서울시 사업은 48% 초과만, 주거급여·국토부 쪽을 보세요`,
+      `${income.label} 연소득 월환산 ${round1(income.monthlyMan)}만원 ≤ 중위 48%(월 ${round1(sIncomeLow)}만원) — 서울시 사업은 48% 초과만 해당, 주거급여·국토부 확인 필요`,
     );
   else if (income.monthlyMan > sIncomeHigh)
     sFail(

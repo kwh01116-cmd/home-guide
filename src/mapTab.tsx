@@ -717,7 +717,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
         {examplePinCount > 0 && (
           <p className="map-example-note" role="status">
             {myPinCount === 0
-              ? `핀 ${examplePinCount}곳은 예시 후보예요. 아직 담은 집이 없어요.`
+              ? `핀 ${examplePinCount}곳은 예시 후보 · 담은 집 없음.`
               : `예시 후보 핀 ${examplePinCount}곳도 함께 보여요.`}
           </p>
         )}
@@ -814,8 +814,8 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
           )}
           {layers.school && (
             <p className="card-meta">
-              학교: 화면 안 학교 위치예요. <strong>배정 학교가 아니에요.</strong>{" "}
-              배정은 주소 기준 학구도를 따로 확인해야 해요.
+              학교: 화면 안 학교 위치. <strong>배정 학교 아님.</strong>{" "}
+              배정은 주소 기준 학구도 확인이 필요합니다.
             </p>
           )}
           {layers.commerce && (
@@ -830,9 +830,9 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
               !canComputeStationDistance(resolveCoordPrecision(selectedCandidate))
                 ? "상권: 후보 좌표가 정확해야 반경 개수를 셀 수 있어요."
                 : commerce?.status === "ok" && commerce.counts
-                  ? `상권: ${selectedCandidate.name} 반경 1km 마트 ${commerce.counts.mart}곳 · 병원 ${commerce.counts.hospital}곳 · 학원 ${commerce.counts.academy}곳 (상가정보 기준${commerce.truncated ? ", 점포가 많아 개수는 최소값이에요" : ""})${commerceLoading ? " · 다시 조회 중…" : ""}`
+                  ? `상권: ${selectedCandidate.name} 반경 1km 마트 ${commerce.counts.mart}곳 · 병원 ${commerce.counts.hospital}곳 · 학원 ${commerce.counts.academy}곳 (상가정보 기준${commerce.truncated ? ", 점포가 많아 개수는 최소값" : ""})${commerceLoading ? " · 다시 조회 중…" : ""}`
                   : commerceLoading
-                    ? "상권: 반경 1km 점포를 전수 집계 중이에요. 오래 걸릴 수 있어요 — 지도와 아래 목록부터 보세요."
+                    ? "상권: 반경 1km 점포 전수 집계 중. 오래 걸릴 수 있어요 — 지도와 아래 목록부터 보세요."
                     : commerce?.status === "not_registered"
                       ? "상권: 상가정보 API 활용신청이 아직 안 돼 있어요."
                       : "상권: 지금은 조회할 수 없어요. 잠시 뒤 다시 켜 보세요."}
@@ -864,10 +864,10 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
           <h3>지도에 찍을 집이 아직 없어요</h3>
           <p className="card-meta">
             {suggestions.length > 0
-              ? "제안 단지는 있지만 위치를 확인 중이거나 찾지 못해 핀을 못 찍었어요. 아래 위치 미확인 목록을 보세요."
+              ? "제안 단지는 있으나 위치 미확인으로 핀 미표시. 아래 위치 미확인 목록 확인 필요."
               : candidates.length === 0
-                ? `${regionLabel ?? "이 지역"}에서 비교할 집을 먼저 모아 보세요. 지금 살 수 있거나 저축으로 닿는 범위의 단지를 제안해 드려요.`
-                : "후보에 좌표가 없어 핀을 못 찍었어요. 아래 위치 미확인 목록에서 좌표를 찾아 보세요."}
+                ? `${regionLabel ?? "이 지역"}에서 비교할 집을 먼저 모아 보세요. 지금 살 수 있거나 저축으로 닿는 범위의 단지를 제안해요.`
+                : "후보 좌표 없음 · 핀 미표시. 아래 위치 미확인 목록에서 좌표를 찾아 보세요."}
           </p>
           {candidates.length === 0 && suggestions.length === 0 && onEmptyAction && (
             <div className="card-actions">
@@ -952,7 +952,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
               </p>
             )}
             <p className="card-meta">
-              최근 실거래 기준이에요. 지금 매물이 있다는 뜻은 아니에요.
+              ※ 최근 실거래 기준입니다. 현재 매물이 있다는 뜻이 아닙니다.
               {item.coord.status === "located" &&
               item.coord.precision === "dong"
                 ? " 핀은 동 중심점이라 실제 단지 위치와 다를 수 있어요."
