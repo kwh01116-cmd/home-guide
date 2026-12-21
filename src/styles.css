@@ -1995,12 +1995,19 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 }
 .deck-behind-name { margin: 0; font-size: 20px; font-weight: 900; word-break: keep-all; overflow-wrap: anywhere; }
 .deck-behind-price { margin: 6px 0 0; color: var(--muted); font-weight: 800; }
+/* 드래그 중에는 transition이 없어 손가락을 그대로 따라간다.
+   스프링 복귀(0.28s)·판정 날아가기(0.26s)는 JS가 그때만 건다.
+   세로 스크롤은 브라우저에 맡기고(pan-y), 가로만 카드가 받는다. */
 .deck-top {
-  cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none;
-  transition: transform 0.22s ease, opacity 0.22s ease; will-change: transform;
+  cursor: grab; will-change: transform;
 }
+.deck-top, .deck-top * {
+  touch-action: pan-y;
+  user-select: none; -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.deck-top img, .deck-top a { -webkit-user-drag: none; }
 .deck-top:active { cursor: grabbing; }
-.deck-top.flying { transition: transform 0.26s ease, opacity 0.26s ease; }
 .deck-stamp {
   position: absolute; top: 16px; z-index: 2; pointer-events: none;
   font-size: 19px; font-weight: 900; padding: 4px 12px;
@@ -2090,6 +2097,10 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 /* 전역 .detail(margin-top:16px)이 상세 버튼에 걸려 혼자 낮아지던 것 무효화 */
 .deck-act.detail { color: var(--blue); margin: 0; border-top: 1.5px solid var(--line); }
 .deck-act.save { flex: 1.25 1 0; background: var(--primary-bg); border-color: var(--primary-bg); color: var(--primary-ink); }
+/* 결정선에 닿으면 해당 판정 버튼이 켜진다 (progress 1) */
+.deck-act.hot { box-shadow: 0 0 0 3px var(--highlight); transform: scale(1.04); }
+.deck-act.pass.hot { border-color: var(--red); background: var(--red-soft); }
+.deck-act.save.hot { box-shadow: 0 0 0 3px var(--ok-soft), 0 8px 20px rgb(0 0 0 / 0.18); }
 .deck-act:disabled { opacity: 0.45; }
 .deck-act:active:not(:disabled) { transform: scale(0.97); }
 .deck-compare-btn {
