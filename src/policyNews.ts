@@ -1,0 +1,465 @@
+// 부동산 정책·금융 뉴스 순수 로직 — 분야 분류·중요도 등급·영향 대상/방향·
+// 신뢰도·중복 제거·필터. 화면(policyNewsPanel)과 서버(functions/_lib/
+// policyNews)와 테스트가 공유한다.
+// 분류체계 정의: ~/workspace/seoul-home-intel/cheongyak-news-20261221/
+// classification.md (레포 밖 운영 문서). 판정 입력은 제목뿐이다 — 본문
+// 복제·숫자 요약·자동 학습 금지, 사전은 아래 상수로만 관리한다.
+
+export type PolicyNewsField =
+  | "정책"
+  | "청약·공급"
+  | "대출·금리"
+  | "세금"
+  | "규제지역"
+  | "전월세"
+  | "시장·가격지표"
+  | "은행·금융상품";
+
+export type PolicyNewsGrade = "핵심" | "주요" | "참고";
+export type PolicyNewsAudience =
+  | "신혼"
+  | "무주택"
+  | "청년"
+  | "전세 세입자"
+  | "매수 예정자";
+export type PolicyNewsDirection = "완화" | "강화" | "중립";
+export type PolicyNewsTrust = "A" | "B";
+
+export interface PolicyNewsItem {
+  title: string;
+  source: string;
+  sourceId: string;
+  trust: PolicyNewsTrust;
+  /** YYYY-MM-DD 또는 null(파싱 실패 — 지어내지 않는다) */
+  publishedAt: string | null;
+  url: string;
+  fields: PolicyNewsField[];
+  grade: PolicyNewsGrade;
+  /** 등급 판정 근거 키워드(제목에서 찾은 것만) */
+  gradeReasons: string[];
+  audiences: PolicyNewsAudience[];
+  /** 제목에서 명백할 때만, 아니면 null(미표기) */
+  direction: PolicyNewsDirection | null;
+  /** 같은 발표를 전한 B등급 출처명 병기 */
+  alsoFrom?: string[];
+}
+
+export interface PolicyNewsResult {
+  ok: boolean;
+  status: "ok" | "error";
+  items: PolicyNewsItem[];
+  fetchedAt: string | null;
+  refreshMinutes: number;
+  stale: boolean;
+  partial: boolean;
+  note?: string;
+}
+
+/** 분야별 판정 키워드 사전. 새 정책 용어는 여기에 수동 추가한다. */
+export const FIELD_KEYWORDS: Record<PolicyNewsField, string[]> = {
+  정책: [
+    "부동산 대책", "주택정책", "주거정책", "부동산 정책", "대책 발표",
+    "제도 개선", "주택 제도",
+  ],
+  "청약·공급": [
+    "청약", "특별공급", "신혼특공", "무순위", "잔여세대", "가점",
+    "분양가상한제", "공공분양", "공공임대", "청년주택", "청년안심주택",
+    "신혼희망타운", "공급계획", "주택공급", "입주자모집",
+  ],
+  "대출·금리": [
+    "DSR", "LTV", "DTI", "주택담보대출", "주담대", "신용대출", "정책대출",
+    "디딤돌", "보금자리론", "신생아 특례", "신생아특례", "기준금리", "코픽스",
+    "COFIX", "대출금리", "금리 동결", "금리 인상", "금리 인하", "금리 조정",
+    "전세자금대출",
+  ],
+  세금: [
+    "취득세", "양도세", "양도소득세", "종부세", "종합부동산세", "재산세",
+    "비과세", "보유세", "세제개편",
+  ],
+  규제지역: [
+    "투기과열지구", "조정대상지역", "토지거래허가", "토허", "규제지역",
+    "전매제한", "실거주의무",
+  ],
+  전월세: ["전세", "월세", "임대차", "보증금", "반환보증", "전월세", "임대료"],
+  "시장·가격지표": [
+    "주택가격동향", "아파트가격동향", "가격동향", "실거래", "거래량",
+    "미분양", "매매가격", "전세가격", "가격지수",
+  ],
+  "은행·금융상품": [
+    "은행 대출", "은행 금리", "예금", "적금", "주택연금", "전세보증", "보증보험", "금융상품",
+    "우대금리",
+  ],
+};
+
+/** 핵심 등급 키워드 — 자금·자격·규제 조건이 직접 바뀌는 발표. */
+export const CORE_KEYWORDS = [
+  "신생아 특례", "신생아특례", "디딤돌", "보금자리론 금리", "정책대출",
+  "DSR", "LTV", "규제지역 지정", "규제지역 해제", "투기과열지구 지정",
+  "투기과열지구 해제", "조정대상지역 지정", "조정대상지역 해제",
+  "토지거래허가구역", "기준금리", "청약제도", "특별공급", "신혼특공",
+  "소득기준", "대출한도", "한도 상향", "한도 하향",
+];
+
+/** 주요 등급 키워드 — 선택지·비용에 영향이 큰 발표. */
+export const MAJOR_KEYWORDS = [
+  "공급계획", "주택공급", "공공분양", "공공임대", "입주자모집", "세제개편",
+  "취득세", "양도세", "양도소득세", "종부세", "종합부동산세", "임대차",
+  "청년안심주택", "분양가상한제", "전매제한", "실거주의무",
+  "전세자금대출", "주택담보대출", "주담대",
+];
+
+export const AUDIENCE_KEYWORDS: Record<PolicyNewsAudience, string[]> = {
+  신혼: ["신혼", "신생아", "결혼"],
+  무주택: ["무주택", "생애최초"],
+  청년: ["청년"],
+  "전세 세입자": ["전세", "임대차", "세입자", "임차인"],
+  "매수 예정자": ["청약", "분양", "매수", "주택구입", "내 집 마련"],
+};
+
+/** 자극어 — 포함 제목은 등급·출처와 무관하게 제외한다. */
+export const SENSATIONAL_WORDS = [
+  "충격", "대박", "반드시", "지금 사야", "폭등", "폭락", "난리", "비상",
+];
+
+/** 정책 내용 없는 제목 패턴(동정·인사·행사 등). */
+export const EXCLUDE_PATTERNS = [
+  "장관동정", "차관동정", "동정자료", "인사발령", "채용", "간담회", "포상",
+  "시상식", "캠페인", "협약 체결", "업무협약",
+];
+
+const DIRECTION_KEYWORDS: Record<PolicyNewsDirection, string[]> = {
+  완화: ["완화", "확대", "한도 상향", "금리 인하", "인하", "해제", "폐지", "지원 강화"],
+  강화: ["규제 강화", "강화", "축소", "한도 하향", "금리 인상", "인상", "규제지역 지정", "제한"],
+  중립: ["동결", "유지", "현행 연장"],
+};
+
+export function decodeEntities(text: string): string {
+  return text
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, n) =>
+      String.fromCodePoint(parseInt(n, 16)),
+    )
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&middot;/g, "·")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
+}
+
+export function cleanTitle(raw: string): string {
+  return decodeEntities(
+    raw.replace(/<!--[\s\S]*?-->/g, " ").replace(/<[^>]+>/g, " "),
+  )
+    .replace(/\s+/g, " ")
+    .replace(/^\[(보도자료|보도참고자료|설명자료|참고)\]\s*/, "")
+    .trim()
+    .slice(0, 200);
+}
+
+function matchedKeywords(title: string, keywords: string[]): string[] {
+  return keywords.filter((k) => title.includes(k));
+}
+
+export function fieldsForTitle(title: string): PolicyNewsField[] {
+  return (Object.keys(FIELD_KEYWORDS) as PolicyNewsField[]).filter(
+    (f) => matchedKeywords(title, FIELD_KEYWORDS[f]).length > 0,
+  );
+}
+
+export function gradeForTitle(title: string): {
+  grade: PolicyNewsGrade;
+  reasons: string[];
+} {
+  const core = matchedKeywords(title, CORE_KEYWORDS);
+  if (core.length > 0) return { grade: "핵심", reasons: core };
+  const major = matchedKeywords(title, MAJOR_KEYWORDS);
+  if (major.length > 0) return { grade: "주요", reasons: major };
+  return { grade: "참고", reasons: [] };
+}
+
+export function audiencesForTitle(title: string): PolicyNewsAudience[] {
+  return (Object.keys(AUDIENCE_KEYWORDS) as PolicyNewsAudience[]).filter(
+    (a) => matchedKeywords(title, AUDIENCE_KEYWORDS[a]).length > 0,
+  );
+}
+
+/** 방향은 제목에서 한쪽만 명백할 때만. 양쪽 신호가 있으면 미표기(null). */
+export function directionForTitle(
+  title: string,
+): PolicyNewsDirection | null {
+  const hits = (Object.keys(DIRECTION_KEYWORDS) as PolicyNewsDirection[])
+    .filter((d) => matchedKeywords(title, DIRECTION_KEYWORDS[d]).length > 0);
+  // "금리 동결"처럼 중립 신호가 있으면 완화/강화 단어와 겹쳐도 중립 우선은
+  // 하지 않는다 — 확정할 수 없으면 미표기가 규칙이다.
+  return hits.length === 1 ? hits[0] : null;
+}
+
+export function hasSensationalWord(title: string): boolean {
+  return SENSATIONAL_WORDS.some((w) => title.includes(w));
+}
+
+export function isExcludedTitle(title: string): boolean {
+  return EXCLUDE_PATTERNS.some((p) => title.includes(p));
+}
+
+/** 게시 가능 판정: 분야 1개 이상 + 자극어·동정류 제외. */
+export function isPolicyNewsTitle(title: string): boolean {
+  if (!title || hasSensationalWord(title) || isExcludedTitle(title)) {
+    return false;
+  }
+  return fieldsForTitle(title).length > 0;
+}
+
+/**
+ * 날짜 파싱. 2026-12-21 / 2026.12.21 / 2026/12/21 / RFC822 / ISO를
+ * YYYY-MM-DD로. 실패·비실재 날짜는 null(지어내지 않는다).
+ */
+export function parsePolicyDate(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const text = raw.trim();
+  const ymd = text.match(/(20\d\d)[-./](\d{1,2})[-./](\d{1,2})/);
+  if (ymd) {
+    const [, y, m, d] = ymd;
+    const date = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)));
+    if (
+      date.getUTCFullYear() !== Number(y) ||
+      date.getUTCMonth() !== Number(m) - 1 ||
+      date.getUTCDate() !== Number(d)
+    ) {
+      return null;
+    }
+    return `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`;
+  }
+  const parsed = Date.parse(text);
+  if (Number.isNaN(parsed)) return null;
+  // 시간대 있는 표기는 KST 날짜로 환산한다.
+  return new Date(parsed + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+/** 1차 중복 키: 추적 파라미터를 뺀 정규화 URL. */
+export function normalizeUrlKey(url: string): string {
+  try {
+    const u = new URL(url);
+    for (const key of [...u.searchParams.keys()]) {
+      if (/^(utm_|fbclid|gclid|ref$|pageIndex$|curPage$|article\.offset$|articleLimit$)/.test(key)) {
+        u.searchParams.delete(key);
+      }
+    }
+    u.hash = "";
+    return u.toString();
+  } catch {
+    return url;
+  }
+}
+
+/** 2차 중복 키: 날짜(일) + 제목 핵심 토큰. */
+export function titleDedupKey(
+  publishedAt: string | null,
+  title: string,
+): string {
+  const tokens = title
+    .replace(/\[[^\]]*\]/g, " ")
+    .replace(/[^0-9a-zA-Z가-힣 ]/g, " ")
+    .split(/\s+/)
+    .filter((t) => t.length >= 2);
+  return `${publishedAt ?? "날짜미확인"}|${tokens.join(" ")}`;
+}
+
+const GRADE_RANK: Record<PolicyNewsGrade, number> = {
+  핵심: 0,
+  주요: 1,
+  참고: 2,
+};
+
+/** 기본 정렬: 등급 → 신뢰도(A 먼저) → 날짜 최신순(미확인은 뒤로). */
+export function sortPolicyNews(items: PolicyNewsItem[]): PolicyNewsItem[] {
+  return [...items].sort((a, b) => {
+    const grade = GRADE_RANK[a.grade] - GRADE_RANK[b.grade];
+    if (grade !== 0) return grade;
+    if (a.trust !== b.trust) return a.trust === "A" ? -1 : 1;
+    if (a.publishedAt && b.publishedAt) {
+      return b.publishedAt.localeCompare(a.publishedAt);
+    }
+    if (a.publishedAt) return -1;
+    if (b.publishedAt) return 1;
+    return 0;
+  });
+}
+
+/**
+ * 중복 제거. 같은 발표의 A/B 중복은 A를 대표로 남기고 B 출처를 병기한다.
+ * B 단독 항목은 게시하지 않는다(공식 원문 확인 전 게시 금지).
+ */
+export function dedupePolicyNews(items: PolicyNewsItem[]): PolicyNewsItem[] {
+  const byUrl = new Map<string, PolicyNewsItem>();
+  const byTitle = new Map<string, PolicyNewsItem>();
+  const kept: PolicyNewsItem[] = [];
+  // A를 먼저 처리해 대표가 되게 한다.
+  const ordered = [...items].sort((a, b) =>
+    a.trust === b.trust ? 0 : a.trust === "A" ? -1 : 1,
+  );
+  for (const item of ordered) {
+    const urlKey = normalizeUrlKey(item.url);
+    const titleKey = titleDedupKey(item.publishedAt, item.title);
+    const existing = byUrl.get(urlKey) ?? byTitle.get(titleKey);
+    if (existing) {
+      if (item.trust === "B" && existing.trust === "A") {
+        existing.alsoFrom = [
+          ...new Set([...(existing.alsoFrom ?? []), item.source]),
+        ];
+      }
+      continue;
+    }
+    if (item.trust === "B") continue; // B 단독 게시 금지
+    byUrl.set(urlKey, item);
+    byTitle.set(titleKey, item);
+    kept.push(item);
+  }
+  return kept;
+}
+
+export interface PolicyNewsFilter {
+  field: PolicyNewsField | "전체";
+  /** 표시할 등급. 기본값 핵심+주요. */
+  grades: PolicyNewsGrade[];
+  /** true면 A등급(공식)만. 기본값 true. */
+  officialOnly: boolean;
+  /** 내 상황 영향 대상. 비어 있으면 상황 필터 꺼짐. */
+  audiences?: PolicyNewsAudience[];
+}
+
+export const DEFAULT_POLICY_NEWS_FILTER: PolicyNewsFilter = {
+  field: "전체",
+  grades: ["핵심", "주요"],
+  officialOnly: true,
+};
+
+export function filterPolicyNews(
+  items: PolicyNewsItem[],
+  filter: PolicyNewsFilter,
+): PolicyNewsItem[] {
+  return items.filter((item) => {
+    if (filter.officialOnly && item.trust !== "A") return false;
+    if (!filter.grades.includes(item.grade)) return false;
+    if (filter.field !== "전체" && !item.fields.includes(filter.field)) {
+      return false;
+    }
+    if (
+      filter.audiences &&
+      filter.audiences.length > 0 &&
+      !item.audiences.some((a) => filter.audiences?.includes(a))
+    ) {
+      return false;
+    }
+    return true;
+  });
+}
+
+/** 제목 하나로 분류 전체를 만든다(서버 파서가 사용). */
+export function classifyTitle(title: string): {
+  fields: PolicyNewsField[];
+  grade: PolicyNewsGrade;
+  gradeReasons: string[];
+  audiences: PolicyNewsAudience[];
+  direction: PolicyNewsDirection | null;
+} {
+  const { grade, reasons } = gradeForTitle(title);
+  return {
+    fields: fieldsForTitle(title),
+    grade,
+    gradeReasons: reasons,
+    audiences: audiencesForTitle(title),
+    direction: directionForTitle(title),
+  };
+}
+
+export async function fetchPolicyNews(): Promise<PolicyNewsResult> {
+  const res = await fetch("/api/policy-news", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  });
+  if (!res.ok) throw new Error(`policy-news ${res.status}`);
+  return (await res.json()) as PolicyNewsResult;
+}
+
+/**
+ * 내 정보 상황(userType) → 소식 영향 대상 태그.
+ * 제목에 대상이 명시된 발표만 걸린다(분야 기반 보조 매칭은 하지 않음 —
+ * 규제·금리처럼 전원에게 중요한 발표가 걸러질 수 있어 화면에서 그 한계를
+ * 그대로 안내한다).
+ */
+export function audiencesForSituation(
+  userType: string | undefined,
+): PolicyNewsAudience[] {
+  switch (userType) {
+    case "newlywed-buy":
+      return ["신혼", "무주택", "매수 예정자"];
+    case "jeonse":
+      return ["전세 세입자", "무주택"];
+    case "wolse":
+      return ["무주택", "전세 세입자"];
+    case "owner":
+      return ["매수 예정자"];
+    default:
+      return [];
+  }
+}
+
+export interface PolicyNewsDateGroup {
+  label: "오늘" | "이번 주" | "이전";
+  items: PolicyNewsItem[];
+}
+
+/**
+ * 날짜 그룹핑: 오늘 / 이번 주(최근 7일, 오늘 제외) / 이전.
+ * 날짜 미확인은 지어내지 않고 "이전" 맨 뒤에 둔다. 빈 그룹은 뺀다.
+ * 그룹 안 순서는 입력 순서(등급 정렬)를 유지한다.
+ */
+export function groupPolicyNewsByDate(
+  items: PolicyNewsItem[],
+  today: string,
+): PolicyNewsDateGroup[] {
+  const todayMs = Date.parse(`${today}T00:00:00Z`);
+  const groups: Record<PolicyNewsDateGroup["label"], PolicyNewsItem[]> = {
+    오늘: [],
+    "이번 주": [],
+    이전: [],
+  };
+  for (const item of items) {
+    if (!item.publishedAt) {
+      groups["이전"].push(item);
+      continue;
+    }
+    const diffDays = Math.round(
+      (todayMs - Date.parse(`${item.publishedAt}T00:00:00Z`)) / 86400000,
+    );
+    if (diffDays <= 0) groups["오늘"].push(item);
+    else if (diffDays <= 7) groups["이번 주"].push(item);
+    else groups["이전"].push(item);
+  }
+  return (Object.keys(groups) as PolicyNewsDateGroup["label"][])
+    .filter((label) => groups[label].length > 0)
+    .map((label) => ({ label, items: groups[label] }));
+}
+
+/** 핵심 소식의 안정 키(추적 파라미터 제거 URL). 본 적 있음/배너 닫음 기록용. */
+export function coreNewsKey(item: PolicyNewsItem): string {
+  return normalizeUrlKey(item.url);
+}
+
+/**
+ * 마지막으로 전용 소식 화면을 열었을 때 없던 핵심 소식.
+ * seenKeys가 비어 있으면(첫 방문) 지금 핵심이 전부 새 소식이다.
+ */
+export function newCoreItems(
+  items: PolicyNewsItem[],
+  seenKeys: string[],
+): PolicyNewsItem[] {
+  const seen = new Set(seenKeys);
+  return items.filter(
+    (item) => item.grade === "핵심" && !seen.has(coreNewsKey(item)),
+  );
+}
