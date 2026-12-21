@@ -13,6 +13,7 @@ import {
   applyhomePriceFromMdlItems,
   filterUpcomingNotices,
   handleApiRequest,
+  parseApplyhomeDetailHtml,
   matchRentsDetailed,
   parseMolitRentsXml,
   safeApplyhomeUrl,
@@ -1153,4 +1154,15 @@ test("청약 0건 결과는 캐시하지 않는다: 다음 조회에서 다시 �
       assert.ok(calls > afterFirst, "0건 캐시를 돌려주면 안 된다");
     },
   );
+});
+
+test("청약 원문 상세: 민간임대 타입(59A-1) 공급금액을 읽는다", () => {
+  const detail = parseApplyhomeDetailHtml(
+    "<html><body>공급규모 75세대 계약일 2026-12-29 ~ 2026-12-30 " +
+      "공급금액 및 입주예정월 공급금액(단위:만원) 군 타입 공급금액 청약신청금 " +
+      "- 59A-1 19,380 10 - 59B-1 19,522 10</body></html>",
+  );
+  assert.equal(detail.totalHouseholds, 75);
+  assert.equal(detail.minPriceMan, 19_380);
+  assert.equal(detail.maxPriceMan, 19_522);
 });
