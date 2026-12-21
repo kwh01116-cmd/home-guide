@@ -111,9 +111,13 @@ const PublicRentalPanel = lazy(() =>
 const YouthHousingPanel = lazy(() =>
   import("./supplyPanels").then((m) => ({ default: m.YouthHousingPanel })),
 );
-const PolicyNewsPanel = lazy(() =>
-  import("./policyNewsPanel").then((m) => ({ default: m.PolicyNewsPanel })),
-);
+import {
+  NewsBanner,
+  NewsEntryButton,
+  NewsHomeCorner,
+  PolicyNewsScreen,
+  usePolicyNewsFeed,
+} from "./policyNewsPanel";
 import { focusInputField, Fold, OpenCardContext, Sheet, type OpenCardOptions } from "./ui";
 import { useMediaQuery } from "./useMediaQuery";
 import { ListGroup, ListRow, SheetHead, StatusChip } from "./listUi";
@@ -426,6 +430,23 @@ const LIST_FILTERS: { id: ListFilter; label: string }[] = [
 export default function App() {
   const [initialRoute] = useState(() => parseRoute(window.location.hash));
   const [tab, setTab] = useState<Tab>(initialRoute.tab);
+  // 부동산 소식 코너(앱 전반): 전용 화면 열림 상태와 공유 조회 피드.
+  // 탭이 아니므로 하단 탭 5개는 그대로고, 열면 보던 탭 위에 화면이 바뀐다.
+  const [newsOpen, setNewsOpen] = useState(false);
+  const newsScrollRef = useRef(0);
+  const newsFeed = usePolicyNewsFeed();
+  const openNews = () => {
+    newsScrollRef.current = window.scrollY;
+    setNewsOpen(true);
+    newsFeed.markSeen();
+    window.scrollTo({ top: 0 });
+  };
+  const closeNews = () => {
+    setNewsOpen(false);
+    requestAnimationFrame(() =>
+      window.scrollTo({ top: newsScrollRef.current }),
+    );
+  };
   // 탭 아이콘 모션 v2: 탭바/사이드바 버튼을 눌렀을 때만 600ms 장면을 1회 재생한다.
   // 초기 진입·본문 CTA 이동에서는 움직이지 않고, seq가 같은 탭 재탭도 다시 재생한다.
   // 재생이 끝나면(680ms) 클래스를 떼어 활성 상태 그림으로 조용히 남긴다.
@@ -436,6 +457,11 @@ export default function App() {
     return () => clearTimeout(t);
   }, [tabMotion]);
   const [findView, setFindView] = useState<FindView>(initialRoute.findView);
+  useEffect(() => {
+    if (newsOpen && newsFeed.result?.ok) newsFeed.markSeen();
+    // markSeen은 결과 객체가 바뀔 때만 다시 부르면 된다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [newsOpen, newsFeed.result]);
   const [storageError, setStorageError] = useState(false);
   useEffect(() => {
     const onError = () => setStorageError(true);
@@ -869,6 +895,7 @@ export default function App() {
     if (opts?.findView === "deck" && findView !== "deck") {
       deckEnteredInAppRef.current = true;
     }
+    setNewsOpen(false);
     setTab(nextTab);
     setExpandedId(candidateId);
     if (opts?.findView) setFindView(opts.findView);
@@ -1897,6 +1924,10 @@ export default function App() {
           <div className="topbar-inner">
             <h1 className="brand-title"><BrandLogo height={26} /></h1>
             <div className="topbar-actions">
+              <NewsEntryButton
+                hasNewCore={newsFeed.hasNewCore && !newsOpen}
+                onOpen={openNews}
+              />
               {conditionsSource === "example" && (
                 <button
                   type="button"
@@ -1941,7 +1972,12 @@ export default function App() {
               type="button"
               data-tab-item={t.id}
               className={tab === t.id ? "tab active" : "tab"}
-              aria-current={tab === t.id ? "page" : undefined}
+              aria-current={tab === t.id && !newsOpen ? "page" : undefined}
+              aria-label={
+                t.id === "home" && newsFeed.hasNewCore && !newsOpen
+                  ? "홈. 새 핵심 소식이 있어요"
+                  : undefined
+              }
               onClick={() => {
                 setTabMotion((prev) => ({ id: t.id, seq: (prev?.seq ?? 0) + 1 }));
                 navigate(t.id);
@@ -1955,10 +1991,13 @@ export default function App() {
                   tabMotion?.id === t.id ? "tab-icon tab-icon-motion" : "tab-icon"
                 }
               />
-              <span>
+              <span className="tab-label">
                 {t.label}
                 {t.id === "find" && keptCount > 0 && (
                   <span className="tab-count">{keptCount}</span>
+                )}
+                {t.id === "home" && newsFeed.hasNewCore && !newsOpen && (
+                  <span className="news-dot news-dot-tab" aria-hidden="true" />
                 )}
               </span>
             </button>
@@ -2075,19 +2114,29 @@ export default function App() {
         {!flowOpen && (
           <div className="page-head">
             <div className="page-head-text">
-              <h1>{PAGE_HEADS[tab].title}</h1>
-              <p>{PAGE_HEADS[tab].desc}</p>
+              <h1>{newsOpen ? "부동산 소식" : PAGE_HEADS[tab].title}</h1>
+              <p>
+                {newsOpen
+                  ? "공식 발표 제목·출처·원문만 모아 봐요. 본문 요약은 없어요."
+                  : PAGE_HEADS[tab].desc}
+              </p>
             </div>
-            {conditionsSource === "example" && (
-              <button
-                type="button"
-                className="example-chip page-head-example"
-                onClick={() => navigate("me")}
-                aria-label="예시 숫자로 계산 중이에요. 눌러서 내 정보에서 내 숫자로 바꾸기"
-              >
-                예시 숫자
-              </button>
-            )}
+            <div className="page-head-actions">
+              <NewsEntryButton
+                hasNewCore={newsFeed.hasNewCore && !newsOpen}
+                onOpen={openNews}
+              />
+              {conditionsSource === "example" && (
+                <button
+                  type="button"
+                  className="example-chip page-head-example"
+                  onClick={() => navigate("me")}
+                  aria-label="예시 숫자로 계산 중이에요. 눌러서 내 정보에서 내 숫자로 바꾸기"
+                >
+                  예시 숫자
+                </button>
+              )}
+            </div>
           </div>
         )}
         {flowOpen && (
@@ -2104,7 +2153,14 @@ export default function App() {
             onCancel={() => setFlowOpen(false)}
           />
         )}
-        {!flowOpen && tab === "home" && (
+        {!flowOpen && newsOpen && (
+          <PolicyNewsScreen
+            feed={newsFeed}
+            userType={resolveConditions(conditions).userType}
+            onClose={closeNews}
+          />
+        )}
+        {!flowOpen && !newsOpen && tab === "home" && (
           <TodayTab
             ceilingRangeLow={diagnosis.ceilingRange.lowMan}
             ceiling={ceiling}
@@ -2150,7 +2206,10 @@ export default function App() {
               .map((c) => journeyOf(c.id).stage)}
           />
         )}
-        {!flowOpen && tab === "ways" && (
+        {!flowOpen && !newsOpen && tab === "home" && (
+          <NewsHomeCorner feed={newsFeed} onOpen={openNews} />
+        )}
+        {!flowOpen && !newsOpen && tab === "ways" && (
           <div ref={guidePanelRef}>
             <WaysTab
               key={currentSettingKey}
@@ -2182,10 +2241,10 @@ export default function App() {
             />
           </div>
         )}
-        {!flowOpen && tab === "cheongyak" && (
+        {!flowOpen && !newsOpen && tab === "cheongyak" && (
           <CheongyakTab prefs={prefs} conditions={conditions} />
         )}
-        {!flowOpen && tab === "find" && (
+        {!flowOpen && !newsOpen && tab === "find" && (
           <div className={`find-head${findView === "map" ? " in-map" : ""}`}>
             <div className="segmented" role="group" aria-label="집 찾기 보기">
               {(
@@ -2226,7 +2285,7 @@ export default function App() {
             </div>
           </div>
         )}
-        {!flowOpen && tab === "find" && findView === "map" && (
+        {!flowOpen && !newsOpen && tab === "find" && findView === "map" && (
           <>
             <Suspense fallback={<LazyFallback />}>
               <MapTab
@@ -2264,7 +2323,7 @@ export default function App() {
           </>
         )}
 
-        {!flowOpen && tab === "find" && findView === "jeonse" && (
+        {!flowOpen && !newsOpen && tab === "find" && findView === "jeonse" && (
           <section aria-label="전세 단지 찾기">
             <Suspense fallback={<LazyFallback />}>
               <JeonseSupplyPanel prefs={prefs} conditions={conditions} />
@@ -2272,7 +2331,7 @@ export default function App() {
           </section>
         )}
 
-        {!flowOpen && tab === "find" && findView === "deck" && (
+        {!flowOpen && !newsOpen && tab === "find" && findView === "deck" && (
           <>
             <Suspense fallback={<LazyFallback />}>
               <SwipeDeck
@@ -2307,7 +2366,7 @@ export default function App() {
           </>
         )}
 
-        {!flowOpen && tab === "find" && findView === "list" && (
+        {!flowOpen && !newsOpen && tab === "find" && findView === "list" && (
           <section aria-label="집 찾기 목록">
             {keptCount > 0 && keptEntries.length > 0 && (
               <>
@@ -2656,7 +2715,7 @@ export default function App() {
           </section>
         )}
 
-        {!flowOpen && tab === "me" && (
+        {!flowOpen && !newsOpen && tab === "me" && (
           <ConditionsTab
             key={currentSettingKey + conditionsSource}
             conditions={conditions}
@@ -2840,6 +2899,28 @@ export default function App() {
           </Sheet>
         )}
       </main>
+
+      {/* 소식 배너 절충: 새 핵심이 있을 때만 탭바 위 한 줄.
+          덱·시트·모달·지도·전용 화면이 열리면 숨겨 겹치지 않는다. */}
+      {!flowOpen &&
+        !newsOpen &&
+        newsFeed.bannerItem &&
+        !settingsOpen &&
+        !meToolSheet &&
+        !filterSheet &&
+        !sortSheet &&
+        !compareSheet &&
+        !showFind &&
+        !expandedId &&
+        !cardId &&
+        !meSheet &&
+        !(tab === "find" && (findView === "deck" || findView === "map")) && (
+          <NewsBanner
+            item={newsFeed.bannerItem}
+            onOpen={openNews}
+            onDismiss={newsFeed.dismissBanner}
+          />
+        )}
 
       {/* 상세 시트는 카드 시트보다 먼저 그린다: 카드가 위에 뜨고,
           카드가 떠 있는 동안 상세는 비활성으로 남아 상태가 보존된다. */}
@@ -3058,7 +3139,7 @@ export function LoanWaterfall({
 
 /**
  * 청약 탭: 청약 대시보드(청약홈 분양·무순위·오피스텔)가 첫 화면이고,
- * 정책 뉴스·공공임대(LH·마이홈)·청년안심 패널이 그 아래 이어진다. 방법 탭 청약
+ * 공공임대(LH·마이홈)·청년안심 패널이 그 아래 이어진다. 방법 탭 청약
  * 경로에는 링크와 가이드 카드만 남겼다(중복 마운트·이중 조회 방지).
  * 대시보드 목록이 길어 아래 패널이 묻히지 않게 바로가기 칩을 둔다.
  */
@@ -3085,13 +3166,6 @@ function CheongyakTab(p: { prefs: SearchPrefs; conditions: Conditions }) {
         <button
           type="button"
           className="chip"
-          onClick={() => jump("cheongyak-policy-news")}
-        >
-          정책 뉴스
-        </button>
-        <button
-          type="button"
-          className="chip"
           onClick={() => jump("cheongyak-public-rental")}
         >
           공공임대 공고
@@ -3107,11 +3181,6 @@ function CheongyakTab(p: { prefs: SearchPrefs; conditions: Conditions }) {
       <div id="cheongyak-dashboard" className="cheongyak-anchor">
         <Suspense fallback={<LazyFallback />}>
           <ApplyhomePanel prefs={p.prefs} conditions={p.conditions} />
-        </Suspense>
-      </div>
-      <div id="cheongyak-policy-news" className="cheongyak-anchor">
-        <Suspense fallback={<LazyFallback />}>
-          <PolicyNewsPanel />
         </Suspense>
       </div>
       <div id="cheongyak-public-rental" className="cheongyak-anchor">

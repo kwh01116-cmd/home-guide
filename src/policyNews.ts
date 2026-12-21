@@ -326,6 +326,8 @@ export interface PolicyNewsFilter {
   grades: PolicyNewsGrade[];
   /** true면 A등급(공식)만. 기본값 true. */
   officialOnly: boolean;
+  /** 내 상황 영향 대상. 비어 있으면 상황 필터 꺼짐. */
+  audiences?: PolicyNewsAudience[];
 }
 
 export const DEFAULT_POLICY_NEWS_FILTER: PolicyNewsFilter = {
@@ -342,6 +344,13 @@ export function filterPolicyNews(
     if (filter.officialOnly && item.trust !== "A") return false;
     if (!filter.grades.includes(item.grade)) return false;
     if (filter.field !== "전체" && !item.fields.includes(filter.field)) {
+      return false;
+    }
+    if (
+      filter.audiences &&
+      filter.audiences.length > 0 &&
+      !item.audiences.some((a) => filter.audiences?.includes(a))
+    ) {
       return false;
     }
     return true;
@@ -374,4 +383,83 @@ export async function fetchPolicyNews(): Promise<PolicyNewsResult> {
   });
   if (!res.ok) throw new Error(`policy-news ${res.status}`);
   return (await res.json()) as PolicyNewsResult;
+}
+
+/**
+ * 내 정보 상황(userType) → 소식 영향 대상 태그.
+ * 제목에 대상이 명시된 발표만 걸린다(분야 기반 보조 매칭은 하지 않음 —
+ * 규제·금리처럼 전원에게 중요한 발표가 걸러질 수 있어 화면에서 그 한계를
+ * 그대로 안내한다).
+ */
+export function audiencesForSituation(
+  userType: string | undefined,
+): PolicyNewsAudience[] {
+  switch (userType) {
+    case "newlywed-buy":
+      return ["신혼", "무주택", "매수 예정자"];
+    case "jeonse":
+      return ["전세 세입자", "무주택"];
+    case "wolse":
+      return ["무주택", "전세 세입자"];
+    case "owner":
+      return ["매수 예정자"];
+    default:
+      return [];
+  }
+}
+
+export interface PolicyNewsDateGroup {
+  label: "오늘" | "이번 주" | "이전";
+  items: PolicyNewsItem[];
+}
+
+/**
+ * 날짜 그룹핑: 오늘 / 이번 주(최근 7일, 오늘 제외) / 이전.
+ * 날짜 미확인은 지어내지 않고 "이전" 맨 뒤에 둔다. 빈 그룹은 뺀다.
+ * 그룹 안 순서는 입력 순서(등급 정렬)를 유지한다.
+ */
+export function groupPolicyNewsByDate(
+  items: PolicyNewsItem[],
+  today: string,
+): PolicyNewsDateGroup[] {
+  const todayMs = Date.parse(`${today}T00:00:00Z`);
+  const groups: Record<PolicyNewsDateGroup["label"], PolicyNewsItem[]> = {
+    오늘: [],
+    "이번 주": [],
+    이전: [],
+  };
+  for (const item of items) {
+    if (!item.publishedAt) {
+      groups["이전"].push(item);
+      continue;
+    }
+    const diffDays = Math.round(
+      (todayMs - Date.parse(`${item.publishedAt}T00:00:00Z`)) / 86400000,
+    );
+    if (diffDays <= 0) groups["오늘"].push(item);
+    else if (diffDays <= 7) groups["이번 주"].push(item);
+    else groups["이전"].push(item);
+  }
+  return (Object.keys(groups) as PolicyNewsDateGroup["label"][])
+    .filter((label) => groups[label].length > 0)
+    .map((label) => ({ label, items: groups[label] }));
+}
+
+/** 핵심 소식의 안정 키(추적 파라미터 제거 URL). 본 적 있음/배너 닫음 기록용. */
+export function coreNewsKey(item: PolicyNewsItem): string {
+  return normalizeUrlKey(item.url);
+}
+
+/**
+ * 마지막으로 전용 소식 화면을 열었을 때 없던 핵심 소식.
+ * seenKeys가 비어 있으면(첫 방문) 지금 핵심이 전부 새 소식이다.
+ */
+export function newCoreItems(
+  items: PolicyNewsItem[],
+  seenKeys: string[],
+): PolicyNewsItem[] {
+  const seen = new Set(seenKeys);
+  return items.filter(
+    (item) => item.grade === "핵심" && !seen.has(coreNewsKey(item)),
+  );
 }

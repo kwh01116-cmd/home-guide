@@ -2351,10 +2351,15 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 .deck-stage { padding-bottom: var(--space-2); }
 .deck-behind { height: min(calc(100% - 12px), 600px); }
 
-/* 정책 뉴스 섹션 (2026-12-21) — 공용 .card/.chip-row/.signal-chip 재사용.
-   간격은 박스 간격 토큰(--box-gap 12 / --section-gap 24)을 따른다.
-   활성 칩은 기존 .chip.on 규칙을 그대로 쓴다. */
-.policy-news { display: flex; flex-direction: column; gap: var(--box-gap); margin-top: var(--section-gap); }
+
+/* ============================================================
+   부동산 소식 코너 (2026-12-21, 블렌드 1안 + 하단 배너 절충)
+   헤더 '소식' 버튼+금색 점 / 홈 핵심 1건 코너(빈 날 한 줄 접힘) /
+   전용 화면 / 새 핵심 있을 때만 탭바 위 한 줄 배너.
+   간격은 박스 간격 토큰(--box-gap 12 / --section-gap 24)을 따르고,
+   활성 칩은 기존 .chip.on 규칙을 그대로 쓴다.
+   ============================================================ */
+.policy-news { display: flex; flex-direction: column; gap: var(--box-gap); }
 .policy-news > .fold { margin: 0; }
 .policy-news-card { padding: 16px; }
 .policy-news-heading { margin: 0 0 6px; font-size: 18px; }
@@ -2363,10 +2368,104 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 .policy-news-title { margin: 0 0 6px; font-size: 16px; line-height: 1.45; word-break: keep-all; overflow-wrap: break-word; }
 .policy-news-title a { color: inherit; text-decoration: none; }
 .policy-news-list { margin: 0; }
-/* 데스크톱 청약 3열 그리드에서는 공공임대·청년안심과 같은 가운데 열에
-   이어진다(desktop.css의 #cheongyak-public-rental 규칙과 같은 배치). */
+.policy-news-origin { margin: 8px 0 0; font-size: 14px; font-weight: 700; }
+.policy-news-origin a { color: var(--blue); text-decoration: none; }
+
+/* 등급 배지 위계: 핵심 딥그린 채움 / 주요 연녹 / 참고 회색.
+   분야·출처 태그는 경고색 signal-chip과 구분해 차분하게 둔다. */
+.signal-chip.news-grade-core { background: var(--primary-bg); color: var(--primary-ink); }
+.signal-chip.news-grade-major { background: var(--blue-soft); color: var(--blue); }
+.signal-chip.news-grade-ref { background: var(--surface-2); color: var(--muted); }
+.signal-chip.news-tag-plain { background: var(--surface-2); color: var(--muted); }
+
+/* 헤더 진입 버튼과 금색 점 (숫자 배지 없음) */
+.news-entry-btn {
+  position: relative; flex: none; min-height: 44px; padding: 0 16px;
+  border-radius: 999px; border: 1px solid var(--line);
+  background: transparent; color: var(--ink);
+  font-size: 15px; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.news-dot {
+  position: absolute; top: 7px; right: 9px;
+  width: 8px; height: 8px; border-radius: 50%;
+  background: #d9a514; border: 1.5px solid var(--bar-bg);
+}
+.tab-label { position: relative; display: inline-flex; align-items: center; }
+.news-dot-tab { top: -2px; right: -11px; border-color: var(--tabbar-bg); }
+.page-head-actions { display: flex; align-items: center; gap: var(--space-2); flex: none; }
+
+/* 홈 코너 */
+.news-corner { margin-top: var(--section-gap); }
+.news-corner-head {
+  display: flex; align-items: center; justify-content: space-between;
+  margin: 0 4px var(--box-gap);
+}
+.news-corner-title { margin: 0; font-size: 18px; letter-spacing: -0.01em; }
+.news-corner-line {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  margin-top: var(--section-gap); padding: 14px 16px; min-height: 52px;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--surface); color: var(--ink); text-align: left;
+}
+.news-corner-line-label { flex: none; font-size: 15px; font-weight: 800; }
+.news-corner-line-text {
+  flex: 1; min-width: 0; font-size: 14px; color: var(--muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.news-corner-chevron { flex: none; color: var(--faint); font-size: 18px; line-height: 1; }
+
+/* 전용 화면 */
+.news-screen-head { display: flex; }
+.news-screen-head .text-btn { padding-left: 0; }
+.news-date-group { display: flex; flex-direction: column; gap: var(--box-gap); }
+.news-date-label { margin: var(--box-gap) 4px 0; font-size: 15px; color: var(--muted); }
+
+/* 하단 한 줄 배너: 새 핵심 있을 때만, 탭바 위. 절제된 카드 한 줄이라
+   광고 바처럼 보이지 않게 배경은 surface, 강조는 '핵심 소식' 라벨뿐. */
+.news-banner {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + var(--box-gap));
+  z-index: 900; width: min(720px, calc(100% - 40px));
+  display: flex; align-items: stretch; gap: 4px;
+  padding: 6px 6px 6px 16px;
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.18);
+}
+.news-banner-main {
+  flex: 1; min-width: 0; min-height: 44px; padding: 0;
+  display: flex; align-items: center; gap: 10px;
+  background: none; border: none; text-align: left; color: var(--ink);
+}
+.news-banner-label {
+  flex: none; font-size: 13px; font-weight: 800; color: var(--blue);
+  background: var(--blue-soft); border-radius: 999px; padding: 5px 10px;
+  font-family: var(--font-title); white-space: nowrap;
+}
+.news-banner-title {
+  flex: 1; min-width: 0; font-size: 15px; font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.news-banner-close {
+  flex: none; width: 44px; min-height: 44px;
+  display: flex; align-items: center; justify-content: center;
+  background: none; border: none; border-radius: 999px;
+  color: var(--muted); font-size: 15px;
+}
+/* 배너가 본문 끝을 가리지 않게 아래 여백을 배너 높이만큼 늘린다 */
+.app:has(.news-banner) .main {
+  padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 96px);
+}
+
 @media (min-width: 1024px) {
-  #cheongyak-policy-news { grid-column: 2; min-width: 0; scroll-margin-top: 24px; }
-  .cheongyak-tab:not(:has(.cheongyak-widget)) #cheongyak-policy-news { grid-column: 1 / -1; }
-  .policy-news { margin-top: 0; }
+  /* 데스크톱은 page-head가 '부동산 소식' 제목을 맡아 카드 제목은 접는다 */
+  .policy-news-heading { display: none; }
+  /* 데스크톱은 탭바가 사이드바라 배너를 본문 열 가운데 아래에 둔다 */
+  .news-banner {
+    bottom: 24px;
+    width: min(720px, calc(100vw - var(--sidebar-w) - 96px));
+    transform: translateX(calc(-50% + var(--sidebar-w) / 2));
+  }
+  .app:has(.news-banner) .main { padding-bottom: 120px; }
 }

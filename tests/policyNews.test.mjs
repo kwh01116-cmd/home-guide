@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  audiencesForSituation,
   audiencesForTitle,
   classifyTitle,
   dedupePolicyNews,
@@ -14,6 +15,8 @@ import {
   fieldsForTitle,
   filterPolicyNews,
   gradeForTitle,
+  groupPolicyNewsByDate,
+  newCoreItems,
   isPolicyNewsTitle,
   normalizeUrlKey,
   parsePolicyDate,
@@ -172,4 +175,65 @@ test("서버 핸들러: 부분 실패 허용, 전부 실패 시 error(캐시 없
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+
+test("내 상황 필터: 상황→대상 태그, 제목 대상 없는 발표는 걸러짐", () => {
+  assert.deepEqual(audiencesForSituation("newlywed-buy"), [
+    "신혼", "무주택", "매수 예정자",
+  ]);
+  assert.deepEqual(audiencesForSituation("jeonse"), ["전세 세입자", "무주택"]);
+  assert.deepEqual(audiencesForSituation(undefined), []);
+  const mk = (title, audiences) => ({
+    title, source: "금융위원회", sourceId: "fsc", trust: "A",
+    publishedAt: "2026-12-21", url: `https://example.com/${title}`,
+    fields: ["대출·금리"], grade: "핵심", gradeReasons: [], audiences,
+    direction: null,
+  });
+  const items = [
+    mk("신혼 특례 확대", ["신혼"]),
+    mk("DSR 규제 강화", []),
+  ];
+  const mine = filterPolicyNews(items, {
+    field: "전체", grades: ["핵심"], officialOnly: true,
+    audiences: audiencesForSituation("newlywed-buy"),
+  });
+  assert.deepEqual(mine.map((i) => i.title), ["신혼 특례 확대"]);
+});
+
+test("날짜 그룹핑: 오늘/이번 주(7일)/이전, 날짜 미확인은 이전 뒤", () => {
+  const mk = (publishedAt) => ({
+    title: publishedAt ?? "미확인", source: "서울시", sourceId: "seoul",
+    trust: "A", publishedAt, url: `https://example.com/${publishedAt}`,
+    fields: ["정책"], grade: "주요", gradeReasons: [], audiences: [],
+    direction: null,
+  });
+  const groups = groupPolicyNewsByDate(
+    [mk("2026-12-21"), mk("2026-12-15"), mk("2026-12-01"), mk(null)],
+    "2026-12-21",
+  );
+  assert.deepEqual(groups.map((g) => g.label), ["오늘", "이번 주", "이전"]);
+  assert.equal(groups[2].items.length, 2);
+  assert.equal(groups[2].items[1].publishedAt, null);
+  assert.deepEqual(groupPolicyNewsByDate([], "2026-12-21"), []);
+});
+
+test("새 핵심 판정: 본 적 없는 핵심만, 주요·참고는 점 대상 아님", () => {
+  const mk = (grade, url) => ({
+    title: url, source: "한국은행", sourceId: "bok", trust: "A",
+    publishedAt: "2026-12-21", url, fields: ["대출·금리"], grade,
+    gradeReasons: [], audiences: [], direction: null,
+  });
+  const items = [
+    mk("핵심", "https://example.com/a?utm_source=x"),
+    mk("핵심", "https://example.com/b"),
+    mk("주요", "https://example.com/c"),
+  ];
+  // 첫 방문(기록 없음): 핵심 전부 새 소식
+  assert.equal(newCoreItems(items, []).length, 2);
+  // a를 본 뒤: 추적 파라미터 차이와 무관하게 b만 남는다
+  assert.deepEqual(
+    newCoreItems(items, ["https://example.com/a"]).map((i) => i.url),
+    ["https://example.com/b"],
+  );
 });

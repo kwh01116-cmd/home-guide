@@ -1,16 +1,24 @@
-// 부동산 정책·금융 뉴스 패널 — 청약 탭, 대시보드 다음·공공임대 앞.
+// 부동산 소식 코너 (블렌드 1안 헤더 진입점형 + 하단 배너 절충, 2026-12-21).
+// 앱 전반 코너다: 어느 탭에서든 상단 '소식' 버튼으로 전용 화면에 들어가고,
+// 홈에는 핵심 1건 코너, 새 핵심이 있을 때만 탭바 위 한 줄 배너가 뜬다.
+// 조회는 앱에서 한 번만 해서 헤더 점·홈 코너·배너·전용 화면이 공유한다.
 // 공식(A등급) 보도자료 제목·출처·날짜·원문 링크·태그·등급만 보여준다.
-// 본문 요약·숫자 요약 없음. 필터 상태는 패널 로컬.
-import { useEffect, useMemo, useState } from "react";
+// 본문 요약·숫자 요약 없음. 계산 로직과 무관하다.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  audiencesForSituation,
+  coreNewsKey,
   DEFAULT_POLICY_NEWS_FILTER,
   fetchPolicyNews,
   filterPolicyNews,
+  groupPolicyNewsByDate,
+  newCoreItems,
   type PolicyNewsField,
   type PolicyNewsGrade,
   type PolicyNewsItem,
   type PolicyNewsResult,
 } from "./policyNews";
+import { safeSetItem } from "./storage";
 import { Fold } from "./ui";
 
 const FIELDS: Array<PolicyNewsField | "전체"> = [
@@ -23,6 +31,116 @@ const GRADE_OPTIONS: Array<{ label: string; grades: PolicyNewsGrade[] }> = [
   { label: "참고까지", grades: ["핵심", "주요", "참고"] },
 ];
 
+/** 전용 화면에서 본 핵심 키. 여기에 없는 핵심이 생기면 금색 점이 뜬다. */
+const SEEN_KEY = "home-guide:news-seen:v1";
+/** 닫은 배너의 핵심 키. 같은 핵심은 다시 뜨지 않는다. */
+const DISMISSED_KEY = "home-guide:news-banner-dismissed:v1";
+
+function loadKeys(key: string): string[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) ?? "[]") as unknown;
+    return Array.isArray(parsed)
+      ? parsed.filter((v): v is string => typeof v === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export interface PolicyNewsFeed {
+  result: PolicyNewsResult | null;
+  failed: boolean;
+  reload: () => void;
+  /** 마지막 열람 이후 새로 생긴 핵심(점·배너 판단용) */
+  freshCore: PolicyNewsItem[];
+  hasNewCore: boolean;
+  /** 배너에 띄울 핵심 1건. 닫은 핵심은 제외하고, 없으면 null */
+  bannerItem: PolicyNewsItem | null;
+  dismissBanner: () => void;
+  /** 전용 화면을 열 때 호출: 지금 핵심을 전부 본 것으로 기록해 점을 끈다 */
+  markSeen: () => void;
+}
+
+export function usePolicyNewsFeed(): PolicyNewsFeed {
+  const [result, setResult] = useState<PolicyNewsResult | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [seenKeys, setSeenKeys] = useState<string[]>(() => loadKeys(SEEN_KEY));
+  const [dismissedKeys, setDismissedKeys] = useState<string[]>(() =>
+    loadKeys(DISMISSED_KEY),
+  );
+  const loadingRef = useRef(false);
+
+  const reload = useCallback(() => {
+    if (loadingRef.current) return;
+    loadingRef.current = true;
+    fetchPolicyNews()
+      .then((next) => {
+        setResult(next);
+        setFailed(false);
+      })
+      .catch(() => setFailed(true))
+      .finally(() => {
+        loadingRef.current = false;
+      });
+  }, []);
+
+  useEffect(() => {
+    reload();
+  }, [reload]);
+
+  const freshCore = useMemo(
+    () => (result?.ok ? newCoreItems(result.items, seenKeys) : []),
+    [result, seenKeys],
+  );
+  const bannerItem = useMemo(
+    () =>
+      freshCore.find((item) => !dismissedKeys.includes(coreNewsKey(item))) ??
+      null,
+    [freshCore, dismissedKeys],
+  );
+
+  const markSeen = useCallback(() => {
+    setResult((current) => {
+      if (current?.ok) {
+        const keys = [
+          ...new Set([
+            ...loadKeys(SEEN_KEY),
+            ...current.items
+              .filter((item) => item.grade === "핵심")
+              .map(coreNewsKey),
+          ]),
+        ].slice(-100);
+        safeSetItem(SEEN_KEY, JSON.stringify(keys));
+        setSeenKeys(keys);
+      }
+      return current;
+    });
+  }, []);
+
+  const dismissBanner = useCallback(() => {
+    if (!bannerItem) return;
+    // 닫으면 지금 새 핵심 묶음 전체가 다시 뜨지 않는다. 하나씩 닫게 하면
+    // 핵심이 여러 건인 날 배너가 연달아 떠 광고처럼 느껴진다. 이후 새로
+    // 생긴 핵심만 다시 배너로 알린다. (헤더 점은 열람 전까지 남는다)
+    const keys = [
+      ...new Set([...dismissedKeys, ...freshCore.map(coreNewsKey)]),
+    ].slice(-100);
+    safeSetItem(DISMISSED_KEY, JSON.stringify(keys));
+    setDismissedKeys(keys);
+  }, [bannerItem, dismissedKeys, freshCore]);
+
+  return {
+    result,
+    failed,
+    reload,
+    freshCore,
+    hasNewCore: freshCore.length > 0,
+    bannerItem,
+    dismissBanner,
+    markSeen,
+  };
+}
+
 function fetchedAtLabel(iso: string | null): string {
   if (!iso) return "갱신 시각 미확인";
   const kst = new Date(Date.parse(iso) + 9 * 60 * 60 * 1000);
@@ -31,19 +149,41 @@ function fetchedAtLabel(iso: string | null): string {
   return `마지막 갱신 ${kst.getUTCMonth() + 1}월 ${kst.getUTCDate()}일 ${hh}:${mm}`;
 }
 
+function kstToday(): string {
+  return new Date(Date.now() + 9 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10);
+}
+
+const GRADE_CLASS: Record<PolicyNewsGrade, string> = {
+  핵심: "news-grade-core",
+  주요: "news-grade-major",
+  참고: "news-grade-ref",
+};
+
+function NewsTags({ item }: { item: PolicyNewsItem }) {
+  return (
+    <div className="chip-row policy-news-tags">
+      <span className={`signal-chip ${GRADE_CLASS[item.grade]}`}>
+        {item.grade}
+      </span>
+      {item.fields.map((f) => (
+        <span key={f} className="signal-chip news-tag-plain">{f}</span>
+      ))}
+      <span className="signal-chip news-tag-plain">
+        {item.trust === "A" ? "공식 원문" : "언론 신호"}
+      </span>
+      {item.direction && (
+        <span className="signal-chip news-tag-plain">{item.direction}</span>
+      )}
+    </div>
+  );
+}
+
 function NewsCard({ item }: { item: PolicyNewsItem }) {
   return (
     <article className="card policy-news-card">
-      <div className="chip-row policy-news-tags">
-        <span className="signal-chip">{item.grade}</span>
-        {item.fields.map((f) => (
-          <span key={f} className="signal-chip">{f}</span>
-        ))}
-        <span className="signal-chip">
-          {item.trust === "A" ? "공식 원문" : "언론 신호"}
-        </span>
-        {item.direction && <span className="signal-chip">{item.direction}</span>}
-      </div>
+      <NewsTags item={item} />
       <h3 className="policy-news-title">
         <a href={item.url} target="_blank" rel="noreferrer">
           {item.title}
@@ -68,13 +208,141 @@ function NewsCard({ item }: { item: PolicyNewsItem }) {
             : ""}
         </p>
       )}
+      <p className="policy-news-origin">
+        <a href={item.url} target="_blank" rel="noreferrer">
+          원문 보기 ›
+        </a>
+      </p>
     </article>
   );
 }
 
-export function PolicyNewsPanel() {
-  const [result, setResult] = useState<PolicyNewsResult | null>(null);
-  const [failed, setFailed] = useState(false);
+/** 상단 '소식' 진입 버튼. 새 핵심이 있으면 금색 점(숫자 배지 없음). */
+export function NewsEntryButton(p: {
+  hasNewCore: boolean;
+  onOpen: () => void;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      className={`news-entry-btn${p.className ? ` ${p.className}` : ""}`}
+      onClick={p.onOpen}
+      aria-label={
+        p.hasNewCore
+          ? "부동산 소식. 새 핵심 소식이 있어요"
+          : "부동산 소식 보기"
+      }
+    >
+      소식
+      {p.hasNewCore && <span className="news-dot" aria-hidden="true" />}
+    </button>
+  );
+}
+
+/**
+ * 홈 코너: 핵심 1건만. 핵심이 없는 날은 한 줄로 접힌다.
+ * 조회 실패가 홈 결론·행동을 막지 않게 코너 안에서만 안내한다.
+ */
+export function NewsHomeCorner(p: {
+  feed: PolicyNewsFeed;
+  onOpen: () => void;
+}) {
+  const { result, failed } = p.feed;
+  const core = result?.ok
+    ? result.items.find((item) => item.grade === "핵심")
+    : undefined;
+  const majorCount = result?.ok
+    ? result.items.filter((item) => item.grade === "주요").length
+    : 0;
+
+  if (!core) {
+    const line = !result && !failed
+      ? "부동산 소식을 불러오는 중…"
+      : failed || (result && !result.ok)
+        ? "부동산 소식을 불러오지 못했어요"
+        : majorCount > 0
+          ? `새 핵심은 없어요 · 주요 ${majorCount}건`
+          : "새 핵심 발표는 없어요";
+    return (
+      <button
+        type="button"
+        className="news-corner-line"
+        onClick={p.onOpen}
+        aria-label="부동산 소식 전체 보기"
+      >
+        <span className="news-corner-line-label">부동산 소식</span>
+        <span className="news-corner-line-text">{line}</span>
+        <span className="news-corner-chevron" aria-hidden="true">›</span>
+      </button>
+    );
+  }
+
+  return (
+    <section aria-label="부동산 소식" className="news-corner">
+      <div className="news-corner-head">
+        <h2 className="news-corner-title">부동산 소식</h2>
+        <button type="button" className="text-btn" onClick={p.onOpen}>
+          전체 보기 ›
+        </button>
+      </div>
+      <article className="card policy-news-card">
+        <NewsTags item={core} />
+        <h3 className="policy-news-title">
+          <a href={core.url} target="_blank" rel="noreferrer">
+            {core.title}
+          </a>
+        </h3>
+        <p className="card-meta">
+          {core.source} · {core.publishedAt ?? "날짜 미확인"}
+        </p>
+      </article>
+    </section>
+  );
+}
+
+/**
+ * 하단 한 줄 배너 절충: 새 핵심이 있을 때만 탭바 위에 뜬다.
+ * 헤더 점은 '있다'는 신호만 주고 제목을 못 보여주므로, 배너가 제목 한 줄을
+ * 맡는다. 대신 같은 핵심은 닫으면 다시 뜨지 않고, 덱·시트·모달이 열리면
+ * 숨겨 광고처럼 따라다니지 않는다(App에서 suppressed로 제어).
+ */
+export function NewsBanner(p: {
+  item: PolicyNewsItem;
+  onOpen: () => void;
+  onDismiss: () => void;
+}) {
+  return (
+    <div className="news-banner" role="status">
+      <button
+        type="button"
+        className="news-banner-main"
+        onClick={p.onOpen}
+        aria-label={`새 핵심 소식: ${p.item.title}. 눌러서 소식 화면 열기`}
+      >
+        <span className="news-banner-label">핵심 소식</span>
+        <span className="news-banner-title">{p.item.title}</span>
+        <span className="news-corner-chevron" aria-hidden="true">›</span>
+      </button>
+      <button
+        type="button"
+        className="news-banner-close"
+        onClick={p.onDismiss}
+        aria-label="이 소식 배너 닫기"
+      >
+        ✕
+      </button>
+    </div>
+  );
+}
+
+/** 전용 소식 화면: 분야·등급·공식만·내 상황 필터 + 날짜 그룹. */
+export function PolicyNewsScreen(p: {
+  feed: PolicyNewsFeed;
+  userType: string | undefined;
+  onClose: () => void;
+}) {
+  const { result, failed, reload } = p.feed;
   const [field, setField] = useState<PolicyNewsField | "전체">(
     DEFAULT_POLICY_NEWS_FILTER.field,
   );
@@ -84,38 +352,46 @@ export function PolicyNewsPanel() {
   const [officialOnly, setOfficialOnly] = useState(
     DEFAULT_POLICY_NEWS_FILTER.officialOnly,
   );
-
-  const load = async () => {
-    try {
-      setResult(await fetchPolicyNews());
-      setFailed(false);
-    } catch {
-      setFailed(true);
-    }
-  };
-
-  useEffect(() => {
-    void load();
-  }, []);
+  const [mineOnly, setMineOnly] = useState(false);
+  const myAudiences = useMemo(
+    () => audiencesForSituation(p.userType),
+    [p.userType],
+  );
 
   const visible = useMemo(
     () =>
       result
-        ? filterPolicyNews(result.items, { field, grades, officialOnly })
+        ? filterPolicyNews(result.items, {
+            field,
+            grades,
+            officialOnly,
+            audiences: mineOnly ? myAudiences : undefined,
+          })
         : [],
-    [result, field, grades, officialOnly],
+    [result, field, grades, officialOnly, mineOnly, myAudiences],
   );
-  const head = visible.slice(0, 3);
-  const rest = visible.slice(3);
+  const groups = useMemo(
+    () => groupPolicyNewsByDate(visible, kstToday()),
+    [visible],
+  );
+  const resetFilters = () => {
+    setField(DEFAULT_POLICY_NEWS_FILTER.field);
+    setGrades(DEFAULT_POLICY_NEWS_FILTER.grades);
+    setOfficialOnly(DEFAULT_POLICY_NEWS_FILTER.officialOnly);
+    setMineOnly(false);
+  };
 
   return (
-    <section aria-label="부동산 정책 뉴스" className="policy-news">
+    <section aria-label="부동산 소식" className="policy-news">
+      <div className="news-screen-head">
+        <button type="button" className="text-btn" onClick={p.onClose}>
+          ‹ 뒤로
+        </button>
+      </div>
       <div className="card policy-news-card">
-        <h2 className="section-title policy-news-heading">
-          부동산 정책·금융 뉴스
-        </h2>
+        <h2 className="section-title policy-news-heading">부동산 소식</h2>
         <p className="card-meta">
-          조회 시점 기준 · 출처 원문 링크
+          공식 출처 7곳 · 조회 시점 기준 · 출처 원문 링크
           {result && (
             <>
               <br />
@@ -159,7 +435,22 @@ export function PolicyNewsPanel() {
           >
             공식만 보기
           </button>
+          <button
+            type="button"
+            className={mineOnly ? "chip on" : "chip"}
+            aria-pressed={mineOnly}
+            onClick={() => setMineOnly((v) => !v)}
+          >
+            내 상황만 보기
+          </button>
         </div>
+        {mineOnly && (
+          <p className="section-note">
+            {myAudiences.length > 0
+              ? `제목에 ${myAudiences.join("·")} 대상이 드러난 발표만 보여줘요. 규제·금리처럼 모두에게 중요한 발표도 제목에 대상이 없으면 빠질 수 있어요.`
+              : "내 정보에서 상황을 먼저 고르면, 제목에 그 대상이 드러난 발표만 골라 보여줘요."}
+          </p>
+        )}
 
         {!result && !failed && (
           <p className="section-note">공식 출처를 조회하고 있어요…</p>
@@ -168,36 +459,48 @@ export function PolicyNewsPanel() {
           <div className="dup-box">
             <p className="card-meta">
               {result?.note ??
-                "정책 뉴스를 불러오지 못했어요. 청약 공고는 그대로 볼 수 있어요."}
+                "소식을 불러오지 못했어요. 다른 탭은 그대로 볼 수 있어요."}
             </p>
-            <button type="button" className="btn" onClick={() => void load()}>
+            <button type="button" className="btn" onClick={reload}>
               다시 불러오기
             </button>
           </div>
         )}
         {result?.ok && visible.length === 0 && (
-          <p className="section-note">
-            이 조건에 맞는 공식 발표가 아직 없어요. 등급을 넓혀 보세요.
-          </p>
+          <div className="dup-box">
+            <p className="card-meta">
+              이 조건에 맞는 공식 발표가 아직 없어요.
+              {mineOnly
+                ? " 내 상황 필터는 제목에 대상이 드러난 발표만 남겨서 비는 날이 많아요."
+                : " 등급을 넓혀 보세요."}
+            </p>
+            <button type="button" className="btn" onClick={resetFilters}>
+              전체 보기
+            </button>
+          </div>
         )}
       </div>
 
-      {head.length > 0 && (
-        <div className="card-list policy-news-list">
-          {head.map((item) => (
-            <NewsCard key={item.url} item={item} />
-          ))}
-        </div>
-      )}
-      {rest.length > 0 && (
-        <Fold title="정책 뉴스 더 보기" summary={`${rest.length}건`}>
+      {groups.map((group) => (
+        <div key={group.label} className="news-date-group">
+          <h3 className="news-date-label">{group.label}</h3>
           <div className="card-list policy-news-list">
-            {rest.map((item) => (
+            {group.items.map((item) => (
               <NewsCard key={item.url} item={item} />
             ))}
           </div>
-        </Fold>
-      )}
+        </div>
+      ))}
+
+      <Fold title="출처 안내" summary="공식 7곳">
+        <p className="card-meta">
+          정책브리핑(국토교통부)·금융위원회·재정경제부·서울시·한국부동산원·
+          한국은행·한국주택금융공사의 보도자료 목록을 조회 시점에 읽어
+          제목·출처·날짜·원문 링크만 보여줍니다. 본문은 복제하지 않으며,
+          금리 등 숫자는 원제목에 있는 경우에만 그대로 표시됩니다. 목록
+          반영이 늦어질 수 있어 확정 내용은 원문에서 확인해 주세요.
+        </p>
+      </Fold>
     </section>
   );
 }
