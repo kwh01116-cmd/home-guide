@@ -638,7 +638,7 @@ export function DiscoverDetail({
               </>
             );
           })()}
-        <div className="chip-row" style={{ marginTop: 10 }}>
+        <div className="chip-row" style={{ marginTop: 12 }}>
           <a
             className="chip-btn link-btn"
             target="_blank"

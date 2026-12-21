@@ -1280,7 +1280,7 @@ export function AccountCard({ auth }: { auth: AuthSync }) {
             </div>
           ) : (
             <>
-              <div className="chip-row" style={{ marginTop: 14 }}>
+              <div className="chip-row" style={{ marginTop: 12 }}>
                 <button
                   type="button"
                   className="chip-btn"
@@ -1303,7 +1303,7 @@ export function AccountCard({ auth }: { auth: AuthSync }) {
                 <button
                   type="button"
                   className="chip-btn danger"
-                  style={{ marginTop: 10 }}
+                  style={{ marginTop: 12 }}
                   onClick={() => setDeleteOpen(true)}
                 >
                   계정 삭제
@@ -1437,7 +1437,7 @@ export function AccountCard({ auth }: { auth: AuthSync }) {
           데이터 백업 — 파일로 내보내거나 가져올 수 있어요. 가져오기 전 데이터는
           자동 백업돼요.
         </p>
-        <div className="chip-row" style={{ marginTop: 10 }}>
+        <div className="chip-row" style={{ marginTop: 12 }}>
           <button type="button" className="chip-btn" onClick={() => auth.exportData()}>
             내보내기 (JSON)
           </button>

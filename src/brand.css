@@ -81,6 +81,10 @@
   --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
+  /* 박스 간격 규칙(2026-12-21): 쌓인 박스 사이는 --box-gap 하나로,
+     섹션 제목 위는 --section-gap. styles.css 끝 규칙 섹션이 강제한다. */
+  --box-gap: var(--space-3);
+  --section-gap: var(--space-6);
   --radius-s: 10px;
   --radius-m: 14px;
   --radius-l: 16px;

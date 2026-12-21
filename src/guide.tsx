@@ -564,7 +564,7 @@ const s = {
   search: {
     width: "100%", minHeight: 50, fontSize: 16, borderRadius: 14,
     border: "1px solid var(--line)", background: "var(--surface-2)",
-    color: "var(--ink)", padding: "10px 16px", marginBottom: 14,
+    color: "var(--ink)", padding: "10px 16px", marginBottom: 12,
   } as CSSProperties,
   verdict: { margin: "12px 0 0", paddingTop: 12, borderTop: "1px solid var(--line)", fontSize: 16, fontWeight: 800, lineHeight: 1.5, wordBreak: "keep-all" } as CSSProperties,
   source: { margin: "12px 0 0", fontSize: 12, color: "var(--faint)", lineHeight: 1.5, wordBreak: "keep-all" } as CSSProperties,
@@ -810,7 +810,7 @@ export function GuideCards({
         {result.reason}
       </p>
       {result.related && (
-        <div className="chip-row" style={{ marginTop: 10 }}>
+        <div className="chip-row" style={{ marginTop: 12 }}>
           <button
             type="button"
             className="chip"
@@ -1039,7 +1039,7 @@ export function GuideCardSheet({
         })}
       </ul>
       {(refs.length > 0 || nextLinks.length > 0) && (
-        <div className="chip-row" style={{ marginTop: 16 }}>
+        <div className="chip-row" style={{ marginTop: 12 }}>
           {refs.map((ref) => {
             const label =
               ref.kind === "card"
