@@ -1016,3 +1016,141 @@ test("청약 areaName 화이트리스트: 임의 문자열은 전국 캐시를 �
   assert.equal(body.areaName, "서울");
   assert.equal(body.scope, "seoul");
 });
+
+// ── 청약 0건 자가 복구 (2026-12-22 라이브 전국 0건) ─────────────────────────
+
+const dayOffset = (offset) =>
+  new Date(Date.now() + 9 * 60 * 60 * 1000 + offset * 24 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10);
+
+test("청약 0건 복구: cond 조회가 비면 무조건 조회 마지막 페이지에서 최근 공고를 찾는다", async () => {
+  const recent = {
+    ...NOTICE_ITEM,
+    HOUSE_MANAGE_NO: "2026007777",
+    PBLANC_NO: "2026007777",
+    HOUSE_NM: "복구공고",
+    SUBSCRPT_AREA_CODE_NM: "경기",
+    RCRIT_PBLANC_DE: dayOffset(-2),
+    SPSPLY_RCEPT_BGNDE: dayOffset(1),
+    SPSPLY_RCEPT_ENDDE: dayOffset(3),
+    GNRL_RNK1_CRSPAREA_RCPTDE: dayOffset(2),
+    GNRL_RNK1_CRSPAREA_ENDDE: dayOffset(2),
+    GNRL_RNK2_CRSPAREA_RCPTDE: dayOffset(3),
+    GNRL_RNK2_CRSPAREA_ENDDE: dayOffset(3),
+    PRZWNER_PRESNATN_DE: dayOffset(10),
+    CNTRCT_CNCLS_BGNDE: dayOffset(20),
+    CNTRCT_CNCLS_ENDDE: dayOffset(22),
+  };
+  const old = { ...recent, HOUSE_MANAGE_NO: "2020000001", PBLANC_NO: "2020000001", HOUSE_NM: "옛공고", RCRIT_PBLANC_DE: "2020-01-01" };
+  await withFetchStub(
+    async (url) => {
+      const text = decodeURIComponent(String(url));
+      if (text.includes("LttotPblancMdl")) return Response.json({ data: [], totalCount: 0 });
+      if (text.includes("cond[RCRIT_PBLANC_DE::GTE]")) {
+        return Response.json({ data: [], totalCount: 0 });
+      }
+      // 무조건 조회: 오름차순이라 최근 공고는 마지막 페이지(page=3)에 있다.
+      if (text.includes("getAPTLttotPblancDetail")) {
+        const page = Number(new URL(String(url)).searchParams.get("page"));
+        return Response.json({
+          data: page === 3 ? [recent] : [old],
+          totalCount: 450,
+        });
+      }
+      return Response.json({ data: [], totalCount: 0 });
+    },
+    async () => {
+      const res = await handleApiRequest(
+        apiRequest("/api/applyhome", { sido: "gyeonggi" }),
+        { MOLIT_SERVICE_KEY: "test-key" },
+      );
+      const body = await res.json();
+      assert.equal(body.status, "ok");
+      assert.deepEqual(body.notices.map((n) => n.name), ["복구공고"]);
+      assert.equal(body.counts.total, 1);
+      // 진단 메타: 업스트림 원본 건수를 키 없이 확인할 수 있어야 한다.
+      assert.ok(body.diagnostics);
+      assert.equal(body.diagnostics.fallback, "odcloud-unconditioned");
+      assert.ok(
+        body.diagnostics.upstream.some(
+          (u) => u.category === "apt" && u.totalCount === 0,
+        ),
+      );
+    },
+  );
+});
+
+test("청약 0건 복구: odcloud가 정말 비면 청약홈 원문 목록으로 채운다", async () => {
+  const listHtml = `<table><tbody>
+    <tr data-pbno="2026008888" data-hmno="2026008888" data-hsecd="01" data-honm="원문공고">
+      <td>부산</td><td>민영</td><td>분양주택</td><td>원문공고</td><td>예시건설</td><td>02-000-0000</td>
+      <td>${dayOffset(-1)}</td><td>${dayOffset(1)} ~ ${dayOffset(3)}</td><td>${dayOffset(10)}</td>
+    </tr></tbody></table>`;
+  const emptyHtml = "<table><tbody></tbody></table>";
+  await withFetchStub(
+    async (url) => {
+      const text = String(url);
+      if (text.includes("api.odcloud.kr")) {
+        return Response.json({ data: [], totalCount: 0 });
+      }
+      if (text.includes("selectAPTLttotPblancListView")) {
+        return new Response(listHtml, { headers: { "Content-Type": "text/html" } });
+      }
+      if (text.includes("ListView")) {
+        return new Response(emptyHtml, { headers: { "Content-Type": "text/html" } });
+      }
+      // 상세 페이지: 공급규모·계약일·공급금액
+      return new Response(
+        `<html><body>공급규모 321 세대 계약일 ${dayOffset(20)} ~ ${dayOffset(22)} ` +
+          `공급금액(최고가 기준) 084.9800A 90,000 059.9800A 65,000</body></html>`,
+        { headers: { "Content-Type": "text/html" } },
+      );
+    },
+    async () => {
+      const res = await handleApiRequest(
+        apiRequest("/api/applyhome", { sido: "busan" }),
+        { MOLIT_SERVICE_KEY: "test-key" },
+      );
+      const body = await res.json();
+      assert.equal(body.status, "ok");
+      assert.deepEqual(body.notices.map((n) => n.name), ["원문공고"]);
+      assert.equal(body.notices[0].areaName, "부산");
+      assert.equal(body.notices[0].totalHouseholds, 321);
+      assert.equal(body.notices[0].minPriceMan, 65_000);
+      assert.equal(body.notices[0].maxPriceMan, 90_000);
+      assert.match(body.notices[0].url, /applyhome\.co\.kr/);
+      assert.equal(body.diagnostics.fallback, "applyhome-html");
+      assert.match(body.source, /청약홈/);
+    },
+  );
+});
+
+test("청약 0건 결과는 캐시하지 않는다: 다음 조회에서 다시 시도한다", async () => {
+  let calls = 0;
+  await withFetchStub(
+    async (url) => {
+      calls += 1;
+      const text = String(url);
+      if (text.includes("api.odcloud.kr")) {
+        return Response.json({ data: [], totalCount: 0 });
+      }
+      return new Response("<table><tbody></tbody></table>", {
+        headers: { "Content-Type": "text/html" },
+      });
+    },
+    async () => {
+      const first = await (
+        await handleApiRequest(apiRequest("/api/applyhome", { sido: "jeju" }), {
+          MOLIT_SERVICE_KEY: "test-key",
+        })
+      ).json();
+      assert.equal(first.counts.total, 0);
+      const afterFirst = calls;
+      await handleApiRequest(apiRequest("/api/applyhome", { sido: "jeju" }), {
+        MOLIT_SERVICE_KEY: "test-key",
+      });
+      assert.ok(calls > afterFirst, "0건 캐시를 돌려주면 안 된다");
+    },
+  );
+});
