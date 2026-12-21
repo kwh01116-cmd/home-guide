@@ -68,3 +68,19 @@ test("경고 박스·빈 카드·진행바 간격 토큰", () => {
   assert.match(styles, /\.buying-progress \{ margin-top: var\(--space-4\); \}/);
   assert.match(styles, /\.buying-steps \{ margin-top: var\(--space-2\); \}/);
 });
+
+// --- 청약 좁은 셀 넘침 (2026-12-22 Kim 실기기 사진) ---
+test("7일 일정 셀: 날짜·시작/마감 한 줄 고정, 좁은 폭 단계 축소", () => {
+  assert.match(styles, /\.cheongyak-week \{ gap: 4px; \}/);
+  assert.match(styles, /\.cheongyak-day \{ min-width: 0; padding: 8px 0; \}/);
+  assert.match(styles, /\.cheongyak-day-date \{\n  font-size: 12\.5px; letter-spacing: -0\.03em; white-space: nowrap;\n\}/);
+  assert.match(styles, /\.cheongyak-day-counts span \{ white-space: nowrap; \}/);
+  assert.match(styles, /@media \(max-width: 340px\) \{[\s\S]*?\.cheongyak-day-date \{ font-size: 11\.5px; \}/);
+  assert.match(desktop, /\.cheongyak-day-date \{ flex: none; font-size: 14px;/);
+});
+
+test("KPI 타일·지역 히트·온도계 칩: 좁은 셀 한 줄 고정", () => {
+  assert.match(styles, /\.cheongyak-kpi-num \{ font-size: 22px; white-space: nowrap; \}/);
+  assert.match(styles, /\.cheongyak-tile \{ min-width: 0; padding: 8px 0; white-space: nowrap; \}/);
+  assert.match(styles, /\.cheongyak-hero-thermo \.chip \{ white-space: nowrap; \}/);
+});
