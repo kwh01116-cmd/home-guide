@@ -92,15 +92,15 @@ export function formatTradeDiagnostic(
   if (!diagnostic) return "";
   const code = diagnostic.returnReasonCode ?? diagnostic.resultCode;
   if (code === "30" || diagnostic.stage === "auth") {
-    return "공공데이터 조회 권한이 아직 확인되지 않았어요. 잠시 후 다시 시도하거나 실거래를 직접 입력해 주세요.";
+    return "공공데이터 조회 권한이 아직 확인되지 않았습니다. 잠시 후 다시 시도하거나 실거래를 직접 입력해 주시기 바랍니다.";
   }
   if (diagnostic.stage === "timeout" || diagnostic.stage === "network") {
-    return "공공데이터 응답이 늦거나 연결이 끊겼어요. 잠시 후 다시 시도해 주세요.";
+    return "공공데이터 응답이 늦거나 연결이 끊겼습니다. 잠시 후 다시 시도해 주시기 바랍니다.";
   }
   if (diagnostic.stage === "http") {
-    return "공공데이터 서버가 잠시 응답하지 않아요. 잠시 후 다시 시도해 주세요.";
+    return "공공데이터 서버가 잠시 응답하지 않습니다. 잠시 후 다시 시도해 주시기 바랍니다.";
   }
-  return "실거래 자료를 불러오지 못했어요. 잠시 후 다시 시도하거나 실거래를 직접 입력해 주세요.";
+  return "실거래 자료를 불러오지 못했습니다. 잠시 후 다시 시도하거나 실거래를 직접 입력해 주시기 바랍니다.";
 }
 
 export interface FetchTradesInput {
@@ -129,7 +129,7 @@ export async function fetchTrades(
   } catch {
     throw new TradesError(
       "NETWORK_ERROR",
-      "실거래 조회에 연결하지 못했어요. 수동 입력을 이용해 주세요.",
+      "실거래 조회에 연결하지 못했습니다. 수동 입력을 이용해 주시기 바랍니다.",
       0,
     );
   }
@@ -150,7 +150,7 @@ export async function fetchTrades(
     const message =
       typeof error?.message === "string"
         ? error.message
-        : "실거래를 조회하지 못했어요. 수동 입력을 이용해 주세요.";
+        : "실거래를 조회하지 못했습니다. 수동 입력을 이용해 주시기 바랍니다.";
     const details =
       error && typeof error.details === "object" && error.details !== null
         ? (error.details as Record<string, unknown>)

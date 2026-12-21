@@ -255,8 +255,8 @@ const OTHER_ROWS: Record<Exclude<Sido, "seoul" | "gyeonggi">, OtherRow[]> = {
     ["인천 제물포구", "인천광역시", "제물포구", "28125", BANG_OVERCROWDED], ["인천 영종구", "인천광역시", "영종구", "28155", BANG_OVERCROWDED],
     ["인천 미추홀구", "인천광역시", "미추홀구", "28177", BANG_OVERCROWDED], ["인천 연수구", "인천광역시", "연수구", "28185", BANG_OVERCROWDED],
     ["인천 남동구", "인천광역시", "남동구", "28200", BANG_OVERCROWDED], ["인천 부평구", "인천광역시", "부평구", "28237", BANG_OVERCROWDED],
-    ["인천 계양구", "인천광역시", "계양구", "28245", BANG_OVERCROWDED], ["인천 서해구", "인천광역시", "서해구", "28275", null, "옛 인천 서구 중 과밀억제권역 제외 동이 섞여 동에 따라 2,800만~4,800만으로 갈려요"],
-    ["인천 검단구", "인천광역시", "검단구", "28290", null, "옛 인천 서구 중 과밀억제권역 제외 동이 섞여 동에 따라 2,800만~4,800만으로 갈려요"], ["강화군", "강화군", null, "28710", BANG_OTHER],
+    ["인천 계양구", "인천광역시", "계양구", "28245", BANG_OVERCROWDED], ["인천 서해구", "인천광역시", "서해구", "28275", null, "옛 인천 서구 중 과밀억제권역 제외 동이 섞여 동에 따라 2,800만~4,800만으로 구분"],
+    ["인천 검단구", "인천광역시", "검단구", "28290", null, "옛 인천 서구 중 과밀억제권역 제외 동이 섞여 동에 따라 2,800만~4,800만으로 구분"], ["강화군", "강화군", null, "28710", BANG_OTHER],
     ["옹진군", "옹진군", null, "28720", BANG_OTHER],
   ],
   busan: [
@@ -397,7 +397,7 @@ export const GYEONGGI_ENTRIES: RegionEntry[] = GYEONGGI_ROWS.map(
     regulated,
     bangGongjeMan,
     ...(bangGongjeMan === null
-      ? { bangNote: "과밀억제권역 부분 포함이라 동에 따라 2,800만~4,800만으로 갈려요" }
+      ? { bangNote: "과밀억제권역 부분 포함이라 동에 따라 2,800만~4,800만으로 구분" }
       : {}),
   }),
 );
@@ -642,18 +642,18 @@ function premiseFromEntries(
   if (wholeSido === "gyeonggi") {
     return {
       region, regulated, bangGongjeMan, label,
-      note: "규제·비규제 섞임 — 시군구를 고르면 확정돼요",
+      note: "규제·비규제 섞임 — 시군구 선택 시 확정",
     };
   }
   if (wholeSido === "incheon") {
     return {
       region, regulated, bangGongjeMan, label,
-      note: "비규제지역 · 방공제는 시군구마다 달라 고르면 확정돼요",
+      note: "비규제지역 · 방공제는 시군구마다 달라 선택 시 확정",
     };
   }
   const noteParts = [
     regulated === null
-      ? "규제·비규제 지역이 섞여 있어요"
+      ? "규제·비규제 지역 혼재"
       : regulated
         ? "규제지역"
         : "비규제지역",
@@ -661,7 +661,7 @@ function premiseFromEntries(
       ? `방공제 ${bangGongjeMan.toLocaleString("ko-KR")}만원` +
         (bangNote ? ` (${bangNote})` : "")
       : wholeSido
-        ? "방공제는 시군구마다 달라 시군구를 고르면 확정돼요"
+        ? "방공제는 시군구마다 달라 시군구 선택 시 확정"
         : bangNote ?? "방공제는 지역마다 달라 확인 필요",
   ];
   return { region, regulated, bangGongjeMan, label, note: noteParts.join(" · ") };
@@ -669,7 +669,7 @@ function premiseFromEntries(
 
 /**
  * 선택 지역 → 계산 전제. 전역/혼합 선택은 확정할 수 없는 항목을 null로
- * 돌려주고, 화면이 "지역을 좁히면 확정돼요"로 안내하게 한다.
+ * 돌려주고, 화면이 "지역을 좁히면 확정"으로 안내하게 한다.
  */
 export function premiseForSelection(sido: Sido, districts: string[]): RegionPremise {
   const label = regionLabel(sido, districts);
@@ -681,7 +681,7 @@ export function premiseForSelection(sido: Sido, districts: string[]): RegionPrem
     .map((d) => entryByName(d))
     .filter((e): e is RegionEntry => Boolean(e));
   if (entries.length === 0) {
-    return { region, regulated: null, bangGongjeMan: null, label, note: "지역 전제를 확정할 수 없어요" };
+    return { region, regulated: null, bangGongjeMan: null, label, note: "지역 전제를 확정할 수 없습니다" };
   }
   return premiseFromEntries(region, label, entries);
 }

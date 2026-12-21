@@ -2469,3 +2469,125 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
   }
   .app:has(.news-banner) .main { padding-bottom: 120px; }
 }
+
+/* ============================================================
+   카드 내부 간격 전수 (2026-12-21, Kim 실기기 사진 지적:
+   용어 풀이 카드·경고 박스·칩 행·링크 행·진행바-단계 간격이
+   제각각. 박스 사이 간격은 위 box-gap 섹션이 이미 통일했고,
+   이 섹션은 박스 '안쪽' 리듬을 하나로 모은다. 계산 무변경.
+   규칙:
+   ① 카드 패딩 16, 히어로 20, 행 박스 12/16 (기존 유지).
+   ② 제목→본문 8, 본문→본문 8, 본문→칩/버튼/링크 행 12.
+   ③ 마지막 요소 아래 margin은 패딩과 겹치지 않게 0.
+   ④ 시트 좌우 인셋은 페이지와 같은 20 (데스크톱 드로어와 동일).
+   ⑤ 접힘 머리와 본문 사이, 카드 안 접힘 위는 붙지 않게 12.
+   Revert: 이 섹션과 guide.tsx 인라인 간격 숫자 변경을 되돌린다.
+   ============================================================ */
+
+/* ④ 시트 인셋 20 통일 (모바일 16 → 페이지·데스크톱과 같은 20) */
+.sheet { padding: 8px var(--space-5) calc(28px + env(safe-area-inset-bottom)); }
+.sheet-head { padding: 16px var(--space-5) var(--box-gap); margin: -8px calc(-1 * var(--space-5)) 0; }
+.detail-bottom-bar, .sheet-footer {
+  margin-left: calc(-1 * var(--space-5)); margin-right: calc(-1 * var(--space-5));
+  padding-left: var(--space-5); padding-right: var(--space-5);
+}
+.sheet .sheet-title { margin: var(--box-gap) 0 var(--space-2); line-height: 1.3; }
+.sheet .guide-card-key { margin: 0; }
+.sheet .chip-row { margin-bottom: 0; }
+.sheet-verdict { margin-top: var(--box-gap); }
+.sheet-stats { margin: var(--space-4) 0 var(--box-gap); }
+.sheet-actions { margin: var(--box-gap) 0 var(--space-4); }
+.sheet .section-note + .section-note { margin-top: var(--space-2); }
+
+/* ② 카드 안: 제목→본문 8 (붙어 있던 card-head 뒤 문단) */
+.card-head + .conclusion, .card-head + .section-note,
+.card-head + .card-meta, .cheongyak-hero .card-head + .conclusion {
+  margin-top: var(--space-2);
+}
+.card > .section-note + .section-note,
+.card > .card-meta + .card-meta,
+.fold-body > .section-note + .section-note { margin-top: var(--space-2); }
+.card > .conclusion { margin-left: 0; margin-right: 0; }
+.cheongyak-hero .conclusion, .cheongyak-hero-note { margin-left: 0; margin-right: 0; }
+
+/* ② 본문→칩/버튼/링크 행 12, ③ 마지막 요소 margin 0 */
+.card > .chip-row, .fold-body > .chip-row { margin-top: var(--box-gap); }
+.card > .chip-row:first-child, .fold-body > .chip-row:first-child { margin-top: 0; }
+.card > :last-child, .fold-body > :last-child,
+.way-card > :last-child, .empty-card > :last-child { margin-bottom: 0; }
+.card-actions { margin-top: var(--box-gap); }
+.next-step-card .text-btn { margin-top: var(--space-2); }
+.ceiling-links { margin-top: var(--box-gap); }
+.detail-actions { margin-top: var(--box-gap); }
+
+/* ⑤ 접힘: 머리 제목-요약 4, 머리-본문 4+본문 첫 요소 margin 0,
+   카드 안 접힘(용어 풀이 등)은 위 본문과 12 띄움 */
+.fold-head { padding: 14px var(--space-4); row-gap: var(--space-1); }
+.fold-body { padding: var(--space-1) var(--space-4) var(--space-4); }
+.fold-body > :first-child { margin-top: 0; }
+.card > .fold, .sheet .card > .fold { margin-top: var(--box-gap); margin-bottom: 0; }
+.fold-body .card-list { gap: var(--box-gap); }
+
+/* 경고·안내 박스: 패딩 12/16, 안쪽 문단 8 */
+.ceiling-note-box, .dup-box, .error-list {
+  padding: var(--box-gap) var(--space-4);
+}
+.ceiling-note-box p + p, .dup-box p + p { margin-top: var(--space-2); }
+.detail-verdict-box { padding: var(--space-4); margin-top: var(--box-gap); }
+.detail-verdict-line { margin-top: var(--space-2); }
+.detail-verdict-box > .detail-verdict-line:first-of-type { margin-top: var(--box-gap); }
+
+/* 빈 상태 카드: 과잉 패딩 28 → 20, 제목-본문 8, 본문-버튼 16 */
+.cheongyak-empty { padding: var(--space-5) var(--space-4); }
+.empty-card { padding: var(--space-5) var(--space-4); }
+.empty-card h3 { margin: 0 0 var(--space-2); }
+.empty-card .card-meta { margin: 0 0 var(--space-4); }
+
+/* 후보 카드: 배지 열과 본문 사이 과잉(25~49) 축소, 행 리듬 4 */
+.cand-card { padding: var(--box-gap) var(--space-4) var(--box-gap) 13px; }
+.cand-grid { row-gap: var(--space-1); }
+.cand-main { gap: var(--space-1); }
+.cand-badges { gap: var(--space-1); }
+.discover-entry-main, .me-row-main { gap: var(--space-1); }
+.cheongyak-row { padding: var(--box-gap) var(--space-2) var(--box-gap) 13px; }
+.cheongyak-row-main { gap: var(--space-1); }
+.cheongyak-board { gap: var(--box-gap); }
+
+/* 내 정보: 제목-설명 8, 그룹 제목 위 24·아래 8 */
+.me-title-big { margin: var(--space-2) var(--space-1) var(--space-2); }
+.me-sub-line { margin: 0 var(--space-1); }
+.list-group { margin-top: var(--section-gap); }
+.list-group-label { margin: 0 var(--space-1) var(--space-2); }
+.list-row { padding: var(--box-gap) var(--space-4); }
+
+/* 진행바-단계: 바 위 16, 바-단계 라벨 8 */
+.buying-progress { margin-top: var(--space-4); }
+.buying-steps { margin-top: var(--space-2); }
+.flow-progress { margin-top: var(--box-gap); }
+.flow-step-labels { margin-top: var(--space-2); }
+.jeonse-progress { margin: 0 0 var(--box-gap); }
+.qual-bar { margin-top: var(--space-2); }
+
+/* 히어로 안: 라벨-결론 6, 결론-구분선/숫자 16, 본문 줄간격 1.6 */
+.verdict-head { padding: var(--space-5); }
+.verdict-head .hero-label { margin-bottom: 6px; }
+.verdict-head .ceiling-row { margin-top: var(--space-4); padding-top: var(--space-4); }
+.verdict-head .fit-decisive { margin-top: var(--box-gap); line-height: 1.6; }
+.hero { padding: var(--space-5) var(--space-4); }
+.hero-big { margin: var(--space-1) 0 var(--box-gap); }
+
+/* 가이드 카드 목록: 제목-결론 8, 검색-칩 12 */
+.guide-card { padding: var(--space-4); }
+.guide-card .section-note { margin-top: var(--space-2); }
+.deck-sheet-actions {
+  margin: var(--space-4) calc(-1 * var(--space-5)) 0;
+  padding: var(--box-gap) var(--space-5) calc(var(--box-gap) + env(safe-area-inset-bottom));
+}
+.deck-detail-next { margin-top: var(--box-gap); }
+/* 카드 안 접힘은 직계가 아니어도(대출 도식 래퍼) 위 본문과 12 */
+.card .fold { margin-top: var(--box-gap); margin-bottom: 0; }
+.card > .fold:first-child { margin-top: 0; }
+.text-btn + .chip-row { margin-top: var(--space-2); }
+.fold-body .fit-axes { margin-top: var(--space-2); }
+.conclusion-chips { margin: var(--space-2) 0; }
+.find-title:not(:first-child) { margin-top: var(--section-gap); }

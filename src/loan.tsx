@@ -247,7 +247,7 @@ export function LoanDashboard() {
           );
         })}
         <p style={{ ...s.rowSub, marginTop: 12 }}>
-          실제 대출은 LTV·DTI까지 반영해 위 한도보다 작을 수 있어요.
+          실제 대출은 LTV·DTI까지 반영해 위 한도보다 작을 수 있습니다.
         </p>
       </Section>
 
@@ -255,7 +255,7 @@ export function LoanDashboard() {
         title="은행 금리표"
         source={`은행 공시 2026-12-11 · ${AS_OF} 정리`}
       >
-        <p style={s.warn}>조건이 달라 최저금리만 비교하면 안 돼요. 우대는 매월 재산정돼요.</p>
+        <p style={s.warn}>조건이 달라 최저금리만 비교하면 안 됩니다. 우대는 매월 재산정됩니다.</p>
         {BANKS.map((b) => (
           <div key={b.name} style={s.row}>
             <div style={s.rowMain}>

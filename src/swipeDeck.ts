@@ -89,13 +89,13 @@ export function deckRiskItems(
   if (hasKnownGap(c) && c.gapPct >= 8) {
     push(
       "gap",
-      `가격 괴리 ${gapText(c.gapPct)} — 호가가 최근 실거래 ${formatMan(c.lastTradeMan)}보다 높아요${
+      `가격 괴리 ${gapText(c.gapPct)} — 호가가 최근 실거래 ${formatMan(c.lastTradeMan)}보다 높습니다${
         c.gapNote?.trim() ? ` (보정: ${c.gapNote.trim()})` : ""
       }`,
     );
   }
   if (c.lastTradeMan > 0 && isStaleTradeDate(c.lastTradeDate, now)) {
-    push("stale", `최근 실거래가 오래됐어요(${c.lastTradeDate.trim()})`);
+    push("stale", `최근 실거래 오래됨(${c.lastTradeDate.trim()})`);
   }
   const weakness = c.weakness?.trim();
   if (weakness) {
@@ -112,7 +112,7 @@ export function deckRiskItems(
     );
   }
   if (c.lastTradeMan <= 0) {
-    push("noTrade", "최근 실거래 미입력 — 가격 괴리를 계산할 수 없어요");
+    push("noTrade", "최근 실거래 미입력 — 가격 괴리 계산 불가");
   }
   return items;
 }

@@ -84,7 +84,7 @@ export async function fetchDiscover(
     const message =
       body && "error" in body && body.error?.message
         ? body.error.message
-        : "단지 제안을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.";
+        : "단지 제안을 불러오지 못했습니다. 잠시 후 다시 시도해 주시기 바랍니다.";
     throw new Error(message);
   }
   return body;
@@ -224,10 +224,10 @@ export function suggestionToCandidate(
     strength: `최근 6개월 실거래 ${s.tradeCount}건 · 중앙값 ${formatMan(s.medianPriceMan)}`,
     weakness: "현재 매물·호가 미확인",
     detail: {
-      verdict: "실거래로 찾은 단지입니다. 실제 매물 호가를 확인해야 판단할 수 있어요.",
+      verdict: "실거래로 찾은 단지입니다. 실제 매물 호가를 확인해야 판단할 수 있습니다.",
       priceBasis: `기준가 ${formatMan(s.latestPriceMan)}는 ${s.latestDate} 실거래 (호가 아님). 최근 거래 ${s.tradeCount}건, ${formatMan(s.minPriceMan)}~${formatMan(s.maxPriceMan)}.`,
-      neighborhood: `${s.district} ${s.dong}. 역 도보·언덕은 아직 확인하지 않았어요.`,
-      risk: "지금 팔리는 매물이 없을 수 있어요. 호가가 실거래보다 높으면 부족액이 커져요.",
+      neighborhood: `${s.district} ${s.dong}. 역 도보·언덕은 아직 확인하지 않았습니다.`,
+      risk: "지금 팔리는 매물이 없을 수 있습니다. 호가가 실거래보다 높으면 부족액이 커집니다.",
       nextAction: "플랫폼에서 매물 호가 확인 후 붙여넣어 재분석",
     },
     ...(coord
@@ -306,7 +306,7 @@ export function DiscoverPanel({
     null;
   const verdictChip = (s: DiscoverSuggestion) => {
     const ev = evaluateCandidate(s.latestPriceMan, conditions);
-    if (ev.affordable) return <StatusChip tone="ok">살 수 있어요</StatusChip>;
+    if (ev.affordable) return <StatusChip tone="ok">매수 가능</StatusChip>;
     if (ev.verdict === "borderline")
       return <StatusChip tone="warn">경계</StatusChip>;
     return (
@@ -419,8 +419,8 @@ export function DiscoverPanel({
           </p>
           <p className="section-note">
             {prefs.budgetMan > 0
-              ? `찾기 예산 ${formatMan(prefs.budgetMan)} 기준으로 조회했어요. ${rangeNote}`
-              : `예산 무관이어도 무제한으로 보지 않아요. ${rangeNote}`}
+              ? `찾기 예산 ${formatMan(prefs.budgetMan)} 기준으로 조회했습니다. ${rangeNote}`
+              : `예산 무관이어도 무제한으로 보지 않습니다. ${rangeNote}`}
           </p>
           <p className="section-note">{result.note}</p>
           <p className="section-note" role="status">
@@ -436,7 +436,7 @@ export function DiscoverPanel({
           </p>
           {hiddenByType > 0 && (
             <p className="section-note" role="status">
-              주거 유형 조건으로 면적형 {hiddenByType}개를 숨겼어요.
+              주거 유형 조건으로 면적형 {hiddenByType}개를 숨겼습니다.
             </p>
           )}
         </div>
@@ -467,8 +467,8 @@ export function DiscoverPanel({
         <div className="card" role="status">
           <h3>조건에 맞는 최근 거래 단지가 없어요</h3>
           <p className="card-meta">
-            찾기 예산·지역을 넓혀 다시 적용해 보세요. 거래가 드문
-            지역은 제안이 비어 있을 수 있어요.
+            찾기 예산·지역을 넓혀 다시 적용할 수 있습니다. 거래가 드문
+            지역은 제안이 비어 있을 수 있습니다.
           </p>
         </div>
       ) : (
@@ -480,7 +480,7 @@ export function DiscoverPanel({
           )}
           {hiddenCount > 0 && (
             <p className="hidden-note" role="status">
-              작은 평형·유형 미확인 {hiddenCount}곳 숨겼어요 ·{" "}
+              작은 평형·유형 미확인 {hiddenCount}곳 숨김 ·{" "}
               <button
                 type="button"
                 className="text-btn"
@@ -504,7 +504,7 @@ export function DiscoverPanel({
                   예산 밖 {farGroups.length}곳 (추천 아님)
                 </h3>
                 <p className="section-note">
-                  닿는 범위 단지 없음 · 가장 가까운 순으로만 표시. 부족액이 월 저축 {DISCOVER_SAVING_MONTHS}개월분을 넘어 지금 계획으로는 닿지 않아요. 지역을 넓히거나 찾기 예산·저축 계획을 바꿔 보세요.
+                  닿는 범위 단지 없음 · 가장 가까운 순으로만 표시. 부족액이 월 저축 {DISCOVER_SAVING_MONTHS}개월분을 넘어 지금 계획으로는 닿지 않습니다. 지역을 넓히거나 찾기 예산·저축 계획을 바꿀 수 있습니다.
                 </p>
                 <ListGroup>
                   <div className="suggest-list">
@@ -513,7 +513,7 @@ export function DiscoverPanel({
                 </ListGroup>
                 {farGroups.length > 5 && (
                   <p className="section-note" role="status">
-                    나머지 예산 밖 {farGroups.length - 5}곳은 숨겼어요.
+                    나머지 예산 밖 {farGroups.length - 5}곳은 숨겼습니다.
                   </p>
                 )}
               </>

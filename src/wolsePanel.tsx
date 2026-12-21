@@ -155,7 +155,7 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
         message:
           err instanceof WolseError
             ? err.message
-            : "월세 실거래 집계를 조회하지 못했어요. 위 입력 기반 계산은 그대로 쓸 수 있어요.",
+            : "월세 실거래 집계를 조회하지 못했습니다. 위 입력 기반 계산은 그대로 사용할 수 있습니다.",
       });
     }
   };
@@ -214,7 +214,7 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
           <p className="stat-note">
             {cmp.breakevenRentMan !== null
               ? `손익분기 월세 ${cmp.breakevenRentMan}만원 · 자금비용률 ${fundingRatePct}%보다 전환율이 낮으면 월세가 싸요`
-              : "전세 보증금이 월세 보증금보다 커야 계산돼요"}
+              : "전세 보증금이 월세 보증금보다 커야 계산됩니다"}
           </p>
         </div>
       </div>
@@ -226,7 +226,7 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
         summary={`은행 예시 80%·최대 4억 · 법정 상한 ${LEGAL_CONVERSION_CAP_PCT}%`}
       >
         <p className="section-note" style={{ margin: 0 }}>
-          은행 예시 기준. 정책대출이 되면 자금비용률을 그 금리로 낮춰 보세요.{" "}
+          은행 예시 기준. 정책대출이 되면 자금비용률을 그 금리로 낮춰 비교할 수 있습니다.{" "}
           {LEGAL_CONVERSION_NOTE}
         </p>
       </Fold>
@@ -234,10 +234,10 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
       <p className="field-label" style={{ marginTop: 18 }}>
         청년 월세 지원 간이 판정
         <span className="field-hint">
-          둘 다 2026년 신청 마감 · 2027년 공고 미확정 — 지금 신청할 수 있는 회차는 없어요
+          둘 다 2026년 신청 마감 · 2027년 공고 미확정 — 지금 신청할 수 있는 회차는 없습니다
         </span>
       </p>
-      <div className="table-scroll"><p className="scroll-hint" style={{ position: "sticky", left: 0 }}>표는 옆으로 밀어 볼 수 있어요 →</p>
+      <div className="table-scroll"><p className="scroll-hint" style={{ position: "sticky", left: 0 }}>표는 옆으로 밀어 보기 →</p>
         <table
           style={{ borderCollapse: "collapse", width: "100%", minWidth: 520 }}
           aria-label="청년 월세 지원 판정"
@@ -324,7 +324,7 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
           {stats.kind === "loading" ? "조회 중…" : "시군구별 월세 통계 조회"}
         </button>
         <span className="section-note" role="status">
-          조회가 안 돼도 위 계산은 그대로 쓸 수 있어요
+          조회가 안 돼도 위 계산은 그대로 사용할 수 있습니다
         </span>
       </div>
       {stats.kind === "error" && (
@@ -333,7 +333,7 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
       {stats.kind === "done" && stats.result.status !== "ok" && (
         <p className="section-note" role="status">
           {stats.result.note ??
-            "월세 실거래 집계는 공공데이터 활용신청이 끝나면 이 자리에 표시돼요."}{" "}
+            "월세 실거래 집계는 공공데이터 활용신청이 끝나면 이 자리에 표시됩니다."}{" "}
           <a href={stats.result.applyUrl} target="_blank" rel="noreferrer">
             아파트 전월세 실거래 활용신청
           </a>
@@ -341,7 +341,7 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
       )}
       {stats.kind === "done" && stats.result.status === "ok" && (
         <>
-          <div className="table-scroll"><p className="scroll-hint" style={{ position: "sticky", left: 0 }}>표는 옆으로 밀어 볼 수 있어요 →</p>
+          <div className="table-scroll"><p className="scroll-hint" style={{ position: "sticky", left: 0 }}>표는 옆으로 밀어 보기 →</p>
             <table
               style={{ borderCollapse: "collapse", width: "100%", minWidth: 520 }}
               aria-label="구별 월세 실거래 통계"

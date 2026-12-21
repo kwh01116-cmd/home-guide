@@ -113,11 +113,11 @@ export function discoverHeadline(counts: {
   if (borderline >= shown) {
     return {
       title: `빠듯한 단지 ${shown}곳`,
-      note: "현금이 필요현금 구간에 걸쳐 있어요. 방공제·등기비용 확인 전에는 확정할 수 없어요.",
+      note: "현금이 필요현금 구간에 걸쳐 있습니다. 방공제·등기비용 확인 전에는 확정할 수 없습니다.",
     };
   }
   return {
     title: `저축하면 닿는 단지 ${shown}곳`,
-    note: `지금 바로 살 수 있는 곳은 없어요. 부족액이 월 저축 ${DISCOVER_SAVING_MONTHS}개월분 이내라, 그만큼 모으면 닿아요.`,
+    note: `지금 바로 살 수 있는 곳은 없습니다. 부족액이 월 저축 ${DISCOVER_SAVING_MONTHS}개월분 이내라, 그만큼 모으면 닿습니다.`,
   };
 }

@@ -971,7 +971,7 @@ export function marriageTaxLine(
   today: string = new Date().toISOString().slice(0, 10),
 ): string {
   if (today <= FACTS["fact:marriage-tax-credit.amount"].validUntil) {
-    return "세금: 결혼세액공제는 2026-12-31까지 혼인신고하면 1인 {fact:marriage-tax-credit.amount}·생애 1회, 신고한 해 종합소득산출세액에서 빼요. 낼 세금이 적으면 다 못 써요. 2027년 신고분부터는 혼인지원금(개인별 {fact:marriage-grant.amount})이 예산안에 담겼지만 신청 방법은 공고 전이라 확정으로 보지 마세요";
+    return "세금: 결혼세액공제는 2026-12-31까지 혼인신고하면 1인 {fact:marriage-tax-credit.amount}·생애 1회, 신고한 해 종합소득산출세액에서 공제. 낼 세금이 적으면 전액 사용 불가. 2027년 신고분부터는 혼인지원금(개인별 {fact:marriage-grant.amount})이 예산안에 담겼지만 신청 방법은 공고 전이라 확정으로 볼 수 없습니다";
   }
-  return "세금: 결혼세액공제는 2026년 혼인신고분까지였어요(1인 {fact:marriage-tax-credit.amount}·생애 1회). 2027년 신고분부터는 혼인지원금(개인별 {fact:marriage-grant.amount})이 예산안에 담겼지만 신청 방법은 공고 전이라 확정으로 보지 마세요";
+  return "세금: 결혼세액공제는 2026년 혼인신고분까지(1인 {fact:marriage-tax-credit.amount}·생애 1회). 2027년 신고분부터는 혼인지원금(개인별 {fact:marriage-grant.amount})이 예산안에 담겼지만 신청 방법은 공고 전이라 확정으로 볼 수 없습니다";
 }

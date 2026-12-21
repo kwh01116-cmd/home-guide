@@ -125,8 +125,8 @@ export function FirstFlow(p: FirstFlowProps) {
         <>
           <h2 className="flow-question">지금 상황이 어떻게 되세요?</h2>
           <p className="flow-sub">
-            가장 가까운 걸 골라 보세요. 신혼이면 지금 전세·월세 중이어도
-            &lsquo;신혼&rsquo;을 고르면 돼요. 나중에 바꿀 수 있어요.
+            가장 가까운 걸 골라 주시기 바랍니다. 신혼이면 지금 전세·월세 중이어도
+            &lsquo;신혼&rsquo;을 고르면 됩니다. 나중에 바꿀 수 있습니다.
           </p>
           <div className="flow-options" role="group" aria-label="지금 상황">
             {SITUATION_OPTIONS.map((opt) => (
@@ -231,10 +231,10 @@ export function FirstFlow(p: FirstFlowProps) {
         <>
           <h2 className="flow-question">모아둔 돈이 얼마예요?</h2>
           <p className="flow-sub">
-            현금과 연소득으로 살 수 있는 집 값을 계산해요.{" "}
+            현금과 연소득으로 살 수 있는 집 값을 계산합니다.{" "}
             {p.isExample
-              ? `미입력 시 예시 숫자(현금 ${formatMan(p.initialCashMan)} · 연소득 ${formatMan(p.initialIncomeMan)})로 계산해요.`
-              : "미변경 시 지금 숫자로 계산해요."}
+              ? `미입력 시 예시 숫자(현금 ${formatMan(p.initialCashMan)} · 연소득 ${formatMan(p.initialIncomeMan)})로 계산합니다.`
+              : "미변경 시 지금 숫자로 계산합니다."}
           </p>
           {moneyField(
             "모아둔 현금",
@@ -302,7 +302,7 @@ export function FirstFlow(p: FirstFlowProps) {
           )}
         </div>
         {step === 1 && !p.isRedo && (
-          <p className="flow-login-note">로그인 없이 시작할 수 있어요</p>
+          <p className="flow-login-note">로그인 없이 시작할 수 있습니다</p>
         )}
       </div>
     </section>

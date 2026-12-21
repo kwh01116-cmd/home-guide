@@ -34,7 +34,7 @@ if (import.meta.env.PROD && "serviceWorker" in navigator) {
             bar.style.cssText =
               "position:fixed;left:16px;right:16px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:2000;display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:14px;background:var(--surface,#201d16);color:var(--ink,#f3ecdd);border:1px solid var(--line,rgb(255 255 255/.09));font-size:14px;font-weight:600;box-shadow:0 8px 28px rgb(0 0 0/.35)";
             const text = document.createElement("span");
-            text.textContent = "새 버전이 있어요.";
+            text.textContent = "새 버전이 있습니다.";
             text.style.flex = "1";
             const btn = document.createElement("button");
             btn.type = "button";

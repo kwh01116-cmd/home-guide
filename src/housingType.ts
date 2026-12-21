@@ -83,11 +83,11 @@ export function classifyHousingType(
     return result(
       "unknown",
       true,
-      `전용 ${area}㎡ 소형이라 오피스텔·소형 아파트 구분이 안 돼요`,
+      `전용 ${area}㎡ 소형이라 오피스텔·소형 아파트 구분 불가`,
     );
   }
   if (towerLike && area === 0) {
-    return result("unknown", true, "타워형 명칭이지만 면적을 몰라 구분이 안 돼요");
+    return result("unknown", true, "타워형 명칭이지만 면적 미확인이라 구분 불가");
   }
   return result("apartment", false, "아파트 실거래 자료의 단지");
 }
@@ -117,4 +117,4 @@ export function needsNonApartmentCaution(c: HousingClassification): boolean {
 
 export const NON_APARTMENT_CAUTION =
   "오피스텔·원룸은 아파트와 대출 한도·취득세·주택 수 산정 전제가 달라요. " +
-  "필요현금·부족액은 아파트 전제 추정치라 실제와 다를 수 있어요.";
+  "필요현금·부족액은 아파트 전제 추정치라 실제와 다를 수 있습니다.";

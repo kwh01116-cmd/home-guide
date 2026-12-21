@@ -71,7 +71,7 @@ export function RentLookup({
         message:
           err instanceof SupplyError
             ? err.message
-            : "전월세 실거래를 조회하지 못했어요. 잠시 후 다시 시도해 주세요.",
+            : "전월세 실거래를 조회하지 못했습니다. 잠시 후 다시 시도해 주시기 바랍니다.",
       });
     }
   };
@@ -131,7 +131,7 @@ export function RentLookup({
 
       {isNonApartmentName(name) && (
         <p className="section-note">
-          아파트 전월세만 조회돼요. 연립·빌라·다세대는 이 조회에 나오지 않을 수 있어요.
+          아파트 전월세만 조회됩니다. 연립·빌라·다세대는 이 조회에 나오지 않을 수 있습니다.
         </p>
       )}
 
@@ -153,7 +153,7 @@ export function RentLookup({
 
       {result && result.status === "ok" && result.warnings && (
         <p className="section-note" role="status">
-          일부 기간 조회 불가 · 부분 결과만 표시. 기간을 넓히거나 잠시 후 다시 조회해 보세요.
+          일부 기간 조회 불가 · 부분 결과만 표시. 기간을 넓히거나 잠시 후 다시 조회해 주시기 바랍니다.
         </p>
       )}
 
@@ -167,7 +167,7 @@ export function RentLookup({
 
       {result && result.status === "ok" && result.rents.length === 0 && (
         <p className="section-note" role="status">
-          최근 {result.months}개월 신고된 전월세 계약을 찾지 못했어요. 단지명과
+          최근 {result.months}개월 신고된 전월세 계약을 찾지 못했습니다. 단지명과
           주소(구·동) 확인 또는 조회 기간 확대 필요.
         </p>
       )}
@@ -234,7 +234,7 @@ export function RentLookup({
               ))}
             </div>
           )}
-          <div className="table-scroll"><p className="scroll-hint" style={{ position: "sticky", left: 0 }}>표는 옆으로 밀어 볼 수 있어요 →</p>
+          <div className="table-scroll"><p className="scroll-hint" style={{ position: "sticky", left: 0 }}>표는 옆으로 밀어 보기 →</p>
             <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 430 }}>
               <thead>
                 <tr>
@@ -286,7 +286,7 @@ export function RentLookup({
         </>
       )}
 
-      <p className="section-note">최근 계약은 신고 지연으로 빠질 수 있어요 · 중앙값은 신규 계약 우선</p>
+      <p className="section-note">최근 계약은 신고 지연으로 빠질 수 있습니다 · 중앙값은 신규 계약 우선</p>
     </div>
   );
 }

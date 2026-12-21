@@ -477,7 +477,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
       {nonApartmentCaution && (
         <p style={{ ...mutedStyle, color: "var(--warn)", fontWeight: 700 }} role="note">
           주의: 비아파트({housingTypeChipText(housingCls)})라 아파트 전제 숫자와
-          다를 수 있어요
+          다를 수 있습니다
         </p>
       )}
       {hardRestrictions.map((r) => (
@@ -495,7 +495,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
         <>
           <p className="detail-shortfall-note" role="note">
             지금 현금 기준 필요현금 {formatMan(ev.shortfallMan)} 부족.
-            중개사 질문보다 담아두고 가격·조건 변화를 지켜보는 편이 먼저예요.
+            중개사 질문보다 담아두고 가격·조건 변화를 지켜보는 편이 먼저입니다.
           </p>
           <button
             type="button"
@@ -508,7 +508,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
               onMarkChange?.();
             }}
           >
-            {kept ? "담은 집에 있어요 · 담기 취소" : "담아두고 지켜보기"}
+            {kept ? "담은 집 · 담기 취소" : "담아두고 지켜보기"}
           </button>
           <button
             type="button"
@@ -683,7 +683,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
           <p style={bodyStyle}>{c.detail.priceBasis}</p>
           {extra.trades.length > 0 && (
           <>
-          <p className="scroll-hint">표는 옆으로 밀어 볼 수 있어요 →</p>
+          <p className="scroll-hint">표는 옆으로 밀어 보기 →</p>
           <div className="table-scroll">
             <table className="detail-table">
               <thead>
@@ -790,7 +790,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
             <button
               type="button"
               className="btn danger-outline"
-              style={{ width: "100%", marginTop: 14 }}
+              style={{ width: "100%", marginTop: 12 }}
               onClick={onDelete}
             >
               후보 삭제

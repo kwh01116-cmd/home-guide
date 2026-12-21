@@ -258,7 +258,7 @@ function applyTheme(pref: ThemePref) {
 
 function LazyFallback() {
   return (
-    <p className="section-note" role="status" style={{ padding: "16px 4px" }}>
+    <p className="section-note" role="status" style={{ padding: "12px 4px" }}>
       불러오는 중…
     </p>
   );
@@ -1061,8 +1061,8 @@ export default function App() {
     setCardReturnCandidate(null);
     setCardNotice(
       cardPath === "cheongyak"
-        ? "링크의 카드를 찾을 수 없어요. 청약 탭으로 돌아왔어요."
-        : "링크의 카드를 찾을 수 없어요. 방법 화면으로 돌아왔어요.",
+        ? "링크의 카드를 찾을 수 없습니다. 청약 탭으로 돌아왔습니다."
+        : "링크의 카드를 찾을 수 없습니다. 방법 화면으로 돌아왔습니다.",
     );
     setCardId(null);
     setCardPath(null);
@@ -1314,7 +1314,7 @@ export default function App() {
       if (discoverRunRef.current !== run) return;
       setDiscover({
         status: "error",
-        error: err instanceof Error ? err.message : "단지 제안을 불러오지 못했어요.",
+        error: err instanceof Error ? err.message : "단지 제안을 불러오지 못했습니다.",
         forKey: key,
       });
     }
@@ -1511,7 +1511,7 @@ export default function App() {
         } else if (suggestionCoordsRef.current[job.key]?.status !== "located") {
           setCoord(job.key, {
             status: "unlocated",
-            reason: "단지·동 좌표를 찾지 못했어요",
+            reason: "단지·동 좌표 미확인",
           });
         }
       }
@@ -1781,9 +1781,9 @@ export default function App() {
   const deckPoolNoteLong = deckFromDiscover
     ? `담은 후보 없음 · 조건에 맞는 실거래 단지 표시. ※ 실거래 기록입니다. 현재 매물이 있다는 뜻이 아닙니다.${discoverDeckEntries.length <= 3 ? ` 닿는 범위(부족액을 월 저축 ${DISCOVER_SAVING_MONTHS}개월 안에 메울 수 있는 단지)가 ${discoverDeckEntries.length}곳뿐입니다. 소형 포함을 켜거나 목록에서 지역·예산을 넓히면 늘어납니다.` : ""}${deckFarCount > 0 ? ` 예산 밖 ${deckFarCount}곳은 추천에서 제외했습니다.` : ""}${deckHiddenSmallCount > 0 ? ` ${DISCOVER_MIN_AREA_SQM}㎡ 미만·유형 미확인 ${deckHiddenSmallCount}곳은 제외했습니다.` : ""}${deckIncludeSmall ? " 소형 포함 표시 중." : ""}`
     : deckEntries.length > 0 && deckDiscoverFailed
-      ? "실거래 제안을 불러오지 못해 예시 후보를 보여줘요."
+      ? "실거래 제안을 불러오지 못해 예시 후보를 표시합니다."
       : deckEntries.length > 0 && deckDiscoverEmpty
-        ? `닿는 범위 실거래 제안이 없어 예시 후보를 보여줘요.${deckFarCount > 0 ? ` 예산 밖 ${deckFarCount}곳은 목록에서 볼 수 있어요(추천 아님).` : ""}`
+        ? `닿는 범위 실거래 제안이 없어 예시 후보를 표시합니다.${deckFarCount > 0 ? ` 예산 밖 ${deckFarCount}곳은 목록에서 볼 수 있습니다(추천 아님).` : ""}`
         : undefined;
   const deckHiddenParts = [
     deckHiddenSmallCount > 0 ? `소형·미확인 ${deckHiddenSmallCount}곳` : null,
@@ -1805,7 +1805,7 @@ export default function App() {
   const deckEmptyNote = deckDiscoverEmpty
     ? deckFarCount > 0
       ? `닿는 범위 실거래 제안 없음. 예산 밖 ${deckFarCount}곳은 목록 표시(추천 아님). 지역·찾기 예산·저축 계획 조정 필요.`
-      : "조건에 맞는 최근 거래 단지 없음. 목록에서 지역·찾기 예산을 넓혀 다시 적용해 보세요."
+      : "조건에 맞는 최근 거래 단지 없음. 목록에서 지역·찾기 예산을 넓혀 다시 적용할 수 있습니다."
     : undefined;
   const retryDiscover = () => {
     setShowDiscover(true);
@@ -2101,8 +2101,8 @@ export default function App() {
       {expandedId && !detailCandidate && customLoaded && (
         <div className="storage-banner" role="status">
           <p>
-            링크의 후보를 이 기기에서 찾을 수 없어요. 직접 추가한 후보는 추가한
-            기기·계정에만 있어요.
+            링크의 후보를 이 기기에서 찾을 수 없습니다. 직접 추가한 후보는 추가한
+            기기·계정에만 있습니다.
           </p>
           <button type="button" className="chip-btn" onClick={closeCandidate}>
             닫기
@@ -2117,7 +2117,7 @@ export default function App() {
               <h1>{newsOpen ? "부동산 소식" : PAGE_HEADS[tab].title}</h1>
               <p>
                 {newsOpen
-                  ? "공식 발표 제목·출처·원문만 모아 봐요. 본문 요약은 없어요."
+                  ? "공식 발표 제목·출처·원문만 모읍니다. 본문 요약은 없습니다."
                   : PAGE_HEADS[tab].desc}
               </p>
             </div>
@@ -2381,7 +2381,7 @@ export default function App() {
                     ? ""
                     : " 모두 현금 부족"}
                   {prefs.budgetMan > ceiling
-                    ? ` · 찾기 예산 ${formatMan(prefs.budgetMan)}이 상한보다 높아 조건을 충족해도 못 살 수 있어요`
+                    ? ` · 찾기 예산 ${formatMan(prefs.budgetMan)}이 상한보다 높아 조건을 충족해도 못 살 수 있습니다`
                     : ""}
                 </p>
               </>
@@ -2392,7 +2392,7 @@ export default function App() {
                 <div className="find-intro" role="status">
                   <h2 className="find-verdict">아직 담은 집이 없어요</h2>
                   <p className="find-verdict-sub">
-                    예시 후보부터 보여줘요. 마음에 드는 집은 북마크를 눌러
+                    예시 후보부터 보여줘요. 마음에 드는 집은 북마크를 눌러 담을 수 있습니다.
                     실거래 제안·직접 추가는 아래 목록.
                   </p>
                 </div>
@@ -2452,7 +2452,7 @@ export default function App() {
                 </button>
                 {showDiscover && discover.status === "error" && !discoverStale && (
                   <p className="card-meta" role="alert">
-                    단지 제안을 받지 못했어요. {discover.error}
+                    단지 제안을 받지 못했습니다. {discover.error}
                   </p>
                 )}
               </>
@@ -2461,7 +2461,7 @@ export default function App() {
               <div className="card empty-card" role="status">
                 <h3>담은 집 없음</h3>
                 <p className="card-meta">
-                  두 분 돈으로 닿는 단지를 실거래로 받아 보거나, 직접 추가해 보세요.
+                  두 분 돈으로 닿는 단지를 실거래로 받아 보거나, 직접 추가할 수 있습니다.
                 </p>
                 <div className="empty-actions">
                   <button
@@ -2495,7 +2495,7 @@ export default function App() {
                 </button>
                 {showDiscover && discover.status === "error" && !discoverStale && (
                   <p className="card-meta" role="alert">
-                    단지 제안을 받지 못했어요. {discover.error}
+                    단지 제안을 받지 못했습니다. {discover.error}
                   </p>
                 )}
               </div>
@@ -2559,7 +2559,7 @@ export default function App() {
                 </div>
                 {showDiscover && discover.status === "error" && !discoverStale && (
                   <div className="card" role="alert" style={{ marginBottom: 12 }}>
-                    <h3>단지 제안을 받지 못했어요</h3>
+                    <h3>단지 제안을 받지 못했습니다</h3>
                     <p className="card-meta">{discover.error}</p>
                   </div>
                 )}
@@ -2640,7 +2640,7 @@ export default function App() {
             )}
             {expiredCandidates.length > 0 && listFilter === "all" && (
               <p className="section-note">
-                만료 {expiredCandidates.length}곳은 목록 맨 뒤에 있고 홈·비교 계산에서 빠져요.
+                만료 {expiredCandidates.length}곳은 목록 맨 뒤에 있고 홈·비교 계산에서 빠집니다.
               </p>
             )}
             {listCandidates.length > 0 && (
@@ -3117,7 +3117,7 @@ export function LoanWaterfall({
         </div>
       ))}
       <p className="card-meta" style={{ marginTop: 8 }}>
-        대출은 가장 작은 항으로 정해져요. 방공제는 LTV 항에서만 빠져요
+        대출은 가장 작은 항으로 정해집니다. 방공제는 LTV 항에서만 빠집니다
         {wf.bangUnconfirmed ? " — 면제(MCI·MCG) 확인 전, 차감 가정" : ""}.
         {isExample ? " 예시 숫자 기준." : ""}
       </p>
@@ -3248,8 +3248,8 @@ function WaysTab(p: {
         <button type="button" className="way-card" onClick={p.onGoJeonse}>
           <span className="path-name">전세 단지 찾기</span>
           <span className="path-reason">
-            최근 3개월 전세 계약으로 보증금 예산 안의 단지를 봐요. 집 찾기
-            탭 &lsquo;전세&rsquo;에 있어요.
+            최근 3개월 전세 계약으로 보증금 예산 안의 단지를 봅니다. 집 찾기
+            탭 &lsquo;전세&rsquo;에 있습니다.
           </span>
           <span className="path-next">열기 ›</span>
         </button>
@@ -3259,7 +3259,7 @@ function WaysTab(p: {
           <span className="path-name">청약 탭에서 공고 보기</span>
           <span className="path-reason">
             청약 대시보드(분양·무순위·오피스텔)와 공공임대·청년안심 공고는
-            청약 탭에 모아 뒀어요.
+            청약 탭에 모아 뒀습니다.
           </span>
           <span className="path-next">열기 ›</span>
         </button>
@@ -3345,7 +3345,7 @@ function WaysTab(p: {
           <button
             type="button"
             className="text-btn"
-            style={{ display: "block", margin: "4px auto 0" }}
+            style={{ display: "block", margin: "8px auto 0" }}
             onClick={p.onGoJeonse}
           >
             전세 단지 먼저 보기 ›
@@ -4269,10 +4269,10 @@ function ConditionsTab(p: ConditionsProps) {
       <div className="card">
         <p className="section-note" style={{ marginTop: 0 }}>
           {dirty
-            ? "바꾼 값은 아래 적용 버튼을 눌러야 반영돼요."
+            ? "바꾼 값은 아래 적용 버튼을 눌러야 반영됩니다."
             : isExample
-              ? "예시 숫자 적용 중. 내 숫자로 바꾸면 상한 변화와 적용 버튼이 표시돼요."
-              : "숫자를 바꾸면 아래에 상한 변화와 적용 버튼이 나와요. 눌러야 반영돼요."}
+              ? "예시 숫자 적용 중. 내 숫자로 바꾸면 상한 변화와 적용 버튼이 표시됩니다."
+              : "숫자를 바꾸면 아래에 상한 변화와 적용 버튼이 나옵니다. 눌러야 반영됩니다."}
         </p>
         <p className="field-label" style={{ marginTop: 4 }}>
           현금
@@ -4320,7 +4320,7 @@ function ConditionsTab(p: ConditionsProps) {
             {optField(
               "homeSaleNetMan",
               "기존 주택 매도 순현금",
-              "매도가에서 대출 상환·세금·비용을 뺀 돈. 매도 잔금일 이후 쓸 수 있어요",
+              "매도가에서 대출 상환·세금·비용을 뺀 돈. 매도 잔금일 이후 사용 가능",
             )}
             {(c.homeSaleNetMan ?? 0) > 0 && (
               <div className="chip-row" role="group" aria-label="매도 순현금 상한 포함 여부">
@@ -4396,7 +4396,7 @@ function ConditionsTab(p: ConditionsProps) {
           ))}
         </div>
         {c.incomeType === "business" && (
-          <p className="section-note" style={{ marginTop: -8, marginBottom: 8 }}>
+          <p className="section-note" style={{ marginTop: 0, marginBottom: 8 }}>
             사업소득은 종합소득세 신고 소득금액 기준. 매출로 넣으면
             대출상한이 과대평가됩니다. 배우자 소득도 같은 기준입니다.
           </p>
@@ -4410,8 +4410,8 @@ function ConditionsTab(p: ConditionsProps) {
           부부합산{" "}
           {combined !== undefined
             ? `${formatMan(combined)} (${combinedSource === "manual" ? "직접 입력" : "본인+배우자 자동"})`
-            : "미입력 — 정책·전세대출 합산 판정은 확인 필요로 남아요"}
-          {" · "}직접 입력은 위 자격 정보에서 바꿀 수 있어요.
+            : "미입력 — 정책·전세대출 합산 판정은 확인 필요 상태"}
+          {" · "}직접 입력은 위 자격 정보에서 변경할 수 있습니다.
         </p>
         {reqField("existingDebtMan", "기존 대출", "종류에 따라 차감이 달라요")}
         {reqField("monthlySavingMan", "월 저축 가능액", "저축 후 사기 도달 기간 계산")}
@@ -4420,7 +4420,7 @@ function ConditionsTab(p: ConditionsProps) {
       <Fold
         key={p.field ?? "none"}
         title="더 정확하게"
-        summary="전제·기존대출 종류·방공제 면제 — 몰라도 계산은 돼요"
+        summary="전제·기존대출 종류·방공제 면제 — 몰라도 계산 가능"
         defaultOpen={
           p.field === "existingDebtType" ||
           p.field === "existingDebtLimitMan" ||
@@ -4598,8 +4598,8 @@ function ConditionsTab(p: ConditionsProps) {
         </div>
         <p className="section-note" style={{ marginBottom: 0 }}>
           {c.userType
-            ? `${userTypeLabel(c.userType)} · ${USER_TYPES.find((t) => t.id === c.userType)?.hint}. 적용 버튼을 눌러야 반영돼요.`
-            : "고르면 경로 순서·추천·기본값이 맞춰져요. 안 골라도 쓸 수 있어요."}
+            ? `${userTypeLabel(c.userType)} · ${USER_TYPES.find((t) => t.id === c.userType)?.hint}. 적용 버튼을 눌러야 반영됩니다.`
+            : "고르면 경로 순서·추천·기본값이 맞춰집니다. 안 골라도 사용할 수 있습니다."}
         </p>
       </div>
           {applyBar}

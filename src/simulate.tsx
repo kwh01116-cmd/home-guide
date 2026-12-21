@@ -232,8 +232,8 @@ export function Simulator({
             </button>
             {applied && (
               <p className="section-note" role="status">
-                현금·본인 연소득·기존대출·월저축을 내 정보에 반영했어요. 목표가격은
-                시뮬레이션용이라 적용하지 않아요.
+                현금·본인 연소득·기존대출·월저축을 내 정보에 반영했습니다. 목표가격은
+                시뮬레이션용이라 적용하지 않습니다.
               </p>
             )}
           </>

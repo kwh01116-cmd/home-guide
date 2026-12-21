@@ -107,7 +107,7 @@ function WorkStationPicker({
     <div className="field" data-input-field={field}>
       <span className="field-label">
         {label}
-        <span className="field-hint">가장 가까운 역 이름으로 찾아요</span>
+        <span className="field-hint">가장 가까운 역 이름으로 조회</span>
       </span>
       {value ? (
         <div className="chip-row" style={{ marginBottom: 0 }}>
@@ -133,7 +133,7 @@ function WorkStationPicker({
           {query.trim() && (
             <div className="chip-row" role="group" aria-label={`${label} 검색 결과`}>
               {hits.length === 0 ? (
-                <span className="field-hint">검색 결과 없음. 이름을 줄여 보세요.</span>
+                <span className="field-hint">검색 결과 없음. 이름을 줄여 다시 조회할 수 있습니다.</span>
               ) : (
                 hits.map((hit) => (
                   <button
@@ -173,7 +173,7 @@ export function FitInputsEditor({
       <p className="field-label" style={{ marginTop: 0 }}>
         두 직장 · 시기
         <span className="field-hint">
-          입력하면 가이드·후보·지도에서 두 출퇴근과 시기를 판정해요. 바로 저장돼요
+          입력하면 가이드·후보·지도에서 두 출퇴근과 시기를 판정합니다. 바로 저장됩니다
         </span>
       </p>
       <WorkStationPicker
@@ -216,7 +216,7 @@ export function FitInputsEditor({
       <label className="field" data-input-field="jeonseExpiry">
         <span className="field-label">
           전세 만기
-          <span className="field-hint">전세 거주 중이면 만기 달을 넣어요</span>
+          <span className="field-hint">전세 거주 중이면 만기 달 입력</span>
         </span>
         <span className="field-input">
           <input

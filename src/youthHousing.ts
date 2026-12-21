@@ -200,7 +200,7 @@ export function evaluateYouthEligibility(
     return {
       kind: "basic-ineligible",
       headline: "기본자격 불가",
-      detail: "보유 주택이 있으면 무주택 요건에 걸려요.",
+      detail: "보유 주택이 있으면 무주택 요건에 걸립니다.",
       missing: [],
       assetCapMan: null,
       assetBasis: null,
@@ -228,7 +228,7 @@ export function evaluateYouthEligibility(
     return {
       kind: "check",
       headline: "기본자격은 가능권, 특별공급은 확인 필요",
-      detail: `${missing.join("·")} 입력이 비어 있어요. 특별공급만 소득·자산 기준이 붙고, 일반공급은 기본자격으로 신청할 수 있어요.`,
+      detail: `${missing.join("·")} 입력이 비어 있습니다. 특별공급만 소득·자산 기준이 붙고, 일반공급은 기본자격으로 신청할 수 있습니다.`,
       missing,
       assetCapMan:
         newlywed === undefined
@@ -253,7 +253,7 @@ export function evaluateYouthEligibility(
       kind: "check",
       headline: "기본자격은 가능권, 특별공급은 확인 필요",
       detail:
-        "혼인 상태 입력이 비어 있어요. 순자산 기준이 청년과 신혼에서 달라요.",
+        "혼인 상태 입력이 비어 있습니다. 순자산 기준이 청년과 신혼에서 다릅니다.",
       missing: ["혼인 상태"],
       assetCapMan: null,
       assetBasis: null,
@@ -290,7 +290,7 @@ function generalOnly(
   return {
     kind: "general-only",
     headline: "특별공급 어려움 · 일반공급 가능권",
-    detail: `순자산이 ${assetBasis} 특별공급 기준을 넘어요. 일반공급은 소득·자산 기준 없이 기본자격으로 신청할 수 있어요.`,
+    detail: `순자산이 ${assetBasis} 특별공급 기준을 넘습니다. 일반공급은 소득·자산 기준 없이 기본자격으로 신청할 수 있습니다.`,
     missing: [],
     assetCapMan,
     assetBasis,

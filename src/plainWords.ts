@@ -26,7 +26,7 @@ export function humanizeMonthsInText(text: string): string {
 /**
  * 경로 카드의 큰 숫자와 이유를 처음 온 사람 기준으로 풀어 쓴다.
  * 예: 전세 "보증금 3.3억 예시" + detail의 필요현금 →
- *     "내 현금은 신혼 대출이면 8,000만원, 은행 대출이면 6,600만원 필요해요"
+ *     "내 현금은 신혼 대출이면 8,000만원, 은행 대출이면 6,600만원 필요합니다"
  */
 export function plainPathText(path: PathVerdict): {
   numberLabel: string;
@@ -42,7 +42,7 @@ export function plainPathText(path: PathVerdict): {
       path.verdict.code === "verdict:reconsider")
   ) {
     // 기간 숫자는 큰 숫자에 한 번만. 이유에 "6년 넘게" 같은 다른 기간을 겹치지 않는다.
-    reason = "지금처럼 모으면 가장 가까운 집에 닿아요. 가격·금리 변동은 빼고 계산했어요.";
+    reason = "지금처럼 모으면 가장 가까운 집에 닿아요. 가격·금리 변동은 빼고 계산했습니다.";
     numberLabel = `${numberLabel} 모으면 닿아요`;
   }
   if (path.id === "jeonse") {
@@ -54,12 +54,12 @@ export function plainPathText(path: PathVerdict): {
         need > j.cashMan ? ` (가진 현금보다 ${formatMan(need - j.cashMan)} 부족)` : "";
       reason =
         `전세 보증금 중 대출로 못 채우는 만큼 내 현금이 필요해요. 가진 현금은 ${formatMan(j.cashMan)}이고, ` +
-        `신혼 대출이면 ${formatMan(j.newlywedMan)}${gap(j.newlywedMan)}, 은행 대출이면 ${formatMan(j.bankMan)}${gap(j.bankMan)} 필요해요.` +
+        `신혼 대출이면 ${formatMan(j.newlywedMan)}${gap(j.newlywedMan)}, 은행 대출이면 ${formatMan(j.bankMan)}${gap(j.bankMan)} 필요합니다.` +
         (j.seoulMan !== null
-          ? ` 서울시 신혼 이자지원 자격이 되면 현금 ${formatMan(j.seoulMan)}으로 닿아요(자격 확인 필요).`
+          ? ` 서울시 신혼 이자지원 자격이 되면 현금 ${formatMan(j.seoulMan)}으로 닿습니다(자격 확인 필요).`
           : "") +
         (j.newlywedMan > j.bankMan
-          ? " 신혼 대출은 빌릴 수 있는 최대 금액이 은행보다 작아서, 보증금이 크면 현금이 더 필요할 수 있어요."
+          ? " 신혼 대출은 빌릴 수 있는 최대 금액이 은행보다 작아서, 보증금이 크면 현금이 더 필요할 수 있습니다."
           : "");
     }
     numberLabel = numberLabel.replace("보증금 ", "전세 보증금 ");

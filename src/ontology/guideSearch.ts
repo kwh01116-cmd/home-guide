@@ -168,7 +168,7 @@ export function searchGuide(
       painResults.push({
         kind: "out-of-scope",
         title: "범위 밖",
-        reason: `고민 일치: "${pain.text}" — 이 앱에서는 답하지 않아요`,
+        reason: `고민 일치: "${pain.text}" — 이 앱에서는 답하지 않습니다`,
         related: null,
       });
     }

@@ -233,7 +233,7 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
       setGeoState("done");
     } else {
       setGeoState("fail");
-      setGeoName("좌표를 찾지 못했어요. 주소를 구체적으로 쓰거나 좌표를 직접 입력해 보세요");
+      setGeoName("좌표를 찾지 못했습니다. 주소를 구체적으로 쓰거나 좌표를 직접 입력해 주시기 바랍니다");
     }
   };
 
@@ -433,13 +433,13 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
         )}
         <p className="section-note">
           문구에는 지역·방·예산·역 도보·유형이 들어가요. 여기서 고친 조건은
-          목록·지도 필터에도 바로 적용돼요.
+          목록·지도 필터에도 바로 적용됩니다.
         </p>
       </Fold>
 
       {/* 2. 후보 추가: 필수(단지명·가격)만 열고 나머지는 그룹 접힘 */}
       <h3 className="find-title">후보 추가</h3>
-      <p className="section-note" style={{ margin: "0 0 10px" }}>
+      <p className="section-note" style={{ margin: "0 0 8px" }}>
         매물 화면 복사 후 아래 텍스트 탭에 붙여넣기.
       </p>
       <div className="mode-row" role="tablist" aria-label="입력 방식">
@@ -494,7 +494,7 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
           </div>
           <Fold title="링크 입력 자세히" summary="설명 복사 방법">
             <p className="section-note">
-              링크만으로는 읽을 수 없어요. 단지명·가격을 직접 입력하거나 설명을 복사해 붙여넣어 보세요.
+              링크만으로는 읽을 수 없습니다. 단지명·가격을 직접 입력하거나 설명을 복사해 붙여넣어 주시기 바랍니다.
             </p>
           </Fold>
         </>
@@ -528,7 +528,7 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
                 parsedInfo.buildYear > 0 && `${parsedInfo.buildYear}년 준공`,
               ]
                 .filter(Boolean)
-                .join(" · ") || "읽은 항목이 없어요"}
+                .join(" · ") || "읽은 항목 없음"}
               {parsedInfo.missingFields.length > 0
                 ? ` — 직접 입력 필요: ${parsedInfo.missingFields.join(", ")}`
                 : ""}
@@ -544,10 +544,10 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
         </button>
       </p>
       <Fold title="붙여넣는 법" summary="복사 범위·예시">
-        <ol className="section-note" style={{ margin: "0 0 10px", paddingLeft: 20, lineHeight: 1.7 }}>
+        <ol className="section-note" style={{ margin: "0 0 8px", paddingLeft: 20, lineHeight: 1.7 }}>
           <li>네이버부동산·직방 등에서 매물 열기</li>
           <li><strong>단지명부터 정보 표까지</strong> 복사</li>
-          <li>텍스트 탭에 붙여넣기. 링크도 함께 붙이면 출처가 남아요.</li>
+          <li>텍스트 탭에 붙여넣기. 링크도 함께 붙이면 출처가 남습니다.</li>
           <li>링크만 있으면 단지명·가격 직접 입력</li>
         </ol>
         <div className="chip-row">
@@ -568,8 +568,8 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
           )}
         </div>
         <p className="section-note">
-          {restored ? "이전 초안을 복원했어요. " : ""}입력 중 자동 저장돼 시트를
-          닫아도 이어서 쓸 수 있어요. 추가하면 초안은 지워져요.
+          {restored ? "이전 초안을 복원했습니다. " : ""}입력 중 자동 저장돼 시트를
+          닫아도 이어서 쓸 수 있습니다. 추가하면 초안은 지워집니다.
         </p>
       </Fold>
 
@@ -600,7 +600,7 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
         onResult={onTradeResult}
       />
       {lookup && lookup.trades.length > 0 && (
-        <p className="section-note" role="status">추가하면 조회 결과도 함께 저장돼요.</p>
+        <p className="section-note" role="status">추가하면 조회 결과도 함께 저장됩니다.</p>
       )}
       <h4 className="find-title">전월세·전세가율</h4>
       <RentLookup
