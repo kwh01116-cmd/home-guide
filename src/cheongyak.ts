@@ -36,7 +36,14 @@ export function addDaysISO(date: string, days: number): string {
 type NoticeDates = Pick<
   ApplyhomeNotice,
   "status" | "receiptBegin" | "receiptEnd"
->;
+> &
+  Partial<
+    Pick<ApplyhomeNotice, "winnerDate" | "contractBegin" | "contractEnd">
+  >;
+
+function shortDate(d: string): string {
+  return `${Number(d.slice(5, 7))}.${Number(d.slice(8, 10))}`;
+}
 
 /**
  * D-day 앵커 라벨. 서버 statusLabel과 같은 규칙을 클라이언트 오늘(KST)
@@ -52,7 +59,22 @@ export function noticeDdayLabel(notice: NoticeDates, today: string): string {
     const d = dayDiffISO(today, receiptBegin);
     return d === 1 ? "내일 접수 시작" : `접수 시작 D-${d}`;
   }
-  if (receiptEnd && today > receiptEnd) return "접수 종료";
+  if (receiptEnd && today > receiptEnd) {
+    if (notice.winnerDate && notice.winnerDate >= today) {
+      const d = dayDiffISO(today, notice.winnerDate);
+      return d === 0
+        ? "오늘 당첨자 발표"
+        : `발표 대기 · 발표 ${shortDate(notice.winnerDate)} (D-${d})`;
+    }
+    const contractEnd = notice.contractEnd ?? notice.contractBegin;
+    if (contractEnd && contractEnd >= today) {
+      const begin = notice.contractBegin;
+      return begin && begin > today
+        ? `계약 대기 · 계약 ${shortDate(begin)}부터 (D-${dayDiffISO(today, begin)})`
+        : `계약 기간 · ${begin ? `${shortDate(begin)}~` : ""}${shortDate(contractEnd)}`;
+    }
+    return "접수 종료";
+  }
   if (receiptEnd) {
     const left = dayDiffISO(today, receiptEnd);
     if (left === 0) return "오늘 접수 마감";
@@ -66,7 +88,14 @@ export function noticeDdayLabel(notice: NoticeDates, today: string): string {
 
 /** 마감 온도계 구간. 접수 중 공고의 마감까지 남은 날 기준. */
 export interface ThermometerBucket {
-  id: "today" | "tomorrow" | "soon" | "open" | "upcoming" | "unknown";
+  id:
+    | "today"
+    | "tomorrow"
+    | "soon"
+    | "open"
+    | "upcoming"
+    | "waiting"
+    | "unknown";
   label: string;
   count: number;
 }
@@ -79,8 +108,11 @@ export function closingThermometer(
     { id: "today", label: "오늘 마감", count: 0 },
     { id: "tomorrow", label: "내일 마감", count: 0 },
     { id: "soon", label: `2~${CLOSING_SOON_DAYS}일 안 마감`, count: 0 },
-    { id: "open", label: "접수 중", count: 0 },
+    // 온도계 접수 중 구간은 마감 임박(오늘~D-3)을 뺀 나머지다.
+    // 접수 중 전체 건수는 화면 KPI·상태 칩에서 임박을 포함해 센다.
+    { id: "open", label: "접수 중 · 임박 제외", count: 0 },
     { id: "upcoming", label: "접수 예정", count: 0 },
+    { id: "waiting", label: "발표·계약 대기", count: 0 },
     { id: "unknown", label: "일정 미확인", count: 0 },
   ];
   const byId = new Map(buckets.map((b) => [b.id, b]));
@@ -102,7 +134,14 @@ export function closingThermometer(
         continue;
       }
       if (left < 0) {
-        byId.get("unknown")!.count += 1;
+        // 접수 종료 후 발표·계약이 남으면 대기, 모두 끝났으면 미확인
+        // 구간에 섞지 않고 대기로도 세지 않는다(담은 종료 공고는
+        // 온도계 분모에 넣지 않는 것이 화면 규칙이다).
+        const waiting =
+          (n.winnerDate && n.winnerDate >= today) ||
+          ((n.contractEnd ?? n.contractBegin) &&
+            (n.contractEnd ?? n.contractBegin)! >= today);
+        byId.get(waiting ? "waiting" : "unknown")!.count += 1;
         continue;
       }
     }
@@ -185,6 +224,111 @@ export function priceBarRatios(
   };
 }
 
+
+/**
+ * 날짜만으로 상태 재계산. 서버 목록에서 빠진 담은 공고 스냅샷을
+ * 오늘 기준으로 다시 분류할 때 쓴다(서버 분류와 같은 규칙).
+ */
+export function deriveNoticeStatus(
+  notice: NoticeDates,
+  today: string,
+): ApplyhomeNotice["status"] {
+  const { receiptBegin, receiptEnd } = notice;
+  if (!receiptBegin && !receiptEnd) return "unknown";
+  if (receiptBegin && receiptEnd && receiptBegin > receiptEnd) return "unknown";
+  if (receiptBegin && today < receiptBegin) return "upcoming";
+  if (receiptEnd && today > receiptEnd) {
+    const waiting =
+      (notice.winnerDate && notice.winnerDate >= today) ||
+      ((notice.contractEnd ?? notice.contractBegin) &&
+        (notice.contractEnd ?? notice.contractBegin)! >= today);
+    return waiting ? "waiting" : "closed";
+  }
+  if (receiptEnd) {
+    return dayDiffISO(today, receiptEnd) <= CLOSING_SOON_DAYS
+      ? "closing"
+      : "open";
+  }
+  return "open";
+}
+
+/** 상태 섹션 순서·라벨. 목록을 상태별로 나눌 때 쓴다. */
+export const APPLYHOME_SECTIONS = [
+  { id: "closing", label: "마감 임박", note: "접수 마감 D-3 이내" },
+  { id: "open", label: "접수 중", note: "마감 임박 제외 구간" },
+  { id: "upcoming", label: "접수 예정", note: "접수 시작 전" },
+  { id: "unknown", label: "일정 미확인", note: "접수 일정 확인 필요" },
+  { id: "waiting", label: "발표·계약 대기", note: "접수 종료 · 발표·계약 일정 남음" },
+  { id: "closed", label: "접수 종료", note: "담은 공고만 표시" },
+] as const;
+
+export type ApplyhomeSectionId = (typeof APPLYHOME_SECTIONS)[number]["id"];
+
+/**
+ * 공고를 상태 섹션으로 나눈다. 입력 순서를 섹션 안에서 유지하고,
+ * 빈 섹션은 뺀다. 섹션 건수는 입력(필터 후) 기준이다.
+ */
+export function groupNoticesBySection<T extends Pick<ApplyhomeNotice, "status">>(
+  notices: T[],
+): { id: ApplyhomeSectionId; label: string; note: string; notices: T[] }[] {
+  return APPLYHOME_SECTIONS.map((section) => ({
+    ...section,
+    notices: notices.filter((n) => n.status === section.id),
+  })).filter((section) => section.notices.length > 0);
+}
+
+/**
+ * 유형 분포 — 데이터에 실제로 있는 값만 센다. categoryLabel(APT 분양·
+ * 무순위·잔여세대·오피스텔·도시형)과 houseTypeName(민영·국민 등)을
+ * 각각 세며, 공공분양·민간임대 같은 없는 구분은 만들지 않는다.
+ * 한 공고가 두 축에 모두 잡힐 수 있어 합계는 공고 수와 다를 수 있다.
+ */
+export function typeCounts(
+  notices: Pick<ApplyhomeNotice, "categoryLabel" | "houseTypeName">[],
+): { type: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const n of notices) {
+    for (const type of new Set([n.categoryLabel, n.houseTypeName].filter(Boolean))) {
+      counts.set(type, (counts.get(type) ?? 0) + 1);
+    }
+  }
+  return [...counts.entries()]
+    .map(([type, count]) => ({ type, count }))
+    .sort((a, b) => b.count - a.count || a.type.localeCompare(b.type));
+}
+
+/** 상태 칩 건수. 접수 중(open)은 마감 임박을 포함한다. */
+export function statusCounts(
+  notices: Pick<ApplyhomeNotice, "status" | "category">[],
+): Record<string, number> {
+  const count = (status: string) =>
+    notices.filter((n) => n.status === status).length;
+  return {
+    all: notices.length,
+    closing: count("closing"),
+    open: count("open") + count("closing"),
+    upcoming: count("upcoming"),
+    waiting: count("waiting"),
+    unknown: count("unknown"),
+    remndr: notices.filter((n) => n.category === "remndr").length,
+  };
+}
+
+/** 가장 가까운 접수 마감 공고. 마감일이 오늘 이후인 것 중 가장 이른 것. */
+export function nearestClosing<T extends NoticeDates>(notices: T[], today: string): T | null {
+  const candidates = notices.filter(
+    (n) => n.receiptEnd !== null && n.receiptEnd >= today,
+  );
+  candidates.sort(
+    (a, b) =>
+      (a.receiptEnd as string).localeCompare(b.receiptEnd as string) ||
+      (a.receiptBegin ?? "9999-12-31").localeCompare(
+        b.receiptBegin ?? "9999-12-31",
+      ),
+  );
+  return candidates[0] ?? null;
+}
+
 /* ---------------- 담기(★) ---------------- */
 
 /**
@@ -206,4 +350,29 @@ export function parseSavedKeys(raw: string | null): string[] {
 
 export function toggleSavedKey(keys: string[], key: string): string[] {
   return keys.includes(key) ? keys.filter((k) => k !== key) : [...keys, key];
+}
+
+/**
+ * 담은 공고 스냅샷. 접수·발표·계약이 모두 끝나 서버 목록에서 빠진
+ * 담은 공고도 담은 것만 보기에서 유지하기 위한 기기 저장본이다.
+ * 숫자는 담은 시점 기관 제공값이라 화면이 그 사실을 병기한다.
+ */
+export const CHEONGYAK_SAVED_NOTICES_KEY =
+  "home-guide:cheongyak-saved-notices:v1";
+
+export function parseSavedNotices(raw: string | null): ApplyhomeNotice[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (v): v is ApplyhomeNotice =>
+        typeof v === "object" &&
+        v !== null &&
+        typeof (v as ApplyhomeNotice).name === "string" &&
+        typeof (v as ApplyhomeNotice).houseManageNo === "string",
+    );
+  } catch {
+    return [];
+  }
 }

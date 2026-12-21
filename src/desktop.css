@@ -831,3 +831,41 @@
     .home-paths-link:hover { text-decoration: underline; }
   }
 }
+
+/* ============================================================
+   청약 Space 이식 데스크톱 (2026-12-22)
+   1024~1279px는 2열(왼쪽 7일·지역 위젯 + 가운데 목록)이라
+   가운데 열이 좁아 컨트롤이 4줄로 쌓이던 문제를 없앤다.
+   상세는 이 구간에서 시트로 열고(JS useMediaQuery(1280)),
+   1280px 이상에서만 3열(위젯+목록+상세 360)로 연다.
+   Revert: 이 섹션 삭제 + supplyPanels isDesktop 기준 복원.
+   ============================================================ */
+@media (min-width: 1024px) {
+  .cheongyak-tab {
+    grid-template-columns: 260px minmax(0, 1fr);
+  }
+  .cheongyak-headbar {
+    grid-column: 1 / -1;
+    margin-bottom: 0;
+    top: 0;
+  }
+  .cheongyak-dashboard > .card:not(.cheongyak-widget) {
+    grid-column: 1 / -1;
+    margin-bottom: 0;
+  }
+  .cheongyak-kpis { max-width: 640px; }
+  .cheongyak-ticket { max-width: 640px; }
+  .cheongyak-hero-thermo .chip-row { flex-direction: row; }
+  .cheongyak-hero-thermo .chip-row .chip { width: auto; }
+}
+
+@media (min-width: 1280px) {
+  .cheongyak-tab {
+    grid-template-columns: 260px minmax(0, 1fr) 360px;
+  }
+}
+
+@media (min-width: 1024px) {
+  /* 상태 칩도 한 줄 가로 스크롤로: 2열 가운데 열에서 두 줄 쌓임 방지 */
+  .cheongyak-status-row { flex-wrap: nowrap; overflow-x: auto; }
+}

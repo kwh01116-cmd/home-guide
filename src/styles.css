@@ -2591,3 +2591,61 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 .fold-body .fit-axes { margin-top: var(--space-2); }
 .conclusion-chips { margin: var(--space-2) 0; }
 .find-title:not(:first-child) { margin-top: var(--section-gap); }
+
+/* ============================================================
+   청약 Space 대시보드 이식 (2026-12-22, cheongyak-space-port)
+   검색 헤더 → 오늘 결론 히어로(KPI·온도계·가장 가까운 마감) →
+   7일·지역 히트 펼침 → 유형·상태 칩 → 상태 섹션 목록 → 운영 안내.
+   간격은 카드 사이 --box-gap(12), 섹션 위 --section-gap(24).
+   Revert: 이 섹션과 desktop.css 이식 섹션, supplyPanels·cheongyak·
+   rents·api의 이식 변경을 되돌린다.
+   ============================================================ */
+.cheongyak-headbar { margin-bottom: var(--box-gap); }
+.cheongyak-kpis {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px; margin: var(--box-gap) 0;
+}
+.cheongyak-kpi {
+  display: flex; flex-direction: column; gap: 2px; min-width: 0;
+  padding: var(--box-gap); border: 1px solid var(--hero-line);
+  border-radius: 16px;
+}
+.cheongyak-kpi-label { font-size: 12.5px; font-weight: 700; color: var(--hero-ink-soft); }
+.cheongyak-kpi-num { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; color: var(--hero-ink); }
+.cheongyak-kpi-note { font-size: 12px; line-height: 1.4; color: var(--hero-ink-soft); word-break: keep-all; }
+.cheongyak-hero-thermo { margin: var(--box-gap) 0; }
+.cheongyak-hero-thermo .cheongyak-widget-title { color: var(--hero-ink); }
+.cheongyak-hero-thermo .cheongyak-thermo { background: var(--hero-line); }
+.cheongyak-thermo-seg.seg-waiting { background: var(--blue); }
+.cheongyak-hero-thermo .chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 0; }
+.cheongyak-hero-thermo .chip { min-height: 40px; padding: 6px 12px; font-size: 13.5px; }
+.cheongyak-ticket {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
+  width: 100%; margin: 0 0 var(--box-gap); padding: var(--box-gap) var(--space-4);
+  border: 1px dashed var(--hero-line); border-radius: 16px;
+  background: transparent; color: var(--hero-ink); text-align: left; font: inherit;
+}
+.cheongyak-ticket-label { font-size: 12px; font-weight: 700; color: var(--hero-ink-soft); }
+.cheongyak-ticket-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.cheongyak-ticket-main strong { font-size: 18px; font-weight: 800; }
+.cheongyak-ticket-name { font-size: 16px; font-weight: 700; word-break: keep-all; }
+.cheongyak-ticket-meta { font-size: 13px; color: var(--hero-ink-soft); }
+.cheongyak-chip-group { display: flex; align-items: flex-start; gap: 8px; }
+.cheongyak-chip-label {
+  flex: none; padding-top: 12px; font-size: 13px; font-weight: 800;
+  color: var(--muted); min-width: 30px;
+}
+.cheongyak-chip-group .chip-row { flex: 1; min-width: 0; margin-bottom: 8px; }
+.cheongyak-list-controls {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+  margin: var(--box-gap) 0;
+}
+.cheongyak-section { margin-top: var(--section-gap); }
+.cheongyak-section:first-child { margin-top: 0; }
+.cheongyak-section-head {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+  margin-bottom: var(--box-gap);
+}
+.cheongyak-protocol { margin-top: var(--section-gap); }
+.cheongyak-protocol .section-note { margin-top: 8px; }
+.cheongyak-center .expand-btn { margin-top: var(--box-gap); }

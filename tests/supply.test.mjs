@@ -512,13 +512,24 @@ test("청약 공고 정규화·필터: 접수 일정 합산, 지난 공고 제�
     { ...NOTICE_ITEM, HOUSE_NM: "지난공고", RCRIT_PBLANC_DE: "2026-09-01",
       SPSPLY_RCEPT_BGNDE: "2026-09-10", SPSPLY_RCEPT_ENDDE: "2026-09-10",
       GNRL_RNK1_CRSPAREA_RCPTDE: "2026-09-11", GNRL_RNK1_CRSPAREA_ENDDE: "2026-09-11",
-      GNRL_RNK2_CRSPAREA_RCPTDE: "2026-09-12", GNRL_RNK2_CRSPAREA_ENDDE: "2026-09-12" },
+      GNRL_RNK2_CRSPAREA_RCPTDE: "2026-09-12", GNRL_RNK2_CRSPAREA_ENDDE: "2026-09-12",
+      PRZWNER_PRESNATN_DE: "2026-09-20",
+      CNTRCT_CNCLS_BGNDE: "2026-10-01", CNTRCT_CNCLS_ENDDE: "2026-10-03" },
+    // 접수만 끝나고 발표가 남은 공고는 발표·계약 대기로 남는다.
+    { ...NOTICE_ITEM, HOUSE_MANAGE_NO: "2026000456", PBLANC_NO: "2026000456",
+      HOUSE_NM: "발표대기공고", RCRIT_PBLANC_DE: "2026-11-20",
+      SPSPLY_RCEPT_BGNDE: "2026-12-01", SPSPLY_RCEPT_ENDDE: "2026-12-01",
+      GNRL_RNK1_CRSPAREA_RCPTDE: "2026-12-02", GNRL_RNK1_CRSPAREA_ENDDE: "2026-12-02",
+      GNRL_RNK2_CRSPAREA_RCPTDE: "2026-12-03", GNRL_RNK2_CRSPAREA_ENDDE: "2026-12-03" },
   ]);
   assert.equal(notices[0].receiptBegin, "2026-12-22");
   assert.equal(notices[0].receiptEnd, "2026-12-24");
   assert.equal(notices[0].totalHouseholds, 500);
   const upcoming = filterUpcomingNotices(notices, "2026-12-15");
-  assert.deepEqual(upcoming.map((n) => n.name), ["예시자이"]);
+  assert.deepEqual(
+    upcoming.map((n) => `${n.name}:${n.status}`),
+    ["예시자이:upcoming", "발표대기공고:waiting"],
+  );
   assert.equal(safeApplyhomeUrl("https://evil.example.com/x"), null);
   assert.equal(safeApplyhomeUrl(""), null);
   assert.ok(safeApplyhomeUrl(NOTICE_ITEM.PBLANC_URL));
@@ -847,7 +858,7 @@ test("전국 청약 API: 3개 오퍼레이션 일괄 조회, 상태·유형 건�
       assert.equal(body.refreshMinutes, 30);
       assert.equal(body.stale, false);
       assert.deepEqual(body.counts, {
-        total: 2, closing: 1, open: 0, upcoming: 1, unknown: 0, remndr: 1,
+        total: 2, closing: 1, open: 0, upcoming: 1, waiting: 0, unknown: 0, remndr: 1,
       });
       // 마감 임박 무순위가 맨 앞, 분양가는 유형별 Mdl로 붙는다.
       assert.equal(body.notices[0].name, "전국무순위");
@@ -864,7 +875,7 @@ test("전국 청약 API: 업스트림 실패 시 낡은 캐시를 stale로 돌�
     status: "ok",
     scope: "jeju",
     notices: [],
-    counts: { total: 0, closing: 0, open: 0, upcoming: 0, unknown: 0, remndr: 0 },
+    counts: { total: 0, closing: 0, open: 0, upcoming: 0, waiting: 0, unknown: 0, remndr: 0 },
     source: "test",
     applyUrl: "https://www.data.go.kr/data/15098547/openapi.do",
     fetchedAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
