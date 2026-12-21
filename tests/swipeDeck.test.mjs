@@ -162,3 +162,43 @@ test("덱 화면: 배우자 공유는 준비 중 자리만, 가짜 판정 없음
   assert.match(src, /ArrowRight/);
   assert.match(src, /input, textarea, select/);
 });
+
+test("실거래 제안 카드: 괴리 0%를 리스크·임장 순서에서 앞세우지 않는다", () => {
+  const discover = entry({
+    id: "custom-discover-관악구|봉천동|테스트|84",
+    gapPct: 0,
+    lastTradeMan: 60000,
+    weakness: "현재 매물·호가 미확인",
+  });
+  const risks = deckRisks(discover, NOW);
+  assert.ok(!risks.some((r) => /가격 괴리/.test(r)), "괴리 숫자를 만들면 안 됨");
+  assert.ok(risks.some((r) => /호가 미확인/.test(r)));
+  // 괴리를 아는 후보가 실거래 제안(미확인)보다 임장 순서 앞에 온다
+  const known = entry({ id: "known", gapPct: 5 });
+  assert.deepEqual(
+    visitOrder([discover, known]).map((e) => e.candidate.id),
+    ["known", discover.candidate.id],
+  );
+});
+
+test("덱 재료: 담은 후보 없으면 실거래 제안 자동 조회, 라벨·괴리 미확인 표시", () => {
+  const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+  const deck = readFileSync(new URL("../src/swipeDeck.tsx", import.meta.url), "utf8");
+  const discover = readFileSync(new URL("../src/discover.tsx", import.meta.url), "utf8");
+  // 재료 우선순위와 자동 조회 (기존 /api/discover 재사용, 새 API 없음)
+  assert.match(app, /deckFromDiscover/);
+  assert.match(app, /deckNeedsDiscover/);
+  assert.match(app, /실거래 제안/);
+  assert.match(app, /suggestionGroups\(discover\.result, prefs, conditions\)/);
+  // 결정적 id: 랜덤 id 금지, suggestionKey 기반
+  assert.match(discover, /custom-discover-\$\{suggestionKey\(s\)\}/);
+  assert.ok(!discover.includes("Math.random"), "제안 후보 id는 결정적이어야 함");
+  // 괴리 +0% 오해 방지 라벨, 예시 태그와 구분
+  assert.match(deck, /실거래 기준 · 호가 미확인/);
+  assert.match(deck, /discover-tag">실거래 제안/);
+  assert.match(deck, /example-tag">예시 후보/);
+  assert.match(discover, /gapNote: "실거래 기준 · 호가 미확인"/);
+  // 로딩·실패·빈 상태가 빈 화면으로 끝나지 않는다
+  assert.match(deck, /실거래 단지를 불러오는 중/);
+  assert.match(deck, /다시 시도/);
+});

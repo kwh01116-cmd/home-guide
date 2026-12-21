@@ -655,6 +655,7 @@ img, svg { max-width: 100%; }
 .compare-best { background: var(--ok-soft); }
 .compare-price { font-size: 17px; }
 .compare-gap { color: var(--red); font-weight: 700; }
+.compare-gap.unknown { color: var(--muted); }
 .compare-warn { color: var(--warn); font-weight: 700; }
 .compare-sub { display: block; font-size: 12px; color: var(--muted); }
 .compare-source { color: var(--muted); font-size: 13px; }
@@ -1960,6 +1961,10 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 .deck-head-text { flex: 1 1 auto; min-width: 0; }
 .deck-title { margin: 0; font-size: 22px; font-weight: 900; letter-spacing: -0.03em; }
 .deck-sub { margin: 4px 0 0; color: var(--muted); font-size: 13.5px; line-height: 1.5; word-break: keep-all; }
+.deck-pool-note { margin: 6px 0 0; color: var(--muted); font-size: 12.5px; font-weight: 650; line-height: 1.55; word-break: keep-all; }
+.discover-tag { display: inline-block; margin-left: 6px; font-size: 12px; font-weight: 800; color: var(--blue); background: var(--blue-soft); border-radius: 999px; padding: 3px 9px; line-height: 1.4; white-space: nowrap; vertical-align: 2px; }
+.deck-price .deck-price-basis { color: var(--blue); }
+.deck-behind-basis { margin-left: 6px; font-size: 12px; font-weight: 800; color: var(--blue); white-space: nowrap; }
 .deck-undo {
   flex: none; min-height: 44px; padding: 0 14px; border-radius: 999px;
   border: 1px solid var(--line); background: var(--surface);

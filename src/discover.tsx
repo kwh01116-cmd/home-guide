@@ -187,21 +187,32 @@ export function suggestionKey(s: DiscoverSuggestion): string {
   return `${s.district}|${s.dong}|${name}|${Math.round(s.areaSqm)}`;
 }
 
+/**
+ * 제안 단지의 결정적 후보 id. 같은 단지·면적형이면 언제 불러와도 같은
+ * id라, 한 장씩 덱 판정(localStorage)과 담은 후보가 조회마다 갈라지지
+ * 않는다. 담은 후보 추가 쪽에서는 같은 id 중복을 막는다(App).
+ */
+export function suggestionCandidateId(s: DiscoverSuggestion): string {
+  return `custom-discover-${suggestionKey(s)}`;
+}
+
 export function suggestionToCandidate(
   s: DiscoverSuggestion,
   coord?: { lat: number; lng: number; precision?: CoordPrecision } | null,
 ): Candidate {
   const today = new Date().toISOString().slice(0, 10);
   return {
-    id: `custom-discover-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    id: suggestionCandidateId(s),
     name: s.name,
     // 호가가 아니라 최근 실거래가를 기준가로 둔다. 화면·상세에 명시한다.
     priceMan: s.latestPriceMan,
     areaSqm: s.areaSqm,
     address: `${s.district} ${s.dong}`.trim(),
     stationWalkMin: 0,
+    // 기준가 자체가 실거래라 괴리는 0%가 아니라 미확인이다.
+    // hasKnownGap(data.ts)이 이 후보의 괴리 숫자 표시를 막는다.
     gapPct: 0,
-    gapNote: "기준가가 실거래라 괴리 0",
+    gapNote: "실거래 기준 · 호가 미확인",
     lastTradeMan: s.latestPriceMan,
     lastTradeDate: s.latestDate,
     builtYear: s.buildYear ?? 0,

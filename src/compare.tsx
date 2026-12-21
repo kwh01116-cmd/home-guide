@@ -6,7 +6,9 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Icon } from "./brand/Icon";
 import {
   candidateSourceLine,
+  hasKnownGap,
   isCandidateExpired,
+  isDiscoverCandidateId,
   type Candidate,
 } from "./data";
 import { safeSetItem } from "./storage";
@@ -91,7 +93,8 @@ export function CompareTable({ candidates, conditions }: CompareTableProps) {
   };
 
   // 결론 1줄: 숫자 반복 없이 행별 최선 후보만 지목한다.
-  const bestGap = minByKnown((c) => c.gapPct, (c) => c.lastTradeMan > 0);
+  // 실거래 제안 후보는 기준가가 실거래라 괴리 미확인 — 0%로 최선 취급 금지.
+  const bestGap = minByKnown((c) => c.gapPct, (c) => hasKnownGap(c));
   const bestShortfall = minBy((c) => evOf(c).shortfallMan);
   const conclusion =
     active.length === 0
@@ -110,15 +113,22 @@ export function CompareTable({ candidates, conditions }: CompareTableProps) {
     {
       label: "호가",
       bestId: minBy((c) => c.priceMan)?.id,
-      cell: (c) => <strong className="compare-price">{formatMan(c.priceMan)}</strong>,
+      cell: (c) => (
+        <>
+          <strong className="compare-price">{formatMan(c.priceMan)}</strong>
+          {isDiscoverCandidateId(c.id) && (
+            <span className="compare-sub">실거래 기준 · 호가 미확인</span>
+          )}
+        </>
+      ),
     },
     {
       label: "실거래 괴리",
       bestId: bestGap?.id,
       cell: (c) => (
         <>
-          <span className="compare-gap">{c.lastTradeMan > 0 ? `${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "미입력"}</span>
-          {c.gapNote && (
+          <span className={`compare-gap${hasKnownGap(c) ? "" : " unknown"}`}>{hasKnownGap(c) ? `${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : isDiscoverCandidateId(c.id) ? "미확인" : "미입력"}</span>
+          {c.gapNote && !isDiscoverCandidateId(c.id) && (
             <span className="compare-sub">
               {c.gapNote}
             </span>
@@ -623,7 +633,7 @@ export function buildJudgmentReport(
   conditions: Conditions = DEFAULT_CONDITIONS,
 ): string {
   const isExample = conditions === DEFAULT_CONDITIONS;
-  const sorted = [...candidates].sort((a, b) => (a.lastTradeMan > 0 ? a.gapPct : 999) - (b.lastTradeMan > 0 ? b.gapPct : 999));
+  const sorted = [...candidates].sort((a, b) => (hasKnownGap(a) ? a.gapPct : 999) - (hasKnownGap(b) ? b.gapPct : 999));
   // 헤더 2줄: 출처·순서 / 금액 기준. 숫자는 후보마다 한 번씩만.
   const lines: string[] = [
     "[후보 판단 리포트] 실거래 2026-12-13~14 확인(국토교통부 신고자료 재게시 교차) · 괴리 작은 순",
@@ -639,7 +649,7 @@ export function buildJudgmentReport(
     lines.push(
       `${i + 1}. ${c.name} — ${formatMan(c.priceMan)}${c.areaSqm > 0 ? ` · 전용 ${c.areaSqm}㎡` : ""}${c.floor ? ` · ${c.floor}` : ""}${c.orientation ? ` · ${c.orientation}` : ""}`,
       `   결론: ${c.detail.verdict}`,
-      `   가격: ${c.lastTradeMan > 0 ? `실거래 ${formatMan(c.lastTradeMan)}(${c.lastTradeDate}) 대비 ${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "실거래 미입력"}${c.gapNote ? ` (${c.gapNote})` : ""} · 필요현금 ${formatMan(ev.requiredCashMan)} · 부족 ${formatMan(ev.shortfallMan)} · 대출 ${formatMan(ev.loanMan)}`,
+      `   가격: ${hasKnownGap(c) ? `실거래 ${formatMan(c.lastTradeMan)}(${c.lastTradeDate}) 대비 ${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : isDiscoverCandidateId(c.id) ? `실거래 기준 ${formatMan(c.lastTradeMan)}(${c.lastTradeDate}) · 호가 미확인이라 괴리 미확인` : "실거래 미입력"}${c.gapNote && !isDiscoverCandidateId(c.id) ? ` (${c.gapNote})` : ""} · 필요현금 ${formatMan(ev.requiredCashMan)} · 부족 ${formatMan(ev.shortfallMan)} · 대출 ${formatMan(ev.loanMan)}`,
       `   집: ${c.stationWalkMin > 0 ? `${c.stationName ?? "역"} 도보 ${c.stationWalkMin}분` : "역 도보 미입력"}${c.builtYear > 0 ? ` · ${c.builtYear}년` : ""}${c.households ? ` · ${c.households}세대` : ""} · 강점 ${c.strength} / 약점 ${c.weakness}`,
       `   리스크: ${c.detail.risk}`,
       `   다음: ${c.detail.nextAction}`,
