@@ -63,6 +63,7 @@ import {
   sidoFromRegionLabel,
   type Sido,
 } from "../../src/regions.ts";
+import { handlePolicyNews } from "./policyNews.ts";
 
 // ── D1 최소 인터페이스 (@cloudflare/workers-types 의존성 없이) ──────────────
 
@@ -5646,6 +5647,7 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   "/api/wolse": { POST: handleWolse },
   "/api/applyhome": { POST: handleApplyhome },
   "/api/public-rental": { POST: handlePublicRental },
+  "/api/policy-news": { POST: handlePolicyNews },
   "/api/commerce": { POST: handleCommerce },
 };
 

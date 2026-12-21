@@ -2350,3 +2350,23 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
    카드 아래 간격(스테이지 8+액션 4=12)을 맞춘다 */
 .deck-stage { padding-bottom: var(--space-2); }
 .deck-behind { height: min(calc(100% - 12px), 600px); }
+
+/* 정책 뉴스 섹션 (2026-12-21) — 공용 .card/.chip-row/.signal-chip 재사용.
+   간격은 박스 간격 토큰(--box-gap 12 / --section-gap 24)을 따른다.
+   활성 칩은 기존 .chip.on 규칙을 그대로 쓴다. */
+.policy-news { display: flex; flex-direction: column; gap: var(--box-gap); margin-top: var(--section-gap); }
+.policy-news > .fold { margin: 0; }
+.policy-news-card { padding: 16px; }
+.policy-news-heading { margin: 0 0 6px; font-size: 18px; }
+.policy-news > .card > .card-meta { margin-bottom: var(--box-gap); }
+.policy-news-tags { flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.policy-news-title { margin: 0 0 6px; font-size: 16px; line-height: 1.45; word-break: keep-all; overflow-wrap: break-word; }
+.policy-news-title a { color: inherit; text-decoration: none; }
+.policy-news-list { margin: 0; }
+/* 데스크톱 청약 3열 그리드에서는 공공임대·청년안심과 같은 가운데 열에
+   이어진다(desktop.css의 #cheongyak-public-rental 규칙과 같은 배치). */
+@media (min-width: 1024px) {
+  #cheongyak-policy-news { grid-column: 2; min-width: 0; scroll-margin-top: 24px; }
+  .cheongyak-tab:not(:has(.cheongyak-widget)) #cheongyak-policy-news { grid-column: 1 / -1; }
+  .policy-news { margin-top: 0; }
+}

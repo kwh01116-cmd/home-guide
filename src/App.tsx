@@ -111,6 +111,9 @@ const PublicRentalPanel = lazy(() =>
 const YouthHousingPanel = lazy(() =>
   import("./supplyPanels").then((m) => ({ default: m.YouthHousingPanel })),
 );
+const PolicyNewsPanel = lazy(() =>
+  import("./policyNewsPanel").then((m) => ({ default: m.PolicyNewsPanel })),
+);
 import { focusInputField, Fold, OpenCardContext, Sheet, type OpenCardOptions } from "./ui";
 import { useMediaQuery } from "./useMediaQuery";
 import { ListGroup, ListRow, SheetHead, StatusChip } from "./listUi";
@@ -3055,7 +3058,7 @@ export function LoanWaterfall({
 
 /**
  * 청약 탭: 청약 대시보드(청약홈 분양·무순위·오피스텔)가 첫 화면이고,
- * 공공임대(LH·마이홈)·청년안심 패널이 그 아래 이어진다. 방법 탭 청약
+ * 정책 뉴스·공공임대(LH·마이홈)·청년안심 패널이 그 아래 이어진다. 방법 탭 청약
  * 경로에는 링크와 가이드 카드만 남겼다(중복 마운트·이중 조회 방지).
  * 대시보드 목록이 길어 아래 패널이 묻히지 않게 바로가기 칩을 둔다.
  */
@@ -3082,6 +3085,13 @@ function CheongyakTab(p: { prefs: SearchPrefs; conditions: Conditions }) {
         <button
           type="button"
           className="chip"
+          onClick={() => jump("cheongyak-policy-news")}
+        >
+          정책 뉴스
+        </button>
+        <button
+          type="button"
+          className="chip"
           onClick={() => jump("cheongyak-public-rental")}
         >
           공공임대 공고
@@ -3097,6 +3107,11 @@ function CheongyakTab(p: { prefs: SearchPrefs; conditions: Conditions }) {
       <div id="cheongyak-dashboard" className="cheongyak-anchor">
         <Suspense fallback={<LazyFallback />}>
           <ApplyhomePanel prefs={p.prefs} conditions={p.conditions} />
+        </Suspense>
+      </div>
+      <div id="cheongyak-policy-news" className="cheongyak-anchor">
+        <Suspense fallback={<LazyFallback />}>
+          <PolicyNewsPanel />
         </Suspense>
       </div>
       <div id="cheongyak-public-rental" className="cheongyak-anchor">
