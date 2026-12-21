@@ -151,7 +151,7 @@ export function JeonseDetailSheet({
             message:
               err instanceof Error
                 ? err.message
-                : "전월세 계약을 불러오지 못했어요.",
+                : "전월세 계약을 불러오지 못했습니다.",
           });
         }
       });
@@ -171,7 +171,7 @@ export function JeonseDetailSheet({
             message:
               err instanceof Error
                 ? err.message
-                : "매매 실거래를 불러오지 못했어요.",
+                : "매매 실거래를 불러오지 못했습니다.",
           });
         }
       });
@@ -398,7 +398,7 @@ export function JeonseDetailSheet({
               </>
             ) : (
               <p className="section-note">
-                같은 면적형 전세 계약이 없어 추이를 그리지 않았어요.
+                같은 면적형 전세 계약이 없어 추이를 그리지 않았습니다.
               </p>
             )}
             {contractPool.length > 0 ? (
@@ -455,14 +455,14 @@ export function JeonseDetailSheet({
               </div>
             ) : (
               <p className="section-note">
-                최근 {DETAIL_MONTHS}개월 이 단지 전월세 계약을 찾지 못했어요.
+                최근 {DETAIL_MONTHS}개월 이 단지 전월세 계약을 찾지 못했습니다.
               </p>
             )}
             <p className="section-note">
               갱신 계약은 시세보다 낮을 수 있어 따로 표시. 카드 중앙값은
               최근 {aggregateMonths}개월, 상세는 최근 {DETAIL_MONTHS}개월
-              조회 기준이라 다를 수 있어요. 최근 계약은 신고 지연으로 빠질 수
-              있어요.
+              조회 기준이라 다를 수 있습니다. 최근 계약은 신고 지연으로 빠질 수
+              있습니다.
             </p>
           </>
         )}
@@ -547,7 +547,7 @@ export function JeonseDetailSheet({
         ) : (
           tradesLoad.kind === "done" && (
             <p className="section-note">
-              같은 면적형 표본이 모자라 전세가율을 내지 않았어요 (전세{" "}
+              같은 면적형 표본이 모자라 전세가율을 내지 않았습니다 (전세{" "}
               {jeonseBasisCount}건 · 매매 {tradeSame.length}건, 각{" "}
               {RATIO_MIN_SAMPLE}건 이상 필요).
             </p>
@@ -579,7 +579,7 @@ export function JeonseDetailSheet({
             <p>
               보증금 상한 {capital ? "수도권" : "비수도권"}{" "}
               {formatMan(hugCapMan)} 안이지만, 주택가격 표본이 없어 90%
-              규칙은 계산하지 않았어요.
+              규칙은 계산하지 않았습니다.
             </p>
           )}
           <p className="section-note" style={{ margin: 0 }}>
@@ -594,8 +594,8 @@ export function JeonseDetailSheet({
         <h3 className="jeonse-block-title">단지 기본</h3>
         {complex.kind === "idle" && tradesLoad.kind === "done" && (
           <p className="section-note">
-            단지 정보를 연결할 지번 코드가 없어 이 블록은 비워뒀어요. 없는
-            숫자는 만들지 않아요.
+            단지 정보를 연결할 지번 코드가 없어 이 블록은 비워뒀습니다. 없는
+            숫자는 만들지 않습니다.
           </p>
         )}
         {(complex.kind === "loading" || tradesLoad.kind === "loading") && (
@@ -605,7 +605,7 @@ export function JeonseDetailSheet({
         )}
         {complex.kind === "error" && (
           <p className="section-note" role="alert">
-            단지 정보를 불러오지 못했어요.{" "}
+            단지 정보를 불러오지 못했습니다.{" "}
             <button
               type="button"
               className="text-btn"
@@ -619,7 +619,7 @@ export function JeonseDetailSheet({
           <p className="section-note">
             {complex.result.status === "not_registered"
               ? "건축물대장·공동주택 기본정보는 공공데이터 활용신청이 필요합니다."
-              : "이 단지의 건축물대장·공동주택 정보를 찾지 못했어요."}
+              : "이 단지의 건축물대장·공동주택 정보를 찾지 못했습니다."}
           </p>
         )}
         {complex.kind === "done" &&
@@ -660,7 +660,7 @@ export function JeonseDetailSheet({
               </>
             ) : (
               <p className="section-note">
-                보여줄 단지 정보 항목이 없어 비워뒀어요.
+                보여줄 단지 정보 항목이 없어 비워뒀습니다.
               </p>
             );
           })()}
@@ -750,7 +750,7 @@ export function JeonseDetailSheet({
           }}
         >
           {copied === "done"
-            ? "복사했어요"
+            ? "복사했습니다"
             : copied === "fail"
               ? "복사 실패 — 길게 눌러 복사"
               : "질문 복사하기"}

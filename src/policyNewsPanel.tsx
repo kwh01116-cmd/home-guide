@@ -260,7 +260,7 @@ export function NewsHomeCorner(p: {
     const line = !result && !failed
       ? "부동산 소식을 불러오는 중…"
       : failed || (result && !result.ok)
-        ? "부동산 소식을 불러오지 못했어요"
+        ? "부동산 소식을 불러오지 못했습니다"
         : majorCount > 0
           ? `새 핵심 없음 · 주요 ${majorCount}건`
           : "새 핵심 발표는 없어요";
@@ -447,19 +447,19 @@ export function PolicyNewsScreen(p: {
         {mineOnly && (
           <p className="section-note">
             {myAudiences.length > 0
-              ? `제목에 ${myAudiences.join("·")} 대상이 드러난 발표만 보여줘요. 규제·금리처럼 모두에게 중요한 발표도 제목에 대상이 없으면 빠질 수 있어요.`
-              : "내 정보에서 상황을 먼저 고르면, 제목에 그 대상이 드러난 발표만 골라 보여줘요."}
+              ? `제목에 ${myAudiences.join("·")} 대상이 드러난 발표만 표시합니다. 규제·금리처럼 모두에게 중요한 발표도 제목에 대상이 없으면 빠질 수 있습니다.`
+              : "내 정보에서 상황을 먼저 고르면, 제목에 그 대상이 드러난 발표만 골라 표시합니다."}
           </p>
         )}
 
         {!result && !failed && (
-          <p className="section-note">공식 출처를 조회하고 있어요…</p>
+          <p className="section-note">공식 출처를 조회하고 있습니다…</p>
         )}
         {(failed || (result && !result.ok)) && (
           <div className="dup-box">
             <p className="card-meta">
               {result?.note ??
-                "소식을 불러오지 못했어요. 다른 탭은 그대로 볼 수 있어요."}
+                "소식을 불러오지 못했습니다. 다른 탭은 그대로 볼 수 있습니다."}
             </p>
             <button type="button" className="btn" onClick={reload}>
               다시 조회하기
@@ -471,7 +471,7 @@ export function PolicyNewsScreen(p: {
             <p className="card-meta">
               이 조건에 맞는 공식 발표가 아직 없어요.
               {mineOnly
-                ? " 내 상황 필터는 제목에 대상이 드러난 발표만 남겨서 비는 날이 많아요."
+                ? " 내 상황 필터는 제목에 대상이 드러난 발표만 남겨서 비는 날이 많습니다."
                 : " 등급 범위 확대 필요."}
             </p>
             <button type="button" className="btn" onClick={resetFilters}>

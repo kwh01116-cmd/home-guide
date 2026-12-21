@@ -99,7 +99,7 @@ export async function fetchComplexInfo(
   } catch {
     throw new ComplexInfoError(
       "NETWORK_ERROR",
-      "단지 정보 조회에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.",
+      "단지 정보 조회에 연결하지 못했습니다. 잠시 후 다시 시도해 주시기 바랍니다.",
       0,
     );
   }
@@ -111,7 +111,7 @@ export async function fetchComplexInfo(
     const error = body && "error" in body ? body.error : undefined;
     throw new ComplexInfoError(
       error?.code ?? "COMPLEX_INFO_FAILED",
-      error?.message ?? "단지 정보를 조회하지 못했어요. 잠시 후 다시 시도해 주세요.",
+      error?.message ?? "단지 정보를 조회하지 못했습니다. 잠시 후 다시 시도해 주시기 바랍니다.",
       res.status,
     );
   }
@@ -172,5 +172,5 @@ export function complexPartialNote(result: ComplexInfoResult): string | null {
   if (kapt === "not_registered") missing.push("공동주택 기본정보(난방·복도·시공사)");
   else if (kapt === "error") missing.push("공동주택 기본정보");
   if (missing.length === 0) return null;
-  return `${missing.join("·")}은 아직 불러오지 못해 일부만 보여줘요.`;
+  return `${missing.join("·")}은 아직 불러오지 못해 일부만 표시합니다.`;
 }

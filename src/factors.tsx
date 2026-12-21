@@ -121,7 +121,7 @@ export function FactorLibrary() {
       {results.length === 0 ? (
         <div className="card">
           <p style={{ margin: 0, color: "var(--muted)", lineHeight: 1.6 }}>
-            맞는 팩터 없음 — 검색어를 줄이거나 분류를 전체로 바꿔 보세요.
+            맞는 팩터 없음 — 검색어를 줄이거나 분류를 전체로 바꿔 다시 조회할 수 있습니다.
           </p>
         </div>
       ) : (

@@ -220,14 +220,14 @@ export function JeonseLoanSection({
       {numField(
         "jeonseHomePriceMan",
         "주택가격",
-        "전세가율·반환보증 90% 규칙용. 빌라는 공시가격 140%가 기준이 될 수 있어요",
+        "전세가율·반환보증 90% 규칙용. 빌라는 공시가격 140%가 기준이 될 수 있습니다",
         "만원",
         true,
       )}
       {numField(
         "jeonseSeniorDebtMan",
         "선순위채권",
-        "근저당 등. 없으면 0을 입력해야 90% 규칙이 확정돼요",
+        "근저당 등. 없으면 0을 입력해야 90% 규칙이 확정됩니다",
         "만원",
         true,
       )}
@@ -238,7 +238,7 @@ export function JeonseLoanSection({
         seniorDebtMan={c.jeonseSeniorDebtMan}
       />
 
-      <p className="scroll-hint">표는 옆으로 밀어 볼 수 있어요 →</p>
+      <p className="scroll-hint">표는 옆으로 밀어 보기 →</p>
       <div className="table-scroll">
         <table
           className="jeonse-table"

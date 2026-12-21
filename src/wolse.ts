@@ -343,7 +343,7 @@ export async function fetchWolseStats(
   fetchFn: typeof fetch = fetch,
 ): Promise<WolseStatsResult> {
   const fallbackMessage =
-    "월세 실거래 집계를 조회하지 못했어요. 잠시 후 다시 시도해 주세요.";
+    "월세 실거래 집계를 조회하지 못했습니다. 잠시 후 다시 시도해 주시기 바랍니다.";
   let res: Response;
   try {
     res = await fetchFn("/api/wolse", {

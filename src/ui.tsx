@@ -242,11 +242,11 @@ export class ErrorBoundary extends Component<
         <main className="main">
           <div className="card" role="alert">
             <h1 className="section-title" style={{ marginTop: 0 }}>
-              화면을 불러오지 못했어요
+              화면을 불러오지 못했습니다
             </h1>
             <p className="card-meta">
-              일시적인 오류일 수 있어요. 저장된 조건·후보는 이 기기에 그대로
-              남아 있어요.
+              일시적인 오류일 수 있습니다. 저장된 조건·후보는 이 기기에 그대로
+              남아 있습니다.
             </p>
             <div className="card-actions">
               <button

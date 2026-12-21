@@ -97,7 +97,7 @@ test("리스크: 가격 괴리에 gapNote 보정 내용을 붙인다", () => {
 
 test("리스크: 최근 실거래 12개월 초과면 오래됐다고 알린다", () => {
   const stale = deckRisks(entry({ lastTradeDate: "2025-12-20" }), NOW);
-  assert.deepEqual(stale, ["최근 실거래가 오래됐어요(2025-12-20)"]);
+  assert.deepEqual(stale, ["최근 실거래 오래됨(2025-12-20)"]);
   // 정확히 12개월 전·날짜를 못 읽는 경우(직접 입력)는 후보 아님
   assert.deepEqual(deckRisks(entry({ lastTradeDate: "2025-12-21" }), NOW), []);
   assert.deepEqual(deckRisks(entry({ lastTradeDate: "직접 입력" }), NOW), []);

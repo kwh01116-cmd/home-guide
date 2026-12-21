@@ -723,7 +723,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
         )}
         {tileFailed && (
           <div className="map-tile-error" role="status">
-            <p>지도를 불러오지 못했어요. 아래 목록에서 후보를 볼 수 있어요.</p>
+            <p>지도를 불러오지 못했습니다. 아래 목록에서 후보를 볼 수 있습니다.</p>
             <button
               type="button"
               className="chip-btn"
@@ -799,7 +799,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
                     : `${l.who} ${l.stationName} 직선 ${formatDistanceM(l.distanceM)} ${l.relation}`,
                 )
                 .join(" · ");
-              return ` · ${selectedCandidate.name} 두 직장: ${text} (소요시간은 단정하지 않아요)`;
+              return ` · ${selectedCandidate.name} 두 직장: ${text} (소요시간은 단정하지 않습니다)`;
             })()
           : ""}
       </p>
@@ -808,8 +808,8 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
           {layers.transport && (
             <p className="card-meta">
               {stationPoints.length > 0
-                ? `교통: 후보·제안 단지 ${stationPoints.length}곳의 가장 가까운 역만 보여줘요. 역 핀을 누르면 역명과 직선거리가 보여요.`
-                : "교통: 좌표가 정확한 후보·제안 단지가 없어 최근접 역을 표시할 수 없어요. 동·구 중심점 좌표로는 거리를 계산하지 않아요."}
+                ? `교통: 후보·제안 단지 ${stationPoints.length}곳의 가장 가까운 역만 표시합니다. 역 핀을 누르면 역명과 직선거리가 보입니다.`
+                : "교통: 좌표가 정확한 후보·제안 단지가 없어 최근접 역을 표시할 수 없습니다. 동·구 중심점 좌표로는 거리를 계산하지 않습니다."}
             </p>
           )}
           {layers.school && (
@@ -828,14 +828,14 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
             >
               {!selectedCandidate ||
               !canComputeStationDistance(resolveCoordPrecision(selectedCandidate))
-                ? "상권: 후보 좌표가 정확해야 반경 개수를 셀 수 있어요."
+                ? "상권: 후보 좌표가 정확해야 반경 개수를 셀 수 있습니다."
                 : commerce?.status === "ok" && commerce.counts
                   ? `상권: ${selectedCandidate.name} 반경 1km 마트 ${commerce.counts.mart}곳 · 병원 ${commerce.counts.hospital}곳 · 학원 ${commerce.counts.academy}곳 (상가정보 기준${commerce.truncated ? ", 점포가 많아 개수는 최소값" : ""})${commerceLoading ? " · 다시 조회 중…" : ""}`
                   : commerceLoading
-                    ? "상권: 반경 1km 점포 전수 집계 중. 오래 걸릴 수 있어요 — 지도와 아래 목록부터 보세요."
+                    ? "상권: 반경 1km 점포 전수 집계 중. 오래 걸릴 수 있습니다 — 지도와 아래 목록부터 확인할 수 있습니다."
                     : commerce?.status === "not_registered"
-                      ? "상권: 상가정보 API 활용신청이 아직 안 돼 있어요."
-                      : "상권: 지금은 조회할 수 없어요. 잠시 뒤 다시 켜 보세요."}
+                      ? "상권: 상가정보 API 활용신청이 아직 안 돼 있습니다."
+                      : "상권: 지금은 조회할 수 없습니다. 잠시 뒤 다시 켜 주시기 바랍니다."}
               {commerce?.status === "not_registered" && commerce.applyUrl && (
                 <>
                   {" "}
@@ -852,7 +852,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
       </div>
       {isDesktop && (
         <p className="map-sync-note">
-          핀을 누르면 목록에서, 목록을 누르면 지도에서 같이 표시돼요
+          핀을 누르면 목록에서, 목록을 누르면 지도에서 같이 표시됩니다
         </p>
       )}
       {pinItems.length === 0 && (
@@ -866,8 +866,8 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
             {suggestions.length > 0
               ? "제안 단지는 있으나 위치 미확인으로 핀 미표시. 아래 위치 미확인 목록 확인 필요."
               : candidates.length === 0
-                ? `${regionLabel ?? "이 지역"}에서 비교할 집을 먼저 모아 보세요. 지금 살 수 있거나 저축으로 닿는 범위의 단지를 제안해요.`
-                : "후보 좌표 없음 · 핀 미표시. 아래 위치 미확인 목록에서 좌표를 찾아 보세요."}
+                ? `${regionLabel ?? "이 지역"}에서 비교할 집을 먼저 모을 수 있습니다. 지금 살 수 있거나 저축으로 닿는 범위의 단지를 제안합니다.`
+                : "후보 좌표 없음 · 핀 미표시. 아래 위치 미확인 목록에서 좌표를 찾을 수 있습니다."}
           </p>
           {candidates.length === 0 && suggestions.length === 0 && onEmptyAction && (
             <div className="card-actions">
@@ -955,7 +955,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
               ※ 최근 실거래 기준입니다. 현재 매물이 있다는 뜻이 아닙니다.
               {item.coord.status === "located" &&
               item.coord.precision === "dong"
-                ? " 핀은 동 중심점이라 실제 단지 위치와 다를 수 있어요."
+                ? " 핀은 동 중심점이라 실제 단지 위치와 다를 수 있습니다."
                 : ""}
               {item.coord.status === "unlocated"
                 ? ` ${item.coord.reason}.`
@@ -1084,7 +1084,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
                             <span className="pin-approx">
                               {" "}
                               {c.address || "주소 미입력"}
-                              {locateFailedId === c.id ? " · 좌표를 못 찾았어요" : ""}
+                              {locateFailedId === c.id ? " · 좌표 미확인" : ""}
                             </span>
                           </span>
                           <span className="pin-price">{formatMan(c.priceMan)}</span>

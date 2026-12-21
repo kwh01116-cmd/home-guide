@@ -59,3 +59,59 @@ test("버튼 결과명 존재", () => {
     assert.ok(text.includes(label), `버튼 라벨 없음: ${label}`);
   }
 });
+
+// --- 2026-12-21 전수 감사 강화 (Kim 실기기 사진: 가이드 본문·명령형 잔존) ---
+const guideSrc = readFileSync(join(SRC, "guide.tsx"), "utf8");
+const HAEO = /(해요|이에요|예요|어요|아요|돼요|봐요|줘요|네요|까요|려요|져요|싸요|달라요|바꿔요|갈라요|갈려요|맞아요|없어요|있어요)/g;
+
+test("명령형 없음: 하세요·보세요·마세요·주세요 (고지는 합니다체)", () => {
+  for (const banned of ["하세요", "보세요", "마세요", "주세요"]) {
+    assert.ok(!text.includes(banned), `명령형 잔존: ${banned}`);
+  }
+});
+
+test("가이드 본문(detail) 해요체 없음: 결론 한 줄만 설명층", () => {
+  // RAW 카드 배열에서 카드 헤더 줄(제목·결론·핵심숫자)을 빼면 본문만 남는다.
+  const rawStart = guideSrc.indexOf("const RAW");
+  const rawEnd = guideSrc.indexOf("\n];", rawStart);
+  const raw = guideSrc.slice(rawStart, rawEnd);
+  const bodyLines = raw
+    .split("\n")
+    .filter((line) => !/^\s*\["/.test(line) && !line.includes("const RAW"));
+  const body = bodyLines.join("\n");
+  const hits = body.match(HAEO) ?? [];
+  assert.equal(hits.length, 0, `가이드 본문 해요체 잔존: ${hits.join(",")}`);
+  // 결론(verdict) 해요체는 카드당 한 줄까지만: 전체 해요체 ≤ 카드 수
+  const cardCount = (raw.match(/^\s*\["[a-z0-9-]+",/gm) ?? []).length;
+  const total = (raw.match(HAEO) ?? []).length;
+  assert.ok(cardCount >= 50, `가이드 카드 수 이상: ${cardCount}`);
+  assert.ok(total <= cardCount, `가이드 해요체 ${total} > 카드 수 ${cardCount}`);
+});
+
+test("혼인신고 시트 본문은 명사형·합니다체 (사진 지적 문장)", () => {
+  for (const fixed of [
+    "정책대출은 부부합산 소득 기준",
+    "신혼특공은 혼인신고일부터 7년",
+    "부부 중복청약 규칙은 별도 확인이 필요합니다",
+    "확정으로 볼 수 없습니다",
+    "배우자 사이 증여공제",
+    "사용 불가",
+  ]) {
+    assert.ok(guideSrc.includes(fixed), `혼인신고 본문 없음: ${fixed}`);
+  }
+});
+
+test("오류·고지는 합니다체, 데이터 칩은 명사형", () => {
+  for (const banned of [
+    "불러오지 못했어요",
+    "조회하지 못했어요",
+    "찾지 못했어요",
+    "확정할 수 없어요",
+    "살 수 있어요</StatusChip>",
+    "표는 옆으로 밀어 볼 수 있어요",
+  ]) {
+    assert.ok(!text.includes(banned), `고지·데이터 해요체 잔존: ${banned}`);
+  }
+  assert.ok(text.includes("매수 가능"), "판정 칩 명사형 없음");
+  assert.ok(text.includes("다시 시도해 주시기 바랍니다"), "오류 고지 합니다체 없음");
+});

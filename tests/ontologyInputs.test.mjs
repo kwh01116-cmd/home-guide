@@ -252,7 +252,7 @@ test("등록된 필드마다 화면 앵커가 있다 (소스 검사)", () => {
 
 test("초안→적용 흐름 문구와 적용 바가 남아 있다", () => {
   const app = read("src/App.tsx");
-  assert.match(app, /바꾼 값은 아래 적용 버튼을 눌러야 반영돼요/);
+  assert.match(app, /바꾼 값은 아래 적용 버튼을 눌러야 반영됩니다/);
   assert.match(app, /이 조건 적용하기/);
   // 시트 열림은 주소가 정하고, 행 클릭(열기)은 주소 이동이다
   assert.match(app, /const meSheet = p\.sheet/);

@@ -25,26 +25,26 @@ export const SITUATION_OPTIONS: {
   {
     id: "newlywed-buy",
     label: "신혼",
-    hint: "둘이서 첫 집을 보고 있어요. 지금 전세·월세 중이어도 이걸 골라요",
+    hint: "둘이서 첫 집을 보는 경우. 지금 전세·월세 중이어도 해당",
   },
   {
     id: "wolse",
-    label: "월세 살면서 첫 집을 봐요",
+    label: "월세 거주 중 첫 집 탐색",
     hint: "신혼이 아니고, 무주택으로 처음 사요",
   },
   {
     id: "jeonse",
-    label: "전세 살면서 첫 집을 봐요",
-    hint: "신혼이 아니고, 보증금 돌려받는 시점도 함께 봐요",
+    label: "전세 거주 중 첫 집 탐색",
+    hint: "신혼이 아니고, 보증금 반환 시점도 함께 확인",
   },
   {
     id: "owner",
-    label: "집이 있는데 옮기고 싶어요",
+    label: "기존 주택 보유, 이사 희망",
     hint: "갈아타기",
   },
   {
     id: "undecided",
-    label: "아직 정하지 않았어요",
+    label: "아직 미정",
     hint: "예시로 먼저 둘러볼게요",
   },
 ];
@@ -81,7 +81,7 @@ export function exampleBannerText(cashMan: number, incomeMan: number): string {
 /** 결론 아래 "왜" 한 줄. 병목 코드(calc의 diagnose)를 쉬운 말로만 바꾼다. */
 export function conclusionWhyLine(bottleneck: Bottleneck): string {
   if (bottleneck === "cash") {
-    return "현금이 먼저 막혀요. 현금이 늘면 살 수 있는 값도 같이 늘어요.";
+    return "현금이 먼저 막혀요. 현금이 늘면 살 수 있는 값도 같이 늘어납니다.";
   }
   if (bottleneck === "existingDebt") {
     return "이미 있는 대출이 빌릴 수 있는 돈을 줄이고 있어요.";

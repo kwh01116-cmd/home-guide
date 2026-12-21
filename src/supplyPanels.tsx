@@ -163,7 +163,7 @@ function JeonseDistrictPicker({
       </div>
       <p className="section-note" style={{ marginTop: 0 }}>
         전체를 고르거나 여러 개를 함께 골라도 한 번에 합쳐 조회. 이
-        조회에만 써요 — 검색 조건은 바뀌지 않아요.
+        조회에만 사용합니다 — 검색 조건은 바뀌지 않습니다.
       </p>
       {entries.length > 12 && (
         <label className="find-field region-picker-search">
@@ -206,7 +206,7 @@ function JeonseDistrictPicker({
         ))}
         {visibleEntries.length === 0 && (
           <p className="section-note" role="status">
-            검색에 맞는 시군구가 없어요.
+            검색에 맞는 시군구가 없습니다.
           </p>
         )}
       </div>
@@ -378,7 +378,7 @@ export function JeonseSupplyPanel({
           message:
             err instanceof SupplyError
               ? err.message
-              : "전세 실거래를 조회하지 못했어요. 잠시 후 다시 시도해 주세요.",
+              : "전세 실거래를 조회하지 못했습니다. 잠시 후 다시 시도해 주시기 바랍니다.",
         });
       }
     } finally {
@@ -483,7 +483,7 @@ export function JeonseSupplyPanel({
         )}
         <span className="section-note" role="status">
           {state.kind === "loading" && progress
-            ? `전세 실거래 조회 중… ${progress.totalDistricts}개 시군구 중 ${progress.doneDistricts}개 완료 · ${progress.elapsedSec}초 지남. 도착한 구부터 아래에 보여줘요. 공공데이터 응답이 느리면 20초 넘게 걸릴 수 있어요.`
+            ? `전세 실거래 조회 중… ${progress.totalDistricts}개 시군구 중 ${progress.doneDistricts}개 완료 · ${progress.elapsedSec}초 지남. 도착한 구부터 아래에 표시합니다. 공공데이터 응답이 느리면 20초 넘게 걸릴 수 있습니다.`
             : `${selectionLabel} · 최근 ${expectedMonths}개월${budgetMan > 0 ? ` · 보증금 중앙값 ${formatMan(budgetMan)} 이하` : " · 예산 무관"}`}
         </span>
       </div>
@@ -568,14 +568,14 @@ export function JeonseSupplyPanel({
             · 최근 {result.months}개월 · 면적형 {result.suggestions.length}개
             {result.warnings
               ? result.warnings.failedDistricts?.length
-                ? ` · ${result.districtCount ?? result.districts.length}개 시군구 중 ${result.warnings.failedDistricts.length}개 조회 실패 (${result.warnings.failedDistricts.join("·")} 빠짐 — 순위가 바뀔 수 있어요)`
+                ? ` · ${result.districtCount ?? result.districts.length}개 시군구 중 ${result.warnings.failedDistricts.length}개 조회 실패 (${result.warnings.failedDistricts.join("·")} 빠짐 — 순위가 바뀔 수 있습니다)`
                 : ` · 일부 기간 조회 실패 ${result.warnings.failedMonths}건`
               : ""}
           </p>
           {result.note && <p className="section-note">{result.note}</p>}
           {result.suggestions.length === 0 ? (
             <p className="section-note">
-              예산권 전세 계약 단지 없음. 보증금 예산을 올리거나 다른 지역으로 조회해 보세요.
+              예산권 전세 계약 단지 없음. 보증금 예산을 올리거나 다른 지역으로 조회할 수 있습니다.
             </p>
           ) : (
             <>
@@ -596,7 +596,7 @@ export function JeonseSupplyPanel({
                   const ratioPct = ratioByVariant[variantKey(s)];
                   const conclusion =
                     s.jeonseCount < 3
-                      ? `최근 ${result.months}개월 전세 계약이 ${s.jeonseCount}건뿐이라 중앙값 ${formatMan(s.medianDepositMan)}이 흔들릴 수 있어요. 계약 범위 ${formatMan(s.minDepositMan)}~${formatMan(s.maxDepositMan)} 병기.`
+                      ? `최근 ${result.months}개월 전세 계약이 ${s.jeonseCount}건뿐이라 중앙값 ${formatMan(s.medianDepositMan)}이 흔들릴 수 있습니다. 계약 범위 ${formatMan(s.minDepositMan)}~${formatMan(s.maxDepositMan)} 병기.`
                       : ratioPct !== undefined && ratioPct >= 80
                       ? `※ 전세가율 ${ratioPct}%. 집값 하락 시 보증금 회수가 어려울 수 있습니다. 반환보증 가입 가능 여부를 먼저 확인하시기 바랍니다.`
                       : budgetMan > 0 && s.medianDepositMan <= budgetMan
@@ -946,7 +946,7 @@ function ApplyhomeNoticeDetail({
           <dd>
             {noticeDeposit10Man(notice) !== null
               ? `계약금 10% 가정으로 ${formatMan(noticeDeposit10Man(notice) ?? 0)} (최저 분양가 기준 추정)`
-              : "분양가 미확인이라 추정할 수 없어요"}
+              : "분양가 미확인이라 추정할 수 없습니다"}
             {noticeDeposit10Man(notice) !== null && cashMan > 0
               ? (noticeDeposit10Man(notice) ?? 0) <= cashMan
                 ? " · 가정 기준 현금 범위 안"
@@ -984,7 +984,7 @@ function ApplyhomeNoticeDetail({
         </a>
       ) : (
         <p className="section-note" style={{ marginTop: 16 }}>
-          원문 링크 없음. 청약홈에서 단지명으로 검색해 보세요.
+          원문 링크 없음. 청약홈에서 단지명으로 검색해 주시기 바랍니다.
         </p>
       )}
     </>
@@ -1062,7 +1062,7 @@ export function ApplyhomePanel({
         message:
           err instanceof SupplyError
             ? err.message
-            : "분양정보를 조회하지 못했어요. 잠시 후 다시 시도해 주세요.",
+            : "분양정보를 조회하지 못했습니다. 잠시 후 다시 시도해 주시기 바랍니다.",
       });
     }
   };
@@ -1244,7 +1244,7 @@ export function ApplyhomePanel({
           </p>
         ) : (
           <p className="cheongyak-hero-note">
-            청약홈 분양·무순위·오피스텔 공고를 모아 봐요. 열어볼 때 조회하고
+            청약홈 분양·무순위·오피스텔 공고를 모읍니다. 열어볼 때 조회하고
             30분 캐시.
           </p>
         )}
@@ -1396,7 +1396,7 @@ export function ApplyhomePanel({
           {result.partial && !result.stale && (
             <div className="dup-box cheongyak-refresh-alert" role="alert">
               <p className="section-note" style={{ margin: 0 }}>
-                일부 조회가 실패해 빠진 공고가 있을 수 있어요.
+                일부 조회가 실패해 빠진 공고가 있을 수 있습니다.
               </p>
               <button
                 type="button"
@@ -1481,7 +1481,7 @@ export function ApplyhomePanel({
             </div>
             {dayFilter && (
               <p className="section-note" role="status">
-                {dayFilter}에 접수 시작하거나 마감하는 공고만 보여줘요.{" "}
+                {dayFilter}에 접수 시작하거나 마감하는 공고만 표시합니다.{" "}
                 <button
                   type="button"
                   className="text-btn"
@@ -1689,14 +1689,14 @@ export function ApplyhomePanel({
             </div>
             <p className="section-note">
               분양가는 최저 주택형 기준, 확인된 {priceKnownCount}/{allNotices.length}
-              곳에만 붙어요. 가격 필터를 켜면 미확인 공고는 빠져요.
+              곳에만 붙습니다. 가격 필터를 켜면 미확인 공고는 빠집니다.
             </p>
           </Fold>
 
           <p className="section-note" role="status">
             {APPLYHOME_SORT_LABELS[sortMode]} · {notices.length}곳
             {filterActive ? " (필터 적용 중)" : ""} · {result.refreshMinutes}분
-            캐시 · 정해진 시각에 미리 수집하지 않아요
+            캐시 · 정해진 시각에 미리 수집하지 않음
           </p>
 
           <div ref={listRef} className="cheongyak-list-anchor">
@@ -1723,8 +1723,8 @@ export function ApplyhomePanel({
                 </p>
                 <p className="section-note">
                   {savedOnly && savedKeys.length === 0
-                    ? "공고 옆 ☆를 누르면 여기에 모아 볼 수 있어요. 담은 목록은 이 기기에 저장되고, 로그인하면 계정 동기화에 함께 실려요."
-                    : "필터를 풀거나 잠시 후 다시 조회해 보세요."}
+                    ? "공고 옆 ☆를 누르면 여기에 모아 볼 수 있습니다. 담은 목록은 이 기기에 저장되고, 로그인하면 계정 동기화에 함께 실립니다."
+                    : "필터를 풀거나 잠시 후 다시 조회해 주시기 바랍니다."}
                 </p>
                 {filterActive && (
                   <button type="button" className="btn primary" onClick={resetFilters}>
@@ -1946,14 +1946,14 @@ export function ApplyhomePanel({
           <Fold title="조회 안내·수집 범위" summary={`${result.refreshMinutes}분 캐시`}>
             <p className="section-note">
               이 목록은 청약홈 분양·무순위·오피스텔 공고입니다. LH 공공임대와
-              청년안심주택은 아래 패널에서 따로 보여줘요 — 이 목록에 섞여
-              있지 않아요.
+              청년안심주택은 아래 패널에서 따로 표시합니다 — 이 목록에 섞여
+              있지 않습니다.
             </p>
             <p className="section-note">
               열어볼 때 조회 · 서버 {result.refreshMinutes}분 캐시.
               정해진 시각에 미리 수집하는 스케줄은 없어서, 아무도 열지 않으면
-              정정공고 반영도 그만큼 늦어져요. 숫자는 기관 제공값이고
-              원문 확인됨이 아니에요.
+              정정공고 반영도 그만큼 늦어집니다. 숫자는 기관 제공값이고
+              원문 확인됨이 아닙니다.
             </p>
             {result.note && <p className="section-note">{result.note}</p>}
             <p className="section-note">출처: {result.source}</p>
@@ -2035,7 +2035,7 @@ export function PublicRentalPanel({ prefs }: { prefs: SearchPrefs }) {
         message:
           err instanceof SupplyError
             ? err.message
-            : "공공임대 공고를 조회하지 못했어요. 잠시 후 다시 시도해 주세요.",
+            : "공공임대 공고를 조회하지 못했습니다. 잠시 후 다시 시도해 주시기 바랍니다.",
       });
     }
   };
@@ -2123,7 +2123,7 @@ export function PublicRentalPanel({ prefs }: { prefs: SearchPrefs }) {
         </div>
       ) : (
         <p className="section-note">
-          원문 링크 없음. 마이홈·LH청약플러스에서 공고명으로 검색해 보세요.
+          원문 링크 없음. 마이홈·LH청약플러스에서 공고명으로 검색해 주시기 바랍니다.
         </p>
       )}
     </article>
@@ -2189,7 +2189,7 @@ export function PublicRentalPanel({ prefs }: { prefs: SearchPrefs }) {
           </button>
         </div>
         <p className="section-note" style={{ marginTop: 0 }}>
-          신혼·청년 공고를 먼저 보여줘요. 자격 판정은 하지 않으니 공고
+          신혼·청년 공고를 먼저 표시합니다. 자격 판정은 하지 않으니 공고
           원문에서 확인하시기 바랍니다.
         </p>
         {state.kind === "loading" && (
@@ -2239,7 +2239,7 @@ export function PublicRentalPanel({ prefs }: { prefs: SearchPrefs }) {
         notices.length === 0 ? (
           <p className="section-note">
             {SIDO_LABEL[mySido]}에 모집 중이거나 예정인 공공임대 공고가
-            없음. 잠시 후 다시 조회해 보세요.
+            없음. 잠시 후 다시 조회해 주시기 바랍니다.
           </p>
         ) : (
           <>
@@ -2478,9 +2478,9 @@ export function YouthHousingPanel({
         <Fold title="출처·주의" summary="서울주거포털 모집공고 · 검수 기준">
           <p className="section-note">
             출처: 서울주거포털 청년안심주택 플랫폼 모집공고 게시판(
-            soco.seoul.go.kr). 공식 API가 없어 검수한 공고만 실어요 — 실시간
+            soco.seoul.go.kr). 공식 API가 없어 검수한 공고만 싣습니다 — 실시간
             조회가 아니고, 모집 종료일이 지난 공고는 자동으로 숨겨요. 금액은
-            첨부 공고문 안에 있어 검수 전에는 표시하지 않아요. 자격 판정은
+            첨부 공고문 안에 있어 검수 전에는 표시하지 않습니다. 자격 판정은
             입력값 기준 참고용이며 확정 선언이 아니에요. 특별공급 소득 기준과
             세부 자격은 공고마다 달라 원문이 기준입니다.{" "}
             <a href={YOUTH_BOARD_URL} target="_blank" rel="noreferrer">

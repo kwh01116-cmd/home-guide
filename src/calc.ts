@@ -194,10 +194,10 @@ export type UserType = "wolse" | "jeonse" | "newlywed-buy" | "owner" | "other";
 
 export const USER_TYPES: { id: UserType; label: string; hint: string }[] = [
   { id: "wolse", label: "무주택 월세", hint: "월세·청약 경로를 앞에 둬요" },
-  { id: "jeonse", label: "전세 거주", hint: "전세·월세 경로와 보증금 반환을 먼저 봐요" },
-  { id: "newlywed-buy", label: "신혼 매수", hint: "매수 경로와 정책대출 상향을 먼저 봐요" },
-  { id: "owner", label: "기존 주택 보유", hint: "생애최초를 끄고 매도 순현금을 봐요" },
-  { id: "other", label: "기타·1인", hint: "기본 순서로 봐요" },
+  { id: "jeonse", label: "전세 거주", hint: "전세·월세 경로와 보증금 반환 우선" },
+  { id: "newlywed-buy", label: "신혼 매수", hint: "매수 경로와 정책대출 상향 우선" },
+  { id: "owner", label: "기존 주택 보유", hint: "생애최초 제외, 매도 순현금 기준" },
+  { id: "other", label: "기타·1인", hint: "기본 순서" },
 ];
 
 export function userTypeLabel(type: UserType | undefined): string {
@@ -1061,7 +1061,7 @@ export function closingCosts(
   if (homeCountAfter === undefined) {
     taxNotes.push({
       code: "reason:home-count-missing",
-      text: "주택 수 미입력 — 다주택 취득세 중과(조정 2주택 8% 등)는 반영하지 않았어요",
+      text: "주택 수 미입력 — 다주택 취득세 중과(조정 2주택 8% 등)는 반영하지 않았습니다",
     });
   }
   const heavyRate =
@@ -1071,7 +1071,7 @@ export function closingCosts(
   if (heavyRate !== null && c.temporaryTwoHome === undefined && homeCountAfter === 2) {
     taxNotes.push({
       code: "reason:temp-two-home-check",
-      text: "일시적 2주택(종전 주택 처분 조건)이면 중과에서 빠져요 — 해당 여부 확인 필요",
+      text: "일시적 2주택(종전 주택 처분 조건)이면 중과에서 빠집니다 — 해당 여부 확인 필요",
     });
   }
   const rate = heavyRate ?? acquisitionTaxRate(priceMan);
@@ -1093,7 +1093,7 @@ export function closingCosts(
     ruralSpecialTaxMan = null;
     taxNotes.push({
       code: "reason:area-missing",
-      text: "전용면적 미입력 — 농어촌특별세(전용 85㎡ 초과 시 가격의 0.2% 등)는 반영하지 않았어요",
+      text: "전용면적 미입력 — 농어촌특별세(전용 85㎡ 초과 시 가격의 0.2% 등)는 반영하지 않았습니다",
     });
   } else if (area <= 85) {
     ruralSpecialTaxMan = 0;
@@ -1482,7 +1482,7 @@ export function evaluateCandidate(
     if (!valuationGiven) {
       reasons.push({
         code: "reason:valuation-missing",
-        text: "시가(담보평가액) 미입력 — 호가 기준이라 시가가 낮으면 한도가 줄어요",
+        text: "시가(담보평가액) 미입력 — 호가 기준이라 시가가 낮으면 한도가 줄어듭니다",
       });
     }
     if (c.bangGongjeExempt === undefined) {
@@ -1490,7 +1490,7 @@ export function evaluateCandidate(
         code: "reason:bang-unconfirmed",
         text:
           bang === null
-            ? "방공제 면제·금액 미확인 — 필요현금이 늘 수 있어요"
+            ? "방공제 면제·금액 미확인 — 필요현금이 늘 수 있습니다"
             : bangImpactMan > 0
               ? `방공제 면제 미확인(MCI·MCG) — 면제 안 되면 필요현금 +${formatMan(bangImpactMan)}`
               : `방공제 면제 미확인 — ${bottleneckCapLabel} 병목이라 실제 대출 감소 영향 없음`,
@@ -1628,7 +1628,7 @@ export function diagnose(conditions: Conditions): Diagnosis {
   let explanation: string;
   if (cash <= 0) {
     bottleneck = "cash";
-    explanation = "현금이 없어 대출만으로는 살 수 없어요. 자기자본이 먼저 필요해요.";
+    explanation = "현금이 없어 대출만으로는 살 수 없어요. 자기자본이 먼저 필요합니다.";
   } else if (incomeCap < ltvLoanRoomMan && c.existingDebtMan > 0 && cap >= ltvLoanRoomMan && dtiCap >= ltvLoanRoomMan) {
     bottleneck = "existingDebt";
     explanation =
@@ -1644,7 +1644,7 @@ export function diagnose(conditions: Conditions): Diagnosis {
   } else {
     bottleneck = "cash";
     explanation =
-      "현금(자기자본)이 병목. 현금이 늘면 LTV 범위에서 상한도 같이 늘어요." +
+      "현금(자기자본)이 병목. 현금이 늘면 LTV 범위에서 상한도 같이 늘어납니다." +
       (cash > c.cashMan
         ? ` 보유 ${formatMan(c.cashMan)}에 반환·매도 포함분까지 합쳐 ${formatMan(cash)} 기준.`
         : "");
@@ -1968,7 +1968,7 @@ export function evaluatePaths(
           ok: false,
           numberMan: null,
           numberLabel: "후보 0곳",
-          detail: "비교할 후보 없음. 후보를 추가하거나 제외를 해제해 보세요.",
+          detail: "비교할 후보 없음. 후보를 추가하거나 제외를 해제할 수 있습니다.",
         }
       : {
           id: "now",
@@ -1990,11 +1990,11 @@ export function evaluatePaths(
                 : `가장 가까운 곳 부족 ${formatMan(cheapestShortfall ?? 0)}`,
           detail:
             affordableCount > 0
-              ? "등기비용 상단·방공제 차감까지 반영해도 지금 살 수 있는 후보가 있어요."
+              ? "등기비용 상단·방공제 차감까지 반영해도 지금 살 수 있는 후보가 있습니다."
               : borderlineCount > 0
                 ? hasHardRestriction
-                  ? "돈은 닿지만 신용대출·전세대출 자격 제한 확인 전에는 확정할 수 없어요."
-                  : "점값으로는 닿지만 방공제 실제 영향·등기비용·기존대출 종류 확인 전에는 확정할 수 없어요."
+                  ? "돈은 닿지만 신용대출·전세대출 자격 제한 확인 전에는 확정할 수 없습니다."
+                  : "점값으로는 닿지만 방공제 실제 영향·등기비용·기존대출 종류 확인 전에는 확정할 수 없습니다."
                 : "필요현금 구간 하단 기준 전 후보 현금 부족.",
         };
 
@@ -2007,7 +2007,7 @@ export function evaluatePaths(
       ok: false,
       numberMan: null,
       numberLabel: "후보 0곳",
-      detail: "목표 후보가 없어 도달 기간을 계산할 수 없어요.",
+      detail: "목표 후보가 없어 도달 기간을 계산할 수 없습니다.",
     };
   } else if (cheapestShortfall === 0 && affordableCount > 0) {
     save = {
@@ -2017,7 +2017,7 @@ export function evaluatePaths(
       ok: true,
       numberMan: 0,
       numberLabel: "부족 없음",
-      detail: "저축을 기다리지 않아도 되는 후보가 있어요.",
+      detail: "저축을 기다리지 않아도 되는 후보가 있습니다.",
     };
   } else if (cheapestShortfall === 0) {
     save = {
@@ -2028,8 +2028,8 @@ export function evaluatePaths(
       numberMan: 0,
       numberLabel: "점값 부족 없음 · 구간 확인 필요",
       detail: hasHardRestriction
-        ? "돈은 닿지만 신용대출·전세대출 자격 제한 확인 전에는 확정할 수 없어요."
-        : "점값으로는 닿지만 방공제 실제 영향(MCI·MCG 면제 여부)·등기비용·기존대출 종류 확인 전에는 확정할 수 없어요.",
+        ? "돈은 닿지만 신용대출·전세대출 자격 제한 확인 전에는 확정할 수 없습니다."
+        : "점값으로는 닿지만 방공제 실제 영향(MCI·MCG 면제 여부)·등기비용·기존대출 종류 확인 전에는 확정할 수 없습니다.",
     };
   } else if (c.monthlySavingMan <= 0) {
     save = {
@@ -2088,11 +2088,11 @@ export function evaluatePaths(
       // 필요현금이 가진 현금을 넘으면 부족액을 같은 문장에서 밝힌다.
       // 신혼 버팀목은 대출 최대 2.5억, 은행은 4억이라 둘 다 보증금
       // 80%여도 상한에 걸리는 보증금에서는 신혼 쪽 현금이 더 든다.
-      ` (가진 현금 ${formatMan(effectiveCashMan(c))} 기준 신혼 ${formatMan(Math.max(0, (newlywed.requiredCashMan ?? 0) - effectiveCashMan(c)))} · 은행 ${formatMan(Math.max(0, (bank.requiredCashMan ?? 0) - effectiveCashMan(c)))} 부족 — 신혼 대출은 최대 ${formatMan(newlywed.loanCapMan)}까지라 은행(최대 ${formatMan(bank.loanCapMan)})보다 현금이 더 필요할 수 있어요). ` +
+      ` (가진 현금 ${formatMan(effectiveCashMan(c))} 기준 신혼 ${formatMan(Math.max(0, (newlywed.requiredCashMan ?? 0) - effectiveCashMan(c)))} · 은행 ${formatMan(Math.max(0, (bank.requiredCashMan ?? 0) - effectiveCashMan(c)))} 부족 — 신혼 대출은 최대 ${formatMan(newlywed.loanCapMan)}까지라 은행(최대 ${formatMan(bank.loanCapMan)})보다 현금이 더 필요할 수 있습니다). ` +
       (c.region === "seoul"
         ? `서울시 이자지원(서울 전용) ${seoul.statusLabel}: 현금 ${formatMan(seoul.requiredCashMan ?? 0)}·월 약 ${seoul.monthlyInterestExampleMan}만. `
-        : "서울시 이자지원은 서울 전용이라 이 지역에는 적용하지 않아요. ") +
-      "내 정보 자격 정보에서 혼인기간·합산 소득·순자산·주택 수를 넣으면 개인별 판정이 돼요. " +
+        : "서울시 이자지원은 서울 전용이라 이 지역에는 적용하지 않습니다. ") +
+      "내 정보 자격 정보에서 혼인기간·합산 소득·순자산·주택 수를 넣으면 개인별 판정이 됩니다. " +
       "월세 총비용·전세 비교와 청년 월세 지원 간이 판정은 이 경로를 열면 보여요(2026년 신청은 마감, 다음 공고 미확정).",
     jeonseCashMan: {
       newlywedMan: newlywed.requiredCashMan ?? 0,
@@ -2126,7 +2126,7 @@ function cheongyakPath(
         ? `계약금 10% 기준 분양가 ${formatMan(effectiveCashMan(c) * 10)}까지`
         : "계약금 현금 없음",
     detail:
-      "통장 가입기간·무주택·혼인기간 입력이 없어 자격은 판정하지 않아요. " +
+      "통장 가입기간·무주택·혼인기간 입력이 없어 자격은 판정하지 않습니다. " +
       "당첨 후에도 계약금·중도금 현금은 매수와 같은 병목입니다.",
   };
 }
@@ -2406,7 +2406,7 @@ export function evaluatePolicyLoans(conditions: Conditions): PolicyLoanVerdict[]
         possibleLimitMan: bogeumPossible,
         singleLimitMan: FACTS["fact:bogeumjari.income-cap.single-exception"].value,
         singleNote:
-          "1인 특례 적용 시 DTI는 채무자 1인 소득·부채 기준으로 심사해 한도가 줄 수 있어요(2026-10-19 신규 신청분부터).",
+          "1인 특례 적용 시 DTI는 채무자 1인 소득·부채 기준으로 심사해 한도가 줄 수 있습니다(2026-10-19 신규 신청분부터).",
         extraNote: "부부합산 소득 확인 필요",
       },
     },
@@ -2442,7 +2442,7 @@ export function evaluatePolicyLoans(conditions: Conditions): PolicyLoanVerdict[]
         possibleLimitMan: didimdolPossible,
         singleLimitMan: FACTS["fact:didimdol.income-cap.single-exception"].value,
         singleNote:
-          "1인 특례 적용 시 신청인 소득·부채만 심사하고 최고금리에 0.3%p가 가산돼요.",
+          "1인 특례 적용 시 신청인 소득·부채만 심사하고 최고금리에 0.3%p가 가산됩니다.",
         extraNote: "부부합산 소득 확인 필요",
       },
     },

@@ -4,7 +4,7 @@ type IconProps = {
   name: IconName;
   /** px. 기본 24 */
   size?: number;
-  /** 뜻이 있는 아이콘이면 이름을 주세요. 없으면 장식으로 숨겨요. */
+  /** 뜻이 있는 아이콘이면 이름 지정. 없으면 장식으로 숨김. */
   title?: string;
   className?: string;
 };

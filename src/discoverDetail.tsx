@@ -142,7 +142,7 @@ export function DiscoverDetail({
           message:
             err instanceof TradesError
               ? err.message
-              : "실거래를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.",
+              : "실거래를 불러오지 못했습니다. 잠시 후 다시 시도해 주시기 바랍니다.",
         });
       });
     return () => {
@@ -207,7 +207,7 @@ export function DiscoverDetail({
 
   const cashTotal = cashBreakdown(conditions).totalMan;
   const verdict = ev.affordable
-    ? { tone: "ok" as const, label: "살 수 있어요" }
+    ? { tone: "ok" as const, label: "매수 가능" }
     : ev.verdict === "borderline"
       ? { tone: "warn" as const, label: "경계" }
       : { tone: "bad" as const, label: `${formatMan(ev.shortfallMan)} 부족` };
@@ -257,16 +257,16 @@ export function DiscoverDetail({
           필요 현금 {formatMan(ev.requiredCashMan)} · 지금 현금{" "}
           {formatMan(cashTotal)}
           {ev.shortfallMan > 0
-            ? ` — ${formatMan(ev.shortfallMan)} 모자라요. 호가가 실거래보다 높으면 더 커져요.`
+            ? ` — ${formatMan(ev.shortfallMan)} 모자랍니다. 호가가 실거래보다 높으면 더 커집니다.`
             : ` — 필요 현금보다 ${formatMan(cashTotal - ev.requiredCashMan)} 남습니다. 다만 현재 매물·호가는 미확인입니다.`}
         </p>
         <p className="detail-verdict-line">
           {ev.affordable
             ? "최근 실거래가 기준 방공제·등기비용 포함 가능."
             : ev.verdict === "borderline"
-              ? "방공제 면제(MCI·MCG)·등기비용 확인 전에는 확정할 수 없어요."
+              ? "방공제 면제(MCI·MCG)·등기비용 확인 전에는 확정할 수 없습니다."
               : "최근 실거래가 기준 현금 부족."}{" "}
-          기준가는 실거래라 호가와 다를 수 있어요.
+          기준가는 실거래라 호가와 다를 수 있습니다.
         </p>
       </div>
       {needsNonApartmentCaution(cls) && (
@@ -276,7 +276,7 @@ export function DiscoverDetail({
           role="note"
         >
           주의: 비아파트({housingTypeChipText(cls)})라 아파트 전제 숫자와 다를
-          수 있어요
+          수 있습니다
         </p>
       )}
       {cls.type === "unknown" && (
@@ -372,7 +372,7 @@ export function DiscoverDetail({
             {sameType.length === 0 ? (
               <p className="section-note" role="status">
                 제안 면적형(전용 {s.areaSqm}㎡ ±3㎡) 거래가 최근 12개월에 없어
-                추세를 만들지 않아요.
+                추세를 만들지 않습니다.
               </p>
             ) : (
               <>
@@ -401,7 +401,7 @@ export function DiscoverDetail({
                     ))}
                   </div>
                 ) : (
-                  <p className="section-note">거래가 있는 달이 1개뿐이라 막대를 그리지 않아요.</p>
+                  <p className="section-note">거래가 있는 달이 1개뿐이라 막대를 그리지 않습니다.</p>
                 )}
                 <p className="section-note">
                   최근 6개월 {trend.recentCount}건
@@ -414,7 +414,7 @@ export function DiscoverDetail({
                     : ""}
                   {trend.changePct !== null
                     ? ` · 변화 ${formatGapPct(trend.changePct)}`
-                    : " · 한쪽 구간이 2건 미만이라 변화율은 표시하지 않아요"}
+                    : " · 한쪽 구간이 2건 미만이라 변화율은 표시하지 않습니다"}
                 </p>
               </>
             )}
@@ -424,7 +424,7 @@ export function DiscoverDetail({
             {groups.length === 0 ? (
               <p className="section-note">면적이 있는 거래가 없어요.</p>
             ) : (
-              <div className="table-scroll"><p className="scroll-hint" style={{ position: "sticky", left: 0 }}>표는 옆으로 밀어 볼 수 있어요 →</p>
+              <div className="table-scroll"><p className="scroll-hint" style={{ position: "sticky", left: 0 }}>표는 옆으로 밀어 보기 →</p>
                 <table className="detail-table">
                   <thead>
                     <tr>
@@ -463,10 +463,10 @@ export function DiscoverDetail({
           <Fold title="실거래 이력" summary={`최근 12개월 ${trades.length}건`}>
             {trades.length === 0 ? (
               <p className="section-note" role="status">
-                최근 12개월 신고된 거래를 찾지 못했어요.
+                최근 12개월 신고된 거래를 찾지 못했습니다.
               </p>
             ) : (
-              <div className="table-scroll"><p className="scroll-hint" style={{ position: "sticky", left: 0 }}>표는 옆으로 밀어 볼 수 있어요 →</p>
+              <div className="table-scroll"><p className="scroll-hint" style={{ position: "sticky", left: 0 }}>표는 옆으로 밀어 보기 →</p>
                 <table className="detail-table">
                   <thead>
                     <tr>
@@ -492,7 +492,7 @@ export function DiscoverDetail({
               </div>
             )}
             <p className="section-note">
-              최근 계약은 신고 지연으로 빠질 수 있어요 · 해제 거래 제외
+              최근 계약은 신고 지연으로 빠질 수 있습니다 · 해제 거래 제외
               {trades.length >= 30 ? " · 최근 30건까지 표시" : ""}
             </p>
           </Fold>
@@ -546,15 +546,15 @@ export function DiscoverDetail({
         )}
         {complex.kind === "idle" && load.kind !== "loading" && (
           <p className="section-note" role="status">
-            법정동·지번 정보가 없어 세대수·주차 정보를 조회할 수 없어요. 아래
+            법정동·지번 정보가 없어 세대수·주차 정보를 조회할 수 없습니다. 아래
             외부 링크에서 확인하시기 바랍니다.
           </p>
         )}
         {complex.kind === "error" && (
           <div>
             <p className="section-note" role="status">
-              세대수·주차 등 단지 정보를 불러오지 못했어요. 잠시 후 다시
-              시도해 주세요.
+              세대수·주차 등 단지 정보를 불러오지 못했습니다. 잠시 후 다시
+              시도해 주시기 바랍니다.
             </p>
             <button
               type="button"
@@ -568,7 +568,7 @@ export function DiscoverDetail({
         {complex.kind === "done" && complex.result.status === "not_registered" && (
           <p className="section-note" role="status">
             세대수·주차·난방 등 단지 정보는 공공데이터 활용신청이 필요합니다.
-            신청이 끝나면 이 자리에 바로 표시돼요.{" "}
+            신청이 끝나면 이 자리에 바로 표시됩니다.{" "}
             <a
               href="https://www.data.go.kr/data/15134735/openapi.do"
               target="_blank"
@@ -588,15 +588,15 @@ export function DiscoverDetail({
         )}
         {complex.kind === "done" && complex.result.status === "not_found" && (
           <p className="section-note" role="status">
-            공공데이터에서 이 단지의 세대수·주차 정보를 찾지 못했어요. 아래
+            공공데이터에서 이 단지의 세대수·주차 정보를 찾지 못했습니다. 아래
             외부 링크에서 확인하시기 바랍니다.
           </p>
         )}
         {complex.kind === "done" && complex.result.status === "error" && (
           <div>
             <p className="section-note" role="status">
-              세대수·주차 등 단지 정보를 불러오지 못했어요. 잠시 후 다시
-              시도해 주세요.
+              세대수·주차 등 단지 정보를 불러오지 못했습니다. 잠시 후 다시
+              시도해 주시기 바랍니다.
             </p>
             <button
               type="button"
@@ -616,7 +616,7 @@ export function DiscoverDetail({
             if (rows.length === 0) {
               return (
                 <p className="section-note" role="status">
-                  공공데이터에서 이 단지의 세대수·주차 정보를 찾지 못했어요.
+                  공공데이터에서 이 단지의 세대수·주차 정보를 찾지 못했습니다.
                   아래 외부 링크에서 확인하시기 바랍니다.
                 </p>
               );
@@ -684,7 +684,7 @@ export function DiscoverDetail({
         )}
         {geo.kind === "fail" && (
           <p className="section-note" role="status">
-            좌표를 찾지 못했어요. 네이버지도 검색을 이용해 보세요.
+            좌표를 찾지 못했습니다. 네이버지도 검색을 이용해 주시기 바랍니다.
           </p>
         )}
       </Fold>

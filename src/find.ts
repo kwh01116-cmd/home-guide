@@ -706,7 +706,7 @@ export function parseListing(text: string): ParsedListing {
     ? areasFromText(t)
     : { areaSqm: 0, supplyAreaSqm: 0, notes: [] as string[] };
   signals.push(...areaNotes);
-  if (t && !areaSqm && !supplyAreaSqm) signals.push("면적을 못 찾았어요");
+  if (t && !areaSqm && !supplyAreaSqm) signals.push("면적 미확인");
 
   // 층: "7층/15층", "7/15층", "지하1층", "저층"
   let floorNum = 0;
@@ -1084,7 +1084,7 @@ export function findDuplicates<T extends CandidateLike>(
 
     const candUrl = (candidate.url ?? candidate.sourceId ?? "").trim();
     if (draftUrl && candUrl && draftUrl === candUrl) {
-      reasons.push("원본 링크가 같아요");
+      reasons.push("원본 링크 동일");
       level = "high";
     }
 
@@ -1092,22 +1092,22 @@ export function findDuplicates<T extends CandidateLike>(
     const sameName = draftName.length >= 2 && candName.length >= 2
       && (draftName === candName || draftName.includes(candName) || candName.includes(draftName));
     if (sameName) {
-      reasons.push("단지명이 같아요");
+      reasons.push("단지명 동일");
       level = level ?? "possible";
 
       const price = draft.priceMan ?? 0;
       const candPrice = candidate.priceMan ?? 0;
       if (price > 0 && candPrice > 0) {
-        if (price === candPrice) { reasons.push("가격도 같아요"); level = "high"; }
+        if (price === candPrice) { reasons.push("가격도 동일"); level = "high"; }
         else if (Math.abs(price - candPrice) / candPrice <= 0.01) {
-          reasons.push("가격이 거의 같아요");
+          reasons.push("가격 거의 동일");
           level = "high";
         }
       }
       const area = draft.areaSqm ?? 0;
       const candArea = candidate.areaSqm ?? 0;
       if (area > 0 && candArea > 0 && Math.abs(area - candArea) <= 1) {
-        reasons.push("전용면적도 같아요");
+        reasons.push("전용면적도 동일");
         level = "high";
       }
     } else if (
@@ -1115,7 +1115,7 @@ export function findDuplicates<T extends CandidateLike>(
       && draft.address.replace(/\s/g, "") === candidate.address.replace(/\s/g, "")
       && (draft.priceMan ?? 0) > 0 && draft.priceMan === candidate.priceMan
     ) {
-      reasons.push("주소와 가격이 같아요");
+      reasons.push("주소·가격 동일");
       level = "possible";
     }
 
@@ -1154,7 +1154,7 @@ export function validateDraft(draft: DraftLike): string[] {
   const errors: string[] = [];
   const name = (draft.name ?? "").trim();
   if (!name) errors.push("단지명 입력 필요");
-  else if (name.length > 60) errors.push("단지명이 너무 길어요 (60자 이하)");
+  else if (name.length > 60) errors.push("단지명은 60자 이하입니다");
 
   const price = draft.priceMan ?? 0;
   if (!Number.isFinite(price) || price <= 0) errors.push("가격 입력 필요");

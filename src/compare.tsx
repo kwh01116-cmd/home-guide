@@ -98,7 +98,7 @@ export function CompareTable({ candidates, conditions }: CompareTableProps) {
   const bestShortfall = minBy((c) => evOf(c).shortfallMan);
   const conclusion =
     active.length === 0
-      ? `전부 만료돼 비교 계산에서 제외했어요 (만료 ${expiredCount}곳)`
+      ? `전부 만료돼 비교 계산에서 제외했습니다 (만료 ${expiredCount}곳)`
       : bestGap && bestShortfall && bestGap.id === bestShortfall.id
         ? `괴리·부족 모두 최소: ${bestGap.name}`
         : [
@@ -195,7 +195,7 @@ export function CompareTable({ candidates, conditions }: CompareTableProps) {
 
   const renderTable = (rows: Row[], headLabel: string) => (
     <>
-    <p className="scroll-hint">표는 옆으로 밀어 볼 수 있어요 →</p>
+    <p className="scroll-hint">표는 옆으로 밀어 보기 →</p>
     <div className="compare-scroll" tabIndex={0} role="region" aria-label={`${headLabel} 비교표, 옆으로 밀어 보기`}>
       <table className="compare-table">
         <colgroup>
@@ -243,7 +243,7 @@ export function CompareTable({ candidates, conditions }: CompareTableProps) {
         {conclusion}
       </p>
       {renderTable(coreRows, `후보 ${candidates.length}곳`)}
-      <p className="section-note" style={{ margin: "10px 4px 12px" }}>
+      <p className="section-note" style={{ margin: "8px 4px 12px" }}>
         열 순서는 목록 순서. 실거래 괴리는 호가가 최근 실거래가보다
         얼마나 비싼지이고, 아래 작은 값은 그 사이 집값 상승률을 적용해
         다시 계산한 괴리. 초록 = 행별 최선 · {isExample ? "예시" : "내"} 조건 기준 · 필요현금 세금·중개 포함

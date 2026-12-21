@@ -146,7 +146,7 @@ export async function fetchRents(
     "/api/rents",
     input,
     fetchFn,
-    "전월세 실거래를 조회하지 못했어요. 잠시 후 다시 시도해 주세요.",
+    "전월세 실거래를 조회하지 못했습니다. 잠시 후 다시 시도해 주시기 바랍니다.",
     signal,
   );
   const status = record.status;
@@ -293,17 +293,17 @@ export function summarizeRents(
         `전세가율 ${jeonseRatioPct}% — 높은 편. 전세 안고 사는 경우 만기·명도 일정 확인 필요`,
       );
     } else {
-      signals.push(`전세가율 ${jeonseRatioPct}% — 전세금이 매매가보다 낮게 형성돼 있어요`);
+      signals.push(`전세가율 ${jeonseRatioPct}% — 전세금이 매매가보다 낮게 형성`);
     }
   }
   if (jeonseAll.length > 0 && jeonseNew.length === 0) {
-    signals.push("전세 표본이 갱신 계약뿐이라 보증금이 현재 시세보다 낮을 수 있어요");
+    signals.push("전세 표본이 갱신 계약뿐이라 보증금이 현재 시세보다 낮을 수 있습니다");
   }
   if (areaFallback) {
     signals.push("전용면적 ±3㎡ 전세 표본 없음 · 다른 면적 계약 혼합. 전세가율은 참고용");
   }
   if (jeonseBasis.length > 0 && jeonseBasis.length < 3) {
-    signals.push(`전세 표본 ${jeonseBasis.length}건뿐이라 중앙값이 흔들릴 수 있어요`);
+    signals.push(`전세 표본 ${jeonseBasis.length}건뿐이라 중앙값이 흔들릴 수 있습니다`);
   }
 
   return {
@@ -496,7 +496,7 @@ export async function fetchApplyhome(
     "/api/applyhome",
     scope === "nationwide" ? { scope: "nationwide" } : { sido: scope },
     fetchFn,
-    "분양정보를 조회하지 못했어요. 잠시 후 다시 시도해 주세요.",
+    "분양정보를 조회하지 못했습니다. 잠시 후 다시 시도해 주시기 바랍니다.",
   );
   const status = record.status;
   const counts =
@@ -767,7 +767,7 @@ export async function fetchPublicRental(
     "/api/public-rental",
     { sido },
     fetchFn,
-    "공공임대 공고를 조회하지 못했어요. 잠시 후 다시 시도해 주세요.",
+    "공공임대 공고를 조회하지 못했습니다. 잠시 후 다시 시도해 주시기 바랍니다.",
   );
   const status = record.status;
   const counts =

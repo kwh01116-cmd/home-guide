@@ -143,7 +143,7 @@ export function SearchPrefsEditor({ prefs, onChange, ceilingMan, regionOnly }: S
             ? `찾기 예산 ${formatMan(prefs.budgetMan)} · 매수 상한 ${formatMan(ceilingMan)}`
             : `찾기 예산 무관 · 매수 상한 ${formatMan(ceilingMan)}`}
           {budgetOverCeiling
-            ? ` — 예산이 상한보다 ${formatMan(prefs.budgetMan - ceilingMan)} 높아요. 조건을 충족해도 지금 현금으로는 못 살 수 있어요.`
+            ? ` — 예산이 상한보다 ${formatMan(prefs.budgetMan - ceilingMan)} 높습니다. 조건을 충족해도 지금 현금으로는 못 살 수 있습니다.`
             : prefs.budgetMan > 0
               ? " — 예산 상한 안."
               : ""}
@@ -176,7 +176,7 @@ export function SearchPrefsEditor({ prefs, onChange, ceilingMan, regionOnly }: S
         ))}
       </div>
       <p className="section-note" style={{ marginTop: 0 }}>
-        주거 유형 (비우면 전체 · 유형 미확인 단지는 숨기지 않아요)
+        주거 유형 (비우면 전체 · 유형 미확인 단지는 숨기지 않음)
       </p>
       <div className="chip-row" aria-label="주거 유형">
         <button

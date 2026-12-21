@@ -421,7 +421,7 @@ export function parseImportJson(text: string): ImportResult {
   if (!isRecord(parsed)) return { ok: false, error: "백업 파일 형식이 아니에요." };
   const raw =
     parsed.app === "home-guide" && parsed.kind === "backup" ? parsed.payload : parsed;
-  if (!isRecord(raw)) return { ok: false, error: "백업 데이터가 비어 있어요." };
+  if (!isRecord(raw)) return { ok: false, error: "백업 데이터가 비어 있습니다." };
   if (!isRecord(raw.conditions)) {
     return { ok: false, error: "조건 데이터가 없는 파일입니다." };
   }
@@ -433,16 +433,16 @@ export function parseImportJson(text: string): ImportResult {
     return { ok: false, error: "현금·소득 숫자가 올바르지 않은 파일입니다." };
   }
   if (raw.customCandidates !== undefined && !Array.isArray(raw.customCandidates)) {
-    return { ok: false, error: "후보 목록 형식이 올바르지 않아요." };
+    return { ok: false, error: "후보 목록 형식이 올바르지 않습니다." };
   }
   if (
     Array.isArray(raw.customCandidates) &&
     raw.customCandidates.some((c) => sanitizeCandidate(c) === null)
   ) {
-    return { ok: false, error: "형식이 올바르지 않은 후보가 섞여 있어 가져오지 않았어요." };
+    return { ok: false, error: "형식이 올바르지 않은 후보가 섞여 있어 가져오지 않았습니다." };
   }
   const payload = sanitizePayload(raw);
-  if (!payload) return { ok: false, error: "백업 파일을 읽지 못했어요." };
+  if (!payload) return { ok: false, error: "백업 파일을 읽지 못했습니다." };
   return { ok: true, payload };
 }
 
@@ -454,8 +454,8 @@ type ApiResult =
   | { kind: "unavailable"; message: string }
   | { kind: "offline"; message: string };
 
-const UNAVAILABLE_MSG = "서버 동기화를 아직 쓸 수 없어요.";
-const OFFLINE_MSG = "연결 없음. 연결되면 다시 동기화돼요.";
+const UNAVAILABLE_MSG = "서버 동기화를 아직 사용할 수 없습니다.";
+const OFFLINE_MSG = "연결 없음. 연결되면 다시 동기화됩니다.";
 
 async function api(
   path: string,
@@ -494,7 +494,7 @@ async function api(
     const message =
       typeof error.message === "string" && error.message
         ? error.message
-        : `요청이 실패했어요 (${res.status}).`;
+        : `요청이 실패했습니다 (${res.status}).`;
     return { kind: "error", status: res.status, message };
   }
   return { kind: "ok", status: res.status, body };
@@ -684,7 +684,7 @@ export function useAuthSync({ buildPayload, applyPayload, watchKey }: HookArgs):
               updatedAt:
                 typeof fresh.body.updatedAt === "string" ? fresh.body.updatedAt : null,
             });
-            setNotice("다른 기기에서 먼저 저장됐어요. 어느 쪽을 쓸지 골라 보세요.");
+            setNotice("다른 기기에서 먼저 저장됐습니다. 어느 쪽을 쓸지 선택해 주시기 바랍니다.");
             return false;
           }
         }
@@ -703,7 +703,7 @@ export function useAuthSync({ buildPayload, applyPayload, watchKey }: HookArgs):
         setAuthStatus("guest");
         setEmail(null);
         setSyncStatus("idle");
-        setNotice("로그인이 만료됐어요.");
+        setNotice("로그인이 만료됐습니다.");
       } else {
         setSyncStatus("failed");
         setNotice(res.message);
@@ -844,9 +844,9 @@ export function useAuthSync({ buildPayload, applyPayload, watchKey }: HookArgs):
         setNotice(res.message);
         setError(res.message);
       } else if (res.status === 401) {
-        setError("이메일 또는 비밀번호가 맞지 않아요.");
+        setError("이메일 또는 비밀번호가 맞지 않습니다.");
       } else if (res.status === 409) {
-        setError("이미 가입된 이메일입니다. 로그인해 보세요.");
+        setError("이미 가입된 이메일입니다. 로그인해 주시기 바랍니다.");
       } else {
         setError(res.message);
       }
@@ -889,7 +889,7 @@ export function useAuthSync({ buildPayload, applyPayload, watchKey }: HookArgs):
     } else {
       setError(
         res.kind === "offline" || res.kind === "unavailable"
-          ? "연결이 없어 로그아웃하지 못했어요."
+          ? "연결이 없어 로그아웃하지 못했습니다."
           : res.message,
       );
     }
@@ -911,7 +911,7 @@ export function useAuthSync({ buildPayload, applyPayload, watchKey }: HookArgs):
         applyRef.current(conflict.server);
         setLastSyncedAt(conflict.base.updatedAt);
         setSyncStatus("synced");
-        setNotice("서버 데이터를 불러왔어요. 이전 이 기기 데이터는 자동 백업에 남아 있어요.");
+        setNotice("서버 데이터를 불러왔습니다. 이전 이 기기 데이터는 자동 백업에 남아 있습니다.");
       } else {
         syncedJsonRef.current = null;
         await push(false, conflict.base);
@@ -942,7 +942,7 @@ export function useAuthSync({ buildPayload, applyPayload, watchKey }: HookArgs):
   const applyImported = useCallback(
     async (payload: UserStatePayload, label: string): Promise<string | null> => {
       if (conflictRef.current) {
-        return "서버 데이터 선택을 먼저 마쳐 주세요.";
+        return "서버 데이터 선택을 먼저 마쳐 주시기 바랍니다.";
       }
       saveAutoBackup(localPayload(), `${label} 전 이 기기 데이터`);
       refreshBackupInfo();
@@ -982,11 +982,11 @@ export function useAuthSync({ buildPayload, applyPayload, watchKey }: HookArgs):
           setLastSyncedAt(updatedAt);
           setSyncStatus("synced");
         } else if (res.kind === "error" && res.status === 409) {
-          setNotice("가져온 데이터는 이 기기에 적용됐지만, 서버에는 다른 기기 저장이 먼저 있어요.");
+          setNotice("가져온 데이터는 이 기기에 적용됐지만, 서버에는 다른 기기 저장이 먼저 있습니다.");
           await reconcile();
         } else {
           setSyncStatus("failed");
-          setNotice("가져온 데이터 적용 완료. 서버 동기화는 연결 시 재시도돼요.");
+          setNotice("가져온 데이터 적용 완료. 서버 동기화는 연결 시 재시도됩니다.");
         }
       }
       return null;
@@ -1005,7 +1005,7 @@ export function useAuthSync({ buildPayload, applyPayload, watchKey }: HookArgs):
 
   const restoreBackup = useCallback(async (): Promise<string | null> => {
     const latest = loadLatestBackup();
-    if (!latest) return "복원할 자동 백업이 없어요.";
+    if (!latest) return "복원할 자동 백업이 없습니다.";
     return applyImported(latest.payload, "백업 복원");
   }, [applyImported]);
 
@@ -1017,7 +1017,7 @@ export function useAuthSync({ buildPayload, applyPayload, watchKey }: HookArgs):
     if (res.kind === "ok") {
       return typeof res.body.message === "string"
         ? res.body.message
-        : "요청을 받았어요.";
+        : "요청을 받았습니다.";
     }
     return res.message;
   }, []);
@@ -1043,11 +1043,11 @@ export function useAuthSync({ buildPayload, applyPayload, watchKey }: HookArgs):
       });
       setBusy(false);
       if (res.kind === "ok") {
-        resetAuthState("계정을 삭제했어요. 이 기기 데이터는 그대로 남아 있어요.");
+        resetAuthState("계정을 삭제했습니다. 이 기기 데이터는 그대로 남아 있습니다.");
         return null;
       }
       return res.kind === "error" && res.status === 401
-        ? "비밀번호가 맞지 않아요."
+        ? "비밀번호가 맞지 않습니다."
         : res.message;
     },
     [resetAuthState],
@@ -1168,10 +1168,10 @@ export function AccountCard({ auth }: { auth: AuthSync }) {
         if (err) setFormError(err);
         else {
           setFormError(null);
-          setInfo("백업 파일을 가져왔어요. 가져오기 전 데이터는 자동 백업에 남아 있어요.");
+          setInfo("백업 파일을 가져왔습니다. 가져오기 전 데이터는 자동 백업에 남아 있습니다.");
         }
       })
-      .catch(() => setFormError("파일을 읽지 못했어요."));
+      .catch(() => setFormError("파일을 읽지 못했습니다."));
   };
 
   const error = formError ?? auth.error;
@@ -1207,7 +1207,7 @@ export function AccountCard({ auth }: { auth: AuthSync }) {
               else {
                 setFormError(null);
                 setNewPassword("");
-                setInfo("비밀번호 변경 완료. 새 비밀번호로 로그인해 보세요.");
+                setInfo("비밀번호 변경 완료. 새 비밀번호로 로그인해 주시기 바랍니다.");
                 try {
                   const url = new URL(window.location.href);
                   url.searchParams.delete("reset_token");
@@ -1219,7 +1219,7 @@ export function AccountCard({ auth }: { auth: AuthSync }) {
             });
           }}
         >
-          <p className="account-note">재설정 링크 접속. 새 비밀번호를 정해 보세요.</p>
+          <p className="account-note">재설정 링크 접속. 새 비밀번호를 정해 주시기 바랍니다.</p>
           <label className="find-field">
             <span>새 비밀번호 (8자 이상)</span>
             <span className="field-input">
@@ -1242,7 +1242,7 @@ export function AccountCard({ auth }: { auth: AuthSync }) {
           <p className="account-email">{auth.email}</p>
           {auth.syncStatus === "conflict" ? (
             <div className="account-conflict" role="alert">
-              <p>서버 데이터가 이 기기와 달라요. 어느 쪽을 쓸지 골라 보세요.</p>
+              <p>서버 데이터가 이 기기와 다릅니다. 어느 쪽을 쓸지 선택해 주시기 바랍니다.</p>
               {preview && (
                 <>
                   <ul className="account-diff">
@@ -1256,8 +1256,8 @@ export function AccountCard({ auth }: { auth: AuthSync }) {
                   </ul>
                   <p className="account-note">
                     {preview.backupSaved
-                      ? "선택 전에 양쪽 데이터를 이 기기에 자동 백업했어요. 아래에서 되돌릴 수 있어요."
-                      : "자동 백업 실패. 먼저 내보내기로 백업해 두는 편이 안전해요."}
+                      ? "선택 전에 양쪽 데이터를 이 기기에 자동 백업했습니다. 아래에서 되돌릴 수 있습니다."
+                      : "자동 백업 실패. 먼저 내보내기로 백업해 두는 편이 안전합니다."}
                   </p>
                 </>
               )}
@@ -1298,7 +1298,7 @@ export function AccountCard({ auth }: { auth: AuthSync }) {
                   로그아웃
                 </button>
               </div>
-              <p className="account-note">로그아웃해도 데이터는 남아요.</p>
+              <p className="account-note">로그아웃해도 데이터는 남습니다.</p>
               {!deleteOpen ? (
                 <button
                   type="button"
@@ -1323,7 +1323,7 @@ export function AccountCard({ auth }: { auth: AuthSync }) {
                   }}
                 >
                   <p className="account-note warn">
-                    서버 계정과 동기화 데이터가 지워져요. 이 기기 데이터는 남아요.
+                    서버 계정과 동기화 데이터가 지워집니다. 이 기기 데이터는 남습니다.
                     비밀번호 입력 후 확인.
                   </p>
                   <label className="find-field">
@@ -1359,7 +1359,7 @@ export function AccountCard({ auth }: { auth: AuthSync }) {
       {auth.authStatus !== "authed" && !resetToken && (
         <>
           <p className="account-note">
-            안 해도 이 기기에서 쓸 수 있어요. 로그인하면 다른 기기에서도 이어져요.
+            안 해도 이 기기에서 사용할 수 있습니다. 로그인하면 다른 기기에서도 이어집니다.
           </p>
           <div className="mode-row" role="group" aria-label="로그인 또는 가입">
             <button
@@ -1415,8 +1415,8 @@ export function AccountCard({ auth }: { auth: AuthSync }) {
             )}
             {mode === "forgot" && (
               <p className="account-note warn">
-                이메일 발송이 아직 연동되지 않아 재설정 링크가 도착하지 않아요.
-                요청은 기록되지만, 발송 연동 전까지 비밀번호를 바꿀 수는 없어요.
+                이메일 발송이 아직 연동되지 않아 재설정 링크가 도착하지 않습니다.
+                요청은 기록되지만, 발송 연동 전까지 비밀번호를 바꿀 수는 없습니다.
               </p>
             )}
             <button type="submit" className="btn primary account-submit" disabled={auth.busy}>
@@ -1434,8 +1434,8 @@ export function AccountCard({ auth }: { auth: AuthSync }) {
 
       <div className="account-backup">
         <p className="account-note" style={{ marginTop: 0 }}>
-          데이터 백업 — 파일로 내보내거나 가져올 수 있어요. 가져오기 전 데이터는
-          자동 백업돼요.
+          데이터 백업 — 파일로 내보내거나 가져올 수 있습니다. 가져오기 전 데이터는
+          자동 백업됩니다.
         </p>
         <div className="chip-row" style={{ marginTop: 12 }}>
           <button type="button" className="chip-btn" onClick={() => auth.exportData()}>
@@ -1468,7 +1468,7 @@ export function AccountCard({ auth }: { auth: AuthSync }) {
                   if (err) setFormError(err);
                   else {
                     setFormError(null);
-                    setInfo("자동 백업을 복원했어요.");
+                    setInfo("자동 백업을 복원했습니다.");
                   }
                 })
               }

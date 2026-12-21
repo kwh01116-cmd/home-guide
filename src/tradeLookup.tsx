@@ -47,7 +47,7 @@ export function TradesTable({
 }) {
   const reference = pickReferenceTrade(trades, areaSqm);
   return (
-    <div className="table-scroll"><p className="scroll-hint" style={{ position: "sticky", left: 0 }}>표는 옆으로 밀어 볼 수 있어요 →</p>
+    <div className="table-scroll"><p className="scroll-hint" style={{ position: "sticky", left: 0 }}>표는 옆으로 밀어 보기 →</p>
       <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 430 }}>
         <thead>
           <tr>
@@ -173,7 +173,7 @@ export function TradeLookup({
         message:
           err instanceof TradesError
             ? err.message
-            : "실거래를 조회하지 못했어요. 수동 입력을 이용해 주세요.",
+            : "실거래를 조회하지 못했습니다. 수동 입력을 이용해 주시기 바랍니다.",
         code: err instanceof TradesError ? err.code : "TRADE_FETCH_FAILED",
         diagnostic:
           err instanceof TradesError ? formatTradeDiagnostic(err.diagnostic) : "",
@@ -244,7 +244,7 @@ export function TradeLookup({
       {state.kind === "done" && state.result.warnings && (
         <p className="section-note" role="status">
           일부 기간 조회가 안 돼 부분 결과만 보여요. 기간을 넓히거나 잠시 후
-          다시 조회해 보세요.
+          다시 조회해 주시기 바랍니다.
         </p>
       )}
 
@@ -260,7 +260,7 @@ export function TradeLookup({
 
       {state.kind === "done" && state.result.trades.length === 0 && (
         <p className="section-note" role="status">
-          최근 {state.result.months}개월 신고된 거래를 찾지 못했어요. 단지명과
+          최근 {state.result.months}개월 신고된 거래를 찾지 못했습니다. 단지명과
           주소(구·동) 확인 또는 조회 기간 확대 필요.
         </p>
       )}
@@ -278,7 +278,7 @@ export function TradeLookup({
         </>
       )}
 
-      <p className="section-note">최근 거래는 신고 지연으로 빠질 수 있어요 · 해제 거래 제외</p>
+      <p className="section-note">최근 거래는 신고 지연으로 빠질 수 있습니다 · 해제 거래 제외</p>
     </div>
   );
 }

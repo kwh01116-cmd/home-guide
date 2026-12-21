@@ -65,24 +65,24 @@ export function SchoolLine({
   }, [computable, lat, lng]);
 
   if (lat === undefined || lng === undefined) {
-    return <p className="section-note">가장 가까운 학교: 좌표가 없어 계산할 수 없어요.</p>;
+    return <p className="section-note">가장 가까운 학교: 좌표가 없어 계산할 수 없습니다.</p>;
   }
   if (!canComputeStationDistance(precision)) {
     return (
       <p className="section-note">
         가장 가까운 학교: 좌표가 {coordPrecisionLabel(precision)}이라 거리를
-        계산하지 않아요.
+        계산하지 않습니다.
       </p>
     );
   }
   if (failed) {
-    return <p className="section-note">가장 가까운 학교: 학교 데이터를 불러오지 못했어요.</p>;
+    return <p className="section-note">가장 가까운 학교: 학교 데이터를 불러오지 못했습니다.</p>;
   }
   if (!nearest) {
     return <p className="section-note">가장 가까운 학교를 찾는 중…</p>;
   }
   if (nearest.length === 0) {
-    return <p className="section-note">가장 가까운 학교: 데이터에서 찾지 못했어요.</p>;
+    return <p className="section-note">가장 가까운 학교: 데이터에서 찾지 못했습니다.</p>;
   }
   return (
     <div>

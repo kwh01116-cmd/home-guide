@@ -431,7 +431,7 @@ export function evaluateReturnGuarantee(input: {
       debtRatioPct: null,
       maxDepositMan: null,
       riskLabel: null,
-      message: "주택가격·선순위채권을 입력하면 90% 이내인지 확정돼요.",
+      message: "주택가격·선순위채권을 입력하면 90% 이내인지 확정됩니다.",
     };
   }
   const limitMan = Math.floor(homePriceMan * 0.9);
@@ -453,7 +453,7 @@ export function evaluateReturnGuarantee(input: {
       debtRatioPct: null,
       maxDepositMan: null,
       riskLabel: null,
-      message: `보증금은 주택가격의 ${Math.round((depositMan / homePriceMan) * 1000) / 10}% — 선순위채권을 입력하면 확정돼요.`,
+      message: `보증금은 주택가격의 ${Math.round((depositMan / homePriceMan) * 1000) / 10}% — 선순위채권을 입력하면 확정됩니다.`,
     };
   }
   const total = depositMan + seniorDebtMan;

@@ -372,7 +372,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
       enteringRef.current = { id: undoneId, from: undoneDecision };
       setToast(null);
       const entry = p.entries.find((e) => e.candidate.id === undoneId);
-      if (entry) setAnnounce(`${entry.candidate.name} 판정을 되돌렸어요.`);
+      if (entry) setAnnounce(`${entry.candidate.name} 판정을 되돌렸습니다.`);
     }
   };
 
@@ -804,8 +804,8 @@ export function SwipeDeck(p: SwipeDeckProps) {
           </div>
           <p className="card-meta">
             이번에 {sessionDecisionsRef.current}곳을 골랐고 아직{" "}
-            {p.entries.length - decidedCount}장이 남았어요. 고른 판정은 이
-            기기에 저장돼 있어요.
+            {p.entries.length - decidedCount}장이 남았습니다. 고른 판정은 이
+            기기에 저장돼 있습니다.
           </p>
           <div className="empty-actions">
             <button
@@ -845,17 +845,17 @@ export function SwipeDeck(p: SwipeDeckProps) {
           <h2>조건에 맞는 실거래 단지 조회 중</h2>
           <p className="card-meta">
             담은 후보가 없어, 지금 조건으로 닿는 단지를 최근 실거래에서
-            찾고 있어요. 실거래 제안은 지금 매물이 있다는 뜻이 아니에요.
+            찾고 있습니다. 실거래 제안은 지금 매물이 있다는 뜻이 아닙니다.
           </p>
         </div>
       );
     } else if (p.status === "error") {
       body = (
         <div className="deck-card deck-message" role="alert">
-          <h2>실거래 제안을 불러오지 못했어요</h2>
+          <h2>실거래 제안을 불러오지 못했습니다</h2>
           <p className="card-meta">
             {p.errorMessage ??
-              "단지 제안을 불러오지 못했어요. 잠시 후 다시 시도해 주세요."}
+              "단지 제안을 불러오지 못했습니다. 잠시 후 다시 시도해 주시기 바랍니다."}
           </p>
           <div className="empty-actions">
             {p.onRetry && (
@@ -894,7 +894,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
           <h2>한 장씩 볼 후보가 없어요</h2>
           <p className="card-meta">
             {p.emptyNote ??
-              "검색 조건에 맞는 후보 없음. 목록에서 조건을 넓히거나 후보를 먼저 추가해 보세요."}
+              "검색 조건에 맞는 후보 없음. 목록에서 조건을 넓히거나 후보를 먼저 추가할 수 있습니다."}
           </p>
           <div className="empty-actions">
             <button type="button" className="btn primary" onClick={p.onGoList}>
@@ -945,8 +945,8 @@ export function SwipeDeck(p: SwipeDeckProps) {
                 담은 집 {savedEntries.length}개 · 뺀 집 {passedCount}개
                 <br />
                 {savedEntries.length >= 2
-                  ? "2곳 이상 남기면 비교표와 임장 순서를 볼 수 있어요."
-                  : "2개 이상 남기면 비교표가 열려요. 되돌리기로 다시 볼 수 있어요."}
+                  ? "2곳 이상 남기면 비교표와 임장 순서를 볼 수 있습니다."
+                  : "2개 이상 남기면 비교표가 열립니다. 되돌리기로 다시 볼 수 있습니다."}
               </p>
               <div className="deck-end-actions">
                 <button type="button" className="btn" onClick={restart}>
@@ -1144,7 +1144,7 @@ function DeckCard(props: {
   const frontRisks = deckFrontRisks(props.entry);
   const small = c.areaSqm > 0 && c.areaSqm < 40;
   const affordChip = ev.affordable
-    ? { tone: "ok", text: "지금 살 수 있어요" }
+    ? { tone: "ok", text: "지금 매수 가능" }
     : ev.verdict === "borderline"
       ? { tone: "warn", text: "경계 · 확인 필요" }
       : { tone: "red", text: `현금 부족 ${formatMan(ev.shortfallMan)}` };
@@ -1225,7 +1225,7 @@ function DeckCard(props: {
           <p className="deck-shortfall-basis">
             부족액은 집값−상한이 아니라 필요현금 {formatMan(ev.requiredCashMan)}에서
             보유 현금 차감 후 값
-            {isDiscover ? " · 실거래 기준이라 실제 호가면 더 커질 수 있어요" : ""}
+            {isDiscover ? " · 실거래 기준이라 실제 호가면 더 커질 수 있습니다" : ""}
           </p>
         )}
 
@@ -1308,13 +1308,13 @@ function DeckDetailExtras({ entry }: { entry: DeckEntry }) {
           </>
         ) : isDiscover ? (
           <p>
-            실거래 기준 · 호가 미확인이라 괴리를 계산하지 않아요. 기준가는
+            실거래 기준 · 호가 미확인이라 괴리를 계산하지 않습니다. 기준가는
             최근 실거래 {formatMan(c.lastTradeMan)}
             {c.lastTradeDate ? ` (${c.lastTradeDate})` : ""}입니다. 실제 매물
             호가 확인이 필요합니다.
           </p>
         ) : (
-          <p>최근 실거래가 없어 괴리를 계산할 수 없어요.</p>
+          <p>최근 실거래가 없어 괴리를 계산할 수 없습니다.</p>
         )}
       </div>
       {risks.length > 0 && (
