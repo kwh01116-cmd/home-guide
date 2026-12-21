@@ -1993,6 +1993,21 @@ function isRentsPayload(value: unknown): value is RentsPayload {
   );
 }
 
+interface RentsMonthCachePayload {
+  fetchedAt: string;
+  rents: MolitRent[];
+}
+
+function isRentsMonthCachePayload(
+  value: unknown,
+): value is RentsMonthCachePayload {
+  return (
+    isPlainObject(value) &&
+    typeof value.fetchedAt === "string" &&
+    Array.isArray(value.rents)
+  );
+}
+
 function rentsStatusPayload(
   status: "not_registered" | "key_not_set",
   mode: "complex" | "aggregate",
@@ -2189,6 +2204,20 @@ async function handleRents(request: Request, env: Env): Promise<Response> {
         const task = taskList[cursor];
         cursor += 1;
         if (!task) return;
+        // 구·월 원본 캐시(24시간): 부분 실패해도 성공한 구·월은 남아
+        // 재조회 때 빠진 곳만 다시 부른다. 전체를 다시 조회하면
+        // 실패 구가 매번 바뀌어 순위가 흔들린다(블라인드테스트).
+        const monthCacheKey = `rents-month:v1:${task.district.lawdCd}:${task.dealYmd}`;
+        const monthCached = await readPayloadCache(
+          env,
+          monthCacheKey,
+          isRentsMonthCachePayload,
+        );
+        if (monthCached) {
+          rows.push({ district: task.district.district, rents: monthCached.rents });
+          succeededTasks += 1;
+          continue;
+        }
         try {
           const rents = await fetchMolitMonth(
             normalizedKey,
@@ -2199,6 +2228,10 @@ async function handleRents(request: Request, env: Env): Promise<Response> {
           );
           rows.push({ district: task.district.district, rents });
           succeededTasks += 1;
+          await writePayloadCache(env, monthCacheKey, {
+            fetchedAt: new Date().toISOString(),
+            rents,
+          });
         } catch (err) {
           const diagnostic =
             err instanceof TradeUpstreamError

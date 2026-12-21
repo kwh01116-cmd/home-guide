@@ -96,3 +96,24 @@ test("집 찾기 첫 화면은 예시 후보를 바로 보여주고 담은 집 �
   assert.match(deck, /setCandidateMark\(id, "saved"\)/);
   assert.doesNotMatch(deck, /남긴 집/);
 });
+
+test("전세 나눠 조회 결과 합치기: 실패 구를 드러내고 계약 많은 순으로 정렬", async () => {
+  const { mergeRentResults } = await import("../src/rents.ts");
+  const mk = (name, district, count, failed) => ({
+    status: "ok", mode: "aggregate", rents: [],
+    suggestions: [{ name, district, dong: "동", areaSqm: 59, buildYear: 2000,
+      jeonseCount: count, wolseCount: 0, latestDate: "2026-12-01",
+      latestDepositMan: 30000, medianDepositMan: 30000, minDepositMan: 28000,
+      maxDepositMan: 32000, medianWolseDepositMan: null, medianMonthlyRentMan: null }],
+    source: "", applyUrl: "", fetchedAt: "2026-12-21T00:00:00Z",
+    districts: [district], districtCount: 1, months: 2,
+    ...(failed ? { warnings: { failedMonths: 1, failedDistricts: failed } } : {}),
+  });
+  const merged = mergeRentResults(
+    [mk("가단지", "강남구", 3, ["강남구"]), mk("나단지", "마포구", 9)],
+    25,
+  );
+  assert.equal(merged.suggestions[0].name, "나단지");
+  assert.deepEqual(merged.warnings.failedDistricts, ["강남구"]);
+  assert.equal(merged.districtCount, 25);
+});
