@@ -76,3 +76,23 @@ test("청약 마감 온도계 내일 마감과 7일 일정 내일 마감이 일�
     notices.length,
   );
 });
+
+test("온보딩 선택지는 겹침을 풀어 설명한다", async () => {
+  const { SITUATION_OPTIONS } = await import("../src/firstFlow.ts");
+  const newlywed = SITUATION_OPTIONS.find((o) => o.id === "newlywed-buy");
+  assert.match(newlywed.hint, /전세·월세 중이어도/);
+  const jeonse = SITUATION_OPTIONS.find((o) => o.id === "jeonse");
+  assert.match(jeonse.hint, /신혼이 아니고/);
+});
+
+test("집 찾기 첫 화면은 예시 후보를 바로 보여주고 담은 집 개념이 하나다", () => {
+  const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+  // 예시 기본값 켜짐 (직접 접은 기록만 존중)
+  assert.match(app, /show-examples-v2"\) !== "0"/);
+  // 담은 집 = 직접 담은 후보 + 북마크한 예시
+  assert.match(app, /const keptCount = myCandidateCount \+ savedExampleCount/);
+  const deck = readFileSync(new URL("../src/swipeDeck.tsx", import.meta.url), "utf8");
+  // 덱 남기기가 담은 집(marks)에 반영된다
+  assert.match(deck, /setCandidateMark\(id, "saved"\)/);
+  assert.doesNotMatch(deck, /남긴 집/);
+});

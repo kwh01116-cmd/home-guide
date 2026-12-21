@@ -34,8 +34,10 @@ interface FirstFlowProps {
 
 export function FirstFlow(p: FirstFlowProps) {
   const [step, setStep] = useState<FirstFlowStep>(p.initialStep);
-  const [situation, setSituation] = useState<UserType | "undecided">(
-    p.initialSituation ?? "undecided",
+  // 기본 선택을 두지 않는다. 무심코 다음을 눌러 엉뚱한 전제로
+  // 시작하지 않게, 상황을 골라야 다음으로 넘어간다.
+  const [situation, setSituation] = useState<UserType | "undecided" | null>(
+    p.initialSituation ?? null,
   );
   const [prefs, setPrefs] = useState<SearchPrefs>(p.initialPrefs);
   const [cashText, setCashText] = useState(String(p.initialCashMan));
@@ -44,7 +46,7 @@ export function FirstFlow(p: FirstFlowProps) {
   const [districtQuery, setDistrictQuery] = useState("");
 
   const result = (touched: boolean): FirstFlowResult => ({
-    situation,
+    situation: situation ?? "undecided",
     prefs,
     cashMan: Math.max(0, Number(cashText) || 0),
     incomeMan: Math.max(0, Number(incomeText) || 0),
@@ -103,7 +105,7 @@ export function FirstFlow(p: FirstFlowProps) {
   return (
     <section className="first-flow" aria-label="집 구하기 시작">
       <div className="flow-head">
-        <span className="flow-brand">집 구하기 가이드</span>
+        <span className="flow-brand">우리살집</span>
         <span className="flow-count" aria-label={`3단계 중 ${step}단계`}>
           {step} / 3
         </span>
@@ -123,8 +125,8 @@ export function FirstFlow(p: FirstFlowProps) {
         <>
           <h2 className="flow-question">지금 상황이 어떻게 되세요?</h2>
           <p className="flow-sub">
-            가장 가까운 걸 골라주세요. 고르면 맞는 순서로 보여드려요. 나중에
-            바꿀 수 있어요.
+            가장 가까운 걸 골라주세요. 신혼이면 지금 전세·월세 중이어도
+            &lsquo;신혼이에요&rsquo;를 고르면 돼요. 나중에 바꿀 수 있어요.
           </p>
           <div className="flow-options" role="group" aria-label="지금 상황">
             {SITUATION_OPTIONS.map((opt) => (
@@ -241,8 +243,8 @@ export function FirstFlow(p: FirstFlowProps) {
             setCashText,
           )}
           {moneyField(
-            "한 해 소득",
-            "빌릴 수 있는 돈을 정하는 기준이에요",
+            "본인 한 해 소득",
+            "매수 상한은 본인 소득 기준이에요. 정책·전세대출의 부부합산 소득은 뒤에서 따로 물어요",
             incomeText,
             setIncomeText,
           )}
@@ -253,6 +255,7 @@ export function FirstFlow(p: FirstFlowProps) {
         <button
           type="button"
           className="btn primary flow-next"
+          disabled={step === 1 && situation === null}
           onClick={() => {
             if (step < 3) {
               setStep((step + 1) as FirstFlowStep);
@@ -262,7 +265,11 @@ export function FirstFlow(p: FirstFlowProps) {
             }
           }}
         >
-          {step === 3 ? "결론 보기" : "다음으로"}
+          {step === 1 && situation === null
+            ? "상황을 골라주세요"
+            : step === 3
+              ? "결론 보기"
+              : "다음으로"}
         </button>
         <div className="flow-bottom-row">
           {step > 1 ? (
