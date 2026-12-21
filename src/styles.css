@@ -1971,9 +1971,18 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
   padding: env(safe-area-inset-top) 0 0;
   background: var(--bg);
 }
+.deck-layer:focus { outline: none; }
 @media (min-width: 1024px) {
   .deck-layer { background: rgb(0 0 0 / 0.45); }
-  .deck-frame { box-shadow: 0 0 60px rgb(0 0 0 / 0.35); }
+  /* 날아가는 카드가 520px 기둥 밖 사이드바 위로 지나가지 않게 자른다. */
+  .deck-frame { box-shadow: 0 0 60px rgb(0 0 0 / 0.35); overflow: hidden; }
+  /* 종료 확인은 전체높이 서랍이 아니라 가운데 작은 대화상자. */
+  .sheet-backdrop.deck-confirm { justify-content: center; align-items: center; }
+  .deck-confirm .sheet {
+    width: min(420px, calc(100vw - 32px)); height: auto; max-height: 80dvh;
+    border: 1px solid var(--line); border-radius: 24px;
+  }
+  .deck-confirm .sheet-head { border-radius: 24px 24px 0 0; }
 }
 .deck-topbar {
   display: flex; align-items: center; gap: 8px;
@@ -2000,11 +2009,11 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
   font-size: 13px; font-weight: 850; white-space: nowrap;
 }
 .deck-pool-line {
-  display: flex; align-items: center; gap: 8px;
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
   padding: 0 16px 8px; min-height: 30px;
 }
 .deck-pool-text {
-  flex: 1 1 auto; min-width: 0; margin: 0;
+  flex: 1 1 220px; min-width: 0; margin: 0;
   color: var(--muted); font-size: 12.5px; font-weight: 650; line-height: 1.45;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
@@ -2038,8 +2047,11 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 .deck-top img, .deck-top a { -webkit-user-drag: none; }
 .deck-top:active { cursor: grabbing; }
 .deck-behind {
-  position: absolute; top: 4px; bottom: 10px;
+  /* 앞 카드와 같은 높이 규칙(min(100%, 600px))이라 아래가 비어 보이지 않는다.
+     스테이지 상하 패딩(4px+10px)만큼 뺀 값이 앞 카드 높이와 같다. */
+  position: absolute; top: 4px;
   width: min(calc(100% - 40px), 440px);
+  height: min(calc(100% - 14px), 600px);
   transform: scale(0.955) translateY(14px);
   opacity: 0.55; pointer-events: none; overflow: hidden;
   padding: 20px 18px;
@@ -2205,7 +2217,7 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   font-size: 15px; font-weight: 800; text-align: left; word-break: keep-all;
 }
-.deck-detail-extras { padding-top: 8px; margin-bottom: 22px; }
+.deck-detail-extras { padding-top: 12px; margin-bottom: 22px; }
 .deck-gap { padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2); }
 .deck-gap-head { display: flex; align-items: baseline; gap: 10px; }
 .deck-gap-head span { flex: 1 1 auto; min-width: 0; font-size: 12.5px; font-weight: 900; color: var(--muted); word-break: keep-all; }

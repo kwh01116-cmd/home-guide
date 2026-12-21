@@ -116,11 +116,14 @@ export function Sheet({
   label,
   onClose,
   inactive = false,
+  className,
   children,
 }: {
   label: string;
   onClose: () => void;
   inactive?: boolean;
+  /** 배경(backdrop)에 붙는 추가 클래스. 데스크톱 대화상자 변형 등. */
+  className?: string;
   children: ReactNode;
 }) {
   const sheetRef = useRef<HTMLDivElement | null>(null);
@@ -177,7 +180,7 @@ export function Sheet({
 
   return (
     <div
-      className="sheet-backdrop"
+      className={className ? `sheet-backdrop ${className}` : "sheet-backdrop"}
       onClick={inactive ? undefined : onClose}
       aria-hidden={inactive || undefined}
       inert={inactive}

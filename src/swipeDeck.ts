@@ -180,6 +180,22 @@ export function visitOrder(entries: DeckEntry[]): DeckEntry[] {
   );
 }
 
+/**
+ * 목적격 조사 "을"/"를": 이름의 마지막 한글 음절 받침으로 고른다.
+ * 마지막 글자가 숫자·괄호 등이면 앞쪽 마지막 한글 음절을 기준으로
+ * 하고(예: "신동아아파트1" → 트 받침 없음 → "를"), 한글 음절이
+ * 아예 없으면 "을(를)"로 둔다.
+ */
+export function objectParticle(name: string): "을" | "를" | "을(를)" {
+  for (let i = name.length - 1; i >= 0; i -= 1) {
+    const code = name.charCodeAt(i);
+    if (code >= 0xac00 && code <= 0xd7a3) {
+      return (code - 0xac00) % 28 !== 0 ? "을" : "를";
+    }
+  }
+  return "을(를)";
+}
+
 /** 덱 진행: 아직 판정 안 한 첫 카드 위치. 전부 판정했으면 길이와 같다. */
 export function deckIndex(
   entries: DeckEntry[],

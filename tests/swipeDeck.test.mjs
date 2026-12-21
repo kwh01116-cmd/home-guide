@@ -12,6 +12,7 @@ import {
   gapMarkerPct,
   gapText,
   gapTone,
+  objectParticle,
   visitOrder,
 } from "../src/swipeDeck.ts";
 
@@ -256,4 +257,19 @@ test("괴리 칩: 보정 수치가 있으면 함께, 없으면 괴리만", () =>
     "괴리 +13.6% (보정 +1.1%)",
   );
   assert.equal(gapChipText({ gapPct: 2.2 }), "괴리 +2.2%");
+});
+
+test("목적격 조사: 마지막 한글 음절 받침으로 을/를을 고른다", () => {
+  assert.equal(objectParticle("경남"), "을"); // 남 받침 ㅁ
+  assert.equal(objectParticle("신동아아파트"), "를"); // 트 받침 없음
+  assert.equal(objectParticle("센텀"), "을");
+  assert.equal(objectParticle("무학아파트"), "를");
+  // 마지막 글자가 숫자·괄호면 앞쪽 마지막 한글 음절 기준
+  assert.equal(objectParticle("신동아아파트1"), "를");
+  assert.equal(objectParticle("경남1차"), "를"); // 차 받침 없음
+  assert.equal(objectParticle("래미안(2단지)"), "를"); // 지 받침 없음
+  assert.equal(objectParticle("힐스테이트 101동"), "을"); // 동 받침 ㅇ
+  // 한글 음절이 없으면 을(를)
+  assert.equal(objectParticle("ABC123"), "을(를)");
+  assert.equal(objectParticle(""), "을(를)");
 });

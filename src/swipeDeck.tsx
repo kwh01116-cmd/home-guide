@@ -42,6 +42,7 @@ import {
   gapMarkerPct,
   gapText,
   gapTone,
+  objectParticle,
   tradeYearMonth,
   visitOrder,
   type DeckDecision,
@@ -84,8 +85,10 @@ export interface SwipeDeckProps {
   conditions: Conditions;
   /** 덱 재료 이름: "내 후보" · "실거래 제안" · "예시 후보" */
   poolLabel: string;
-  /** 재료 출처·주의 한 줄 (예: 실거래 기준·호가 미확인, 조회 실패 폴백) */
+  /** 재료 출처·주의 짧은 형태 (말줄임 없이 한 줄에 들어가는 길이) */
   poolNote?: string;
+  /** poolNote의 긴 설명. 화면에는 짧은 형태만 내고 aria-label로 읽힌다. */
+  poolNoteLong?: string;
   /** entries가 비었을 때의 상태. loading/error면 빈 화면 대신 안내를 낸다. */
   status?: "ready" | "loading" | "error";
   /** status가 error일 때 보여줄 조회 실패 이유 */
@@ -108,7 +111,7 @@ export interface SwipeDeckProps {
    */
   renderDetail?: (
     candidateId: string,
-    opts: { onClose: () => void },
+    opts: { onClose: () => void; afterHead: ReactNode },
   ) => ReactNode;
 }
 
@@ -137,6 +140,8 @@ export function SwipeDeck(p: SwipeDeckProps) {
   const timerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const suppressClickRef = useRef(false);
+  const suppressTimerRef = useRef<number | null>(null);
+  const layerRef = useRef<HTMLElement | null>(null);
   // 스프링 복귀 중 다시 잡으면 지금 보이는 위치에서 이어 끌 수 있게
   // 시각 오프셋의 기준점을 따로 둔다(판정 거리는 제스처 dx만 본다).
   const baseOffsetRef = useRef(0);
@@ -163,7 +168,33 @@ export function SwipeDeck(p: SwipeDeckProps) {
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
       if (toastTimerRef.current !== null)
         window.clearTimeout(toastTimerRef.current);
+      if (suppressTimerRef.current !== null)
+        window.clearTimeout(suppressTimerRef.current);
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
+
+  // 덱 뒤 화면은 스크린리더·탭 순서에서 뺀다: 덱 레이어 바깥 형제에
+  // inert를 걸고 닫을 때 제거한다. 상단바·탭바가 main 밖이라 조상을
+  // 타고 올라가며 각 단계의 형제를 막는다. 마운트 시점에 있던 요소만
+  // 건드려, 덱 위로 나중에 뜨는 가이드 카드 시트는 막지 않는다.
+  useEffect(() => {
+    const layer = layerRef.current;
+    if (!layer) return;
+    const inerted: HTMLElement[] = [];
+    let node: HTMLElement = layer;
+    while (node.parentElement && node !== document.body) {
+      for (const sibling of node.parentElement.children) {
+        if (sibling === node || !(sibling instanceof HTMLElement)) continue;
+        if (sibling.inert) continue;
+        sibling.inert = true;
+        inerted.push(sibling);
+      }
+      node = node.parentElement;
+    }
+    layer.focus({ preventScroll: true });
+    return () => {
+      for (const el of inerted) el.inert = false;
     };
   }, []);
 
@@ -247,8 +278,8 @@ export function SwipeDeck(p: SwipeDeckProps) {
       );
       setAnnounce(
         remaining.length > 0
-          ? `${name}를 ${decision === "save" ? "남겼어요" : "뺐어요"}. 다음 카드 ${remaining[0].candidate.name}`
-          : `${name}를 ${decision === "save" ? "남겼어요" : "뺐어요"}. 다 봤어요.`,
+          ? `${name}${objectParticle(name)} ${decision === "save" ? "남겼어요" : "뺐어요"}. 다음 카드 ${remaining[0].candidate.name}`
+          : `${name}${objectParticle(name)} ${decision === "save" ? "남겼어요" : "뺐어요"}. 다 봤어요.`,
       );
     }
   };
@@ -427,6 +458,10 @@ export function SwipeDeck(p: SwipeDeckProps) {
 
   /* ---------- 제스처 ---------- */
   const onCardPointerDown = (e: React.PointerEvent<HTMLElement>) => {
+    // 새 터치가 시작되면 지난 제스처의 click 억제는 무효다. 세로
+    // 스크롤·pointercancel 뒤에는 click이 안 와 플래그가 남을 수 있어,
+    // 여기서 풀지 않으면 다음 카드 첫 탭이 먹힌다.
+    suppressClickRef.current = false;
     if (flying || gestureRef.current) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
     if ((e.target as HTMLElement).closest("button, a")) return;
@@ -489,7 +524,17 @@ export function SwipeDeck(p: SwipeDeckProps) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
-    if (result.suppressClick) suppressClickRef.current = true;
+    if (result.suppressClick) {
+      suppressClickRef.current = true;
+      // click이 끝내 안 오는 경우(판정·취소)에도 플래그가 남지 않게
+      // 400ms 뒤 자동으로 푼다.
+      if (suppressTimerRef.current !== null)
+        window.clearTimeout(suppressTimerRef.current);
+      suppressTimerRef.current = window.setTimeout(() => {
+        suppressClickRef.current = false;
+        suppressTimerRef.current = null;
+      }, 400);
+    }
     if (result.decision) decide(result.decision);
     else springBack();
   };
@@ -612,7 +657,15 @@ export function SwipeDeck(p: SwipeDeckProps) {
 
   const poolLine = (
     <div className="deck-pool-line">
-      <p className="deck-pool-text" role="status">
+      <p
+        className="deck-pool-text"
+        role="status"
+        aria-label={
+          p.poolNoteLong
+            ? `${p.poolLabel}${p.entries.length > 0 ? ` ${p.entries.length}곳` : ""}. ${p.poolNoteLong}`
+            : undefined
+        }
+      >
         {p.poolLabel}
         {p.entries.length > 0 ? ` ${p.entries.length}곳` : ""}
         {p.poolNote ? ` · ${p.poolNote}` : ""}
@@ -632,9 +685,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
           aria-pressed={Boolean(p.includeSmall)}
           onClick={p.onToggleSmall}
         >
-          {p.includeSmall
-            ? "40㎡ 이상·유형 확인된 곳만 보기"
-            : "소형까지 포함해서 보기"}
+          {p.includeSmall ? "40㎡ 이상만 보기" : "소형까지 보기"}
         </button>
       )}
     </div>
@@ -653,10 +704,15 @@ export function SwipeDeck(p: SwipeDeckProps) {
               label={`${entry.candidate.name} 상세`}
               onClose={requestCloseSheet}
             >
-              <DeckDetailExtras entry={entry} />
-              {p.renderDetail?.(sheet.candidateId, {
-                onClose: requestCloseSheet,
-              })}
+              {p.renderDetail ? (
+                p.renderDetail(sheet.candidateId, {
+                  onClose: requestCloseSheet,
+                  // 헤더(단지명+닫기, sticky) 바로 아래에 괴리·리스크 근거.
+                  afterHead: <DeckDetailExtras entry={entry} />,
+                })
+              ) : (
+                <DeckDetailExtras entry={entry} />
+              )}
               <div className="deck-sheet-actions">
                 <button
                   type="button"
@@ -717,7 +773,11 @@ export function SwipeDeck(p: SwipeDeckProps) {
         </Sheet>
       )}
       {closeConfirm && (
-        <Sheet label="한 장씩 그만하기" onClose={() => setCloseConfirm(false)}>
+        <Sheet
+          label="한 장씩 그만하기"
+          className="deck-confirm"
+          onClose={() => setCloseConfirm(false)}
+        >
           <div className="sheet-head">
             <h2 className="sheet-title">여기까지 볼까요?</h2>
             <button
@@ -832,7 +892,14 @@ export function SwipeDeck(p: SwipeDeckProps) {
       );
     }
     return (
-      <section className="deck deck-layer" aria-label="한 장씩 보기">
+      <section
+        ref={layerRef}
+        className="deck deck-layer"
+        role="dialog"
+        aria-modal="true"
+        aria-label="한 장씩 고르기"
+        tabIndex={-1}
+      >
         <div className="deck-frame">
           {topBar}
           {poolLine}
@@ -845,7 +912,14 @@ export function SwipeDeck(p: SwipeDeckProps) {
   }
 
   return (
-    <section className="deck deck-layer" aria-label="한 장씩 보기">
+    <section
+      ref={layerRef}
+      className="deck deck-layer"
+      role="dialog"
+      aria-modal="true"
+      aria-label="한 장씩 고르기"
+      tabIndex={-1}
+    >
       <div className="deck-frame">
         {topBar}
         {poolLine}
@@ -962,6 +1036,10 @@ export function SwipeDeck(p: SwipeDeckProps) {
                   onClickCapture={(e) => {
                     if (suppressClickRef.current) {
                       suppressClickRef.current = false;
+                      if (suppressTimerRef.current !== null) {
+                        window.clearTimeout(suppressTimerRef.current);
+                        suppressTimerRef.current = null;
+                      }
                       e.preventDefault();
                       e.stopPropagation();
                     }
@@ -977,7 +1055,8 @@ export function SwipeDeck(p: SwipeDeckProps) {
               {toast && (
                 <div className="deck-toast" key={toast.key} role="status">
                   <span>
-                    {toast.name}를{" "}
+                    {toast.name}
+                    {objectParticle(toast.name)}{" "}
                     {toast.decision === "save" ? "남겼어요" : "뺐어요"}
                   </span>
                   <button type="button" onClick={undo}>

@@ -1677,13 +1677,29 @@ export default function App() {
         ? "실거래 제안"
         : "예시 후보";
   const deckFarCount = discoverGrouping?.farGroups.length ?? 0;
-  const deckPoolNote = deckFromDiscover
+  // 상단 재료 안내는 한 줄 짧은 형태만 내고(말줄임으로 뺀 개수가
+  // 가려지지 않게), 긴 설명은 aria-label로 읽힌다.
+  const deckPoolNoteLong = deckFromDiscover
     ? `담은 후보가 없어 조건에 맞는 실거래 단지를 불러왔어요. 지금 매물이 있다는 뜻은 아니에요.${deckFarCount > 0 ? ` 예산 밖 ${deckFarCount}곳은 추천에서 뺐어요.` : ""}${deckHiddenSmallCount > 0 ? ` ${DISCOVER_MIN_AREA_SQM}㎡ 미만·유형 미확인 ${deckHiddenSmallCount}곳은 뺐어요.` : ""}${deckIncludeSmall ? " 소형까지 포함해서 보고 있어요." : ""}`
     : deckEntries.length > 0 && deckDiscoverFailed
       ? "실거래 제안을 불러오지 못해 예시 후보를 보여줘요."
       : deckEntries.length > 0 && deckDiscoverEmpty
         ? `닿는 범위 실거래 제안이 없어 예시 후보를 보여줘요.${deckFarCount > 0 ? ` 예산 밖 ${deckFarCount}곳은 목록에서 볼 수 있어요(추천 아님).` : ""}`
         : undefined;
+  const deckHiddenParts = [
+    deckHiddenSmallCount > 0 ? `소형·미확인 ${deckHiddenSmallCount}곳` : null,
+    deckFarCount > 0 ? `예산 밖 ${deckFarCount}곳` : null,
+  ].filter(Boolean);
+  const deckPoolNote = deckFromDiscover
+    ? [
+        deckHiddenParts.length > 0 ? `${deckHiddenParts.join(", ")} 뺌` : null,
+        deckIncludeSmall ? "소형 포함" : null,
+      ]
+        .filter(Boolean)
+        .join(" · ") || undefined
+    : deckEntries.length > 0 && (deckDiscoverFailed || deckDiscoverEmpty)
+      ? "제안 없음 · 예시로 봄"
+      : undefined;
   const deckEmptyNote = deckDiscoverEmpty
     ? deckFarCount > 0
       ? `닿는 범위 실거래 제안은 없어요. 예산 밖 ${deckFarCount}곳은 목록에서 볼 수 있어요(추천 아님). 지역을 넓히거나 찾기 예산·저축 계획을 바꿔 보세요.`
@@ -1727,7 +1743,7 @@ export default function App() {
    */
   const renderDeckDetail = (
     candidateId: string,
-    opts: { onClose: () => void },
+    opts: { onClose: () => void; afterHead: React.ReactNode },
   ) => {
     if (deckFromDiscover && discoverGrouping && discover.result) {
       const group = discoverDeckGroups.find(
@@ -1764,6 +1780,7 @@ export default function App() {
               );
             }}
             onClose={opts.onClose}
+            afterHead={opts.afterHead}
           />
         );
       }
@@ -1791,6 +1808,7 @@ export default function App() {
           }
           onJourneyChange={() => setJourneyVersion((v) => v + 1)}
           onTradesUpdate={(result) => updateCustomTrades(candidate, result)}
+          afterHead={opts.afterHead}
         />
       </Suspense>
     );
@@ -2178,6 +2196,7 @@ export default function App() {
                 entries={deckEntries}
                 poolLabel={deckPoolLabel}
                 poolNote={deckPoolNote}
+                poolNoteLong={deckPoolNoteLong}
                 status={
                   deckDiscoverPending
                     ? "loading"
