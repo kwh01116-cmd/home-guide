@@ -121,7 +121,9 @@ test("전세 나눠 조회 결과 합치기: 실패 구를 드러내고 계약 �
 test("공공임대 신혼·청년 먼저, 고령자 뒤로", async () => {
   const src = readFileSync(new URL("../src/supplyPanels.tsx", import.meta.url), "utf8");
   assert.match(src, /publicRentalRank/);
-  assert.match(src, /신혼·청년 공고를 먼저 표시합니다/);
+  // 정렬 순서 설명 문구는 걷어냈다(Kim 지시 2026-12-22). 순위는
+  // publicRentalRank가 보장하고, 화면에는 자격 고지만 남긴다.
+  assert.doesNotMatch(src, /신혼·청년 공고를 먼저 표시합니다/);
   // 청약 기본 범위는 전국(Space 이식 2026-12-22), 서울 건수 병기.
   assert.match(src, /useState<string>\("nationwide"\)/);
   assert.match(src, /서울 \{seoulCount\}곳/);

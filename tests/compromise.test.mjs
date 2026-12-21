@@ -179,10 +179,11 @@ test("청약 피드: 마감 임박·무순위 맨 위, 지역/유형/상태/분�
 
 test("청약 카운트는 결론·KPI·건수 병기 칩에만 (탭 배지 금지)", () => {
   // Space 이식(2026-12-22): KPI 3개와 유형·상태 칩 건수 병기가
-  // 의도된 표시다. 분모(전체/표시) 병기 문구가 함께 있어야 한다.
+  // 의도된 표시다. 단 분모·포함 기준 같은 내부 분류 설명은 병기하지
+  // 않는다(Kim 지시 2026-12-22, 회귀 검사는 cheongyak.test.mjs).
   assert.match(supply, /cheongyak-kpis/);
-  assert.match(supply, /표시 \{allNotices\.length\}곳 기준/);
-  assert.match(supply, /접수 중은\s*마감 임박 포함/);
+  assert.doesNotMatch(supply, /표시 \{allNotices\.length\}곳/);
+  assert.doesNotMatch(supply, /마감 임박 포함/);
   assert.doesNotMatch(supply, /countFor\(/);
   // 탭 배지는 후보 수만, 청약 카운트 배지 없음
   assert.doesNotMatch(app, /t\.id === "cheongyak" && <span className="tab-count"/);
