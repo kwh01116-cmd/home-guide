@@ -5,8 +5,8 @@
 // - D-day는 앵커(접수 시작/접수 마감)를 라벨에 붙인다. 접수기간은
 //   특별공급·순위 중 가장 이른 시작~가장 늦은 마감까지 합친 기간이라
 //   구분별 일정은 원문 확인이 필요하다(화면 고지).
-// - 집계 숫자는 분모(표시 중 공고 수)와 함께만 낸다. 이 모듈은 분모를
-//   같이 돌려주고, 화면이 병기한다.
+// - 화면에는 숫자만 낸다. 분모·구간 정의·포함 기준 같은 내부 집계
+//   설명은 사용자 화면에 병기하지 않는다(Kim 지시 2026-12-22).
 
 import type { ApplyhomeNotice } from "./rents";
 
@@ -110,7 +110,7 @@ export function closingThermometer(
     { id: "soon", label: `2~${CLOSING_SOON_DAYS}일 안 마감`, count: 0 },
     // 온도계 접수 중 구간은 마감 임박(오늘~D-3)을 뺀 나머지다.
     // 접수 중 전체 건수는 화면 KPI·상태 칩에서 임박을 포함해 센다.
-    { id: "open", label: "접수 중 · 임박 제외", count: 0 },
+    { id: "open", label: "접수 중", count: 0 },
     { id: "upcoming", label: "접수 예정", count: 0 },
     { id: "waiting", label: "발표·계약 대기", count: 0 },
     { id: "unknown", label: "일정 미확인", count: 0 },
@@ -254,12 +254,12 @@ export function deriveNoticeStatus(
 
 /** 상태 섹션 순서·라벨. 목록을 상태별로 나눌 때 쓴다. */
 export const APPLYHOME_SECTIONS = [
-  { id: "closing", label: "마감 임박", note: "접수 마감 D-3 이내" },
-  { id: "open", label: "접수 중", note: "마감 임박 제외 구간" },
-  { id: "upcoming", label: "접수 예정", note: "접수 시작 전" },
-  { id: "unknown", label: "일정 미확인", note: "접수 일정 확인 필요" },
-  { id: "waiting", label: "발표·계약 대기", note: "접수 종료 · 발표·계약 일정 남음" },
-  { id: "closed", label: "접수 종료", note: "담은 공고만 표시" },
+  { id: "closing", label: "마감 임박" },
+  { id: "open", label: "접수 중" },
+  { id: "upcoming", label: "접수 예정" },
+  { id: "unknown", label: "일정 미확인" },
+  { id: "waiting", label: "발표·계약 대기" },
+  { id: "closed", label: "접수 종료" },
 ] as const;
 
 export type ApplyhomeSectionId = (typeof APPLYHOME_SECTIONS)[number]["id"];
@@ -270,7 +270,7 @@ export type ApplyhomeSectionId = (typeof APPLYHOME_SECTIONS)[number]["id"];
  */
 export function groupNoticesBySection<T extends Pick<ApplyhomeNotice, "status">>(
   notices: T[],
-): { id: ApplyhomeSectionId; label: string; note: string; notices: T[] }[] {
+): { id: ApplyhomeSectionId; label: string; notices: T[] }[] {
   return APPLYHOME_SECTIONS.map((section) => ({
     ...section,
     notices: notices.filter((n) => n.status === section.id),

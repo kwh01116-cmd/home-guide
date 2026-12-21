@@ -4,6 +4,7 @@
  * 네트워크 없음. 실행: npm test
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import {
@@ -87,8 +88,9 @@ test("마감 온도계: 구간 합계가 분모와 같고 D-3 기준을 쓴다",
     buckets.map((b) => [b.id, b.count]),
     [["today", 1], ["tomorrow", 1], ["soon", 1], ["open", 1], ["upcoming", 1], ["waiting", 1], ["unknown", 1]],
   );
-  // 온도계 접수 중 구간은 임박 제외, 상태 칩 접수 중은 임박 포함
-  assert.equal(buckets.find((b) => b.id === "open").label, "접수 중 · 임박 제외");
+  // 구간 계산은 그대로(임박 제외)지만 화면 라벨은 내부 분류 설명 없이
+  // "접수 중"만 쓴다(Kim 지시 2026-12-22).
+  assert.equal(buckets.find((b) => b.id === "open").label, "접수 중");
 });
 
 test("7일 일정 스트립: 오늘부터 7일, 시작/마감 건수 분리", () => {
@@ -266,4 +268,35 @@ test("담은 공고 스냅샷 파싱: 깨진 값은 빈 목록", () => {
   assert.deepEqual(parseSavedNotices(null), []);
   assert.deepEqual(parseSavedNotices("깨진값"), []);
   assert.equal(parseSavedNotices(JSON.stringify([notice({}), { name: 3 }])).length, 1);
+});
+
+test("청약 탭 내부 분류 언어 금지: 분모·구간·포함 기준 설명이 화면 문구에 없다", () => {
+  // Kim 지시 2026-12-22: "마감 D-3 이내", "마감 임박 포함", "표시 n곳
+  // 기준" 같은 내부 집계 설명은 복잡하게 보일 뿐이라 화면에서 걷어냈다.
+  // 코드 주석은 검사 대상이 아니므로 주석 줄을 빼고 본다.
+  const stripComments = (src) =>
+    src
+      .split("\n")
+      .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
+      .map((line) => line.replace(/\s\/\/.*$/, ""))
+      .join("\n");
+  const banned = [
+    /D-3 이내/,
+    /임박 포함/,
+    /임박 제외/,
+    /표시 \{[^}]+\}곳/,
+    /곳 기준/,
+    /분모/,
+    /캐시예요|분 캐시입니다/,
+    /기관 제공값/,
+    /조회 상태:/,
+    /건만 표시해요/,
+    /cheongyak-kpi-note/,
+  ];
+  for (const file of ["../src/supplyPanels.tsx", "../src/cheongyak.ts", "../functions/_lib/api.ts"]) {
+    const src = stripComments(readFileSync(new URL(file, import.meta.url), "utf8"));
+    for (const pattern of banned) {
+      assert.doesNotMatch(src, pattern, `${file}에 내부 분류 문구 ${pattern} 재유입`);
+    }
+  }
 });

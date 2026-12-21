@@ -5028,13 +5028,7 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
     partial,
     note:
       "접수 일정·자격은 청약홈 공고 원문이 기준이에요. 분양가는 주택형별 분양최고금액 범위예요." +
-      (fallback === "applyhome-html"
-        ? " 분양정보 API 조회가 비어 청약홈 공고 목록 원문에서 불러왔어요."
-        : "") +
-      (partial ? " 일부 조회가 실패해 빠진 공고가 있을 수 있어요." : "") +
-      (allCurrent.length > notices.length
-        ? ` 전체 ${allCurrent.length}건 중 ${notices.length}건만 표시해요.`
-        : ""),
+      (partial ? " 일부 조회가 실패해 빠진 공고가 있을 수 있어요." : ""),
     diagnostics: {
       recruitFrom,
       fallback,
@@ -5764,10 +5758,7 @@ async function handlePublicRental(request: Request, env: Env): Promise<Response>
     stale: false,
     note:
       "자격(소득·자산·무주택)은 공고마다 달라 여기서 판정하지 않아요. 공고문 확인이 필요해요." +
-      (partial ? " 일부 조회가 실패해 빠진 공고가 있을 수 있어요." : "") +
-      (merged.length > notices.length
-        ? ` 전체 ${merged.length}건 중 ${notices.length}건만 표시해요.`
-        : ""),
+      (partial ? " 일부 조회가 실패해 빠진 공고가 있을 수 있어요." : ""),
   };
   // 부분 실패 결과는 캐시하지 않는다. 다음 조회에서 다시 시도한다.
   if (!partial) {

@@ -863,7 +863,6 @@ function ApplyhomeNoticeDetail({
           <span className="signal-chip">{formatHouseType(notice.houseTypeName)}</span>
         )}
         <span className="signal-chip">{noticeDdayLabel(notice, today)}</span>
-        <span className="signal-chip">기관 제공값</span>
       </div>
 
       <h3 className="cheongyak-widget-title" style={{ marginTop: 18 }}>
@@ -948,7 +947,7 @@ function ApplyhomeNoticeDetail({
           <dt>분양가</dt>
           <dd>
             {noticePriceLabel(notice)}
-            {" · 주택형별 분양최고금액 범위(기관 제공값)"}
+            {" · 주택형별 분양최고금액 범위"}
           </dd>
         </div>
         <div>
@@ -959,8 +958,8 @@ function ApplyhomeNoticeDetail({
               : "분양가 미확인이라 추정할 수 없습니다"}
             {noticeDeposit10Man(notice) !== null && cashMan > 0
               ? (noticeDeposit10Man(notice) ?? 0) <= cashMan
-                ? " · 가정 기준 현금 범위 안"
-                : ` · 가정 기준 현금보다 ${formatMan((noticeDeposit10Man(notice) ?? 0) - cashMan)} 부족`
+                ? " · 현금 범위 안"
+                : ` · 현금보다 ${formatMan((noticeDeposit10Man(notice) ?? 0) - cashMan)} 부족`
               : ""}
             <br />
             ※ 실제 계약금 비율·금액은 공고문 확인이 필요합니다.
@@ -978,7 +977,6 @@ function ApplyhomeNoticeDetail({
           <dt>출처</dt>
           <dd>
             {sourceLabel}
-            {" · 기관 제공값(원문 확인됨 아님)"}
           </dd>
         </div>
       </dl>
@@ -1010,9 +1008,9 @@ function ApplyhomeNoticeDetail({
  * 지역 히트와 히어로에 병기한다. 접수 종료 후 발표·계약이 남은 공고는
  * 발표·계약 대기 섹션으로 남기고, 모두 끝난 담은 공고는 스냅샷으로
  * 담은 것만 보기에서 유지한다.
- * 수집은 요청 시 조회 + 서버 30분 캐시다. Pages Functions에는 정해진
- * 시각에 도는 스케줄러가 없어 자동 수집이라 표시하지 않고 조회
- * 기준시각을 병기한다. 건수는 분모(전체/표시)를 함께 적는다.
+ * 수집은 요청 시 조회 + 서버 30분 캐시다. 화면에는 조회 시각만 짧게
+ * 적고, 분모·구간 정의·포함 기준 같은 내부 집계 설명은 병기하지
+ * 않는다(Kim 지시 2026-12-22).
  */
 export function ApplyhomePanel({
   prefs,
@@ -1100,7 +1098,6 @@ export function ApplyhomePanel({
   const counts = result?.counts ?? null;
   const types = useMemo(() => typeCounts(allNotices), [allNotices]);
   const chipCounts = useMemo(() => statusCounts(allNotices), [allNotices]);
-  const priceKnownCount = allNotices.filter((n) => n.minPriceMan !== null).length;
   const savedSet = useMemo(() => new Set(savedKeys), [savedKeys]);
 
   // 담은 공고가 목록에 있을 때 스냅샷을 최신으로 맞춰 둔다. 일정이
@@ -1403,7 +1400,7 @@ export function ApplyhomePanel({
             <p className="stat-note">
               {n.houseTypes.length > 0
                 ? `주택형 ${n.houseTypes.slice(0, 3).map(formatHouseType).join(", ")}`
-                : "주택형별 금액 미조회"}
+                : "주택형별 금액 미확인"}
             </p>
           </div>
           <div>
@@ -1414,8 +1411,8 @@ export function ApplyhomePanel({
             <p className="stat-note">
               {deposit10 !== null && cond.cashMan > 0
                 ? deposit10 <= cond.cashMan
-                  ? "가정 기준 현금 범위 안"
-                  : `가정 기준 현금보다 ${formatMan(deposit10 - cond.cashMan)} 부족`
+                  ? "현금 범위 안"
+                  : `현금보다 ${formatMan(deposit10 - cond.cashMan)} 부족`
                 : "최저 분양가 기준 추정"}
             </p>
           </div>
@@ -1478,7 +1475,6 @@ export function ApplyhomePanel({
   };
 
   const openTotal = counts ? counts.closing + counts.open : chipCounts.open;
-  const waitingTotal = counts?.waiting ?? chipCounts.waiting;
 
   return (
     <section aria-label="청약 대시보드" className="cheongyak-dashboard">
@@ -1545,47 +1541,36 @@ export function ApplyhomePanel({
         </div>
         {counts ? (
           <p className="conclusion">
-            {scopeLabel} 공고 {counts.total}곳 중 마감 임박 {counts.closing}
-            곳, 접수 중 {openTotal}곳이에요.
+            {counts.closing > 0
+              ? `곧 마감하는 공고가 ${counts.closing}곳 있어요.`
+              : openTotal > 0
+                ? `지금 접수 중인 공고가 ${openTotal}곳 있어요.`
+                : counts.upcoming > 0
+                  ? `접수 예정인 공고가 ${counts.upcoming}곳 있어요.`
+                  : `${scopeLabel}에 접수 중이거나 예정인 공고가 없어요.`}
           </p>
         ) : (
-          <p className="cheongyak-hero-note">
-            청약홈 분양·무순위·오피스텔 공고를 모아요. 열어볼 때 조회하고
-            30분 캐시예요.
-          </p>
+          <p className="cheongyak-hero-note">청약홈 공고를 불러오는 중이에요.</p>
         )}
         {counts && result && result.status === "ok" && (
           <>
-            <div className="cheongyak-kpis" role="group" aria-label="오늘 청약 집계">
+            <div className="cheongyak-kpis" role="group" aria-label="청약 현황">
               <div className="cheongyak-kpi">
                 <span className="cheongyak-kpi-label">전체 공고</span>
                 <strong className="cheongyak-kpi-num">{counts.total}곳</strong>
-                <span className="cheongyak-kpi-note">
-                  표시 {allNotices.length}곳
-                  {scope === "nationwide" ? ` · 서울 ${seoulCount}곳` : ""}
-                </span>
               </div>
               <div className="cheongyak-kpi">
                 <span className="cheongyak-kpi-label">마감 임박</span>
                 <strong className="cheongyak-kpi-num">{counts.closing}곳</strong>
-                <span className="cheongyak-kpi-note">마감 D-3 이내</span>
               </div>
               <div className="cheongyak-kpi">
                 <span className="cheongyak-kpi-label">접수 중</span>
                 <strong className="cheongyak-kpi-num">{openTotal}곳</strong>
-                <span className="cheongyak-kpi-note">
-                  마감 임박 포함 · 예정 {counts.upcoming}곳
-                </span>
               </div>
             </div>
 
             <div className="cheongyak-hero-thermo">
-              <div className="card-head">
-                <h4 className="cheongyak-widget-title">마감 온도계</h4>
-                <span className="cheongyak-hero-badge">
-                  표시 {thermometer.total}곳 기준
-                </span>
-              </div>
+              <h4 className="cheongyak-widget-title">마감 온도계</h4>
               <div className="cheongyak-thermo" aria-hidden="true">
                 {thermometer.buckets
                   .filter((b) => b.count > 0)
@@ -1597,7 +1582,7 @@ export function ApplyhomePanel({
                     />
                   ))}
               </div>
-              <div className="chip-row" role="group" aria-label="마감 구간 필터">
+              <div className="chip-row" role="group" aria-label="마감 상태 필터">
                 {thermometer.buckets.map((b) => (
                   <button
                     key={b.id}
@@ -1622,9 +1607,6 @@ export function ApplyhomePanel({
                   </button>
                 ))}
               </div>
-              <p className="cheongyak-hero-note" style={{ margin: "8px 0 0" }}>
-                마감 구간은 접수 시작 전 공고의 마감도 포함합니다.
-              </p>
             </div>
 
             {nearest ? (
@@ -1646,15 +1628,9 @@ export function ApplyhomePanel({
             ) : (
               <p className="cheongyak-hero-note">가까운 접수 마감 없음</p>
             )}
-            <p className="cheongyak-hero-note">
-              표시 {allNotices.length}곳 · 분양가 확인 {priceKnownCount}/
-              {allNotices.length}곳 · 무순위·잔여 {counts.remndr}곳 · 발표·계약
-              대기 {waitingTotal}곳 · 기관 제공값(청약홈)
-              {scope === "nationwide" ? ` · 서울 ${seoulCount}곳 포함` : ""}
-            </p>
           </>
         )}
-        <div className="chip-row chip-scroll" role="group" aria-label="청약 조회 범위">
+        <div className="chip-row chip-scroll" role="group" aria-label="지역 범위">
           <button
             type="button"
             className={scope === "nationwide" ? "chip on" : "chip"}
@@ -1869,8 +1845,8 @@ export function ApplyhomePanel({
             </div>
             <p className="section-note">
               {scope === "nationwide"
-                ? `표시 ${allNotices.length}곳 기준 · 서울 ${seoulCount}곳 · 지역 선택 시 해당 지역만 표시`
-                : `${scopeLabel} 조회 중 · 다른 지역은 0으로 표시. 지역 선택 시 전국으로 바꿔 조회.`}
+                ? "지역을 누르면 그 지역만 보여요."
+                : "지역을 누르면 전국에서 그 지역만 보여요."}
             </p>
           </div>
 
@@ -1929,11 +1905,6 @@ export function ApplyhomePanel({
                 ))}
               </div>
             </div>
-            <p className="section-note">
-              유형·상태 건수는 표시 {allNotices.length}곳 기준 · 접수 중은
-              마감 임박 포함
-            </p>
-
             <div className="cheongyak-list-controls">
               <label className="cheongyak-sort">
                 <span className="sr-only">정렬 기준</span>
@@ -1955,9 +1926,7 @@ export function ApplyhomePanel({
                 </select>
               </label>
               <p className="section-note" role="status" style={{ margin: 0 }}>
-                {APPLYHOME_SORT_LABELS[sortMode]} · {notices.length}곳
-                {filterActive ? " (필터 적용 중)" : ""}
-                {sectioned ? " · 상태 섹션별 표시" : ""}
+                {notices.length}곳{filterActive ? " · 필터 적용 중" : ""}
               </p>
             </div>
 
@@ -2015,8 +1984,7 @@ export function ApplyhomePanel({
                 ))}
               </div>
               <p className="section-note">
-                분양가는 최저 주택형 기준, 확인된 {priceKnownCount}/{allNotices.length}
-                곳에만 붙습니다. 가격 필터를 켜면 미확인 공고는 빠집니다.
+                가격 필터를 켜면 분양가를 확인하지 못한 공고는 빠집니다.
               </p>
             </Fold>
 
@@ -2068,7 +2036,6 @@ export function ApplyhomePanel({
                         <h4 className="cheongyak-widget-title">
                           {section.label} {total}곳
                         </h4>
-                        <span className="source-badge">{section.note}</span>
                       </div>
                       {view === "board" ? (
                         <div
@@ -2104,30 +2071,16 @@ export function ApplyhomePanel({
               </button>
             )}
 
-            {/* 운영 안내·수집 범위 (접지 않음) */}
+            {/* 출처·안내 (접지 않음) */}
             <div className="card cheongyak-protocol">
-              <h4 className="cheongyak-widget-title">운영 안내 · 수집 범위</h4>
+              <h4 className="cheongyak-widget-title">출처·안내</h4>
               <p className="section-note">
-                이 목록은 청약홈 분양·무순위·오피스텔 공고입니다. LH
-                공공임대와 청년안심주택은 아래 패널에서 따로 표시합니다.
-                이 목록에 섞여 있지 않습니다.
+                청약홈 분양·무순위·오피스텔 공고입니다. 공공임대와
+                청년안심주택은 아래에 따로 있습니다.
               </p>
               <p className="section-note">
-                조회 기준시각 {fetchedAtLabel(result.fetchedAt)} · 서버{" "}
-                {result.refreshMinutes}분 캐시입니다. 정해진 시각에 미리
-                수집하는 자동 수집은 없어서, 아무도 열지 않으면 정정공고
-                반영도 그만큼 늦어집니다.
-              </p>
-              <p className="section-note">
-                숫자는 기관 제공값이고 원문 확인됨이 아닙니다. 전체 건수와
-                표시 건수가 다를 수 있어 분모를 함께 적습니다. 접수기간은
-                특별공급·순위를 합친 기간이라 구분별 일정은 원문 확인이
-                필요합니다.
-              </p>
-              <p className="section-note">
-                유형 구분은 청약홈 제공값(APT 분양·무순위·잔여세대·
-                오피스텔·도시형, 민영·국민 등) 기준입니다. 공공분양·
-                민간임대 구분은 제공값에 없어 표시하지 않습니다.
+                접수기간은 특별공급·순위를 합친 기간이라 구분별 일정은 원문
+                확인이 필요합니다.
               </p>
               <p className="section-note">
                 ※ 신청 자격은 공고문 확인이 필요합니다. 이 화면에서 자격을
@@ -2331,8 +2284,7 @@ export function PublicRentalPanel({ prefs }: { prefs: SearchPrefs }) {
           </p>
         ) : (
           <p className="section-note">
-            LH·마이홈 공공임대(행복주택·국민임대·통합공공임대 등) 공고를{" "}
-            {result?.refreshMinutes ?? 30}분마다 다시 검색.
+            LH·마이홈 공공임대(행복주택·국민임대·통합공공임대 등) 공고예요.
           </p>
         )}
         <p className="section-note" style={{ marginTop: 0 }}>
@@ -2366,10 +2318,6 @@ export function PublicRentalPanel({ prefs }: { prefs: SearchPrefs }) {
             {state.kind === "loading" ? "조회 중…" : "다시 조회하기"}
           </button>
         </div>
-        <p className="section-note" style={{ marginTop: 0 }}>
-          신혼·청년 공고를 먼저 표시합니다. 자격 판정은 하지 않으니 공고
-          원문에서 확인하시기 바랍니다.
-        </p>
         {state.kind === "loading" && (
           <p className="section-note" role="status">
             공공임대 공고 조회 중…
@@ -2397,17 +2345,9 @@ export function PublicRentalPanel({ prefs }: { prefs: SearchPrefs }) {
             summary={`${result.source} · ${fetchedAtLabel(result.fetchedAt)}`}
           >
             <p className="section-note">
-              {result.note}
-              {result.sources.length > 0
-                ? ` 조회 상태: ${result.sources
-                    .map(
-                      (s) =>
-                        `${s.label} ${s.status === "ok" ? `${s.count}건` : s.status}`,
-                    )
-                    .join(" · ")}.`
-                : ""}{" "}
-              금액은 공고 최소 금액 또는 단지 기본금액이라 실제 임대조건과
-              다를 수 있습니다. 일정·자격은 공고 원문이 기준입니다.
+              {result.note} 금액은 공고 최소 금액 또는 단지 기본금액이라 실제
+              임대조건과 다를 수 있습니다. 일정·자격은 공고 원문이
+              기준입니다.
             </p>
           </Fold>
         )}
@@ -2566,7 +2506,7 @@ export function YouthHousingPanel({
           </a>
         </div>
         <p className="section-note" style={{ margin: "10px 4px 0" }}>
-          {n.verifiedAt} 검수 · 자격·금액·일정은 공고 원문이 기준입니다.
+          자격·금액·일정은 공고 원문이 기준입니다.
         </p>
       </article>
     );
@@ -2598,8 +2538,8 @@ export function YouthHousingPanel({
         {live.length === 0 ? (
           <>
             <p className="section-note" role="status">
-              지금 신청할 수 있는 공고 없음 — 검수한 공고({verifiedAt} 기준)는
-              모집 종료. 새 공고는 게시판에서 확인하시기 바랍니다.
+              지금 신청할 수 있는 공고가 없어요. 새 공고는 게시판에서
+              확인하시기 바랍니다.
             </p>
             <div className="card-actions" style={{ marginTop: 0 }}>
               <a
@@ -2618,7 +2558,6 @@ export function YouthHousingPanel({
               <div>
                 <p className="stat-label">마감 임박</p>
                 <p className="stat-num compact">{closingSoon.length}건</p>
-                <p className="stat-note">신청 가능 {live.length}건 중</p>
               </div>
               <div>
                 <p className="stat-label">가장 빠른 마감</p>
@@ -2630,9 +2569,8 @@ export function YouthHousingPanel({
                 </p>
               </div>
               <div>
-                <p className="stat-label">공고 검수</p>
+                <p className="stat-label">공고 확인</p>
                 <p className="stat-num compact">{verifiedAt.slice(5).replace("-", ".")}</p>
-                <p className="stat-note">자동 조회가 아니에요</p>
               </div>
             </div>
             {earliest && (
@@ -2653,14 +2591,13 @@ export function YouthHousingPanel({
           </>
         )}
 
-        <Fold title="출처·주의" summary="서울주거포털 모집공고 · 검수 기준">
+        <Fold title="출처·주의" summary="서울주거포털 모집공고">
           <p className="section-note">
             출처: 서울주거포털 청년안심주택 플랫폼 모집공고 게시판(
-            soco.seoul.go.kr). 공식 API가 없어 검수한 공고만 싣습니다 — 실시간
-            조회가 아니고, 모집 종료일이 지난 공고는 자동으로 숨겨요. 금액은
-            첨부 공고문 안에 있어 검수 전에는 표시하지 않습니다. 자격 판정은
-            입력값 기준 참고용이며 확정 선언이 아니에요. 특별공급 소득 기준과
-            세부 자격은 공고마다 달라 원문이 기준입니다.{" "}
+            soco.seoul.go.kr). 확인한 공고만 실어요. 모집이 끝난 공고는
+            숨겨요. 자격 판정은 입력값 기준 참고용이며 확정 선언이
+            아니에요. 특별공급 소득 기준과 세부 자격은 공고마다 달라 원문이
+            기준입니다.{" "}
             <a href={YOUTH_BOARD_URL} target="_blank" rel="noreferrer">
               모집공고 게시판
             </a>
