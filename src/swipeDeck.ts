@@ -3,7 +3,7 @@
 // node 테스트가 직접 import할 수 있게 erasable 문법만 쓴다.
 
 import { formatMan, type CandidateEval } from "./calc.ts";
-import type { Candidate } from "./data.ts";
+import { hasKnownGap, type Candidate } from "./data.ts";
 
 export type DeckDecision = "save" | "pass";
 
@@ -64,7 +64,7 @@ export function deckRisks(entry: DeckEntry, now: Date = new Date()): string[] {
       `현금 부족 ${formatMan(entry.eval.shortfallMan)} — 필요현금 ${formatMan(entry.eval.requiredCashMan)} 기준이에요`,
     );
   }
-  if (c.lastTradeMan > 0 && c.gapPct >= 8) {
+  if (hasKnownGap(c) && c.gapPct >= 8) {
     push(
       `가격 괴리 ${gapText(c.gapPct)} — 호가가 최근 실거래 ${formatMan(c.lastTradeMan)}보다 높아요${
         c.gapNote?.trim() ? ` (보정: ${c.gapNote.trim()})` : ""
@@ -93,8 +93,9 @@ export function deckRisks(entry: DeckEntry, now: Date = new Date()): string[] {
  * 동선(가까운 순 묶기)은 지도에서 봐야 하므로 여기서 단정하지 않는다.
  */
 export function visitOrder(entries: DeckEntry[]): DeckEntry[] {
+  // 실거래 제안 카드는 기준가가 실거래라 괴리 미확인 — 0%로 앞세우지 않는다.
   const gapOf = (e: DeckEntry) =>
-    e.candidate.lastTradeMan > 0 ? e.candidate.gapPct : Number.POSITIVE_INFINITY;
+    hasKnownGap(e.candidate) ? e.candidate.gapPct : Number.POSITIVE_INFINITY;
   const walkOf = (e: DeckEntry) =>
     e.candidate.stationWalkMin > 0
       ? e.candidate.stationWalkMin

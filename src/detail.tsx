@@ -7,7 +7,9 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import {
   candidateSourceLine,
+  hasKnownGap,
   isCandidateExpired,
+  isDiscoverCandidateId,
   isExampleCandidateId,
   isCandidateStale,
   type Candidate,
@@ -522,7 +524,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
 
       <Fold
         title="돈 · 근거 · 동네 · 진행"
-        summary={`대출 ${formatMan(ev.loanMan)} · 괴리 ${c.lastTradeMan > 0 ? `${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "미입력"} · 계약 전 확인 ${checkItems.length}개`}
+        summary={`대출 ${formatMan(ev.loanMan)} · 괴리 ${hasKnownGap(c) ? `${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : isDiscoverCandidateId(c.id) ? "미확인(호가 없음)" : "미입력"} · 계약 전 확인 ${checkItems.length}개`}
       >
       <p className="card-meta">
         {[
@@ -542,7 +544,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
       </p>
       <p className="cash-line">
         대출 {formatMan(ev.loanMan)} · 실거래 괴리{" "}
-        {c.lastTradeMan > 0 ? `${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "미입력"} ·
+        {hasKnownGap(c) ? `${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : isDiscoverCandidateId(c.id) ? "미확인(호가 없음)" : "미입력"} ·
         세금·중개 추정 {formatMan(ev.closingCostsMan)} 포함
         {ev.requiredCashRangeMan.highMan > ev.requiredCashMan
           ? ` · 필요현금 구간 상단 ${formatMan(ev.requiredCashRangeMan.highMan)}`

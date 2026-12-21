@@ -1,13 +1,19 @@
-// '한 장씩' 모드: 기존 후보를 카드 한 장씩 보고 남기기/빼기로 거른다.
+// '한 장씩' 모드: 후보를 카드 한 장씩 보고 남기기/빼기로 거른다.
 // 목록·지도·전세를 대체하지 않는 1차 선별 화면이다(벤치마크 결론).
-// 새 API·스크래핑·계산 변경 없이 App이 이미 계산한 후보 판정을 재사용하고,
-// 상세는 기존 후보 상세 시트, 비교는 기존 CompareTable을 그대로 쓴다.
-// 배우자 공유는 범위 밖이라 자리만 명시한다(가짜 판정 표시 금지).
+// 재료는 App이 정한다: 담은 후보가 있으면 그 후보, 없으면 조건에 맞는
+// 실거래 단지 제안(Discover)을 자동 조회해 채우고, 제안도 없을 때만
+// 예시 후보로 폴백한다. 새 API·스크래핑·계산 변경 없이 기존
+// /api/discover 제안과 App이 이미 계산한 판정을 재사용하고, 비교는
+// 기존 CompareTable을 그대로 쓴다. 실거래 제안 카드는 기준가가 최근
+// 실거래가라 "실거래 기준 · 호가 미확인"으로 표시하고 괴리 숫자를
+// 만들지 않는다. 배우자 공유는 범위 밖이라 자리만 명시한다.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatMan, type Conditions } from "./calc";
 import {
   candidateSourceLine,
+  hasKnownGap,
+  isDiscoverCandidateId,
   isExampleCandidateId,
   type Candidate,
 } from "./data";
@@ -55,8 +61,17 @@ function loadDeckState(): DeckState {
 export interface SwipeDeckProps {
   entries: DeckEntry[];
   conditions: Conditions;
-  /** 덱 재료 이름: "내 후보" 또는 "예시 후보" */
+  /** 덱 재료 이름: "내 후보" · "실거래 제안" · "예시 후보" */
   poolLabel: string;
+  /** 재료 출처·주의 한 줄 (예: 실거래 기준·호가 미확인, 조회 실패 폴백) */
+  poolNote?: string;
+  /** entries가 비었을 때의 상태. loading/error면 빈 화면 대신 안내를 낸다. */
+  status?: "ready" | "loading" | "error";
+  /** status가 error일 때 보여줄 조회 실패 이유 */
+  errorMessage?: string;
+  /** status가 ready인데 비었을 때의 이유 (예: 닿는 범위 제안 없음) */
+  emptyNote?: string;
+  onRetry?: () => void;
   onOpen: (candidateId: string) => void;
   onGoList: () => void;
 }
@@ -171,13 +186,49 @@ export function SwipeDeck(p: SwipeDeckProps) {
   });
 
   if (p.entries.length === 0) {
+    if (p.status === "loading") {
+      return (
+        <section className="deck" aria-label="한 장씩 보기">
+          <div className="card empty-card" role="status" aria-busy="true">
+            <h3>조건에 맞는 실거래 단지를 불러오는 중이에요</h3>
+            <p className="card-meta">
+              담은 후보가 없어, 지금 조건으로 닿는 단지를 최근 실거래에서
+              찾고 있어요. 실거래 제안은 지금 매물이 있다는 뜻이 아니에요.
+            </p>
+          </div>
+        </section>
+      );
+    }
+    if (p.status === "error") {
+      return (
+        <section className="deck" aria-label="한 장씩 보기">
+          <div className="card empty-card" role="alert">
+            <h3>실거래 제안을 불러오지 못했어요</h3>
+            <p className="card-meta">
+              {p.errorMessage ??
+                "단지 제안을 불러오지 못했어요. 잠시 후 다시 시도해 주세요."}
+            </p>
+            <div className="empty-actions">
+              {p.onRetry && (
+                <button type="button" className="btn primary" onClick={p.onRetry}>
+                  다시 시도
+                </button>
+              )}
+              <button type="button" className="btn" onClick={p.onGoList}>
+                목록으로 가기
+              </button>
+            </div>
+          </div>
+        </section>
+      );
+    }
     return (
       <section className="deck" aria-label="한 장씩 보기">
         <div className="card empty-card" role="status">
           <h3>한 장씩 볼 후보가 없어요</h3>
           <p className="card-meta">
-            검색 조건에 맞는 후보가 없어요. 목록에서 조건을 넓히거나 후보를
-            먼저 추가해 보세요.
+            {p.emptyNote ??
+              "검색 조건에 맞는 후보가 없어요. 목록에서 조건을 넓히거나 후보를 먼저 추가해 보세요."}
           </p>
           <div className="empty-actions">
             <button type="button" className="btn primary" onClick={p.onGoList}>
@@ -199,6 +250,19 @@ export function SwipeDeck(p: SwipeDeckProps) {
           <p className="deck-sub">
             {p.poolLabel} {p.entries.length}곳 · 끌거나 버튼으로 골라요
           </p>
+          {p.poolNote && (
+            <p className="deck-pool-note" role="status">
+              {p.poolNote}
+              {p.onRetry && (
+                <>
+                  {" "}
+                  <button type="button" className="text-btn" onClick={p.onRetry}>
+                    다시 시도
+                  </button>
+                </>
+              )}
+            </p>
+          )}
         </div>
         <button
           type="button"
@@ -258,6 +322,9 @@ export function SwipeDeck(p: SwipeDeckProps) {
                   <p className="deck-behind-name">{next.candidate.name}</p>
                   <p className="deck-behind-price">
                     {formatMan(next.candidate.priceMan)}
+                    {isDiscoverCandidateId(next.candidate.id) && (
+                      <span className="deck-behind-basis">실거래 기준</span>
+                    )}
                   </p>
                 </div>
               )}
@@ -371,9 +438,11 @@ export function SwipeDeck(p: SwipeDeckProps) {
                     {e.candidate.name}
                   </button>{" "}
                   <span className="deck-visit-why">
-                    {e.candidate.lastTradeMan > 0
+                    {hasKnownGap(e.candidate)
                       ? `괴리 ${gapText(e.candidate.gapPct)}`
-                      : "괴리 미입력"}
+                      : isDiscoverCandidateId(e.candidate.id)
+                        ? "괴리 미확인(호가 없음)"
+                        : "괴리 미입력"}
                     {" · "}
                     {e.eval.shortfallMan > 0
                       ? `부족 ${formatMan(e.eval.shortfallMan)}`
@@ -408,6 +477,8 @@ function DeckCard(props: {
 }) {
   const c: Candidate = props.entry.candidate;
   const ev = props.entry.eval;
+  const isDiscover = isDiscoverCandidateId(c.id);
+  const gapKnown = hasKnownGap(c);
   const risks = deckRisks(props.entry);
   const saveOpacity = Math.min(1, Math.max(0, props.dragX / 80));
   const passOpacity = Math.min(1, Math.max(0, -props.dragX / 80));
@@ -447,14 +518,21 @@ function DeckCard(props: {
         <div className="deck-card-title">
           <h3>
             {c.name}
-            {isExampleCandidateId(c.id) && (
-              <span className="example-tag">예시 후보</span>
+            {isDiscover ? (
+              <span className="discover-tag">실거래 제안</span>
+            ) : (
+              isExampleCandidateId(c.id) && (
+                <span className="example-tag">예시 후보</span>
+              )
             )}
           </h3>
           <p>{meta}</p>
         </div>
         <div className="deck-price">
           <strong>{formatMan(c.priceMan)}</strong>
+          {isDiscover && (
+            <span className="deck-price-basis">실거래 기준 · 호가 미확인</span>
+          )}
           <span>
             {ev.affordable
               ? "지금 살 수 있음"
@@ -473,11 +551,11 @@ function DeckCard(props: {
       <div className="deck-gap">
         <div className="deck-gap-head">
           <span>가격 괴리 · 호가 vs 최근 실거래</span>
-          <strong className={c.lastTradeMan > 0 ? gapTone(c.gapPct) : undefined}>
-            {c.lastTradeMan > 0 ? gapText(c.gapPct) : "미입력"}
+          <strong className={gapKnown ? gapTone(c.gapPct) : undefined}>
+            {gapKnown ? gapText(c.gapPct) : isDiscover ? "미확인" : "미입력"}
           </strong>
         </div>
-        {c.lastTradeMan > 0 ? (
+        {gapKnown ? (
           <>
             <div className="deck-gap-track" aria-hidden="true">
               <span style={{ left: `${gapMarkerPct(c.gapPct)}%` }} />
@@ -488,6 +566,12 @@ function DeckCard(props: {
               {c.gapNote ? ` · ${c.gapNote}` : ""}
             </p>
           </>
+        ) : isDiscover ? (
+          <p>
+            기준가가 최근 실거래 {formatMan(c.lastTradeMan)}
+            {c.lastTradeDate ? ` (${c.lastTradeDate})` : ""}라 괴리를 계산할
+            수 없어요. 실제 매물 호가를 확인해야 해요.
+          </p>
         ) : (
           <p>최근 실거래가 없어 괴리를 계산할 수 없어요. 상세에서 확인하세요.</p>
         )}

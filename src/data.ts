@@ -17,6 +17,23 @@ export function isExampleCandidateId(id: string): boolean {
   return !id.startsWith("custom-");
 }
 
+/**
+ * 실거래 단지 제안에서 온 후보인가. 기준가(priceMan)가 호가가 아니라
+ * 최근 실거래가라서, 호가 vs 실거래 괴리를 계산할 수 없다(gapPct 0은
+ * "괴리 없음"이 아니라 미확인이다). 예시 후보 태그와도 구분한다.
+ */
+export function isDiscoverCandidateId(id: string): boolean {
+  return id.startsWith("custom-discover-");
+}
+
+/** 가격 괴리를 숫자로 보여줘도 되는 후보인가 (호가와 실거래가 둘 다 있을 때만). */
+export function hasKnownGap(candidate: {
+  id: string;
+  lastTradeMan: number;
+}): boolean {
+  return candidate.lastTradeMan > 0 && !isDiscoverCandidateId(candidate.id);
+}
+
 export interface Candidate {
   id: string;
   name: string;

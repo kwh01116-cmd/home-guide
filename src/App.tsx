@@ -160,6 +160,7 @@ import {
   DiscoverPanel,
   fetchDiscover,
   suggestionGeocodeQuery,
+  suggestionCandidateId,
   suggestionGroups,
   suggestionKey,
   suggestionToCandidate,
@@ -168,6 +169,7 @@ import {
   type SuggestionCoordState,
   type SuggestionMapItem,
 } from "./discover";
+import { DiscoverDetail } from "./discoverDetail";
 import { groupByComplex } from "./grouping";
 import {
   CANDIDATE_SORTS,
@@ -607,6 +609,12 @@ export default function App() {
     error?: string;
     forKey?: string;
   }>({ status: "idle" });
+  /** 한 장씩 덱에서 연 실거래 제안 상세 (담기 전이라 후보 상세로 못 연다) */
+  const [deckDetail, setDeckDetail] = useState<{
+    suggestion: DiscoverSuggestion;
+    variants: DiscoverSuggestion[];
+    groupKey: string;
+  } | null>(null);
   /** 제안 단지 그룹 키 → 좌표 상태. 집 찾기 카드와 지도 핀이 공유한다. */
   const [suggestionCoords, setSuggestionCoords] = useState<
     Record<string, SuggestionCoordState>
@@ -1222,14 +1230,22 @@ export default function App() {
     setAppliedNotice([`${label} 적용 완료`, ...lines]);
   }
 
-  const runDiscover = async (forPrefs: SearchPrefs = prefs) => {
+  const discoverRunRef = useRef(0);
+  const runDiscover = async (
+    forPrefs: SearchPrefs = prefs,
+    forConditions: Conditions = conditions,
+  ) => {
     // 지역 미선택([])은 선택 시도 전역 조회다. 서버가 기간·동시성을 제한·캐시해 조회한다.
-    const key = settingKey(conditions, forPrefs);
+    const key = settingKey(forConditions, forPrefs);
+    const run = ++discoverRunRef.current;
     setDiscover({ status: "loading", forKey: key });
     try {
-      const result = await fetchDiscover(forPrefs, conditions);
+      const result = await fetchDiscover(forPrefs, forConditions);
+      // 조건을 바꿔 새 조회를 시작했으면 옛 응답이 재료를 덮지 않게 버린다.
+      if (discoverRunRef.current !== run) return;
       setDiscover({ status: "done", result, forKey: key });
     } catch (err) {
+      if (discoverRunRef.current !== run) return;
       setDiscover({
         status: "error",
         error: err instanceof Error ? err.message : "단지 제안을 불러오지 못했어요.",
@@ -1242,7 +1258,12 @@ export default function App() {
     setPrefsWithPremise(next);
     setFilterSheet(false);
     if (discover.status === "done" || discover.status === "error") {
-      void runDiscover(next);
+      // 지역 전제까지 반영한 새 조건으로 조회해야 결과가 곧바로
+      // stale로 판정돼 같은 조회를 두 번 하지 않는다.
+      void runDiscover(
+        next,
+        conditionsForRegionSelection(conditions, next.sido ?? "seoul", next.districts),
+      );
     }
   };
   const discoverStale =
@@ -1457,6 +1478,17 @@ export default function App() {
       };
     });
 
+  /**
+   * 제안 후보 담기. id가 결정적이라 같은 단지를 두 번 담으면 중복이
+   * 되므로, 이미 있으면 새로 넣지 않고 기존 후보를 연다.
+   */
+  const addDiscoverCandidate = (candidate: Candidate) => {
+    setCustomCandidates((prev) =>
+      prev.some((c) => c.id === candidate.id) ? prev : [...prev, candidate],
+    );
+    openCandidate(candidate.id);
+  };
+
   const deleteCandidate = (candidate: Candidate) => {
     if (!window.confirm(`${candidate.name} 후보를 삭제할까요?`)) return;
     setCustomCandidates((prev) => prev.filter((c) => c.id !== candidate.id));
@@ -1544,6 +1576,109 @@ export default function App() {
     })),
   ];
   const exampleGroupCount = groupCandidateEntries(exampleEntries).length;
+
+  /* ---------- 한 장씩 덱 재료 ----------
+   * 담은 후보(조건 통과)가 있으면 그 후보만 본다. 없으면 조건에 맞는
+   * 실거래 단지 제안(Discover, 닿는 범위 그룹 대표 면적형)을 자동
+   * 조회해 채운다 — 빈 화면으로 두지 않는다. 제안이 없거나 조회가
+   * 실패했을 때만 예시 후보로 폴백하고, 그 사실을 화면에 밝힌다.
+   * 이미 담은 단지는 제안 덱에서 뺀다(내 후보로 이미 있음). */
+  const discoverDeckGroups = (discoverGrouping?.groups ?? []).filter(
+    (group) =>
+      !group.variants.some((v) => existingSuggestionKeys.has(suggestionKey(v))),
+  );
+  const discoverDeckEntries = discoverDeckGroups.map((group) => {
+    const candidate = suggestionToCandidate(
+      discoverGrouping!.representativeOf(group),
+    );
+    return {
+      candidate,
+      eval: evaluateCandidate(candidate.priceMan, conditions, {
+        exclusiveAreaSqm: candidate.areaSqm,
+      }),
+    };
+  });
+  const deckNeedsDiscover =
+    tab === "find" && findView === "deck" && customLoaded && myList.length === 0;
+  const deckDiscoverPending =
+    tab === "find" &&
+    findView === "deck" &&
+    myList.length === 0 &&
+    (!customLoaded ||
+      discover.status === "idle" ||
+      discover.status === "loading" ||
+      discoverStale);
+  const deckDiscoverFailed =
+    myList.length === 0 && discover.status === "error" && !discoverStale;
+  const deckDiscoverEmpty =
+    myList.length === 0 &&
+    discover.status === "done" &&
+    !discoverStale &&
+    discoverDeckEntries.length === 0;
+  const deckFromDiscover =
+    myList.length === 0 && discoverDeckEntries.length > 0 && !discoverStale;
+  const deckEntries =
+    myList.length > 0
+      ? myList
+      : deckFromDiscover
+        ? discoverDeckEntries
+        : deckDiscoverPending
+          ? []
+          : exampleList;
+  const deckPoolLabel =
+    myList.length > 0
+      ? "내 후보"
+      : deckFromDiscover
+        ? "실거래 제안"
+        : "예시 후보";
+  const deckFarCount = discoverGrouping?.farGroups.length ?? 0;
+  const deckPoolNote = deckFromDiscover
+    ? `담은 후보가 없어 조건에 맞는 실거래 단지를 불러왔어요. 지금 매물이 있다는 뜻은 아니에요.${deckFarCount > 0 ? ` 예산 밖 ${deckFarCount}곳은 추천에서 뺐어요.` : ""}`
+    : deckEntries.length > 0 && deckDiscoverFailed
+      ? "실거래 제안을 불러오지 못해 예시 후보를 보여줘요."
+      : deckEntries.length > 0 && deckDiscoverEmpty
+        ? `닿는 범위 실거래 제안이 없어 예시 후보를 보여줘요.${deckFarCount > 0 ? ` 예산 밖 ${deckFarCount}곳은 목록에서 볼 수 있어요(추천 아님).` : ""}`
+        : undefined;
+  const deckEmptyNote = deckDiscoverEmpty
+    ? deckFarCount > 0
+      ? `닿는 범위 실거래 제안은 없어요. 예산 밖 ${deckFarCount}곳은 목록에서 볼 수 있어요(추천 아님). 지역을 넓히거나 찾기 예산·저축 계획을 바꿔 보세요.`
+      : "조건에 맞는 최근 거래 단지가 없어요. 목록에서 지역을 넓히거나 찾기 예산을 올려 다시 적용해 보세요."
+    : undefined;
+  const retryDiscover = () => {
+    setShowDiscover(true);
+    void runDiscover();
+  };
+  // 덱이 비어 있으면 실거래 제안을 자동으로 받는다. 조건이 바뀌어
+  // 제안이 낡으면(stale) 새 조건으로 다시 받아 재료가 교체된다.
+  // 실패한 조회는 자동으로 반복하지 않고 다시 시도 버튼에 맡긴다.
+  useEffect(() => {
+    if (!deckNeedsDiscover) return;
+    if (discover.status === "loading") return;
+    if (!discoverStale && discover.status !== "idle") return;
+    setShowDiscover(true);
+    void runDiscover();
+    // runDiscover는 currentSettingKey가 바뀔 때만 새로 잡으면 된다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deckNeedsDiscover, discover.status, discoverStale, currentSettingKey]);
+  /** 덱 상세: 실거래 제안 카드는 담기 전이라 제안 상세 시트로 연다. */
+  const openDeckEntry = (candidateId: string) => {
+    if (deckFromDiscover && discoverGrouping) {
+      const group = discoverDeckGroups.find(
+        (g) =>
+          suggestionCandidateId(discoverGrouping.representativeOf(g)) ===
+          candidateId,
+      );
+      if (group) {
+        setDeckDetail({
+          suggestion: discoverGrouping.representativeOf(group),
+          variants: group.variants,
+          groupKey: group.key,
+        });
+        return;
+      }
+    }
+    openCandidate(candidateId);
+  };
 
   return (
     <OpenCardContext.Provider value={openCard}>
@@ -1890,12 +2025,12 @@ export default function App() {
                   suggestion: DiscoverSuggestion,
                   coord: SuggestionCoordState,
                 ) => {
-                  const candidate = suggestionToCandidate(
-                    suggestion,
-                    coord.status === "located" ? coord : null,
+                  addDiscoverCandidate(
+                    suggestionToCandidate(
+                      suggestion,
+                      coord.status === "located" ? coord : null,
+                    ),
                   );
-                  setCustomCandidates((prev) => [...prev, candidate]);
-                  openCandidate(candidate.id);
                 }}
                 fitInput={fitInput}
                 onShowSuggestions={() => { setShowDiscover(true); setMoreOpen(true); navigate("find", null, { findView: "list" }); }}
@@ -1921,15 +2056,66 @@ export default function App() {
         )}
 
         {!flowOpen && tab === "find" && findView === "deck" && (
-          <Suspense fallback={<LazyFallback />}>
-            <SwipeDeck
-              entries={myCandidateCount > 0 ? myList : exampleList}
-              poolLabel={myCandidateCount > 0 ? "내 후보" : "예시 후보"}
-              conditions={conditions}
-              onOpen={openCandidate}
-              onGoList={() => navigate("find", null, { findView: "list" })}
-            />
-          </Suspense>
+          <>
+            <Suspense fallback={<LazyFallback />}>
+              <SwipeDeck
+                entries={deckEntries}
+                poolLabel={deckPoolLabel}
+                poolNote={deckPoolNote}
+                status={
+                  deckDiscoverPending
+                    ? "loading"
+                    : deckDiscoverFailed && deckEntries.length === 0
+                      ? "error"
+                      : "ready"
+                }
+                errorMessage={discover.error}
+                emptyNote={deckEmptyNote}
+                onRetry={deckDiscoverFailed ? retryDiscover : undefined}
+                conditions={conditions}
+                onOpen={openDeckEntry}
+                onGoList={() => navigate("find", null, { findView: "list" })}
+              />
+            </Suspense>
+            {deckDetail && discover.result && (
+              <Sheet
+                label={`${deckDetail.suggestion.name} 단지 상세`}
+                onClose={() => setDeckDetail(null)}
+              >
+                <DiscoverDetail
+                  key={suggestionKey(deckDetail.suggestion)}
+                  suggestion={deckDetail.suggestion}
+                  variants={deckDetail.variants}
+                  months={discover.result.months}
+                  conditions={conditions}
+                  prefs={prefs}
+                  alreadyAdded={existingSuggestionKeys.has(
+                    suggestionKey(deckDetail.suggestion),
+                  )}
+                  onShowOnMap={
+                    suggestionCoords[deckDetail.groupKey]?.status === "located"
+                      ? () => {
+                          setDeckDetail(null);
+                          setFocusSuggestionKey(deckDetail.groupKey);
+                          navigate("find", null, { findView: "map" });
+                        }
+                      : undefined
+                  }
+                  onAdd={(picked) => {
+                    const coord = suggestionCoords[deckDetail.groupKey];
+                    setDeckDetail(null);
+                    addDiscoverCandidate(
+                      suggestionToCandidate(
+                        picked,
+                        coord?.status === "located" ? coord : null,
+                      ),
+                    );
+                  }}
+                  onClose={() => setDeckDetail(null)}
+                />
+              </Sheet>
+            )}
+          </>
         )}
 
         {!flowOpen && tab === "find" && findView === "list" && (
@@ -2062,10 +2248,7 @@ export default function App() {
                       setFocusSuggestionKey(groupKey);
                       navigate("find", null, { findView: "map" });
                     }}
-                    onAdd={(c) => {
-                      setCustomCandidates((prev) => [...prev, c]);
-                      openCandidate(c.id);
-                    }}
+                    onAdd={addDiscoverCandidate}
                   />
                 ) : (
                   <button
@@ -2202,7 +2385,9 @@ export default function App() {
                 conditions={conditions}
                 existing={candidates}
                 onAdd={(c) => {
-                  setCustomCandidates((prev) => [...prev, c]);
+                  setCustomCandidates((prev) =>
+                    prev.some((x) => x.id === c.id) ? prev : [...prev, c],
+                  );
                   setShowFind(false);
                   openCandidate(c.id);
                 }}
