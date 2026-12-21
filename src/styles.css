@@ -1964,6 +1964,8 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 .deck-pool-note { margin: 6px 0 0; color: var(--muted); font-size: 12.5px; font-weight: 650; line-height: 1.55; word-break: keep-all; }
 .discover-tag { display: inline-block; margin-left: 6px; font-size: 12px; font-weight: 800; color: var(--blue); background: var(--blue-soft); border-radius: 999px; padding: 3px 9px; line-height: 1.4; white-space: nowrap; vertical-align: 2px; }
 .deck-price .deck-price-basis { color: var(--blue); }
+.deck-small-chip { display: inline-block; margin-left: 6px; font-size: 12px; font-weight: 800; color: var(--warn); background: var(--warn-soft); border: 1px solid var(--warn); border-radius: 999px; padding: 2px 9px; line-height: 1.4; white-space: nowrap; vertical-align: 2px; }
+.deck-small-toggle { margin-top: 8px; min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 13px; font-weight: 800; }
 .deck-behind-basis { margin-left: 6px; font-size: 12px; font-weight: 800; color: var(--blue); white-space: nowrap; }
 .deck-undo {
   flex: none; min-height: 44px; padding: 0 14px; border-radius: 999px;

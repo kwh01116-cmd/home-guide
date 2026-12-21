@@ -170,6 +170,11 @@ import {
   type SuggestionMapItem,
 } from "./discover";
 import { DiscoverDetail } from "./discoverDetail";
+import {
+  DISCOVER_MIN_AREA_SQM,
+  defaultSuggestionFilter,
+  representativeAtLeast,
+} from "./discoverFilter";
 import { groupByComplex } from "./grouping";
 import {
   CANDIDATE_SORTS,
@@ -610,6 +615,9 @@ export default function App() {
     forKey?: string;
   }>({ status: "idle" });
   /** 한 장씩 덱에서 연 실거래 제안 상세 (담기 전이라 후보 상세로 못 연다) */
+  // 한 장씩 덱 소형 포함 토글. 지역 상태라 저장하지 않는다(기본은
+  // 40㎡ 이상·유형 확인된 제안만). 목록 거르기와 같은 기준을 쓴다.
+  const [deckIncludeSmall, setDeckIncludeSmall] = useState(false);
   const [deckDetail, setDeckDetail] = useState<{
     suggestion: DiscoverSuggestion;
     variants: DiscoverSuggestion[];
@@ -1583,14 +1591,40 @@ export default function App() {
    * 조회해 채운다 — 빈 화면으로 두지 않는다. 제안이 없거나 조회가
    * 실패했을 때만 예시 후보로 폴백하고, 그 사실을 화면에 밝힌다.
    * 이미 담은 단지는 제안 덱에서 뺀다(내 후보로 이미 있음). */
-  const discoverDeckGroups = (discoverGrouping?.groups ?? []).filter(
+  const discoverDeckGroupsAll = (discoverGrouping?.groups ?? []).filter(
     (group) =>
       !group.variants.some((v) => existingSuggestionKeys.has(suggestionKey(v))),
   );
+  // 덱 기본 거르기: 목록과 같은 공유 함수로 40㎡ 미만·유형 미확인
+  // 그룹을 빼고, 대표는 40㎡ 이상 변형 중 부족액 최소로 고른다.
+  // (전에는 이 거르기가 덱 재료에 없어 15㎡ 소형이 맨 앞에 왔다.)
+  const deckGroupHidden = (
+    group: (typeof discoverDeckGroupsAll)[number],
+  ) =>
+    !deckIncludeSmall &&
+    discoverGrouping !== null &&
+    defaultSuggestionFilter(group, {
+      minAreaOn: true,
+      knownTypeOn: true,
+      byShortfall: discoverGrouping.byShortfall,
+      representativeMode: "atLeast",
+    });
+  const deckHiddenSmallCount = discoverDeckGroupsAll.filter(deckGroupHidden).length;
+  const discoverDeckGroups = discoverDeckGroupsAll.filter(
+    (group) => !deckGroupHidden(group),
+  );
+  const deckRepresentative = (
+    group: (typeof discoverDeckGroupsAll)[number],
+  ) =>
+    deckIncludeSmall || !discoverGrouping
+      ? discoverGrouping!.representativeOf(group)
+      : (representativeAtLeast(
+          group,
+          DISCOVER_MIN_AREA_SQM,
+          discoverGrouping.byShortfall,
+        ) ?? discoverGrouping.representativeOf(group));
   const discoverDeckEntries = discoverDeckGroups.map((group) => {
-    const candidate = suggestionToCandidate(
-      discoverGrouping!.representativeOf(group),
-    );
+    const candidate = suggestionToCandidate(deckRepresentative(group));
     return {
       candidate,
       eval: evaluateCandidate(candidate.priceMan, conditions, {
@@ -1610,13 +1644,24 @@ export default function App() {
       discoverStale);
   const deckDiscoverFailed =
     myList.length === 0 && discover.status === "error" && !discoverStale;
+  // 거른 뒤 0곳이어도 소형 제안은 있는 경우: 예시 후보로 폴백하지
+  // 않고 "소형까지 포함해서 보기"를 고를 수 있는 빈 화면을 낸다.
+  const deckSmallOnlyEmpty =
+    myList.length === 0 &&
+    discover.status === "done" &&
+    !discoverStale &&
+    discoverDeckEntries.length === 0 &&
+    deckHiddenSmallCount > 0;
   const deckDiscoverEmpty =
     myList.length === 0 &&
     discover.status === "done" &&
     !discoverStale &&
-    discoverDeckEntries.length === 0;
+    discoverDeckEntries.length === 0 &&
+    !deckSmallOnlyEmpty;
   const deckFromDiscover =
-    myList.length === 0 && discoverDeckEntries.length > 0 && !discoverStale;
+    myList.length === 0 &&
+    (discoverDeckEntries.length > 0 || deckSmallOnlyEmpty) &&
+    !discoverStale;
   const deckEntries =
     myList.length > 0
       ? myList
@@ -1633,7 +1678,7 @@ export default function App() {
         : "예시 후보";
   const deckFarCount = discoverGrouping?.farGroups.length ?? 0;
   const deckPoolNote = deckFromDiscover
-    ? `담은 후보가 없어 조건에 맞는 실거래 단지를 불러왔어요. 지금 매물이 있다는 뜻은 아니에요.${deckFarCount > 0 ? ` 예산 밖 ${deckFarCount}곳은 추천에서 뺐어요.` : ""}`
+    ? `담은 후보가 없어 조건에 맞는 실거래 단지를 불러왔어요. 지금 매물이 있다는 뜻은 아니에요.${deckFarCount > 0 ? ` 예산 밖 ${deckFarCount}곳은 추천에서 뺐어요.` : ""}${deckHiddenSmallCount > 0 ? ` ${DISCOVER_MIN_AREA_SQM}㎡ 미만·유형 미확인 ${deckHiddenSmallCount}곳은 뺐어요.` : ""}${deckIncludeSmall ? " 소형까지 포함해서 보고 있어요." : ""}`
     : deckEntries.length > 0 && deckDiscoverFailed
       ? "실거래 제안을 불러오지 못해 예시 후보를 보여줘요."
       : deckEntries.length > 0 && deckDiscoverEmpty
@@ -1664,13 +1709,11 @@ export default function App() {
   const openDeckEntry = (candidateId: string) => {
     if (deckFromDiscover && discoverGrouping) {
       const group = discoverDeckGroups.find(
-        (g) =>
-          suggestionCandidateId(discoverGrouping.representativeOf(g)) ===
-          candidateId,
+        (g) => suggestionCandidateId(deckRepresentative(g)) === candidateId,
       );
       if (group) {
         setDeckDetail({
-          suggestion: discoverGrouping.representativeOf(group),
+          suggestion: deckRepresentative(group),
           variants: group.variants,
           groupKey: group.key,
         });
@@ -2072,6 +2115,13 @@ export default function App() {
                 errorMessage={discover.error}
                 emptyNote={deckEmptyNote}
                 onRetry={deckDiscoverFailed ? retryDiscover : undefined}
+                smallHiddenCount={deckFromDiscover ? deckHiddenSmallCount : 0}
+                includeSmall={deckIncludeSmall}
+                onToggleSmall={
+                  deckFromDiscover || deckSmallOnlyEmpty
+                    ? () => setDeckIncludeSmall((v) => !v)
+                    : undefined
+                }
                 conditions={conditions}
                 onOpen={openDeckEntry}
                 onGoList={() => navigate("find", null, { findView: "list" })}

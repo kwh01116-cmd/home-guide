@@ -22,6 +22,7 @@ import {
   withinDiscoverRange,
 } from "./discoverRange";
 import type { CoordPrecision } from "./transport";
+import { defaultSuggestionFilter } from "./discoverFilter";
 
 export interface DiscoverSuggestion {
   name: string;
@@ -179,6 +180,8 @@ export function suggestionGroups(
     /** 그룹 대표 면적형: 부족액이 가장 적은 변형 (카드 기본 선택과 동일) */
     representativeOf: (group: (typeof allGroups)[number]) =>
       [...group.variants].sort(byShortfall)[0]!,
+    /** 부족액 비교자: 덱 거르기·대표 선택(discoverFilter)이 같은 기준을 쓴다 */
+    byShortfall,
   };
 }
 
@@ -294,13 +297,10 @@ export function DiscoverPanel({
     hiddenByType,
     shortfallCapMan,
     representativeOf,
+    byShortfall,
   } = suggestionGroups(result, prefs, conditions);
   const selectedOf = (group: (typeof groups)[number]) =>
     representativeOf(group);
-  const isUnknownGroup = (group: (typeof groups)[number]) =>
-    group.variants.every(
-      (s) => classifyHousingType(s.name, s.areaSqm).type === "unknown",
-    );
   const openSuggestion =
     [...sorted, ...farSorted].find((s) => suggestionKey(s) === openKey) ??
     null;
@@ -355,9 +355,10 @@ export function DiscoverPanel({
     );
   };
   // 거르기 적용: 대표 면적형이 40㎡ 미만이거나 유형 미확인이면 숨긴다.
+  // 한 장씩 덱과 같은 공유 함수(discoverFilter)를 쓴다. 목록은 기존
+  // 동작 그대로 overall 방식(부족액 최소 대표가 기준 미만이면 숨김).
   const hiddenByFilter = (group: (typeof groups)[number]) =>
-    (minAreaOn && representativeOf(group).areaSqm < 40) ||
-    (knownTypeOn && isUnknownGroup(group));
+    defaultSuggestionFilter(group, { minAreaOn, knownTypeOn, byShortfall });
   const shownGroups = groups.filter((g) => !hiddenByFilter(g));
   const hiddenCount = groups.length - shownGroups.length;
   const rangeNote =
