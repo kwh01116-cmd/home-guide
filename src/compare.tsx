@@ -265,6 +265,17 @@ export function loadMarks(): Record<string, CandidateMark> {
   return readJson<Record<string, CandidateMark>>(MARKS_KEY, {});
 }
 
+/** 후보 표시(담기/제외)를 한 곳에서 저장한다. 북마크·상세·덱이 같은 저장소를 쓴다. */
+export function setCandidateMark(
+  candidateId: string,
+  mark: CandidateMark,
+): void {
+  const marks = loadMarks();
+  if (mark === null) delete marks[candidateId];
+  else marks[candidateId] = mark;
+  writeJson(MARKS_KEY, marks);
+}
+
 export interface SaveExcludeButtonsProps {
   candidateId: string;
   onChange?: (mark: CandidateMark) => void;
@@ -388,7 +399,7 @@ export function ExcludeButton({
         onChange?.(value);
       }}
     >
-      {excluded ? "제외 해제" : "제외하기"}
+      {excluded ? "목록에서 뺀 것 되돌리기" : "목록에서 빼기"}
     </button>
   );
 }

@@ -47,7 +47,20 @@ export function plainPathText(path: PathVerdict): {
   }
   if (path.id === "jeonse") {
     if (path.jeonseCashMan) {
-      reason = `전세 보증금 중 대출로 못 채우는 만큼 내 현금이 필요해요. 신혼 대출이면 ${formatMan(path.jeonseCashMan.newlywedMan)}, 은행 대출이면 ${formatMan(path.jeonseCashMan.bankMan)}이에요.`;
+      const j = path.jeonseCashMan;
+      // 필요현금과 가진 현금을 같은 문장에서 비교한다. 부족한데
+      // "전세가 맞아요"만 말하면 추천을 믿을 수 없다(블라인드 P0).
+      const gap = (need: number) =>
+        need > j.cashMan ? ` (가진 현금보다 ${formatMan(need - j.cashMan)} 부족)` : "";
+      reason =
+        `전세 보증금 중 대출로 못 채우는 만큼 내 현금이 필요해요. 가진 현금은 ${formatMan(j.cashMan)}이고, ` +
+        `신혼 대출이면 ${formatMan(j.newlywedMan)}${gap(j.newlywedMan)}, 은행 대출이면 ${formatMan(j.bankMan)}${gap(j.bankMan)} 필요해요.` +
+        (j.seoulMan !== null
+          ? ` 서울시 신혼 이자지원 자격이 되면 현금 ${formatMan(j.seoulMan)}으로 닿아요(자격 확인 필요).`
+          : "") +
+        (j.newlywedMan > j.bankMan
+          ? " 신혼 대출은 빌릴 수 있는 최대 금액이 은행보다 작아서, 보증금이 크면 현금이 더 필요할 수 있어요."
+          : "");
     }
     numberLabel = numberLabel.replace("보증금 ", "전세 보증금 ");
   }

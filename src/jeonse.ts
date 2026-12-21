@@ -21,6 +21,14 @@ import {
 } from "./ontology/facts.ts";
 
 export const JEONSE_AS_OF = "2026-12-15";
+/**
+ * 전세 예시 보증금 단일 소스(만원). 방법 탭 경로 판정·전세 패널 예시·
+ * 가이드 예시가 전부 이 값을 쓴다. 화면마다 다른 예시 보증금을
+ * 하드코딩하면 같은 전세인데 숫자가 갈린다(블라인드테스트 P0).
+ * 전세 탭 '보증금 예산' 기본값은 이 예시가 아니라 현금+대출상한
+ * 계산값이라 다를 수 있고, 그 차이는 화면에 라벨로 밝힌다.
+ */
+export const JEONSE_EXAMPLE_DEPOSIT_MAN = 33_000;
 export const JEONSE_SOURCE =
   "주택도시기금 버팀목 안내 · HUG 반환보증 안내 · 은행 금리 공시 인용";
 
@@ -477,7 +485,7 @@ export function evaluateReturnGuarantee(input: {
  * 서울시 이자지원(90%·최대 3억) / 신혼 버팀목(80%·최대 2.5억, 예시 2.9%) /
  * 은행(80%·최대 4억, 예시 4.6%).
  */
-export function jeonseDepositExample(depositMan = 33_000) {
+export function jeonseDepositExample(depositMan = JEONSE_EXAMPLE_DEPOSIT_MAN) {
   const rows = evaluateJeonseLoans({
     region: "seoul",
     marriageStatus: "married",

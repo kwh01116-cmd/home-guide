@@ -27,7 +27,7 @@ import {
   type YouthNotice,
 } from "./youthHousing";
 import { ReturnGuaranteeBadge } from "./jeonsePanel";
-import { evaluateReturnGuarantee } from "./jeonse";
+import { evaluateReturnGuarantee, JEONSE_EXAMPLE_DEPOSIT_MAN } from "./jeonse";
 import { JeonseDetailSheet, jeonseVariantKey } from "./jeonseDetail";
 import { Fold, Sheet } from "./ui";
 import { ComplexSpecRows } from "./specRows";
@@ -356,6 +356,14 @@ export function JeonseSupplyPanel({
           </span>
         </label>
       </div>
+      {cond.cashMan > 0 && capMan > 0 && (
+        <p className="section-note" role="note">
+          보증금 예산 기본값 {formatMan(capMan)}은 현금 {formatMan(cond.cashMan)}에
+          서울시 신혼 이자지원 대출 상한 {formatMan(JEONSE_SUPPORT.loanCapMan)}을 더한
+          최대치예요(자격 확인 필요). 방법 탭의 전세 예시 보증금{" "}
+          {formatMan(JEONSE_EXAMPLE_DEPOSIT_MAN)}과는 기준이 달라요.
+        </p>
+      )}
       <div className="find-links">
         <button
           type="button"
@@ -431,11 +439,9 @@ export function JeonseSupplyPanel({
               : ""}{" "}
             · 최근 {result.months}개월 · 면적형 {result.suggestions.length}개
             {result.warnings
-              ? ` · 일부 조회 실패 ${result.warnings.failedMonths}건${
-                  result.warnings.failedDistricts?.length
-                    ? ` (${result.warnings.failedDistricts.join("·")} 빠짐)`
-                    : ""
-                }`
+              ? result.warnings.failedDistricts?.length
+                ? ` · ${result.districtCount ?? result.districts.length}개 시군구 중 ${result.warnings.failedDistricts.length}개 조회 실패 (${result.warnings.failedDistricts.join("·")} 빠짐 — 순위가 바뀔 수 있어요)`
+                : ` · 일부 기간 조회 실패 ${result.warnings.failedMonths}건`
               : ""}
           </p>
           {result.note && <p className="section-note">{result.note}</p>}

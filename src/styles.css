@@ -1023,6 +1023,8 @@ body { text-wrap: pretty; }
 .me-line { margin: 0; font-size: 18px; font-weight: 800; line-height: 1.5; word-break: keep-all; }
 .me-sub { margin: 8px 0 0; font-size: 15px; line-height: 1.55; color: var(--muted); word-break: keep-all; }
 .detail-cta { margin-top: 18px; }
+.detail-shortfall-note { margin: 14px 0 0; font-size: 13.5px; line-height: 1.55; color: var(--muted); word-break: keep-all; }
+.detail-cta-secondary { margin-top: 8px; width: 100%; }
 .detail-exclude-row { margin: 4px 0 14px; text-align: center; }
 .exclude-text-btn { min-height: 44px; padding: 0 12px; border: none; background: none; font-size: 14px; font-weight: 600; color: var(--muted); }
 .detail-pros { white-space: normal; overflow: visible; text-overflow: clip; margin: 0 0 10px; line-height: 1.55; word-break: keep-all; }
@@ -1078,6 +1080,7 @@ body { text-wrap: pretty; }
 .cand-card .spec-rows { margin-top: 4px; width: 100%; }
 .cand-meta { width: 100%; }
 .cand-outside { display: block; margin-top: 6px; }
+.cand-shortfall-basis { display: block; margin-top: 6px; font-size: 12.5px; line-height: 1.45; color: var(--muted); word-break: keep-all; }
 .cand-grid { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; align-items: start; }
 .cand-grid .cand-name { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.3; }
 .cand-badges { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
@@ -2102,6 +2105,7 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
   word-break: keep-all;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
+.deck-shortfall-basis { margin: 6px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); word-break: keep-all; }
 .deck-facts {
   display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
   margin: 14px 0 0;

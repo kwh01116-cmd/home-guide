@@ -25,6 +25,7 @@ import {
 import {
   CONDITION_CHIPS,
   isCandidateExpired,
+  isExampleCandidateId,
   SEED_CANDIDATES,
   type Candidate,
 } from "./data";
@@ -2043,7 +2044,15 @@ export default function App() {
             candidateKind={focusKind}
             exampleExcludedByRegion={exampleExcludedByRegion}
             regionLabel={districtLabel(prefs.districts, prefs.sido ?? "seoul")}
-            expiredCount={expiredCandidates.length}
+            expiredCount={
+              // 홈 분모와 같은 종류(예시/내 후보)의 만료만 센다.
+              // 목록의 전체 개수와 산술이 맞게 하기 위해서다.
+              expiredCandidates.filter((c) =>
+                focusKind === "예시 후보"
+                  ? isExampleCandidateId(c.id)
+                  : !isExampleCandidateId(c.id),
+              ).length
+            }
             guide={guide}
             compare={compare}
             fitInput={fitInput}
@@ -2393,7 +2402,12 @@ export default function App() {
             )}
             {showExamples && (
               <>
-                <h2 className="section-title">예시 후보 {exampleGroupCount}곳</h2>
+                <h2 className="section-title">
+                  예시 후보 {exampleGroupCount}곳
+                  {listExpired.some((c) => isExampleCandidateId(c.id))
+                    ? ` (만료 ${listExpired.filter((c) => isExampleCandidateId(c.id)).length}곳 포함 · 홈 결론에서는 만료를 빼요)`
+                    : ""}
+                </h2>
                 {exampleExcludedByRegion && (
                   <p className="section-note" role="status">
                     예시 후보는 서울 관악구 기준이라 지금 지역(
@@ -3065,7 +3079,15 @@ function WaysTab(p: {
         </p>
         <p className="fit-verdict ways-verdict">
           {recommended
-            ? `${recommended.name}${particle(recommended.name)} 맞아요`
+            ? recommended.id === "jeonse" &&
+              recommended.jeonseCashMan &&
+              Math.min(
+                recommended.jeonseCashMan.newlywedMan,
+                recommended.jeonseCashMan.bankMan,
+                recommended.jeonseCashMan.seoulMan ?? Number.POSITIVE_INFINITY,
+              ) > recommended.jeonseCashMan.cashMan
+              ? "전세가 가깝지만 지금 현금으로는 부족해요"
+              : `${recommended.name}${particle(recommended.name)} 맞아요`
             : "아직 하나로 정하지 않았어요"}
         </p>
         {recommended && recPlain ? (
@@ -3273,11 +3295,12 @@ function TodayTab(p: TodayProps) {
   const sub = [
     `최대 ${formatMan(p.ceiling)}까지`,
     p.candidateCount > 0
-      ? `${p.candidateKind} ${p.candidateCount}곳 중 살 수 있는 곳 ${p.affordableCount}곳${p.borderlineCount > 0 ? ` · 경계 ${p.borderlineCount}곳` : ""}`
+      ? p.expiredCount > 0
+        ? `${p.candidateKind} ${p.candidateCount + p.expiredCount}곳 중 만료 ${p.expiredCount}곳을 빼고 ${p.candidateCount}곳 기준, 살 수 있는 곳 ${p.affordableCount}곳${p.borderlineCount > 0 ? ` · 경계 ${p.borderlineCount}곳` : ""}`
+        : `${p.candidateKind} ${p.candidateCount}곳 중 살 수 있는 곳 ${p.affordableCount}곳${p.borderlineCount > 0 ? ` · 경계 ${p.borderlineCount}곳` : ""}`
       : p.exampleExcludedByRegion
         ? `예시 후보는 서울 관악구 기준이라 ${p.regionLabel} 결론에서 뺐어요`
         : null,
-    p.expiredCount > 0 ? `만료 ${p.expiredCount}곳 제외` : null,
     conclusionWhyLine(p.bottleneck),
   ]
     .filter(Boolean)

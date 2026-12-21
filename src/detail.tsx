@@ -28,7 +28,7 @@ import { AxesList } from "./fitUi";
 import type { StationTuple } from "./transport";
 import { TradeLookup } from "./tradeLookup";
 import { RentLookup } from "./rentLookup";
-import { ExcludeButton, JourneyChecklist, SaveIconButton } from "./compare";
+import { ExcludeButton, JourneyChecklist, loadMarks, SaveIconButton, setCandidateMark } from "./compare";
 import { formatGapPct, type TradesResult } from "./trades";
 import {
   classifyHousingType,
@@ -75,7 +75,6 @@ const EXTRA: Record<string, DetailExtra> = {
     priceNotes: [
       "전용 84.30㎡ 단일 평형. 최근 3년 매매 4건 평균 4억 9,475만원.",
       "같은 단지 다른 호가: 리모델링한 5층 5억 2,000만원, 2층 5억 6,000만원. 리모델링 5층보다 후보 2층이 비싼 구조라 협상 여지가 큼.",
-      "5억 5,000만원 매물과 후보의 동일 세대 여부 미확인 (관리비 표기 23만원 vs 16만원).",
       "후보가 비교 거래(5~11층)보다 저층이라 실제 괴리는 표기보다 클 수 있음 (추정).",
     ],
     neighborhood: [
@@ -86,15 +85,15 @@ const EXTRA: Record<string, DetailExtra> = {
       "실거주 리뷰: 조용함, 관악산 조망, 주차 여유. 단점: 언덕(유모차 힘듦), 복도식 구축.",
     ],
     risks: [
-      "급경사 입지 — 언덕 기피 조건과 정면 충돌.",
-      "33년차 복도식, 용적률 327%로 재건축 기대 낮음 (추정). 거래량 적어 환금성 낮음.",
+      "급경사 입지예요. 언덕을 피하고 싶은 조건이면 정면으로 충돌해요.",
+      "1994년 준공 복도식, 용적률 327%로 재건축 기대 낮음 (추정). 거래량 적어 환금성 낮음.",
       "2층 복도·놀이터 소음, 일조 차폐, 습기·결로는 현장 확인 필요.",
     ],
     brokerQuestions: [
-      "5억 5,000만원 매물과 같은 세대인가요? 관리비 차이(23만원 vs 16만원) 이유는요?",
+      "같은 단지 다른 매물과 비교해 이 가격의 근거는요?",
       "실거래(최근 5억, 3년 최고 5억 1,700만원) 대비 호가 근거와 수리 내역은요?",
       "샷시·보일러 교체 이력과 베란다 확장 양성화 여부는요?",
-      "관리비 16만원 포함 항목과 장기수선충당금 잔액은요?",
+      "관리비 포함 항목과 장기수선충당금 잔액은요?",
       "매도 사유와 가격 조정 폭은요?",
       "역까지 오르막 실제 도보 시간은요?",
     ],
@@ -122,14 +121,14 @@ const EXTRA: Record<string, DetailExtra> = {
     ],
     risks: [
       "언덕 — 도보 5분은 내리막 기준일 가능성. 저녁 귀가 오르막 체감이 핵심 변수.",
-      "75타입 2세대라 시세 검증·환금성 약함. 29년차 81세대 나홀로 단지.",
+      "75타입 2세대라 시세 검증·환금성 약함. 1998년 준공 81세대 나홀로 단지.",
       "주차 0.8대, 동향 채광 시간, 병원 구급차 소음은 현장 확인 필요.",
     ],
     brokerQuestions: [
       "리모델링 범위·시점은요? 샷시 포함인가요?",
       "배관·보일러 교체 이력, 누수·결로 이력은요?",
       "등기부로 융자 없음을 확인할 수 있나요? 발코니 확장 신고 여부는요?",
-      "관리비 23만원 내역과 장기수선 적립, 대지지분은요?",
+      "관리비 내역과 장기수선 적립, 대지지분은요?",
       "주차 등록 대수와 저녁 실제 주차 상황은요?",
       "매도 사유와 협상 여지는요? (근거선 약 6억 5,900만원)",
       "실제 입주 가능일은요?",
@@ -195,7 +194,7 @@ const EXTRA: Record<string, DetailExtra> = {
     ],
     risks: [
       "최근 1년 매매 0건으로 가격 발견·환금성 약함. 호가 실거래 대비 +11.1%에 저층.",
-      "28년차 복도식 욕실1, 주차 공식 0.51대, 임대 150세대 혼합 단지.",
+      "1999년 준공 복도식 욕실1, 주차 공식 0.51대, 임대 150세대 혼합 단지.",
       "저층 채광·결로·외풍, 밤 주차 실태는 현장 확인 필요.",
     ],
     brokerQuestions: [
@@ -330,6 +329,10 @@ export interface CandidateDetailProps {
 
 export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpdate, onMarkChange, onDelete, onJourneyChange, fitInput, stations, recommendedPathId, inChosenRegion, regionLabel, onFitAction, focusField, onSolveInput, afterHead }: CandidateDetailProps) {
   const [copied, setCopied] = useState<"idle" | "done" | "fail">("idle");
+  const [kept, setKept] = useState(false);
+  useEffect(() => {
+    setKept(loadMarks()[c.id] === "saved");
+  }, [c.id]);
   const [detailTab, setDetailTab] = useState<"summary" | "money" | "basis" | "area" | "progress">("summary");
   // 전용면적 주소 착지: 편집 UI를 새로 만들지 않고 표시 위치로 이동한다.
   useEffect(() => {
@@ -488,19 +491,54 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
         </p>
       ))}
 
-      <button
-        type="button"
-        className="btn primary conclusion-primary detail-cta"
-        onClick={async () => {
-          setCopied((await copyText(questionText)) ? "done" : "fail");
-        }}
-      >
-        {copied === "done"
-          ? "복사됨"
-          : copied === "fail"
-            ? "복사 실패 — 길게 눌러 직접 복사"
-            : "중개사 질문 복사"}
-      </button>
+      {ev.shortfallMan > 0 && !ev.affordable ? (
+        <>
+          <p className="detail-shortfall-note" role="note">
+            지금 현금으로는 필요현금이 {formatMan(ev.shortfallMan)} 부족해요.
+            중개사 질문보다, 담아두고 가격·조건 변화를 지켜보는 게 먼저예요.
+          </p>
+          <button
+            type="button"
+            className="btn primary conclusion-primary detail-cta"
+            aria-pressed={kept}
+            onClick={() => {
+              const next = kept ? null : "saved";
+              setCandidateMark(c.id, next);
+              setKept(!kept);
+              onMarkChange?.();
+            }}
+          >
+            {kept ? "담은 집에 있어요 · 담기 취소" : "담아두고 지켜보기"}
+          </button>
+          <button
+            type="button"
+            className="btn detail-cta-secondary"
+            onClick={async () => {
+              setCopied((await copyText(questionText)) ? "done" : "fail");
+            }}
+          >
+            {copied === "done"
+              ? "복사됨"
+              : copied === "fail"
+                ? "복사 실패 — 길게 눌러 직접 복사"
+                : "중개사 질문 복사"}
+          </button>
+        </>
+      ) : (
+        <button
+          type="button"
+          className="btn primary conclusion-primary detail-cta"
+          onClick={async () => {
+            setCopied((await copyText(questionText)) ? "done" : "fail");
+          }}
+        >
+          {copied === "done"
+            ? "복사됨"
+            : copied === "fail"
+              ? "복사 실패 — 길게 눌러 직접 복사"
+              : "중개사 질문 복사"}
+        </button>
+      )}
       <p className="detail-exclude-row">
         <ExcludeButton candidateId={c.id} onChange={onMarkChange} variant="text" />
       </p>

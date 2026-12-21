@@ -102,7 +102,7 @@ test('전세 필요현금은 숫자 필드로 넘어가 쉬운 말 변환에 쓰
   const jeonse = evaluatePaths(DEFAULT_CONDITIONS, [56500]).find(
     (p) => p.id === 'jeonse',
   );
-  assert.deepEqual(jeonse.jeonseCashMan, { newlywedMan: 8000, bankMan: 6600 });
+  assert.deepEqual(jeonse.jeonseCashMan, { newlywedMan: 8000, bankMan: 6600, seoulMan: 3300, cashMan: 5000 });
   const plain = plainPathText(jeonse);
   assert.match(plain.reason, new RegExp(`신혼 대출이면 ${formatMan(8000)}`));
   assert.match(plain.reason, new RegExp(`은행 대출이면 ${formatMan(6600)}`));

@@ -124,7 +124,7 @@ export function CandidateCard(p: CandidateCardProps) {
                 ? "살 수 있음"
                 : p.verdict === "borderline"
                   ? "경계 · 확인 필요"
-                  : `부족 ${formatMan(p.shortfallMan)}`}
+                  : `현금 부족 ${formatMan(p.shortfallMan)}`}
           </span>
           {soon && <span className="verdict expired-badge">만료 임박</span>}
         </div>
@@ -160,6 +160,12 @@ export function CandidateCard(p: CandidateCardProps) {
         />
         {p.ceilingMan !== undefined && (
           <PriceBar priceMan={c.priceMan} ceilingMan={p.ceilingMan} />
+        )}
+        {p.shortfallMan > 0 && p.verdict !== "affordable" && (
+          <span className="cand-shortfall-basis">
+            부족액은 가격−상한이 아니라 필요현금 {formatMan(p.requiredCashMan)}에서
+            가진 현금을 뺀 값이에요
+          </span>
         )}
         {p.matchFailures && p.matchFailures.length > 0 && (
           <span className="cand-outside">조건 밖: {p.matchFailures.map((f) => f.text).join("·")}</span>
