@@ -4661,7 +4661,7 @@ export function parseApplyhomeDetailHtml(html: string): {
       (m) => Number((m[1] ?? "").replace(/,/g, "")),
     );
   } else if (otherAt >= 0) {
-    amounts = [...text.slice(otherAt, otherAt + 4000).matchAll(/\d{2,3}[A-Z]\s+([\d,]{4,})/g)].map(
+    amounts = [...text.slice(otherAt, otherAt + 4000).matchAll(/\d{2,3}[A-Z](?:-\d+)?\s+([\d,]{4,})/g)].map(
       (m) => Number((m[1] ?? "").replace(/,/g, "")),
     );
   }
