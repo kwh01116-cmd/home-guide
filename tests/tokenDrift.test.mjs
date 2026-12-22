@@ -1,6 +1,6 @@
 /**
  * 토큰 드리프트 회귀 테스트 (2026-12-22).
- * 간격 토큰 4/8/12/16/20/24/32, 글자 토큰 12/13/15/17/20/26/34(brand.css).
+ * 간격 토큰 4/8/12/16/20/24/32, 글자 토큰 12/13/14/15/16/17/20/26/34(brand.css, 14·16은 2026-12-22 정식 추가).
  * 반단계 값(간격 6/10/14/18/22, 글자 12.5/13.5/14.5/15.5/16.5)이
  * 다시 들어오면 잡는다. 배지·작은 칩·지도 핀·서드파티·넘침 계산으로
  * 고정한 셀렉터는 의도된 값이라 제외한다(사유는 각 규칙 주석 참조).
@@ -14,6 +14,7 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf
 const styles = read("src/styles.css");
 const desktop = read("src/desktop.css");
 const supply = read("src/supplyPanels.tsx");
+const brand = read("src/brand.css");
 
 const EXCLUDE_SELECTOR =
   /tab-count|badge|status-chip|fit-action-chip|reason-chip|fit-path-badge|news-banner-label|leaflet|price-pin|fold-head|cheongyak-kpi|\.verdict(?![\w-])|example-tag|discover-tag|spec-value|spec-label|cheongyak-day/;
@@ -51,4 +52,21 @@ test("청약 로딩: 분양 자리 스켈레톤으로 예약해 공공임대가 
   assert.match(styles, /\.cheongyak-loading \{/);
   assert.match(styles, /\.cheongyak-loading-bars \{[^}]*min-height: 240px;/);
   assert.match(desktop, /\.cheongyak-dashboard > \.cheongyak-loading/);
+});
+
+test("글자 토큰 14·16 정식 정의 + 입력칸 16px 미만 없음 (iOS 확대 방지)", () => {
+  assert.match(brand, /--text-s2:\s*14px;/);
+  assert.match(brand, /--text-m2:\s*16px;/);
+  // 입력 요소 셀렉터의 font-size는 16px 이상이거나 --text-m2(16)/--text-l(17) 토큰
+  for (const m of styles.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const sel = m[1].trim().split("\n").pop().trim();
+    if (!/(^|[\s>+~.])(input|select|textarea)([\s>+~.\[:]|$)/.test(sel)) continue;
+    if (sel.includes("::placeholder") || sel.includes('[type="checkbox"]')) continue;
+    for (const d of m[2].matchAll(/font-size\s*:\s*([^;]+)/g)) {
+      const v = d[1].trim();
+      const px = v.match(/^(\d+(?:\.\d+)?)px$/);
+      const ok = v === "var(--text-m2)" || v === "var(--text-l)" || (px && Number(px[1]) >= 16);
+      assert.ok(ok, `${sel} | font-size: ${v} — 입력칸은 16px 이상`);
+    }
+  }
 });
