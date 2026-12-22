@@ -72,14 +72,14 @@ test("D-day 앵커 라벨: 접수 시작/마감을 붙이고 미확인은 지어
 
 test("마감 온도계: 구간 합계가 분모와 같고 D-3 기준을 쓴다", () => {
   const notices = [
-    notice({ receiptBegin: "2026-12-18", receiptEnd: "2026-12-20" }), // 오늘
-    notice({ receiptBegin: "2026-12-18", receiptEnd: "2026-12-21" }), // 내일
-    notice({ receiptBegin: "2026-12-18", receiptEnd: "2026-12-23" }), // D-3
-    notice({ receiptBegin: "2026-12-18", receiptEnd: "2026-12-30" }), // 접수 중
-    notice({ receiptBegin: "2026-12-25", receiptEnd: "2026-12-27" }), // 예정
-    notice({ receiptBegin: null, receiptEnd: null }), // 미확인
+    notice({ status: "closing", receiptBegin: "2026-12-18", receiptEnd: "2026-12-20" }), // 오늘
+    notice({ status: "closing", receiptBegin: "2026-12-18", receiptEnd: "2026-12-21" }), // 내일
+    notice({ status: "closing", receiptBegin: "2026-12-18", receiptEnd: "2026-12-23" }), // D-3
+    notice({ status: "open", receiptBegin: "2026-12-18", receiptEnd: "2026-12-30" }), // 마감 여유
+    notice({ status: "upcoming", receiptBegin: "2026-12-25", receiptEnd: "2026-12-27" }), // 예정
+    notice({ status: "unknown", receiptBegin: null, receiptEnd: null }), // 미확인
     // 접수 종료 + 발표 남음 = 발표·계약 대기 구간
-    notice({ receiptBegin: "2026-12-10", receiptEnd: "2026-12-12", winnerDate: "2026-12-28" }),
+    notice({ status: "waiting", receiptBegin: "2026-12-10", receiptEnd: "2026-12-12", winnerDate: "2026-12-28" }),
   ];
   const { buckets, total } = closingThermometer(notices, TODAY);
   assert.equal(total, 7);
@@ -88,9 +88,51 @@ test("마감 온도계: 구간 합계가 분모와 같고 D-3 기준을 쓴다",
     buckets.map((b) => [b.id, b.count]),
     [["today", 1], ["tomorrow", 1], ["soon", 1], ["open", 1], ["upcoming", 1], ["waiting", 1], ["unknown", 1]],
   );
-  // 구간 계산은 그대로(임박 제외)지만 화면 라벨은 내부 분류 설명 없이
-  // "접수 중"만 쓴다(Kim 지시 2026-12-22).
-  assert.equal(buckets.find((b) => b.id === "open").label, "접수 중");
+  // 마감 임박을 뺀 접수 중 구간은 KPI·상태 칩의 "접수 중"(임박 포함)과
+  // 같은 라벨을 쓰면 숫자가 갈려 보인다. "마감 여유"로 구분한다.
+  assert.equal(buckets.find((b) => b.id === "open").label, "마감 여유");
+});
+
+test("숫자 정합: 내일 시작해 내일 마감하는 공고도 접수 예정으로 센다", () => {
+  // 2026-12-22 라이브 재현: 내일 하루만 접수하는 무순위 2곳이 온도계
+  // "내일 마감"에 들어가 접수 예정 12 vs 상태 칩 14로 갈렸고, 마감
+  // 구간 합 15가 마감 임박 13과도 맞지 않았다(Kim 지적).
+  const notices = [
+    notice({ houseManageNo: "1", status: "closing", receiptBegin: "2026-12-19", receiptEnd: "2026-12-20" }),
+    notice({ houseManageNo: "2", status: "closing", receiptBegin: "2026-12-19", receiptEnd: "2026-12-21" }),
+    notice({ houseManageNo: "3", status: "closing", receiptBegin: "2026-12-19", receiptEnd: "2026-12-22" }),
+    notice({ houseManageNo: "4", status: "open", receiptBegin: "2026-12-19", receiptEnd: "2027-01-05" }),
+    // 내일 시작해 내일 마감하는 하루 접수 공고 2곳
+    notice({ houseManageNo: "5", status: "upcoming", receiptBegin: "2026-12-21", receiptEnd: "2026-12-21" }),
+    notice({ houseManageNo: "6", status: "upcoming", receiptBegin: "2026-12-21", receiptEnd: "2026-12-21" }),
+    notice({ houseManageNo: "7", status: "upcoming", receiptBegin: "2026-12-28", receiptEnd: "2026-12-30" }),
+    notice({ houseManageNo: "8", status: "waiting", receiptBegin: "2026-12-14", receiptEnd: "2026-12-17", winnerDate: "2026-12-23" }),
+    notice({ houseManageNo: "9", status: "unknown", receiptBegin: null, receiptEnd: null }),
+  ];
+  const { buckets, total } = closingThermometer(notices, TODAY);
+  const chips = statusCounts(notices);
+  const bucket = (id) => buckets.find((b) => b.id === id).count;
+  // 구간 합 = 전체
+  assert.equal(total, notices.length);
+  assert.equal(buckets.reduce((sum, b) => sum + b.count, 0), chips.all);
+  // 오늘+내일+2~3일 마감 합 = 마감 임박 칩
+  assert.equal(bucket("today") + bucket("tomorrow") + bucket("soon"), chips.closing);
+  // 같은 라벨은 같은 숫자: 접수 예정·발표·계약 대기·일정 미확인
+  assert.equal(bucket("upcoming"), chips.upcoming);
+  assert.equal(bucket("waiting"), chips.waiting);
+  assert.equal(bucket("unknown"), chips.unknown);
+  // 접수 중 칩(임박 포함) = 마감 임박 + 마감 여유
+  assert.equal(chips.open, chips.closing + bucket("open"));
+  // 섹션 머리글도 같은 라벨·같은 숫자
+  const sections = groupNoticesBySection(notices);
+  const section = (id) => sections.find((s) => s.id === id);
+  assert.equal(section("closing").label, "마감 임박");
+  assert.equal(section("closing").notices.length, chips.closing);
+  assert.equal(section("open").label, "마감 여유");
+  assert.equal(section("open").notices.length, bucket("open"));
+  assert.equal(section("upcoming").notices.length, chips.upcoming);
+  assert.equal(section("waiting").notices.length, chips.waiting);
+  assert.equal(section("unknown").notices.length, chips.unknown);
 });
 
 test("7일 일정 스트립: 오늘부터 7일, 시작/마감 건수 분리", () => {

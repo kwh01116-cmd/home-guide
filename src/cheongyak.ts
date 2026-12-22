@@ -1,7 +1,11 @@
 // 청약 대시보드 순수 로직 — 오늘 결론·마감 온도계·7일 일정·지역 히트·
 // D-day 앵커·가격 막대·담기 저장. 화면(supplyPanels)과 테스트가 공유한다.
 // 운영 프로토콜(v2.0) 규칙:
-// - 마감 임박 = 접수 마감 D-3부터. 결론·필터·정렬이 같은 기준을 쓴다.
+// - 마감 임박 = 접수 중이고 접수 마감 D-3부터. 결론·필터·정렬이 같은
+//   기준을 쓴다. 아직 시작 안 한 공고는 마감이 가까워도 접수 예정이다.
+// - 같은 라벨은 화면 어디서든 같은 숫자다. 온도계·상태 칩·섹션·KPI는
+//   상태(status) 하나로 세고, 마감 임박을 뺀 접수 중 구간은 "마감
+//   여유"로 라벨을 구분한다(접수 중 전체 = 마감 임박 + 마감 여유).
 // - D-day는 앵커(접수 시작/접수 마감)를 라벨에 붙인다. 접수기간은
 //   특별공급·순위 중 가장 이른 시작~가장 늦은 마감까지 합친 기간이라
 //   구분별 일정은 원문 확인이 필요하다(화면 고지).
@@ -86,7 +90,11 @@ export function noticeDdayLabel(notice: NoticeDates, today: string): string {
   return "접수 중 · 마감일 미확인";
 }
 
-/** 마감 온도계 구간. 접수 중 공고의 마감까지 남은 날 기준. */
+/**
+ * 마감 온도계 구간. 상태(status)를 그대로 나눈 것이라 구간 합이 전체와
+ * 같고, 접수 예정·발표·계약 대기·일정 미확인은 상태 칩·섹션과 같은
+ * 숫자가 된다. 마감 임박만 마감까지 남은 날로 다시 나눈다.
+ */
 export interface ThermometerBucket {
   id:
     | "today"
@@ -108,53 +116,52 @@ export function closingThermometer(
     { id: "today", label: "오늘 마감", count: 0 },
     { id: "tomorrow", label: "내일 마감", count: 0 },
     { id: "soon", label: `2~${CLOSING_SOON_DAYS}일 안 마감`, count: 0 },
-    // 온도계 접수 중 구간은 마감 임박(오늘~D-3)을 뺀 나머지다.
-    // 접수 중 전체 건수는 화면 KPI·상태 칩에서 임박을 포함해 센다.
-    { id: "open", label: "접수 중", count: 0 },
+    // 마감 임박을 뺀 접수 중 구간. KPI·상태 칩의 "접수 중"은 임박을
+    // 포함하므로 같은 라벨을 쓰면 숫자가 갈려 보인다.
+    { id: "open", label: "마감 여유", count: 0 },
     { id: "upcoming", label: "접수 예정", count: 0 },
     { id: "waiting", label: "발표·계약 대기", count: 0 },
     { id: "unknown", label: "일정 미확인", count: 0 },
   ];
   const byId = new Map(buckets.map((b) => [b.id, b]));
   for (const n of notices) {
-    const { receiptBegin, receiptEnd } = n;
-    if (!receiptBegin && !receiptEnd) {
-      byId.get("unknown")!.count += 1;
-      continue;
-    }
-    // 마감일이 임박 구간(오늘~D-3)이면 접수 시작 전이어도 마감 구간으로
-    // 센다. 7일 일정표의 날짜별 마감 건수와 같은 기준이어야 숫자가
-    // 갈리지 않는다(내일 시작해 내일 마감하는 공고 등).
-    if (receiptEnd) {
-      const left = dayDiffISO(today, receiptEnd);
-      if (left >= 0 && left <= CLOSING_SOON_DAYS) {
-        if (left === 0) byId.get("today")!.count += 1;
+    // 날짜가 아니라 상태로 센다. 내일 시작해 내일 마감하는 공고는 아직
+    // 접수 전이라 접수 예정이다. 마감일로 먼저 세면 접수 예정 숫자가
+    // 상태 칩과 갈리고 마감 구간 합이 마감 임박과 맞지 않는다
+    // (2026-12-22 라이브 무순위 2곳, Kim 지적).
+    switch (n.status) {
+      case "closing": {
+        // 마감 임박을 오늘/내일/2~3일로 나눈다. 조회 뒤 자정을 넘겨
+        // 남은 날이 구간 밖이어도 임박 합이 칩 숫자와 같아야 하므로
+        // 가장 가까운 구간에 넣는다.
+        const left = n.receiptEnd ? dayDiffISO(today, n.receiptEnd) : 2;
+        if (left <= 0) byId.get("today")!.count += 1;
         else if (left === 1) byId.get("tomorrow")!.count += 1;
         else byId.get("soon")!.count += 1;
-        continue;
+        break;
       }
-      if (left < 0) {
-        // 접수 종료 후 발표·계약이 남으면 대기, 모두 끝났으면 미확인
-        // 구간에 섞지 않고 대기로도 세지 않는다(담은 종료 공고는
-        // 온도계 분모에 넣지 않는 것이 화면 규칙이다).
-        const waiting =
-          (n.winnerDate && n.winnerDate >= today) ||
-          ((n.contractEnd ?? n.contractBegin) &&
-            (n.contractEnd ?? n.contractBegin)! >= today);
-        byId.get(waiting ? "waiting" : "unknown")!.count += 1;
-        continue;
-      }
-    }
-    if (receiptBegin && today < receiptBegin) {
-      byId.get("upcoming")!.count += 1;
-    } else {
-      byId.get("open")!.count += 1;
+      case "open":
+      case "upcoming":
+      case "waiting":
+      case "unknown":
+        byId.get(n.status)!.count += 1;
+        break;
+      default:
+        // 접수 종료(closed) 공고는 서버 목록에서 빠지고 담은 것만
+        // 보기에만 남는다. 온도계 입력에 섞이면 일정 미확인으로 세어
+        // 구간 합을 전체와 맞춘다.
+        byId.get("unknown")!.count += 1;
     }
   }
   return { buckets, total: notices.length };
 }
 
-/** 오늘부터 7일 일정 스트립 — 날짜별 접수 시작/마감 건수. */
+/**
+ * 오늘부터 7일 일정 스트립 — 날짜별 접수 시작/마감 건수. 그날 시작·
+ * 마감하는 이벤트를 세는 것이라, 내일 시작해 내일 마감하는 공고는
+ * 시작과 마감에 모두 들어간다. 온도계(상태 기준)의 내일 마감보다
+ * 그만큼 많을 수 있고, 화면의 시작 건수로 이어서 읽는다.
+ */
 export interface WeekDay {
   date: string;
   /** "오늘" | "내일" | 요일 한 글자 */
@@ -252,10 +259,14 @@ export function deriveNoticeStatus(
   return "open";
 }
 
-/** 상태 섹션 순서·라벨. 목록을 상태별로 나눌 때 쓴다. */
+/**
+ * 상태 섹션 순서·라벨. 목록을 상태별로 나눌 때 쓴다. 접수 중 중 마감
+ * 임박을 뺀 구간은 온도계와 같은 "마감 여유"로 적는다. "접수 중"은
+ * 임박을 포함한 KPI·상태 칩 숫자의 라벨이다.
+ */
 export const APPLYHOME_SECTIONS = [
   { id: "closing", label: "마감 임박" },
-  { id: "open", label: "접수 중" },
+  { id: "open", label: "마감 여유" },
   { id: "upcoming", label: "접수 예정" },
   { id: "unknown", label: "일정 미확인" },
   { id: "waiting", label: "발표·계약 대기" },
@@ -297,7 +308,10 @@ export function typeCounts(
     .sort((a, b) => b.count - a.count || a.type.localeCompare(b.type));
 }
 
-/** 상태 칩 건수. 접수 중(open)은 마감 임박을 포함한다. */
+/**
+ * 상태 칩 건수. 접수 중(open)은 마감 임박을 포함한다. 온도계·섹션의
+ * "마감 여유" 구간과 더하면 접수 중 숫자가 된다.
+ */
 export function statusCounts(
   notices: Pick<ApplyhomeNotice, "status" | "category">[],
 ): Record<string, number> {
