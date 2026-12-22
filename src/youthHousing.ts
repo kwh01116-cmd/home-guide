@@ -43,50 +43,52 @@ export const YOUTH_BOARD_URL =
   "https://soco.seoul.go.kr/youth/bbs/BMSR00015/list.do?menuNo=400008";
 
 /**
- * 2026-12-17 검수 기준 살아있는 공고.
- * 금액은 첨부 공고문 PDF 안에 있어 미검수 — null 유지, 화면은
- * "금액은 공고문 확인"으로 표시한다.
+ * 2026-12-22 검수 기준 살아있는 공고(soco 2026-12-17 게시 묶음
+ * boardId 6937~6945 전수 대조). 미아 헤리츠타워(6941, 12-23 17:00 마감)는
+ * 예비자 모집이라 금회 세대수가 공고에 없어 입력하지 않았다(세대수
+ * 미표기를 담을 타입이 없음). 금액은 첨부 공고문 PDF 안에 있어 미검수 —
+ * null 유지, 화면은 "금액은 공고문 확인"으로 표시한다.
  */
 export const YOUTH_NOTICES: YouthNotice[] = [
   {
-    id: "domus-seocho-6930",
-    name: "교대역 도무스서초 최초모집",
-    kind: "민간임대",
-    supplyLabel: "공공지원민간임대",
-    address: "서울 서초구 서초동 1673-3",
-    station: "교대역 5번 출구",
-    totalUnits: 42,
-    specialUnits: 9,
-    generalUnits: 33,
-    applyBegin: "2026-12-16T09:00",
-    applyEnd: "2026-12-20T23:00",
-    applyUrl: "https://domussc.com",
-    sourceUrl:
-      "https://soco.seoul.go.kr/youth/bbs/BMSR00015/view.do?boardId=6930&menuNo=400008",
-    operator: "세움그룹",
-    depositMan: null,
-    monthlyMan: null,
-    verifiedAt: "2026-12-17",
-  },
-  {
-    id: "hanyoung-stay-6931",
-    name: "마장역 한영스테이 추가모집",
+    id: "luce-station-6942",
+    name: "연신내역 루체스테이션 추가모집",
     kind: "민간임대",
     supplyLabel: "공공지원민간임대 추가공급",
-    address: "서울 성동구 마장동 783-5",
-    station: "마장역 3번 출구",
-    totalUnits: 8,
-    specialUnits: 3,
-    generalUnits: 5,
-    applyBegin: "2026-12-16T00:00",
-    applyEnd: "2026-12-17T23:00",
-    applyUrl: "https://hy-stay.com",
+    address: "서울 은평구 통일로 838-21",
+    station: "연신내역 3번 출구",
+    totalUnits: 6,
+    specialUnits: 2,
+    generalUnits: 4,
+    applyBegin: "2026-12-21T10:00",
+    applyEnd: "2026-12-22T23:00",
+    applyUrl: "https://naver.me/FQurRkGs",
     sourceUrl:
-      "https://soco.seoul.go.kr/youth/bbs/BMSR00015/view.do?boardId=6931&menuNo=400008&optn1=2026-12-10",
-    operator: null,
+      "https://soco.seoul.go.kr/youth/bbs/BMSR00015/view.do?boardId=6942&menuNo=400008",
+    operator: "주식회사 위드웰에셋",
     depositMan: null,
     monthlyMan: null,
-    verifiedAt: "2026-12-17",
+    verifiedAt: "2026-12-22",
+  },
+  {
+    id: "seongbuk-felix-6944",
+    name: "숭곡초교역(예정) 성북펠릭스 추가모집",
+    kind: "민간임대",
+    supplyLabel: "공공지원민간임대 추가공급",
+    address: "서울 성북구 하월곡동 88-222",
+    station: "미아사거리역 3번 출구",
+    totalUnits: 1,
+    specialUnits: 0,
+    generalUnits: 1,
+    applyBegin: "2026-12-21T00:00",
+    applyEnd: "2026-12-22T23:00",
+    applyUrl: "https://naver.me/FqIA6dOe",
+    sourceUrl:
+      "https://soco.seoul.go.kr/youth/bbs/BMSR00015/view.do?boardId=6944&menuNo=400008",
+    operator: "꿈꾸는 이상 주식회사",
+    depositMan: null,
+    monthlyMan: null,
+    verifiedAt: "2026-12-22",
   },
 ];
 

@@ -65,7 +65,7 @@ export const FACT_SOURCES: Record<string, FactSource> = {
     id: "source:fsc.regulated-area-credit-loan",
     name: "금융위원회 규제지역 추가 지정 관련 긴급 가계부채 점검회의 (2026-06-30, 1억원 초과 신용대출 대출실행일부터 1년간 규제지역 주택 구입 제한)",
     url: "https://fsc.go.kr/po010106/87222",
-    checkedAt: "2026-12-17",
+    checkedAt: "2026-12-22",
   },
   "source:law.housing-fund-decree": {
     id: "source:law.housing-fund-decree",
@@ -77,19 +77,19 @@ export const FACT_SOURCES: Record<string, FactSource> = {
     id: "source:kabl.fee-standard",
     name: "대한법무사협회 법무사 보수기준 (2024-09-12 시행)",
     url: "https://judir.kabl.kr/modules/kabl/html/bosupyo2024.html?v=20240920",
-    checkedAt: "2026-12-17",
+    checkedAt: "2026-12-22",
   },
   "source:law.stamp-tax": {
     id: "source:law.stamp-tax",
     name: "인지세법 제3조제1항제1호 (시행 2026-01-02)",
     url: "https://law.go.kr/LSW/lsLinkCommonInfo.do?chrClsCd=010202&lsJoLnkSeq=1031596119",
-    checkedAt: "2026-12-17",
+    checkedAt: "2026-12-22",
   },
   "source:law.registration-fee": {
     id: "source:law.registration-fee",
     name: "등기사항증명서 등 수수료규칙 제5조의2·제5조의5 (시행 2026-11-23)",
     url: "https://law.go.kr/lsLinkCommonInfo.do?lspttninfSeq=112847",
-    checkedAt: "2026-12-17",
+    checkedAt: "2026-12-22",
   },
 
   // 아래 출처 URL은 가이드 카드 출처 링크로 2026-12-16 랜딩 확인한 공식
@@ -98,7 +98,7 @@ export const FACT_SOURCES: Record<string, FactSource> = {
     id: "source:law.lease-decree-10",
     name: "주택임대차보호법 시행령 제10조 최우선변제금 (2023-02-21 개정 현행)",
     url: "https://www.law.go.kr/lsInfoP.do?lsiSeq=280995",
-    checkedAt: "2026-12-15",
+    checkedAt: "2026-12-22",
   },
   "source:hf.bogeumjari-guide": {
     id: "source:hf.bogeumjari-guide",
@@ -110,85 +110,91 @@ export const FACT_SOURCES: Record<string, FactSource> = {
     id: "source:nhuf.didimdol",
     name: "마이홈포털 내집마련 디딤돌대출 안내(주택도시기금 상품, 신혼 1인 소득특례 포함)",
     url: "https://m.myhome.go.kr/hws/portal/cont/selectSteppingStoneLoanView.do",
-    checkedAt: "2026-12-19",
+    checkedAt: "2026-12-22",
   },
   "source:nhuf.newborn": {
     id: "source:nhuf.newborn",
     name: "마이홈포털 신생아 특례 디딤돌대출 안내",
     url: "https://www.myhome.go.kr/hws/portal/cont/selectBabySpecialCaseStepStoneLoneView.do",
-    checkedAt: "2026-12-19",
+    checkedAt: "2026-12-22",
   },
   "source:nhuf.youth-dream": {
     id: "source:nhuf.youth-dream",
     name: "마이홈포털 청년 주택드림 디딤돌대출 안내",
     url: "https://m.myhome.go.kr/hws/mbl/cont/selectYouthHousingStepStoneLoanView.do",
-    checkedAt: "2026-12-19",
+    checkedAt: "2026-12-22",
   },
   "source:seoul.newlywed-interest": {
     id: "source:seoul.newlywed-interest",
     name: "서울특별시공고 제2025-3067호 신혼부부 임차보증금 이자지원사업 변경계획 공고(2025-10-31)",
     url: "https://housing.seoul.go.kr/site/main/file/download/uu/dd2ac64daadb47af88d851d41105b2b1",
-    checkedAt: "2026-12-19",
+    checkedAt: "2026-12-22",
   },
   "source:nhuf.beotimmok": {
     id: "source:nhuf.beotimmok",
     name: "마이홈포털 버팀목 전세자금대출 안내(2026년 순자산 기준)",
     url: "https://m.myhome.go.kr/hws/mbl/cont/selectYouthPolicyCrutchLoanView.do",
-    checkedAt: "2026-12-19",
+    checkedAt: "2026-12-22",
   },
   "source:wolse-support.2026": {
     id: "source:wolse-support.2026",
     name: "복지로 2026년 청년월세 지원 신청 안내(국토교통부, 신청 2026-03-30~05-29)",
     url: "https://www.bokjiro.go.kr/ssis-tbu/cms/pc/customer/notice/1309500_1141.html",
-    checkedAt: "2026-12-19",
+    checkedAt: "2026-12-22",
   },
   "source:wolse-support.seoul-2026": {
     id: "source:wolse-support.seoul-2026",
     name: "서울특별시공고 제2026-1440호 2026년 서울시 청년월세지원 사업 공고(신청 2026-05-06~05-19)",
     url: "https://www.seoul.go.kr/news/news_notice.do?nttNo=457234&tr_code=snews",
-    checkedAt: "2026-12-19",
+    checkedAt: "2026-12-22",
   },
   "source:molit.land-permit": {
     id: "source:molit.land-permit",
     name: "국토교통부 서울 전역·경기 12곳 토지거래허가구역 지정 6개월 연장 발표(2026-12-18, 정책브리핑 전재). 종전 지정 공고 제2025-1219호의 연장·재지정이며 새 공고 번호는 원문에서 확인되지 않음",
     url: "https://www.korea.kr/news/policyNewsView.do?newsId=148978329",
-    checkedAt: "2026-12-19",
+    checkedAt: "2026-12-22",
   },
   "source:law.special-tax-92": {
     id: "source:law.special-tax-92",
     name: "조세특례제한법 제92조 혼인에 대한 세액공제 (2024-12-31 신설, 2026-12-31 이전 혼인신고분)",
     url: "https://law.go.kr/LSW/lsLinkProc.do?joNo=009200&lsNm=%EC%A1%B0%EC%84%B8%ED%8A%B9%EB%A1%80%EC%A0%9C%ED%95%9C%EB%B2%95&mode=11",
-    checkedAt: "2026-12-19",
+    checkedAt: "2026-12-22",
   },
   "source:mogef.marriage-grant-2027": {
     id: "source:mogef.marriage-grant-2027",
     name: "성평등가족부 2027년 예산안 가칭 혼인지원금 (2027-01-01 이후 혼인신고 부부 개인별 50만원, 2027 하반기 개시 예정). 예산안 안내라 신청 방법·최종 확정은 공고 전",
     url: "https://www.mogef.go.kr/nw/enw/nw_enw_s001d.do?bbtSn=714188",
-    checkedAt: "2026-12-19",
+    checkedAt: "2026-12-22",
   },
   "source:law.gift-deduction": {
     id: "source:law.gift-deduction",
     name: "상속세 및 증여세법 제53조 증여재산 공제·제53조의2 혼인·출산 증여재산 공제·제68조 신고기한",
     url: "https://www.law.go.kr/LSW/lsLinkCommonInfo.do?lsJoLnkSeq=1017648003",
-    checkedAt: "2026-12-19",
+    checkedAt: "2026-12-22",
   },
   "source:nts.gift-deduction": {
     id: "source:nts.gift-deduction",
     name: "국세청 증여재산공제 안내 (배우자는 혼인신고로 성립하는 법률혼 배우자, 사실혼 제외)",
     url: "https://www.nts.go.kr/nts/cm/cntnts/cntntsView.do?cntntsId=7960&mi=6538",
-    checkedAt: "2026-12-19",
+    checkedAt: "2026-12-22",
   },
   "source:law.family-loan-interest": {
     id: "source:law.family-loan-interest",
     name: "상속세 및 증여세법 제41조의4 금전 무상대출 이익·시행령 제31조의4 기준금액 1천만원·시행규칙 제10조의5 적정 이자율(법인세법 시행규칙 제43조제2항 당좌대출이자율 연 1,000분의 46)",
     url: "https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1027435075",
-    checkedAt: "2026-12-19",
+    checkedAt: "2026-12-22",
+  },
+  "source:nhuf.net-asset-2027": {
+    id: "source:nhuf.net-asset-2027",
+    name: "주택도시기금 기금대출 순자산 기준 변경 안내(2026-12-15, 2027-01-01 신규 접수분부터 구입자금 5.39억원·전월세자금 3.74억원)",
+    url: "https://nhuf.molit.go.kr/FP/FP08/FP0804/FP080402.jsp?id=3&mode=S&articleId=1325",
+    checkedAt: "2026-12-22",
   },
   "source:fsc.jeonse-loan-restriction": {
     id: "source:fsc.jeonse-loan-restriction",
     name: "금융위원회 주요정책문답 전세대출 규제 세부내용 (투기·투과지역 시가 3억원 초과 APT 취득 시 전세대출 회수, 등기완료일·세입자 잔여기간 유예·실수요 예외)",
     url: "https://fsc.go.kr/po020201/85466",
-    checkedAt: "2026-12-19",
+    checkedAt: "2026-12-22",
   },
 };
 
@@ -228,7 +234,7 @@ export const FACTS = {
       when: "누적 1억원(대출 신청금액 포함) 초과 상태로 받은 대출은 실행일부터 1년간 규제지역 주택 추가 구입 제한, 그 안에 갚아도 유지. 마이너스통장을 약정한도로 세는 기준은 공식 원문 미확인이라 기존 계산 유지·재확인 필요",
     },
     source: ["source:law.bank-supervision-appendix6", "source:fsc.regulated-area-credit-loan"],
-    checkedAt: "2026-12-17",
+    checkedAt: "2026-12-22",
     unconfirmed: true,
   },
   // 등기·채권 등 부대비용 추정 구간. 하단은 카드 상세 구성 항목 합계로
@@ -263,7 +269,7 @@ export const FACTS = {
       when: "서울 최우선변제금. LTV 한도에서만 차감하므로 DSR·DTI·가격상한이 병목이면 필요현금 영향 없음(5.5억·DSR 병목 예시)",
     },
     source: ["source:law.lease-decree-10"],
-    checkedAt: "2026-12-15",
+    checkedAt: "2026-12-22",
   },
   "fact:bang-gongje.overcrowded": {
     id: "fact:bang-gongje.overcrowded",
@@ -274,7 +280,7 @@ export const FACTS = {
       when: "과밀억제권역(서울 제외)·세종·용인·화성·김포",
     },
     source: ["source:law.lease-decree-10"],
-    checkedAt: "2026-12-15",
+    checkedAt: "2026-12-22",
   },
   "fact:bang-gongje.metro": {
     id: "fact:bang-gongje.metro",
@@ -285,7 +291,7 @@ export const FACTS = {
       when: "광역시 구(군 제외)·안산·경기 광주·파주·이천·평택",
     },
     source: ["source:law.lease-decree-10"],
-    checkedAt: "2026-12-15",
+    checkedAt: "2026-12-22",
   },
   "fact:bang-gongje.other": {
     id: "fact:bang-gongje.other",
@@ -296,7 +302,7 @@ export const FACTS = {
       when: "그 밖의 지역",
     },
     source: ["source:law.lease-decree-10"],
-    checkedAt: "2026-12-15",
+    checkedAt: "2026-12-22",
   },
   "fact:bogeumjari.income-cap.base": {
     id: "fact:bogeumjari.income-cap.base",
@@ -404,7 +410,7 @@ export const FACTS = {
       when: "생애최초 부부합산",
     },
     source: ["source:nhuf.didimdol"],
-    checkedAt: "2026-12-16",
+    checkedAt: "2026-12-22",
   },
   "fact:didimdol.income-cap.raised": {
     id: "fact:didimdol.income-cap.raised",
@@ -413,10 +419,10 @@ export const FACTS = {
     about: ["concept:didimdol", "concept:combined-income"],
     scope: {
       product: "product:policy.didimdol",
-      when: "신혼·2자녀 이상 부부합산",
+      when: "신혼 부부합산. 2자녀 이상 가구는 7,000만원(생애최초와 동일 상한)으로 별도",
     },
     source: ["source:nhuf.didimdol"],
-    checkedAt: "2026-12-16",
+    checkedAt: "2026-12-22",
   },
   "fact:didimdol.income-cap.single-exception": {
     id: "fact:didimdol.income-cap.single-exception",
@@ -428,7 +434,7 @@ export const FACTS = {
       when: "신혼 1인 소득특례 신청인 1인 상한",
     },
     source: ["source:nhuf.didimdol"],
-    checkedAt: "2026-12-16",
+    checkedAt: "2026-12-22",
   },
   "fact:didimdol.loan-limit.base": {
     id: "fact:didimdol.loan-limit.base",
@@ -440,7 +446,7 @@ export const FACTS = {
       when: "일반 대출한도",
     },
     source: ["source:nhuf.didimdol"],
-    checkedAt: "2026-12-16",
+    checkedAt: "2026-12-22",
   },
   "fact:didimdol.loan-limit.first-home": {
     id: "fact:didimdol.loan-limit.first-home",
@@ -452,7 +458,7 @@ export const FACTS = {
       when: "생애최초 대출한도",
     },
     source: ["source:nhuf.didimdol"],
-    checkedAt: "2026-12-16",
+    checkedAt: "2026-12-22",
   },
   "fact:didimdol.loan-limit.raised": {
     id: "fact:didimdol.loan-limit.raised",
@@ -464,7 +470,7 @@ export const FACTS = {
       when: "신혼·2자녀 이상 대출한도",
     },
     source: ["source:nhuf.didimdol"],
-    checkedAt: "2026-12-16",
+    checkedAt: "2026-12-22",
   },
   "fact:didimdol.price-cap": {
     id: "fact:didimdol.price-cap",
@@ -476,20 +482,19 @@ export const FACTS = {
       when: "대상주택 가격 상한",
     },
     source: ["source:nhuf.didimdol"],
-    checkedAt: "2026-12-16",
+    checkedAt: "2026-12-22",
   },
-  "fact:didimdol.price-cap.raised-unconfirmed": {
-    id: "fact:didimdol.price-cap.raised-unconfirmed",
+  "fact:didimdol.price-cap.raised": {
+    id: "fact:didimdol.price-cap.raised",
     value: 60_000,
     unit: "만원",
     about: ["concept:didimdol", "concept:combined-income"],
     scope: {
       product: "product:policy.didimdol",
-      when: "신혼·2자녀 평가액 상향은 공식 원문 미확인이라 확정 표기 금지·재확인 필요",
+      when: "신혼가구 및 2자녀 이상 가구 대상주택 평가액 상한(마이홈 원문 명시, 2026-12-22 확인)",
     },
     source: ["source:nhuf.didimdol"],
-    checkedAt: "2026-12-19",
-    unconfirmed: true,
+    checkedAt: "2026-12-22",
   },
   "fact:newborn.income-cap.base": {
     id: "fact:newborn.income-cap.base",
@@ -501,7 +506,7 @@ export const FACTS = {
       when: "부부합산",
     },
     source: ["source:nhuf.newborn"],
-    checkedAt: "2026-12-14",
+    checkedAt: "2026-12-22",
   },
   "fact:newborn.income-cap.dual-income": {
     id: "fact:newborn.income-cap.dual-income",
@@ -513,7 +518,7 @@ export const FACTS = {
       when: "맞벌이 부부합산",
     },
     source: ["source:nhuf.newborn"],
-    checkedAt: "2026-12-14",
+    checkedAt: "2026-12-22",
   },
   "fact:newborn.price-cap": {
     id: "fact:newborn.price-cap",
@@ -525,7 +530,7 @@ export const FACTS = {
       when: "주택가격 상한",
     },
     source: ["source:nhuf.newborn"],
-    checkedAt: "2026-12-14",
+    checkedAt: "2026-12-22",
   },
   "fact:newborn.loan-limit": {
     id: "fact:newborn.loan-limit",
@@ -537,7 +542,7 @@ export const FACTS = {
       when: "대출한도",
     },
     source: ["source:nhuf.newborn"],
-    checkedAt: "2026-12-14",
+    checkedAt: "2026-12-22",
   },
   "fact:newborn.rate-range": {
     id: "fact:newborn.rate-range",
@@ -549,7 +554,7 @@ export const FACTS = {
       when: "금리 구간",
     },
     source: ["source:nhuf.newborn"],
-    checkedAt: "2026-12-14",
+    checkedAt: "2026-12-22",
   },
   "fact:youth-dream.income-cap.single": {
     id: "fact:youth-dream.income-cap.single",
@@ -561,7 +566,7 @@ export const FACTS = {
       when: "미혼 본인 소득",
     },
     source: ["source:nhuf.youth-dream"],
-    checkedAt: "2026-12-14",
+    checkedAt: "2026-12-22",
   },
   "fact:youth-dream.income-cap.newlywed": {
     id: "fact:youth-dream.income-cap.newlywed",
@@ -573,7 +578,7 @@ export const FACTS = {
       when: "신혼 부부합산",
     },
     source: ["source:nhuf.youth-dream"],
-    checkedAt: "2026-12-14",
+    checkedAt: "2026-12-22",
   },
   "fact:youth-dream.price-cap": {
     id: "fact:youth-dream.price-cap",
@@ -585,7 +590,7 @@ export const FACTS = {
       when: "주택가격 상한",
     },
     source: ["source:nhuf.youth-dream"],
-    checkedAt: "2026-12-14",
+    checkedAt: "2026-12-22",
   },
   "fact:youth-dream.loan-limit": {
     id: "fact:youth-dream.loan-limit",
@@ -597,7 +602,7 @@ export const FACTS = {
       when: "신혼 대출한도",
     },
     source: ["source:nhuf.youth-dream"],
-    checkedAt: "2026-12-14",
+    checkedAt: "2026-12-22",
   },
   "fact:youth-dream.rate-range.newlywed": {
     id: "fact:youth-dream.rate-range.newlywed",
@@ -609,7 +614,7 @@ export const FACTS = {
       when: "신혼 금리 구간",
     },
     source: ["source:nhuf.youth-dream"],
-    checkedAt: "2026-12-14",
+    checkedAt: "2026-12-22",
   },
   "fact:seoul-newlywed-interest.loan-ratio": {
     id: "fact:seoul-newlywed-interest.loan-ratio",
@@ -622,7 +627,7 @@ export const FACTS = {
       when: "보증금 대비 대출 비율",
     },
     source: ["source:seoul.newlywed-interest"],
-    checkedAt: "2026-12-15",
+    checkedAt: "2026-12-22",
   },
   "fact:seoul-newlywed-interest.loan-cap": {
     id: "fact:seoul-newlywed-interest.loan-cap",
@@ -635,7 +640,7 @@ export const FACTS = {
       when: "대출 최대액",
     },
     source: ["source:seoul.newlywed-interest"],
-    checkedAt: "2026-12-15",
+    checkedAt: "2026-12-22",
   },
   "fact:seoul-newlywed-interest.income-cap.combined": {
     id: "fact:seoul-newlywed-interest.income-cap.combined",
@@ -648,7 +653,7 @@ export const FACTS = {
       when: "부부합산 소득 상한",
     },
     source: ["source:seoul.newlywed-interest"],
-    checkedAt: "2026-12-15",
+    checkedAt: "2026-12-22",
   },
   "fact:seoul-newlywed-interest.example-rate": {
     id: "fact:seoul-newlywed-interest.example-rate",
@@ -670,10 +675,10 @@ export const FACTS = {
     about: ["concept:beotimmok", "concept:net-assets"],
     scope: {
       product: "product:jeonse.beotimmok",
-      when: "2026년 순자산 상한. 청년안심주택 순자산 기준과 값이 같아도 별개 사실. 연도 기준이라 해가 바뀌면 재확인",
+      when: "2026년 순자산 상한. 2027-01-01 신규 접수분부터 3.74억원으로 상향(주택도시기금 공지 2026-12-15). 청년안심주택 순자산 기준과 값이 같아도 별개 사실",
     },
-    source: ["source:nhuf.beotimmok"],
-    checkedAt: "2026-12-19",
+    source: ["source:nhuf.beotimmok", "source:nhuf.net-asset-2027"],
+    checkedAt: "2026-12-22",
     validUntil: "2026-12-31",
   },
   "fact:wolse-support.national.monthly-cap": {
@@ -685,7 +690,7 @@ export const FACTS = {
       when: "국토부 청년월세 월 지원 상한",
     },
     source: ["source:wolse-support.2026"],
-    checkedAt: "2026-12-19",
+    checkedAt: "2026-12-22",
     validUntil: "2026-12-31",
   },
   "fact:wolse-support.national.months": {
@@ -697,7 +702,7 @@ export const FACTS = {
       when: "국토부 청년월세 지원 기간",
     },
     source: ["source:wolse-support.2026"],
-    checkedAt: "2026-12-19",
+    checkedAt: "2026-12-22",
     validUntil: "2026-12-31",
   },
   "fact:wolse-support.seoul.monthly-cap": {
@@ -709,7 +714,7 @@ export const FACTS = {
       when: "서울시 청년월세 월 지원 상한. 국토부와 값이 같아도 별개 사실",
     },
     source: ["source:wolse-support.seoul-2026"],
-    checkedAt: "2026-12-19",
+    checkedAt: "2026-12-22",
     validUntil: "2026-12-31",
   },
   "fact:wolse-support.seoul.months": {
@@ -721,7 +726,7 @@ export const FACTS = {
       when: "서울시 청년월세 지원 기간",
     },
     source: ["source:wolse-support.seoul-2026"],
-    checkedAt: "2026-12-19",
+    checkedAt: "2026-12-22",
     validUntil: "2026-12-31",
   },
   "fact:land-permit.seoul.valid-until": {
@@ -734,7 +739,7 @@ export const FACTS = {
       when: "서울 전역·경기 12곳 2027-01-01~2027-06-30 연장·재지정(국토부 2026-12-18 발표), 투기과열지구·조정대상지역 유지. 화성 동탄·용인 기흥·구리는 2027-12-31까지. 기한이 지나면 재확인 필요 표시",
     },
     source: ["source:molit.land-permit"],
-    checkedAt: "2026-12-19",
+    checkedAt: "2026-12-22",
     validUntil: "2027-06-30",
   },
   "fact:marriage-tax-credit.amount": {
@@ -746,7 +751,7 @@ export const FACTS = {
       when: "2024-01-01~2026-12-31 혼인신고분, 1인 50만원·생애 1회, 신고한 해 종합소득산출세액에서 공제",
     },
     source: ["source:law.special-tax-92"],
-    checkedAt: "2026-12-19",
+    checkedAt: "2026-12-22",
     validUntil: "2026-12-31",
     // 2026-12-02 국회 통과 세법 개정(의안 2223419)에 제92조 연장 없음.
     // 2027-01-01부터는 혼인지원금(미확정)으로 전환돼 카드 문구가 바뀐다.
@@ -761,7 +766,7 @@ export const FACTS = {
       when: "2027-01-01 이후 혼인신고 부부 개인별 50만원·부부 100만원, 2027 하반기 개시 예정(2027 예산안). 신청 방법 공고 전이라 확정 아님",
     },
     source: ["source:mogef.marriage-grant-2027"],
-    checkedAt: "2026-12-19",
+    checkedAt: "2026-12-22",
     unconfirmed: true,
   },
   "fact:gift-deduction.parent": {
@@ -771,7 +776,7 @@ export const FACTS = {
     about: ["concept:gift-family-loan", "concept:parent-support"],
     scope: { when: "직계존속으로부터 증여, 10년 합산 공제 한도" },
     source: ["source:law.gift-deduction"],
-    checkedAt: "2026-12-19",
+    checkedAt: "2026-12-22",
   },
   "fact:gift-deduction.marriage-birth": {
     id: "fact:gift-deduction.marriage-birth",
@@ -782,7 +787,7 @@ export const FACTS = {
       when: "직계존속으로부터 혼인신고 전후 2년 또는 출생·입양 후 2년 이내 증여, 기본공제와 별개, 혼인+출산 합산 1억원 한도",
     },
     source: ["source:law.gift-deduction"],
-    checkedAt: "2026-12-19",
+    checkedAt: "2026-12-22",
   },
   "fact:gift-deduction.spouse": {
     id: "fact:gift-deduction.spouse",
@@ -791,7 +796,7 @@ export const FACTS = {
     about: ["concept:gift-family-loan", "concept:marriage-registration"],
     scope: { when: "법률혼 배우자로부터 증여, 10년 합산 공제 한도. 사실혼 제외" },
     source: ["source:law.gift-deduction", "source:nts.gift-deduction"],
-    checkedAt: "2026-12-19",
+    checkedAt: "2026-12-22",
   },
   "fact:gift-deduction.other-relatives": {
     id: "fact:gift-deduction.other-relatives",
@@ -800,7 +805,7 @@ export const FACTS = {
     about: ["concept:gift-family-loan", "concept:parent-support"],
     scope: { when: "4촌 이내 혈족·3촌 이내 인척으로부터 증여, 10년 합산 공제 한도" },
     source: ["source:law.gift-deduction"],
-    checkedAt: "2026-12-19",
+    checkedAt: "2026-12-22",
   },
   "fact:family-loan.appropriate-rate": {
     id: "fact:family-loan.appropriate-rate",
@@ -809,7 +814,7 @@ export const FACTS = {
     about: ["concept:gift-family-loan", "concept:parent-support"],
     scope: { when: "금전 무상·저리 대출 이익 계산의 적정 이자율(당좌대출이자율)" },
     source: ["source:law.family-loan-interest"],
-    checkedAt: "2026-12-19",
+    checkedAt: "2026-12-22",
   },
   "fact:family-loan.benefit-threshold": {
     id: "fact:family-loan.benefit-threshold",
@@ -818,7 +823,7 @@ export const FACTS = {
     about: ["concept:gift-family-loan", "concept:parent-support"],
     scope: { when: "무상·저리 대출 이익이 이 금액 미만이면 증여재산가액에서 제외" },
     source: ["source:law.family-loan-interest"],
-    checkedAt: "2026-12-19",
+    checkedAt: "2026-12-22",
   },
   "fact:jeonse-loan-holder.price-threshold": {
     id: "fact:jeonse-loan-holder.price-threshold",
@@ -829,7 +834,7 @@ export const FACTS = {
       when: "투기지역·투기과열지구 시가 3억원 초과 아파트(분양권·입주권 포함) 취득 시 전세대출 회수·제한",
     },
     source: ["source:fsc.jeonse-loan-restriction"],
-    checkedAt: "2026-12-19",
+    checkedAt: "2026-12-22",
   },
 } as const satisfies Record<string, Fact>;
 

@@ -117,7 +117,7 @@ export const ASSUMPTIONS = {
   firstHomeTaxReliefMan: 200,
   firstHomeTaxReliefPriceCapMan: 120_000,
   /** 기준일 */
-  asOf: "2026-12-15",
+  asOf: "2026-12-22",
 } as const;
 
 /**
@@ -2356,8 +2356,9 @@ export function evaluatePolicyLoans(conditions: Conditions): PolicyLoanVerdict[]
   const bogeumRaisedDisplay =
     bogeumConfirmed > bogeumBase ? bogeumConfirmed : bogeumPossible;
 
-  // 디딤돌 신혼·2자녀 이상 가구: 소득 상한 8,500만, 한도 3.2억원(공식 확인).
-  // 평가액 6억원 상향은 공식 원문을 직접 확인하지 못해 확정 표기하지 않는다.
+  // 디딤돌 신혼·2자녀 이상 가구: 한도 3.2억원·평가액 상한 6억원(마이홈
+  // 원문 명시, 2026-12-22 확인). 소득 상한은 신혼 8,500만/2자녀 7,000만으로
+  // 갈리는데 판정은 아직 신혼·2자녀를 한 묶음(8,500만)으로 본다 — 분리 필요.
   const didimdolRaisedHousehold: boolean | undefined =
     newlywed === true || (childCount !== undefined && childCount >= 2)
       ? true
@@ -2417,9 +2418,9 @@ export function evaluatePolicyLoans(conditions: Conditions): PolicyLoanVerdict[]
       incomeLimitRaisedMan: didimdolPossible,
       priceLimitMan:
         didimdolRaisedHousehold === true
-          ? FACTS["fact:didimdol.price-cap.raised-unconfirmed"].value
+          ? FACTS["fact:didimdol.price-cap.raised"].value
           : FACTS["fact:didimdol.price-cap"].value,
-      priceLimitConfirmed: didimdolRaisedHousehold !== true,
+      priceLimitConfirmed: true,
       loanLimitMan:
         didimdolRaisedHousehold === true
           ? FACTS["fact:didimdol.loan-limit.raised"].value
@@ -2428,14 +2429,14 @@ export function evaluatePolicyLoans(conditions: Conditions): PolicyLoanVerdict[]
             : FACTS["fact:didimdol.loan-limit.base"].value,
       note: fillFactPlaceholders(
         (didimdolRaisedHousehold === true
-          ? "신혼·2자녀 이상 합산 {fact:didimdol.income-cap.raised} 이하·한도 {fact:didimdol.loan-limit.raised}원. 대상주택 평가액 {fact:didimdol.price-cap.raised-unconfirmed}원 상향은 공식 원문 미확인이라 기금e든든 재확인 필요(확정 아님). "
+          ? "신혼 합산 {fact:didimdol.income-cap.raised} 이하(2자녀 이상 {fact:didimdol.income-cap.first-home})·한도 {fact:didimdol.loan-limit.raised}원. 대상주택 평가액 {fact:didimdol.price-cap.raised}원 이하. "
           : c.firstHome
             ? "생애최초 합산 {fact:didimdol.income-cap.first-home} 이하(신혼 {fact:didimdol.income-cap.raised}·한도 {fact:didimdol.loan-limit.raised}원), 집값 {fact:didimdol.price-cap} 이하. "
             : "생애최초가 아니면 소득 상한이 달라 공식 확인 필요, 집값 {fact:didimdol.price-cap} 이하. ") +
           "신혼은 합산 초과해도 신청인 1인 {fact:didimdol.income-cap.single-exception} 이하면 가능(최고금리 0.3%p 가산)",
       ),
       source: "주택도시기금 디딤돌대출 안내(신혼 1인 소득특례 포함)",
-      asOf: "2026-12-16",
+      asOf: "2026-12-22",
       spec: {
         baseLimitMan: didimdolBase,
         confirmedLimitMan: didimdolConfirmed,
@@ -2458,7 +2459,7 @@ export function evaluatePolicyLoans(conditions: Conditions): PolicyLoanVerdict[]
         "합산 {fact:newborn.income-cap.base} 이하(맞벌이 {fact:newborn.income-cap.dual-income}), 접수일 2년 내 출산 요건은 미입력이라 판정 안 함",
       ),
       source: "마이홈포털·주택도시기금 신생아 특례 안내",
-      asOf: "2026-12-14",
+      asOf: "2026-12-22",
       spec: {
         baseLimitMan: FACTS["fact:newborn.income-cap.base"].value,
         confirmedLimitMan:
@@ -2486,7 +2487,7 @@ export function evaluatePolicyLoans(conditions: Conditions): PolicyLoanVerdict[]
         "미혼 {fact:youth-dream.income-cap.single} 이하 / 신혼 합산 {fact:youth-dream.income-cap.newlywed} 이하, 청약 당첨 전제, 연령·통장 요건은 미입력이라 판정 안 함",
       ),
       source: "주택도시기금 청년 주택드림 안내",
-      asOf: "2026-12-14",
+      asOf: "2026-12-22",
       spec: {
         baseLimitMan: FACTS["fact:youth-dream.income-cap.single"].value,
         confirmedLimitMan:

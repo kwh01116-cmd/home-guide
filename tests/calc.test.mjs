@@ -349,13 +349,13 @@ test('H2 전제 문구는 한 줄 요약으로 실제 조건을 반영한다', (
   assert.match(regulatedNotFirst, /방공제 면제 미확인/);
   const example = assumptionText(EXAMPLE);
   assert.match(example, /서울·규제지역·생애최초/);
-  assert.match(example, /2026-12-15 기준/);
+  assert.match(example, /2026-12-22 기준/);
   // 공식·모델값·출처 줄글은 화면 문구에 넣지 않는다.
   for (const t of [text, regulatedNotFirst, example]) {
     assert.ok(t.length < 80, `전제 문구가 한 줄을 넘음: ${t.length}자`);
     assert.doesNotMatch(t, /min\(|88\.7%|모델값|출처|공식 산정/);
   }
-  assert.equal(ASSUMPTIONS.asOf, '2026-12-15');
+  assert.equal(ASSUMPTIONS.asOf, '2026-12-22');
 });
 
 test('H3 금리 유형별 한도는 가격별 상한과 min이다', () => {
@@ -568,13 +568,13 @@ test('교육2일차① 신혼 1인 소득특례: 합산 초과를 불가로 닫�
   assert.equal(notNewlywed.find((p) => p.id === 'didimdol').incomeOk, false);
 });
 
-test('교육2일차② 디딤돌 신혼·2자녀 한도 3.2억, 평가액 6억은 미확정 표기', () => {
+test('교육2일차② 디딤돌 신혼·2자녀 한도 3.2억, 평가액 6억 확정 (2026-12-22 마이홈 원문)', () => {
   const newlywed = evaluatePolicyLoans({ ...EXAMPLE, newlywed: true, childCount: 0 });
   const didim = newlywed.find((p) => p.id === 'didimdol');
   assert.equal(didim.loanLimitMan, 32000);
   assert.equal(didim.priceLimitMan, 60000);
-  assert.equal(didim.priceLimitConfirmed, false);
-  assert.match(didim.note, /기금e든든 재확인 필요/);
+  assert.equal(didim.priceLimitConfirmed, true);
+  assert.doesNotMatch(didim.note, /재확인 필요/);
   const twoKids = evaluatePolicyLoans({ ...EXAMPLE, newlywed: false, childCount: 2 });
   assert.equal(twoKids.find((p) => p.id === 'didimdol').loanLimitMan, 32000);
   // 일반 생애최초는 기존 한도·가격 상한 유지.

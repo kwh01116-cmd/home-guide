@@ -106,20 +106,13 @@ test("미입력은 확인 필요로 보류하고 빈 항목을 알린다", () =>
 });
 
 test("종료 자동숨김: 모집 종료일이 지나면 빠지고 마감 순으로 정렬", () => {
-  const on17 = liveYouthNotices(YOUTH_NOTICES, "2026-12-17");
-  assert.equal(on17.length, 2);
-  assert.equal(on17[0].id, "hanyoung-stay-6931"); // 12.17 마감 먼저
-  assert.equal(youthDDay(on17[0].applyEnd, "2026-12-17"), 0);
-  assert.equal(youthDDayLabel(on17[0].applyEnd, "2026-12-17"), "오늘 마감");
-  assert.equal(youthDDayLabel(on17[1].applyEnd, "2026-12-17"), "D-3");
+  const on22 = liveYouthNotices(YOUTH_NOTICES, "2026-12-22");
+  assert.equal(on22.length, 2);
+  assert.equal(youthDDay(on22[0].applyEnd, "2026-12-22"), 0);
+  assert.equal(youthDDayLabel(on22[0].applyEnd, "2026-12-22"), "오늘 마감");
+  assert.equal(youthDDayLabel(on22[1].applyEnd, "2026-12-22"), "오늘 마감");
 
-  const on18 = liveYouthNotices(YOUTH_NOTICES, "2026-12-18");
-  assert.deepEqual(
-    on18.map((n) => n.id),
-    ["domus-seocho-6930"],
-  );
-
-  assert.equal(liveYouthNotices(YOUTH_NOTICES, "2026-12-21").length, 0);
+  assert.equal(liveYouthNotices(YOUTH_NOTICES, "2026-12-23").length, 0);
 });
 
 test("부족액: 금액 미검수면 null, 있으면 현금 대비 부족분만", () => {
@@ -133,7 +126,7 @@ test("검수 데이터: 금액은 지어내지 않고 null, 원문·접수처 �
   for (const n of YOUTH_NOTICES) {
     assert.equal(n.depositMan, null);
     assert.equal(n.monthlyMan, null);
-    assert.equal(n.verifiedAt, "2026-12-17");
+    assert.equal(n.verifiedAt, "2026-12-22");
     assert.match(n.sourceUrl, /^https:\/\/soco\.seoul\.go\.kr\//);
     assert.match(n.applyUrl, /^https:\/\//);
     assert.equal(n.specialUnits + n.generalUnits, n.totalUnits);
