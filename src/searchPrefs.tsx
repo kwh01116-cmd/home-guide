@@ -47,7 +47,7 @@ export function SearchPrefsEditor({ prefs, onChange, ceilingMan, regionOnly }: S
       </p>
       {SIDO_GROUPS.map((group) => (
         <div key={group.label}>
-          <p className="section-note" style={{ margin: "0 0 6px" }}>{group.label}</p>
+          <p className="section-note" style={{ margin: "0 0 8px" }}>{group.label}</p>
           <div className="chip-row" role="group" aria-label={`시도 ${group.label}`} style={{ marginBottom: 12 }}>
             {group.sidos.map((sido) => (
               <button

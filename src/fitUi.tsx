@@ -276,7 +276,7 @@ export function RegionCompareView({ compare }: { compare: RegionCompare }) {
           <p className="fit-cmp-cell">{row.cells[1]}</p>
         </div>
       ))}
-      <p className="section-note" style={{ margin: "10px 0 0" }}>
+      <p className="section-note" style={{ margin: "12px 0 0" }}>
         직선거리 기준입니다. 실제 소요시간은 노선·환승·배차로 달라져 단정하지 않습니다.
       </p>
       <p className="fit-cmp-conclusion">{compare.conclusion}</p>

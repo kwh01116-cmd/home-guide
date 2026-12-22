@@ -564,14 +564,14 @@ const s = {
   search: {
     width: "100%", minHeight: 50, fontSize: 16, borderRadius: 14,
     border: "1px solid var(--line)", background: "var(--surface-2)",
-    color: "var(--ink)", padding: "10px 16px", marginBottom: 12,
+    color: "var(--ink)", padding: "12px 16px", marginBottom: 12,
   } as CSSProperties,
   verdict: { margin: "12px 0 0", paddingTop: 12, borderTop: "1px solid var(--line)", fontSize: 16, fontWeight: 800, lineHeight: 1.5, wordBreak: "keep-all" } as CSSProperties,
   source: { margin: "12px 0 0", fontSize: 12, color: "var(--faint)", lineHeight: 1.5, wordBreak: "keep-all" } as CSSProperties,
   detailList: { margin: "12px 0 0", padding: 0, listStyle: "none" } as CSSProperties,
   detailItem: {
     margin: "0 0 8px", fontSize: 15, lineHeight: 1.55, color: "var(--ink-soft)",
-    wordBreak: "keep-all", paddingLeft: 14, position: "relative",
+    wordBreak: "keep-all", paddingLeft: 16, position: "relative",
   } as CSSProperties,
   // 상세 마지막 "결론:" 줄은 결론 재표기가 아니라 다음 행동이라 강하게만 표시
   actionItem: { color: "var(--ink)", fontWeight: 700 } as CSSProperties,
@@ -765,10 +765,10 @@ export function GuideCards({
           <span className="guide-card-title" style={{ flex: 1, minWidth: 0 }}>
             {c.title}
             {SEOUL_ONLY_CARD_IDS.has(c.id) && (
-              <span className="signal-chip" style={{ marginLeft: 6 }}>서울 전용</span>
+              <span className="signal-chip" style={{ marginLeft: 8 }}>서울 전용</span>
             )}
             {pathLabel && (
-              <span className="signal-chip" style={{ marginLeft: 6 }}>
+              <span className="signal-chip" style={{ marginLeft: 8 }}>
                 {pathLabel} 경로
               </span>
             )}
@@ -801,7 +801,7 @@ export function GuideCards({
       <span className="guide-card-title">
         {result.kind === "next-step" ? `${result.title} 카드` : result.title}
         {result.kind === "next-step" && (
-          <span className="signal-chip" style={{ marginLeft: 6 }}>
+          <span className="signal-chip" style={{ marginLeft: 8 }}>
             준비 중
           </span>
         )}
@@ -899,7 +899,7 @@ export function GuideCards({
                 return card ? renderCard(card, result.reason) : null;
               })}
             {searchResults.cards.some((result) => !result.inCurrentPath) && (
-              <p className="section-note" style={{ margin: "6px 0 0" }}>
+              <p className="section-note" style={{ margin: "8px 0 0" }}>
                 다른 경로 카드
               </p>
             )}
@@ -1020,7 +1020,7 @@ export function GuideCardSheet({
       <h2 className="sheet-title">
         {c.title}
         {SEOUL_ONLY_CARD_IDS.has(c.id) && (
-          <span className="signal-chip" style={{ marginLeft: 6 }}>서울 전용</span>
+          <span className="signal-chip" style={{ marginLeft: 8 }}>서울 전용</span>
         )}
       </h2>
       <p className="guide-card-key" style={{ maxWidth: "100%", textAlign: "left" }}>

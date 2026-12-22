@@ -24,7 +24,7 @@ const thStyle: CSSProperties = {
 };
 const tdStyle: CSSProperties = {
   fontSize: 14,
-  padding: "10px 8px 10px 0",
+  padding: "12px 8px 12px 0",
   borderBottom: "1px solid var(--line)",
   verticalAlign: "top",
   whiteSpace: "nowrap",
