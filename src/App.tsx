@@ -456,6 +456,16 @@ export default function App() {
     const t = setTimeout(() => setTabMotion(null), 680);
     return () => clearTimeout(t);
   }, [tabMotion]);
+  // 로고 홈 버튼 반응: 누를 때마다 지붕·고리 무브먼트를 1회 재생한다.
+  // 이미 홈이어도 재생하고, 화면·스크롤은 홈 탭 재탭과 같은 규칙
+  // (navigate가 탭이 바뀔 때만 맨 위로 올린다).
+  const [logoMotionSeq, setLogoMotionSeq] = useState(0);
+  const [logoMotionPlaying, setLogoMotionPlaying] = useState(false);
+  useEffect(() => {
+    if (!logoMotionPlaying) return;
+    const t = setTimeout(() => setLogoMotionPlaying(false), 680);
+    return () => clearTimeout(t);
+  }, [logoMotionSeq, logoMotionPlaying]);
   const [findView, setFindView] = useState<FindView>(initialRoute.findView);
   useEffect(() => {
     if (newsOpen && newsFeed.result?.ok) newsFeed.markSeen();
@@ -1922,7 +1932,20 @@ export default function App() {
       {!flowOpen && (
         <header className="topbar">
           <div className="topbar-inner">
-            <h1 className="brand-title"><BrandLogo height={26} /></h1>
+            <h1 className="brand-title">
+              <button
+                type="button"
+                className={logoMotionPlaying ? "logo-home-btn logo-motion" : "logo-home-btn"}
+                aria-label="홈으로"
+                onClick={() => {
+                  setLogoMotionSeq((v) => v + 1);
+                  setLogoMotionPlaying(true);
+                  navigate("home");
+                }}
+              >
+                <BrandLogo key={logoMotionSeq} height={26} title="" />
+              </button>
+            </h1>
             <div className="topbar-actions">
               <NewsEntryButton
                 hasNewCore={newsFeed.hasNewCore && !newsOpen}
@@ -1959,12 +1982,23 @@ export default function App() {
       {!flowOpen && (
         <nav className="tabbar" aria-label="주요 탭">
           <h1 className="sidebar-logo">
-            <span className="sidebar-logo-symbol">
-              <BrandLogo variant="symbol" height={30} />
-            </span>
-            <span className="sidebar-logo-lockup">
-              <BrandLogo height={26} />
-            </span>
+            <button
+              type="button"
+              className={logoMotionPlaying ? "logo-home-btn logo-motion" : "logo-home-btn"}
+              aria-label="홈으로"
+              onClick={() => {
+                setLogoMotionSeq((v) => v + 1);
+                setLogoMotionPlaying(true);
+                navigate("home");
+              }}
+            >
+              <span className="sidebar-logo-symbol">
+                <BrandLogo key={logoMotionSeq} variant="symbol" height={30} title="" />
+              </span>
+              <span className="sidebar-logo-lockup">
+                <BrandLogo key={logoMotionSeq} height={26} title="" />
+              </span>
+            </button>
           </h1>
           {TABS.map((t) => (
             <button
