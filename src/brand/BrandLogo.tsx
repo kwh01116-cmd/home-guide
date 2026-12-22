@@ -43,20 +43,20 @@ export function BrandLogo({ variant = "lockup", height, title = "우리살집", 
     >
       {small ? (
         <>
-          <path d={ROOF} style={roof(14)} />
-          <path d={SMALL_LEFT} style={main} />
-          <path d={SMALL_RIGHT} style={accent} />
-          <path d={SMALL_CROSS} style={main} />
+          <path className="logo-part logo-roof" d={ROOF} style={roof(14)} />
+          <path className="logo-part logo-ring-l" d={SMALL_LEFT} style={main} />
+          <path className="logo-part logo-ring-r" d={SMALL_RIGHT} style={accent} />
+          <path className="logo-part logo-ring-l" d={SMALL_CROSS} style={main} />
         </>
       ) : (
         <>
-          <path d={ROOF} style={roof(12)} />
-          <path d={RING_LEFT} style={main} />
-          <path d={RING_RIGHT} style={accent} />
+          <path className="logo-part logo-roof" d={ROOF} style={roof(12)} />
+          <path className="logo-part logo-ring-l" d={RING_LEFT} style={main} />
+          <path className="logo-part logo-ring-r" d={RING_RIGHT} style={accent} />
         </>
       )}
       {variant === "lockup" && (
-        <path d={WORDMARK} transform="translate(109.85 62.91) scale(0.04203)" style={main} />
+        <path className="logo-part logo-word" d={WORDMARK} transform="translate(109.85 62.91) scale(0.04203)" style={main} />
       )}
     </svg>
   );

@@ -75,7 +75,7 @@
   }
   .sidebar-logo {
     display: flex; justify-content: center;
-    margin: 0 0 20px;
+    margin: 0 0 12px;
   }
   .sidebar-logo-lockup { display: none; }
   .tab {
@@ -177,7 +177,7 @@
 @media (min-width: 1280px) {
   :root { --sidebar-w: 232px; }
   .tabbar { padding: 24px 16px 20px; }
-  .sidebar-logo { justify-content: flex-start; padding: 0 8px; }
+  .sidebar-logo { justify-content: flex-start; padding: 0; }
   .sidebar-logo-symbol { display: none; }
   .sidebar-logo-lockup { display: block; }
   .tab {
