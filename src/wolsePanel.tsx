@@ -31,7 +31,7 @@ const th: CSSProperties = {
 };
 const td: CSSProperties = {
   fontSize: 14,
-  padding: "10px 8px 10px 0",
+  padding: "12px 8px 12px 0",
   borderBottom: "1px solid var(--line)",
   verticalAlign: "top",
   whiteSpace: "nowrap",
@@ -187,7 +187,7 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
         "%/년",
       )}
 
-      <p style={{ fontSize: 17, fontWeight: 800, lineHeight: 1.5, margin: "14px 0 0", wordBreak: "keep-all" }}>
+      <p style={{ fontSize: 17, fontWeight: 800, lineHeight: 1.5, margin: "12px 0 0", wordBreak: "keep-all" }}>
         {cmp.verdictLabel}
       </p>
       <div className="stat-3col">
@@ -231,7 +231,7 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
         </p>
       </Fold>
 
-      <p className="field-label" style={{ marginTop: 18 }}>
+      <p className="field-label" style={{ marginTop: 16 }}>
         청년 월세 지원 간이 판정
         <span className="field-hint">
           둘 다 2026년 신청 마감 · 2027년 공고 미확정 — 지금 신청할 수 있는 회차는 없습니다
@@ -278,7 +278,7 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
           title="청년지원 판정 사유"
           summary={`확인 필요 ${supportCheckCount}개 · 불가 ${supportIneligibleCount}개`}
         >
-          <ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.65, fontSize: 14 }}>
+          <ul style={{ margin: 0, paddingLeft: 20, lineHeight: 1.65, fontSize: 14 }}>
             {support.map((r) => (
               <li key={r.id}>
                 <strong>
@@ -305,7 +305,7 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
         </>
       )}
 
-      <p className="field-label" style={{ marginTop: 18 }}>
+      <p className="field-label" style={{ marginTop: 16 }}>
         시군구별 월세 실거래 통계
         <span className="field-hint">
           {selectedDistricts.length
@@ -399,7 +399,7 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
                   ? `${s.district} 일부 결측·0건`
                   : `${s.district} 0건(신고 없음)`;
             return (
-              <p className="section-note" role="status" style={{ marginTop: 10 }}>
+              <p className="section-note" role="status" style={{ marginTop: 12 }}>
                 월세 0건인 구: {zero.map(label).join(" · ")}
               </p>
             );

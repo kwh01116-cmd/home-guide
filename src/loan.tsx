@@ -147,10 +147,10 @@ const TRAPS = [
 
 const s = {
   verdict: { margin: "0 4px 16px", fontSize: 17, fontWeight: 800, lineHeight: 1.5, wordBreak: "keep-all" } as CSSProperties,
-  chipWrap: { display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 } as CSSProperties,
+  chipWrap: { display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 } as CSSProperties,
   chip: {
     fontSize: 13, fontWeight: 600, color: "var(--muted)", background: "var(--surface-2)",
-    borderRadius: 999, padding: "6px 11px", wordBreak: "keep-all",
+    borderRadius: 999, padding: "8px 11px", wordBreak: "keep-all",
   } as CSSProperties,
   source: { margin: "12px 0 0", fontSize: 12, color: "var(--faint)", lineHeight: 1.5, wordBreak: "keep-all" } as CSSProperties,
   row: {
@@ -162,8 +162,8 @@ const s = {
   rowSub: { margin: "3px 0 0", fontSize: 13, color: "var(--muted)", lineHeight: 1.5, wordBreak: "keep-all" } as CSSProperties,
   rowNum: { margin: 0, fontSize: 20, fontWeight: 800, whiteSpace: "nowrap", letterSpacing: "-0.02em" } as CSSProperties,
   warn: {
-    margin: "0 0 14px", fontSize: 14, lineHeight: 1.55, wordBreak: "keep-all",
-    color: "var(--warn)", background: "var(--warn-soft)", borderRadius: 14, padding: "12px 14px",
+    margin: "0 0 12px", fontSize: 14, lineHeight: 1.55, wordBreak: "keep-all",
+    color: "var(--warn)", background: "var(--warn-soft)", borderRadius: 14, padding: "12px 16px",
   } as CSSProperties,
   checkLabel: {
     display: "flex", alignItems: "center", gap: 12, minHeight: 52,
@@ -301,9 +301,9 @@ export function LoanDashboard() {
         title="한도 요인"
         source={`${AS_OF} 기준`}
       >
-        <ul style={{ margin: 0, paddingLeft: 18 }}>
+        <ul style={{ margin: 0, paddingLeft: 20 }}>
           {LIMIT_CHECKLIST.map((item) => (
-            <li key={item} style={{ ...s.rowSub, margin: "0 0 6px" }}>
+            <li key={item} style={{ ...s.rowSub, margin: "0 0 8px" }}>
               {item === "LTV 생애최초 70%"
                 ? `LTV ${cond.firstHome ? "생애최초" : "비생애최초"} ${Math.round(ltvFor(cond) * 100)}% (${cond.regulated ? "규제지역" : "비규제지역"} 전제)`
                 : fillFactPlaceholders(item)}

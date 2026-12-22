@@ -143,7 +143,7 @@ export function FactorLibrary() {
                     gap: 12,
                     background: "none",
                     border: "none",
-                    padding: "10px 16px",
+                    padding: "12px 16px",
                     textAlign: "left",
                   }}
                 >
@@ -155,7 +155,7 @@ export function FactorLibrary() {
                   </span>
                 </button>
                 {expanded && (
-                  <div style={{ padding: "0 16px 14px" }}>
+                  <div style={{ padding: "0 16px 16px" }}>
                     <p style={{ margin: 0, fontSize: 14, lineHeight: 1.55 }}>{f.def}</p>
                     {f.effect && (
                       <p

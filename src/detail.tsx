@@ -282,8 +282,8 @@ const bodyStyle: CSSProperties = {
   color: "var(--ink-soft)",
 };
 const mutedStyle: CSSProperties = { ...bodyStyle, fontSize: 13, color: "var(--muted)" };
-const listStyle: CSSProperties = { margin: 0, paddingLeft: 18 };
-const liStyle: CSSProperties = { ...bodyStyle, margin: "0 0 6px" };
+const listStyle: CSSProperties = { margin: 0, paddingLeft: 20 };
+const liStyle: CSSProperties = { ...bodyStyle, margin: "0 0 8px" };
 const thStyle: CSSProperties = {
   textAlign: "left",
   fontSize: 12,
@@ -295,7 +295,7 @@ const thStyle: CSSProperties = {
 };
 const tdStyle: CSSProperties = {
   fontSize: 14,
-  padding: "10px 8px 10px 0",
+  padding: "12px 8px 12px 0",
   borderBottom: "1px solid var(--line)",
   verticalAlign: "top",
   whiteSpace: "nowrap",

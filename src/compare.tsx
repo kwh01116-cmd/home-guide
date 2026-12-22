@@ -305,7 +305,7 @@ export function SaveExcludeButtons({ candidateId, onChange }: SaveExcludeButtons
   const btn = (active: boolean, danger = false): CSSProperties => ({
     flex: "none",
     minHeight: 44,
-    padding: "0 14px",
+    padding: "0 16px",
     borderRadius: 999,
     border: `1px solid ${active ? (danger ? "var(--red)" : "var(--blue)") : "var(--line)"}`,
     background: active ? (danger ? "rgb(255 122 107 / 0.14)" : "var(--blue-soft)") : "var(--surface-2)",
@@ -316,7 +316,7 @@ export function SaveExcludeButtons({ candidateId, onChange }: SaveExcludeButtons
   });
 
   return (
-    <div style={{ display: "flex", gap: 6 }} role="group" aria-label="담기 또는 빼기">
+    <div style={{ display: "flex", gap: 8 }} role="group" aria-label="담기 또는 빼기">
       <button type="button" style={btn(mark === "saved")} onClick={() => toggle("saved")}>
         {mark === "saved" ? "담은 집" : "담기"}
       </button>
@@ -535,7 +535,7 @@ export function JourneyChecklist({ candidateId, candidateName, onChange }: Journ
       }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
-        <span style={{ minHeight: 36, display: "inline-flex", alignItems: "center", borderRadius: 999, border: "1px solid var(--blue)", background: "var(--blue-soft)", color: "var(--blue)", fontSize: 14, fontWeight: 700, padding: "0 14px", whiteSpace: "nowrap" }}>
+        <span style={{ minHeight: 36, display: "inline-flex", alignItems: "center", borderRadius: 999, border: "1px solid var(--blue)", background: "var(--blue-soft)", color: "var(--blue)", fontSize: 14, fontWeight: 700, padding: "0 16px", whiteSpace: "nowrap" }}>
           {JOURNEY_STAGE_LABELS[state.stage]}
         </span>
         <span className="stat-label" style={{ flex: 1 }}>
@@ -565,7 +565,7 @@ export function JourneyChecklist({ candidateId, candidateName, onChange }: Journ
                 alignItems: "center",
                 gap: 12,
                 minHeight: 48,
-                padding: "6px 8px",
+                padding: "8px 8px",
                 borderRadius: 12,
                 background: checked ? "var(--surface-2)" : "transparent",
                 cursor: "pointer",
@@ -685,7 +685,7 @@ export function JudgmentReport({ candidates, conditions }: JudgmentReportProps) 
     <button
       type="button"
       className="btn primary"
-      style={{ flex: "none", minHeight: 44, padding: "0 18px", fontSize: 14 }}
+      style={{ flex: "none", minHeight: 44, padding: "0 20px", fontSize: 14 }}
       disabled={candidates.length === 0}
       onClick={async () => {
         const text = buildJudgmentReport(candidates, conditions ?? DEFAULT_CONDITIONS);

@@ -348,7 +348,7 @@ export function Consult({
             lineHeight: 1.55,
             border: "1px solid var(--line)",
             borderRadius: 14,
-            padding: "12px 14px",
+            padding: "12px 16px",
             color: "var(--ink)",
             background: "var(--surface-2)",
             fontFamily: "inherit",

@@ -28,7 +28,7 @@ const th: CSSProperties = {
 };
 const td: CSSProperties = {
   fontSize: 14,
-  padding: "10px 8px 10px 0",
+  padding: "12px 8px 12px 0",
   borderBottom: "1px solid var(--line)",
   verticalAlign: "top",
   whiteSpace: "nowrap",
@@ -79,7 +79,7 @@ export function ReturnGuaranteeBadge({
       </span>
       {v.status === "ineligible" ? (
         // 실제 초과 경고는 접지 않고 그대로 보여준다.
-        <p className="section-note" style={{ margin: "6px 0 0" }}>
+        <p className="section-note" style={{ margin: "8px 0 0" }}>
           {detail}
         </p>
       ) : (
@@ -197,7 +197,7 @@ export function JeonseLoanSection({
           보증금 {formatMan(JEONSE_EXAMPLE_DEPOSIT_MAN)} 예시 — 상품별 분리
           <span className="field-hint">같은 보증금이어도 상품이 다르면 현금·월이자가 달라요</span>
         </p>
-        <ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.7, fontSize: 15 }}>
+        <ul style={{ margin: 0, paddingLeft: 20, lineHeight: 1.7, fontSize: 15 }}>
           <li>
             서울시 신혼 이자지원(서울 전용, 자격 확인 필요): 현금{" "}
             {formatMan(example.seoul.requiredCashMan ?? 0)} · 월 약{" "}
@@ -321,7 +321,7 @@ export function JeonseLoanSection({
           title="상품 판정 사유"
           summary={`확인 필요 ${checkCount}개 · 불가 ${ineligibleCount}개`}
         >
-          <ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.65, fontSize: 14 }}>
+          <ul style={{ margin: 0, paddingLeft: 20, lineHeight: 1.65, fontSize: 14 }}>
             {rows.map((r) => (
               <li key={r.id}>
                 <strong>

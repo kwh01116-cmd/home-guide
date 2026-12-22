@@ -529,12 +529,12 @@ export function JeonseSupplyPanel({
           </p>
         )}
         {topGuarantee.status !== "ineligible" && (
-          <div style={{ margin: "10px 0" }} role="status">
+          <div style={{ margin: "12px 0" }} role="status">
             <span className={topGuarantee.status === "eligible" ? "verdict ok" : "verdict"}>
               반환보증 90% 규칙 · {topGuarantee.statusLabel}
               {topGuarantee.debtRatioPct !== null ? ` · ${topGuarantee.debtRatioPct}%` : ""}
             </span>
-            <p className="section-note" style={{ margin: "6px 0 0" }}>
+            <p className="section-note" style={{ margin: "8px 0 0" }}>
               {topGuarantee.message}
               {topGuarantee.maxDepositMan !== null && topGuarantee.status !== "check"
                 ? ` 가입 가능 보증금 상한 약 ${formatMan(Math.max(0, topGuarantee.maxDepositMan))}.`
@@ -857,7 +857,7 @@ function ApplyhomeNoticeDetail({
           : ""}
         {notice.builder ? ` · ${notice.builder}` : ""}
       </p>
-      <div className="chip-row" style={{ margin: "10px 0 0" }}>
+      <div className="chip-row" style={{ margin: "12px 0 0" }}>
         <span className="signal-chip">{notice.categoryLabel}</span>
         {notice.houseTypeName && (
           <span className="signal-chip">{formatHouseType(notice.houseTypeName)}</span>
@@ -865,7 +865,7 @@ function ApplyhomeNoticeDetail({
         <span className="signal-chip">{noticeDdayLabel(notice, today)}</span>
       </div>
 
-      <h3 className="cheongyak-widget-title" style={{ marginTop: 18 }}>
+      <h3 className="cheongyak-widget-title" style={{ marginTop: 16 }}>
         일정
       </h3>
       <ol className="cheongyak-timeline">
@@ -1714,7 +1714,18 @@ export function ApplyhomePanel({
           </div>
         )}
       {state.kind === "loading" && (
-        <p className="section-note" role="status">청약 공고 조회 중…</p>
+        /* 분양 공고 자리 예약: 얇은 문구 한 줄만 있으면 아래 공공임대
+           패널이 먼저 그려져 순서가 어색하고, 데이터가 도착하면 크게
+           밀린다. 목록이 들어올 높이를 스켈레톤으로 잡아 둔다. */
+        <div className="cheongyak-loading" role="status">
+          <p className="section-note">청약 공고 조회 중…</p>
+          <div className="cheongyak-loading-bars" aria-hidden="true">
+            <span className="cheongyak-loading-bar wide" />
+            <span className="cheongyak-loading-bar" />
+            <span className="cheongyak-loading-bar" />
+            <span className="cheongyak-loading-bar narrow" />
+          </div>
+        </div>
       )}
       {state.kind === "error" && (
         <div className="dup-box" role="alert">
@@ -2273,7 +2284,7 @@ export function PublicRentalPanel({ prefs }: { prefs: SearchPrefs }) {
           )}
         </div>
         {rentalCounts ? (
-          <p className="conclusion" style={{ margin: "0 4px 10px" }}>
+          <p className="conclusion" style={{ margin: "0 4px 12px" }}>
             모집 중 {rentalCounts.open} · 예정 {rentalCounts.upcoming}
             {deposits.length > 0
               ? ` · 보증금 ${formatWonShort(Math.min(...deposits))}부터`
@@ -2505,7 +2516,7 @@ export function YouthHousingPanel({
             접수처 이동
           </a>
         </div>
-        <p className="section-note" style={{ margin: "10px 4px 0" }}>
+        <p className="section-note" style={{ margin: "12px 4px 0" }}>
           자격·금액·일정은 공고 원문이 기준입니다.
         </p>
       </article>
@@ -2524,7 +2535,7 @@ export function YouthHousingPanel({
             서울로 옮길 계획이 있을 때만 참고하시기 바랍니다.
           </p>
         )}
-        <p className="conclusion" style={{ margin: "0 4px 6px" }}>
+        <p className="conclusion" style={{ margin: "0 4px 8px" }}>
           {verdict.headline}
         </p>
         <p className="section-note">
