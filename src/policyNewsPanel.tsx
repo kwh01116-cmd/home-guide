@@ -306,14 +306,37 @@ export function NewsHomeCorner(p: {
  * 헤더 점은 '있다'는 신호만 주고 제목을 못 보여주므로, 배너가 제목 한 줄을
  * 맡는다. 대신 같은 핵심은 닫으면 다시 뜨지 않고, 덱·시트·모달이 열리면
  * 숨겨 광고처럼 따라다니지 않는다(App에서 suppressed로 제어).
+ * 본문을 가리지 않게: 아래로 스크롤하거나 8초가 지나면 오른쪽 아래
+ * '핵심 소식' 알약으로 축소된다(2026-12-22 감사 P1 — 스크롤 중 본문
+ * 글자를 한 줄씩 가렸다). 맨 위로 돌아오면 다시 펼쳐지고, 알약을
+ * 눌러도 소식 화면이 열리며, 닫기(✕)는 축소 상태에서도 된다.
  */
 export function NewsBanner(p: {
   item: PolicyNewsItem;
   onOpen: () => void;
   onDismiss: () => void;
 }) {
+  const [collapsed, setCollapsed] = useState(false);
+  useEffect(() => {
+    let lastY = window.scrollY;
+    const onScroll = () => {
+      const y = window.scrollY;
+      if (y < 40) setCollapsed(false);
+      else if (y > lastY + 4) setCollapsed(true);
+      lastY = y;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    const timer = window.setTimeout(() => setCollapsed(true), 8000);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.clearTimeout(timer);
+    };
+  }, []);
   return (
-    <div className="news-banner" role="status">
+    <div
+      className={collapsed ? "news-banner collapsed" : "news-banner"}
+      role="status"
+    >
       <button
         type="button"
         className="news-banner-main"

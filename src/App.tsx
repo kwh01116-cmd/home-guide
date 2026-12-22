@@ -1805,7 +1805,7 @@ export default function App() {
   const deckEmptyNote = deckDiscoverEmpty
     ? deckFarCount > 0
       ? `닿는 범위 실거래 제안 없음. 예산 밖 ${deckFarCount}곳은 목록 표시(추천 아님). 지역·찾기 예산·저축 계획 조정 필요.`
-      : "조건에 맞는 최근 거래 단지 없음. 목록에서 지역·찾기 예산을 넓혀 다시 적용할 수 있습니다."
+      : "조건에 맞는 최근 거래 단지 없음. 목록에서 지역·찾기 예산을 넓혀 다시 적용할 수 있어요."
     : undefined;
   const retryDiscover = () => {
     setShowDiscover(true);
@@ -2381,7 +2381,7 @@ export default function App() {
                     ? ""
                     : " 모두 현금 부족"}
                   {prefs.budgetMan > ceiling
-                    ? ` · 찾기 예산 ${formatMan(prefs.budgetMan)}이 상한보다 높아 조건을 충족해도 못 살 수 있습니다`
+                    ? ` · 찾기 예산 ${formatMan(prefs.budgetMan)}이 상한보다 높아 조건을 충족해도 못 살 수 있어요`
                     : ""}
                 </p>
               </>
@@ -2392,7 +2392,7 @@ export default function App() {
                 <div className="find-intro" role="status">
                   <h2 className="find-verdict">아직 담은 집이 없어요</h2>
                   <p className="find-verdict-sub">
-                    예시 후보부터 보여줘요. 마음에 드는 집은 북마크를 눌러 담을 수 있습니다.
+                    예시 후보부터 보여줘요. 마음에 드는 집은 북마크를 눌러 담을 수 있어요.
                     실거래 제안·직접 추가는 아래 목록.
                   </p>
                 </div>
@@ -2461,7 +2461,7 @@ export default function App() {
               <div className="card empty-card" role="status">
                 <h3>담은 집 없음</h3>
                 <p className="card-meta">
-                  두 분 돈으로 닿는 단지를 실거래로 받아 보거나, 직접 추가할 수 있습니다.
+                  두 분 돈으로 닿는 단지를 실거래로 받아 보거나, 직접 추가할 수 있어요.
                 </p>
                 <div className="empty-actions">
                   <button
@@ -4269,10 +4269,10 @@ function ConditionsTab(p: ConditionsProps) {
       <div className="card">
         <p className="section-note" style={{ marginTop: 0 }}>
           {dirty
-            ? "바꾼 값은 아래 적용 버튼을 눌러야 반영됩니다."
+            ? "바꾼 값은 아래 적용 버튼을 눌러야 반영돼요."
             : isExample
-              ? "예시 숫자 적용 중. 내 숫자로 바꾸면 상한 변화와 적용 버튼이 표시됩니다."
-              : "숫자를 바꾸면 아래에 상한 변화와 적용 버튼이 나옵니다. 눌러야 반영됩니다."}
+              ? "예시 숫자 적용 중. 내 숫자로 바꾸면 상한 변화와 적용 버튼이 표시돼요."
+              : "숫자를 바꾸면 아래에 상한 변화와 적용 버튼이 나와요. 눌러야 반영돼요."}
         </p>
         <p className="field-label" style={{ marginTop: 4 }}>
           현금
@@ -4398,7 +4398,7 @@ function ConditionsTab(p: ConditionsProps) {
         {c.incomeType === "business" && (
           <p className="section-note" style={{ marginTop: 0, marginBottom: 8 }}>
             사업소득은 종합소득세 신고 소득금액 기준. 매출로 넣으면
-            대출상한이 과대평가됩니다. 배우자 소득도 같은 기준입니다.
+            대출상한이 과대평가돼요. 배우자 소득도 같은 기준이에요.
           </p>
         )}
         {optField(
@@ -4411,7 +4411,7 @@ function ConditionsTab(p: ConditionsProps) {
           {combined !== undefined
             ? `${formatMan(combined)} (${combinedSource === "manual" ? "직접 입력" : "본인+배우자 자동"})`
             : "미입력 — 정책·전세대출 합산 판정은 확인 필요 상태"}
-          {" · "}직접 입력은 위 자격 정보에서 변경할 수 있습니다.
+          {" · "}직접 입력은 위 자격 정보에서 변경할 수 있어요.
         </p>
         {reqField("existingDebtMan", "기존 대출", "종류에 따라 차감이 달라요")}
         {reqField("monthlySavingMan", "월 저축 가능액", "저축 후 사기 도달 기간 계산")}
@@ -4598,8 +4598,8 @@ function ConditionsTab(p: ConditionsProps) {
         </div>
         <p className="section-note" style={{ marginBottom: 0 }}>
           {c.userType
-            ? `${userTypeLabel(c.userType)} · ${USER_TYPES.find((t) => t.id === c.userType)?.hint}. 적용 버튼을 눌러야 반영됩니다.`
-            : "고르면 경로 순서·추천·기본값이 맞춰집니다. 안 골라도 사용할 수 있습니다."}
+            ? `${userTypeLabel(c.userType)} · ${USER_TYPES.find((t) => t.id === c.userType)?.hint}. 적용 버튼을 눌러야 반영돼요.`
+            : "고르면 경로 순서·추천·기본값이 맞춰져요. 안 골라도 사용할 수 있어요."}
         </p>
       </div>
           {applyBar}

@@ -694,6 +694,14 @@ img, svg { max-width: 100%; }
 .path-next { display: block; font-size: 13px; font-weight: 700; color: var(--blue); line-height: 1.5; word-break: keep-all; }
 
 .stat-num.compact { font-size: 16px; line-height: 1.35; word-break: keep-all; }
+/* 공공임대 카드: 390px 3열(약 98px)에 "공고문 원문 보기"가 안 들어가
+   '보기'만 다음 줄로 떨어졌다(2026-12-22 감사 P1). 모바일에서는
+   보증금·월임대료 2열 + 자격 한 줄로 편다. 데스크톱 3열 유지. */
+@media (max-width: 640px) {
+  .rental-stats { grid-template-columns: 1fr 1fr; row-gap: 12px; }
+  .rental-stats > :last-child { grid-column: 1 / -1; }
+  .rental-stats .stat-num.compact { white-space: nowrap; }
+}
 
 /* ---------- 배지·제목 행 넘침 수정 (2026-12-15 실기기 스크린샷) ----------
    원인: 제목+배지 행이 flex 한 줄 고정이고 배지는 flex:none이라,
@@ -2452,6 +2460,18 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
   display: flex; align-items: center; justify-content: center;
   background: none; border: none; border-radius: 999px;
   color: var(--muted); font-size: 15px;
+}
+/* 축소 상태: 오른쪽 아래 알약만 남겨 본문 글자를 가리지 않는다.
+   제목은 숨기고 라벨·닫기만 둔다(눌러서 소식 열기는 그대로). */
+.news-banner { transition: opacity 0.2s ease; }
+.news-banner.collapsed {
+  left: auto; right: 20px; transform: none; width: auto;
+  padding: 4px 4px 4px 12px;
+}
+.news-banner.collapsed .news-banner-title { display: none; }
+.news-banner.collapsed .news-banner-main { flex: none; gap: 4px; }
+@media (min-width: 1024px) {
+  .news-banner.collapsed { right: 24px; transform: none; }
 }
 /* 배너가 본문 끝을 가리지 않게 아래 여백을 배너 높이만큼 늘린다 */
 .app:has(.news-banner) .main {

@@ -157,10 +157,13 @@ export function closingThermometer(
 }
 
 /**
- * 오늘부터 7일 일정 스트립 — 날짜별 접수 시작/마감 건수. 그날 시작·
- * 마감하는 이벤트를 세는 것이라, 내일 시작해 내일 마감하는 공고는
- * 시작과 마감에 모두 들어간다. 온도계(상태 기준)의 내일 마감보다
- * 그만큼 많을 수 있고, 화면의 시작 건수로 이어서 읽는다.
+ * 오늘부터 7일 일정 스트립 — 날짜별 접수 시작/마감 건수.
+ * 마감(ends)은 이미 접수가 시작된 공고만 센다. 아직 시작 안 한 공고는
+ * 그날 마감하더라도 시작(starts) 쪽에만 들어간다. 그래야 일정표
+ * "내일 마감"이 온도계·목록 카드의 "내일 마감"과 같은 숫자가 된다
+ * (2026-12-22 감사 P0: 내일 시작해 내일 마감하는 무순위 2곳 때문에
+ * 온도계 6 vs 일정표 8로 갈려 보였다). 그날 시작해 그날 마감하는
+ * 건수는 endsSameDay로 따로 내어 접근성 라벨에서만 밝힌다.
  */
 export interface WeekDay {
   date: string;
@@ -169,7 +172,10 @@ export interface WeekDay {
   /** "12.21" */
   short: string;
   starts: number;
+  /** 그날 마감하는 공고 중 이미 접수 중인 것(온도계와 같은 기준) */
   ends: number;
+  /** 그날 시작해 그날 마감하는 공고(아직 접수 전이라 ends에 없음) */
+  endsSameDay: number;
 }
 
 const WEEKDAY_LABELS = ["일", "월", "화", "수", "목", "금", "토"];
@@ -184,7 +190,15 @@ export function weekStrip(notices: NoticeDates[], today: string): WeekDay[] {
       label: i === 0 ? "오늘" : i === 1 ? "내일" : weekday,
       short: `${Number(date.slice(5, 7))}.${Number(date.slice(8, 10))}`,
       starts: notices.filter((n) => n.receiptBegin === date).length,
-      ends: notices.filter((n) => n.receiptEnd === date).length,
+      ends: notices.filter(
+        (n) =>
+          n.receiptEnd === date &&
+          (n.receiptBegin === null || n.receiptBegin <= today),
+      ).length,
+      endsSameDay: notices.filter(
+        (n) =>
+          n.receiptBegin === date && n.receiptEnd === date && date > today,
+      ).length,
     };
   });
 }

@@ -1628,7 +1628,7 @@ export function diagnose(conditions: Conditions): Diagnosis {
   let explanation: string;
   if (cash <= 0) {
     bottleneck = "cash";
-    explanation = "현금이 없어 대출만으로는 살 수 없어요. 자기자본이 먼저 필요합니다.";
+    explanation = "현금이 없어 대출만으로는 살 수 없어요. 자기자본이 먼저 필요해요.";
   } else if (incomeCap < ltvLoanRoomMan && c.existingDebtMan > 0 && cap >= ltvLoanRoomMan && dtiCap >= ltvLoanRoomMan) {
     bottleneck = "existingDebt";
     explanation =
@@ -2088,11 +2088,11 @@ export function evaluatePaths(
       // 필요현금이 가진 현금을 넘으면 부족액을 같은 문장에서 밝힌다.
       // 신혼 버팀목은 대출 최대 2.5억, 은행은 4억이라 둘 다 보증금
       // 80%여도 상한에 걸리는 보증금에서는 신혼 쪽 현금이 더 든다.
-      ` (가진 현금 ${formatMan(effectiveCashMan(c))} 기준 신혼 ${formatMan(Math.max(0, (newlywed.requiredCashMan ?? 0) - effectiveCashMan(c)))} · 은행 ${formatMan(Math.max(0, (bank.requiredCashMan ?? 0) - effectiveCashMan(c)))} 부족 — 신혼 대출은 최대 ${formatMan(newlywed.loanCapMan)}까지라 은행(최대 ${formatMan(bank.loanCapMan)})보다 현금이 더 필요할 수 있습니다). ` +
+      ` (가진 현금 ${formatMan(effectiveCashMan(c))} 기준 신혼 ${formatMan(Math.max(0, (newlywed.requiredCashMan ?? 0) - effectiveCashMan(c)))} · 은행 ${formatMan(Math.max(0, (bank.requiredCashMan ?? 0) - effectiveCashMan(c)))} 부족 — 신혼 대출은 최대 ${formatMan(newlywed.loanCapMan)}까지라 은행(최대 ${formatMan(bank.loanCapMan)})보다 현금이 더 필요할 수 있어요). ` +
       (c.region === "seoul"
         ? `서울시 이자지원(서울 전용) ${seoul.statusLabel}: 현금 ${formatMan(seoul.requiredCashMan ?? 0)}·월 약 ${seoul.monthlyInterestExampleMan}만. `
-        : "서울시 이자지원은 서울 전용이라 이 지역에는 적용하지 않습니다. ") +
-      "내 정보 자격 정보에서 혼인기간·합산 소득·순자산·주택 수를 넣으면 개인별 판정이 됩니다. " +
+        : "서울시 이자지원은 서울 전용이라 이 지역에는 적용하지 않아요. ") +
+      "내 정보 자격 정보에서 혼인기간·합산 소득·순자산·주택 수를 넣으면 개인별 판정이 돼요. " +
       "월세 총비용·전세 비교와 청년 월세 지원 간이 판정은 이 경로를 열면 보여요(2026년 신청은 마감, 다음 공고 미확정).",
     jeonseCashMan: {
       newlywedMan: newlywed.requiredCashMan ?? 0,
@@ -2127,7 +2127,7 @@ function cheongyakPath(
         : "계약금 현금 없음",
     detail:
       "통장 가입기간·무주택·혼인기간 입력이 없어 자격은 판정하지 않습니다. " +
-      "당첨 후에도 계약금·중도금 현금은 매수와 같은 병목입니다.",
+      "당첨 후에도 계약금·중도금 현금은 매수와 같은 병목이에요.",
   };
 }
 

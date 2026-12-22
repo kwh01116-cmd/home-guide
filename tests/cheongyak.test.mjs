@@ -147,8 +147,13 @@ test("7일 일정 스트립: 오늘부터 7일, 시작/마감 건수 분리", ()
   assert.equal(week[0].date, "2026-12-20");
   assert.equal(week[1].label, "내일");
   assert.equal(week[1].starts, 2);
-  assert.equal(week[1].ends, 1);
-  assert.equal(week[3].ends, 1);
+  // 내일 시작해 내일 마감하는 공고는 마감에 안 넣는다(온도계와 같은
+  // 숫자). 아직 접수 전이라 시작·endsSameDay에만 센다.
+  assert.equal(week[1].ends, 0);
+  assert.equal(week[1].endsSameDay, 1);
+  // 내일 시작해 모레 마감하는 공고도 아직 접수 전이라 마감 0
+  assert.equal(week[3].ends, 0);
+  assert.equal(week[3].endsSameDay, 0);
   // 7일 밖 공고는 스트립에 안 들어간다
   assert.equal(week.reduce((s, d) => s + d.starts, 0), 2);
 });
