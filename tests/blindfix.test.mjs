@@ -55,21 +55,29 @@ test("예시 후보 데이터에 개인 전제 문구가 없다", () => {
   }
 });
 
-test("청약 마감 온도계 내일 마감과 7일 일정 내일 마감이 일치한다", () => {
+test("청약 마감 온도계는 상태 기준, 7일 일정은 날짜 이벤트 기준이다", () => {
   const today = "2026-12-21";
   const notices = [
-    // 내일 시작해 내일 마감: 접수 중이 아니어도 내일 마감 건수에는 들어가야 한다
+    // 내일 시작해 내일 마감: 아직 접수 전이라 온도계에서는 접수 예정,
+    // 7일 일정표에서는 내일 시작·마감 이벤트로 각각 센다. 이 공고를
+    // 온도계 내일 마감에 넣으면 접수 예정 숫자가 상태 칩과 갈린다
+    // (2026-12-22 Kim 지적, 라이브 무순위 2곳).
     { status: "upcoming", receiptBegin: "2026-12-22", receiptEnd: "2026-12-22" },
-    { status: "open", receiptBegin: "2026-12-20", receiptEnd: "2026-12-22" },
-    { status: "open", receiptBegin: "2026-12-20", receiptEnd: "2026-12-21" },
+    { status: "closing", receiptBegin: "2026-12-20", receiptEnd: "2026-12-22" },
+    { status: "closing", receiptBegin: "2026-12-20", receiptEnd: "2026-12-21" },
     { status: "upcoming", receiptBegin: "2026-12-25", receiptEnd: "2026-12-29" },
   ];
   const thermo = closingThermometer(notices, today);
   const week = weekStrip(notices, today);
-  const tomorrowBucket = thermo.buckets.find((b) => b.id === "tomorrow");
-  assert.equal(tomorrowBucket.count, week[1].ends);
-  const todayBucket = thermo.buckets.find((b) => b.id === "today");
-  assert.equal(todayBucket.count, week[0].ends);
+  const bucket = (id) => thermo.buckets.find((b) => b.id === id).count;
+  // 온도계 마감 구간은 접수 중인 마감 임박만 나눈 것이라 합이 임박과 같다
+  assert.equal(bucket("today") + bucket("tomorrow") + bucket("soon"), 2);
+  assert.equal(bucket("upcoming"), 2);
+  // 일정표 내일 마감(2) = 온도계 내일 마감(1) + 내일 시작해 내일
+  // 마감하는 공고(1). 화면의 시작 건수로 이어서 읽을 수 있다.
+  assert.equal(week[1].starts, 1);
+  assert.equal(week[1].ends, bucket("tomorrow") + 1);
+  assert.equal(week[0].ends, bucket("today"));
   // 구간 합 = 전체 공고 수 (분모 유지)
   assert.equal(
     thermo.buckets.reduce((sum, b) => sum + b.count, 0),
