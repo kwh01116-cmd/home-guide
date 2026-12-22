@@ -458,19 +458,19 @@ export function guideFit(args: GuideFitArgs): GuideFit {
   const jeonseCashLine = !jeonseCash
     ? ""
     : jeonseCash.seoulMan !== null && jeonseCash.seoulMan <= jeonseCash.cashMan
-      ? ` 전세는 서울시 신혼 이자지원 자격이 되면 현금 ${formatMan(jeonseCash.seoulMan)}으로 닿지만, 신혼·은행 대출만으로는 필요현금 ${formatMan(Math.min(jeonseCash.newlywedMan, jeonseCash.bankMan))}~${formatMan(Math.max(jeonseCash.newlywedMan, jeonseCash.bankMan))}이라 가진 현금 ${formatMan(jeonseCash.cashMan)}으로는 부족합니다.`
+      ? ` 전세는 서울시 신혼 이자지원 자격이 되면 현금 ${formatMan(jeonseCash.seoulMan)}으로 닿지만, 신혼·은행 대출만으로는 필요현금 ${formatMan(Math.min(jeonseCash.newlywedMan, jeonseCash.bankMan))}~${formatMan(Math.max(jeonseCash.newlywedMan, jeonseCash.bankMan))}이라 가진 현금 ${formatMan(jeonseCash.cashMan)}으로는 부족해요.`
       : Math.min(jeonseCash.newlywedMan, jeonseCash.bankMan) > jeonseCash.cashMan
-        ? ` 전세도 지금 현금으로는 부족합니다 — 필요현금이 최소 ${formatMan(Math.min(jeonseCash.newlywedMan, jeonseCash.bankMan))}인데 가진 현금은 ${formatMan(jeonseCash.cashMan)}입니다.`
-        : ` 전세 필요현금은 가진 현금 ${formatMan(jeonseCash.cashMan)} 안에 듭니다.`;
+        ? ` 전세도 지금 현금으로는 부족해요 — 필요현금이 최소 ${formatMan(Math.min(jeonseCash.newlywedMan, jeonseCash.bankMan))}인데 가진 현금은 ${formatMan(jeonseCash.cashMan)}이에요.`
+        : ` 전세 필요현금은 가진 현금 ${formatMan(jeonseCash.cashMan)} 안에 들어요.`;
   const decisive = !recommended
     ? `${recommendation.reason}. 상한 ${ceiling}.`
     : recommended.id === "now"
-      ? `상한 ${ceiling} 안에 드는 후보가 ${affordable.length}곳 있습니다.`
+      ? `상한 ${ceiling} 안에 드는 후보가 ${affordable.length}곳 있어요.`
       : closest && closest.ev.shortfallMan > 0
-        ? `가장 가까운 ${closestKind}는 ${formatMan(closest.candidate.priceMan)}입니다. 대출을 빼고도 필요현금이 ${formatMan(closest.ev.requiredCashMan)}인데 가진 현금은 ${formatMan(closest.ev.requiredCashMan - closest.ev.shortfallMan)}이라 ${formatMan(closest.ev.shortfallMan)} 모자랍니다. 상한 ${ceiling}.`
+        ? `가장 가까운 ${closestKind}는 ${formatMan(closest.candidate.priceMan)}이에요. 대출을 빼고도 필요현금이 ${formatMan(closest.ev.requiredCashMan)}인데 가진 현금은 ${formatMan(closest.ev.requiredCashMan - closest.ev.shortfallMan)}이라 ${formatMan(closest.ev.shortfallMan)} 모자라요. 상한 ${ceiling}.`
         : closest
-          ? `가장 가까운 ${closestKind}는 ${formatMan(closest.candidate.priceMan)}입니다. 필요현금 ${formatMan(closest.ev.requiredCashMan)}은 닿지만 확정 전 확인이 남았습니다. 상한 ${ceiling}.`
-          : `상한 ${ceiling}. 비교할 후보부터 모을 수 있습니다.`;
+          ? `가장 가까운 ${closestKind}는 ${formatMan(closest.candidate.priceMan)}이에요. 필요현금 ${formatMan(closest.ev.requiredCashMan)}은 닿지만 확정 전 확인이 남았어요. 상한 ${ceiling}.`
+          : `상한 ${ceiling}. 비교할 후보부터 모을 수 있어요.`;
 
   return {
     decisive: decisive + jeonseCashLine,

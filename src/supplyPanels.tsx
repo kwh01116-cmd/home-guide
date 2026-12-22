@@ -1793,7 +1793,7 @@ export function ApplyhomePanel({
                   type="button"
                   className={dayFilter === d.date ? "cheongyak-day on" : "cheongyak-day"}
                   aria-pressed={dayFilter === d.date}
-                  aria-label={`${d.short} ${d.label}, 접수 시작 ${d.starts}곳, 접수 마감 ${d.ends}곳`}
+                  aria-label={`${d.short} ${d.label}, 접수 시작 ${d.starts}곳, 접수 마감 ${d.ends}곳${d.endsSameDay > 0 ? `, 그날 시작해 그날 마감하는 공고 ${d.endsSameDay}곳` : ""}`}
                   onClick={() => {
                     setDayFilter((prev) => (prev === d.date ? "" : d.date));
                     resetVisible();
@@ -2221,7 +2221,7 @@ export function PublicRentalPanel({ prefs }: { prefs: SearchPrefs }) {
           .filter(Boolean)
           .join(" · ")}
       </p>
-      <div className="stat-3col">
+      <div className="stat-3col rental-stats">
         <div>
           <p className="stat-label">임대보증금</p>
           <p className="stat-num compact">{formatWonShort(n.minDepositWon)}</p>

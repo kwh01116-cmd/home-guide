@@ -42,7 +42,7 @@ export function plainPathText(path: PathVerdict): {
       path.verdict.code === "verdict:reconsider")
   ) {
     // 기간 숫자는 큰 숫자에 한 번만. 이유에 "6년 넘게" 같은 다른 기간을 겹치지 않는다.
-    reason = "지금처럼 모으면 가장 가까운 집에 닿아요. 가격·금리 변동은 빼고 계산했습니다.";
+    reason = "지금처럼 모으면 가장 가까운 집에 닿아요. 가격·금리 변동은 빼고 계산했어요.";
     numberLabel = `${numberLabel} 모으면 닿아요`;
   }
   if (path.id === "jeonse") {
@@ -54,26 +54,26 @@ export function plainPathText(path: PathVerdict): {
         need > j.cashMan ? ` (가진 현금보다 ${formatMan(need - j.cashMan)} 부족)` : "";
       reason =
         `전세 보증금 중 대출로 못 채우는 만큼 내 현금이 필요해요. 가진 현금은 ${formatMan(j.cashMan)}이고, ` +
-        `신혼 대출이면 ${formatMan(j.newlywedMan)}${gap(j.newlywedMan)}, 은행 대출이면 ${formatMan(j.bankMan)}${gap(j.bankMan)} 필요합니다.` +
+        `신혼 대출이면 ${formatMan(j.newlywedMan)}${gap(j.newlywedMan)}, 은행 대출이면 ${formatMan(j.bankMan)}${gap(j.bankMan)} 필요해요.` +
         (j.seoulMan !== null
-          ? ` 서울시 신혼 이자지원 자격이 되면 현금 ${formatMan(j.seoulMan)}으로 닿습니다(자격 확인 필요).`
+          ? ` 서울시 신혼 이자지원 자격이 되면 현금 ${formatMan(j.seoulMan)}으로 닿아요(자격 확인 필요).`
           : "") +
         (j.newlywedMan > j.bankMan
-          ? " 신혼 대출은 빌릴 수 있는 최대 금액이 은행보다 작아서, 보증금이 크면 현금이 더 필요할 수 있습니다."
+          ? " 신혼 대출은 빌릴 수 있는 최대 금액이 은행보다 작아서, 보증금이 크면 현금이 더 필요할 수 있어요."
           : "");
     }
     numberLabel = numberLabel.replace("보증금 ", "전세 보증금 ");
   }
   if (path.id === "cheongyak" && path.numberMan !== null) {
     reason =
-      "당첨 시 분양가의 10%를 계약금으로 먼저 냅니다. 내 현금으로 감당할 수 있는 분양가 상한입니다.";
+      "당첨 시 분양가의 10%를 계약금으로 먼저 내요. 내 현금으로 감당할 수 있는 분양가 상한이에요.";
   }
   if (
     path.id === "now" &&
     (path.verdict.code === "verdict:borderline-check" ||
       path.verdict.code === "verdict:impossible")
   ) {
-    reason = `가장 가까운 집도 내 현금이 이만큼 더 필요합니다. ${reason}`;
+    reason = `가장 가까운 집도 내 현금이 이만큼 더 필요해요. ${reason}`;
   }
   return { numberLabel, reason };
 }
