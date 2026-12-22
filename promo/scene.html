@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8" />
+<title>우리살집 소개영상 장면</title>
+<!-- render(t) 하나로 t초의 화면이 정해진다. 브라우저에서 열면 재생, ?t=12.3 이면 그 순간만. -->
+<style>
+  @font-face { font-family: NSR; font-weight: 700; src: url(../node_modules/@kfonts/nanum-square-round/NanumSquareRoundB.woff2); }
+  @font-face { font-family: NSR; font-weight: 800; src: url(../node_modules/@kfonts/nanum-square-round/NanumSquareRoundEB.woff2); }
+  :root { --green: #14532d; --sage: #6f9f7d; --sage-l: #a9cdb3; --cream: #f6f1e7; --ink: #1c1a16; --muted: #5c5546; --brass: #f0b45c; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { background: #222; overflow: hidden; }
+  #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; background: var(--cream); color: var(--ink); font-family: NSR; font-weight: 800; letter-spacing: -0.03em; word-break: keep-all; }
+  .a { position: absolute; left: 0; top: 0; transform-origin: 50% 50%; white-space: nowrap; will-change: transform; }
+  .fill { position: absolute; inset: 0; }
+  .grid { background-image: linear-gradient(rgb(28 26 22 / .05) 2px, transparent 2px), linear-gradient(90deg, rgb(28 26 22 / .05) 2px, transparent 2px); background-size: 60px 60px; background-position: 29px 29px; }
+  .pill { height: 176px; line-height: 170px; padding: 0 62px; border-radius: 88px; font-size: 104px; }
+  .pill.l { background: var(--green); color: var(--cream); }
+  .pill.r { background: var(--sage-l); color: var(--ink); }
+  .line { overflow: hidden; padding: 0 12px 10px 0; }
+  .line > span { display: inline-block; }
+  .num { font-variant-numeric: tabular-nums; }
+  .phone { border-radius: 64px; overflow: hidden; background: var(--cream); box-shadow: 0 0 0 10px var(--ink), 0 50px 90px -20px rgb(28 26 22 / .35); }
+  .phone img { position: absolute; left: 0; top: 0; width: 100%; display: block; }
+  b { font-weight: inherit; }
+  svg { position: absolute; left: 0; top: 0; overflow: visible; }
+</style>
+<div id="stage"></div>
+<script src="out/data.js"></script>
+<script>
+const W = 1080, H = 1920, DUR = 25.5;
+const C = { green: [20, 83, 45], sage: [111, 159, 125], sageL: [169, 205, 179], cream: [246, 241, 231] };
+
+/* ── 시간 도구 ───────────────────────── */
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const lerp = (a, b, k) => a + (b - a) * k;
+const io = (k) => (k < .5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2);
+const out = (k) => 1 - (1 - k) ** 4;
+const inn = (k) => k ** 3;
+const lin = (k) => k;
+const p = (t, a, b, e = out) => e(clamp((t - a) / (b - a)));
+// 감쇠 스프링: a초에 출발해 1에 앉는다
+const spring = (t, a, f = 2.6, z = .5) => { const x = t - a; if (x <= 0) return 0; const w = f * 2 * Math.PI, d = w * Math.sqrt(1 - z * z); return 1 - Math.exp(-z * w * x) * (Math.cos(d * x) + (z * w / d) * Math.sin(d * x)); };
+// 키프레임: [시각, 값, 이징]
+const kf = (t, ks) => { if (t <= ks[0][0]) return ks[0][1]; for (let i = 1; i < ks.length; i++) if (t < ks[i][0]) return lerp(ks[i - 1][1], ks[i][1], (ks[i][2] ?? io)((t - ks[i - 1][0]) / (ks[i][0] - ks[i - 1][0]))); return ks.at(-1)[1]; };
+const mix = (a, b, k) => `rgb(${a.map((v, i) => Math.round(lerp(v, b[i], k))).join(" ")})`;
+const eok = (man) => `${(man / 10000).toFixed(2)}억`;
+const won = (man) => { const e = Math.floor(man / 10000), r = man % 10000; return [e && `${e}억`, (r || !e) && `${r.toLocaleString("ko-KR")}만`].filter(Boolean).join(" ") + "원"; };
+
+/* ── 만들기 도구 ─────────────────────── */
+const stage = document.getElementById("stage");
+const el = (cls, html = "", css = "", parent = stage) => { const n = document.createElement("div"); n.className = cls; n.innerHTML = html; n.style.cssText = css; parent.append(n); return n; };
+const NS = "http://www.w3.org/2000/svg";
+const sv = (tag, at, parent) => { const n = document.createElementNS(NS, tag); for (const k in at) n.setAttribute(k, at[k]); parent?.append(n); return n; };
+const at = (n, k) => { for (const a in k) n.setAttribute(a, k[a]); };
+const svg = (parent = stage) => { const s = sv("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}` }); parent.append(s); return s; };
+const pos = (n, x, y, { r = 0, s = 1, sx = s, sy = s, o = 1, c = false } = {}) => { n.style.transform = `translate(${x}px,${y}px)${c ? " translate(-50%,-50%)" : ""} rotate(${r}deg) scale(${sx},${sy})`; n.style.opacity = o; n.style.visibility = o <= .001 ? "hidden" : "visible"; };
+const show = (n, v) => { n.style.display = v ? "" : "none"; };
+// 줄 가림막 안에서 올라왔다가 위로 빠지는 글줄
+const line = (html, css, parent) => { const n = el("a line", `<span>${html}</span>`, css, parent); n.t = n.firstChild; return n; };
+const roll = (n, t, a, b = 1e9, d = .5) => { const i = p(t, a, a + d), o = p(t, b, b + .32, inn); n.t.style.transform = `translateY(${(1 - i) * 112 - o * 112}%)`; n.style.visibility = i <= 0 || o >= 1 ? "hidden" : "visible"; };
+
+/* ── 장면 1: 고민이 쌓인다 ───────────── */
+el("fill grid");
+const s1 = el("fill");
+const PILLS = [["지금 살까?", "l", 400, 1398, -3, .34], ["전세로 갈까?", "r", 640, 1212, 2.4, .84], ["더 모을까?", "l", 420, 1027, -2, 1.34], ["청약은?", "r", 705, 842, 3.5, 1.75], ["대출은 얼마나?", "l", 480, 655, -1.6, 2.09], ["월세는?", "r", 650, 468, 3, 2.42]]
+  .map(([q, c, x, y, r, land]) => ({ n: el(`a pill ${c}`, q, "", s1), x, y, r, land }));
+const TOSS = 3.06;
+
+/* ── 장면 2: 세 가지만 답하면 ─────────── */
+const s2 = el("fill");
+const t2 = line("세 가지만 답하면", "font-size:101px;line-height:1.2", s2);
+const STEPS = ["상황", "지역", "돈"].map((w) => el("a", w, "font-size:60px", s2));
+const stepBar = el("a", "", "height:10px;border-radius:5px;background:var(--green);transform-origin:0 50%", s2);
+const PH = { x: 200, y: 432, k: 680 / 390 };
+const phone = el("a phone", "", `width:680px;height:${Math.round(844 * PH.k)}px;transform-origin:50% 100%`, s2);
+const img = (name, parent) => { const n = new Image(); n.src = `out/${name}.png`; parent.append(n); return n; };
+const F = ["flow-1", "flow-1-on", "flow-2", "flow-3", ...Array.from({ length: 8 }, (_, i) => `flow-3-type${i + 1}`)].map((n) => img(n, phone));
+const at2 = (vx, vy) => [PH.x + vx * PH.k, PH.y + vy * PH.k];
+const ripple = sv("circle", { fill: "none", "stroke-width": 6 }, svg(s2));
+const TYPE0 = 6.5, TAPS = [[4.5, ...at2(57, 249)], [5.0, ...at2(300, 728)], [5.75, ...at2(300, 746)], [7.75, ...at2(300, 746)]];
+
+/* ── 장면 3: 결론은 하나 ─────────────── */
+const green = el("a", "", "background:var(--green);transform-origin:0 0");
+const s3 = el("fill", "", "color:var(--cream)");
+const k3 = el("a", "두 분 상황에선", "font-size:58px;color:var(--sage-l)", s3);
+const H3 = [["지금은", 330], ["<b>전세 먼저</b>가", 530], ["맞아요", 730]].map(([w, y]) => { const n = line(w, "font-size:184px;line-height:1.12", s3); n.y = y; return n; });
+const under = el("a", "", "height:26px;border-radius:13px;background:var(--brass);transform-origin:0 50%;opacity:.75", s3);
+s3.insertBefore(under, H3[0]);
+const cap3 = el("a", "살 수 있는 상한", "font-size:58px;color:var(--sage-l)", s3);
+
+/* ── 장면 4: 지붕 = 상한 ─────────────── */
+const s4 = el("fill", "", "color:var(--cream)");
+const GROUND = 1730, UNIT = 100; // 1억당 px
+const bsvg = svg(s4);
+const defs = sv("defs", {}, bsvg), under4 = sv("clipPath", { id: "u" }, defs), underRect = sv("rect", { x: 0, width: W, height: 4000 }, under4);
+sv("rect", { x: 0, y: 0, width: W, height: GROUND }, sv("clipPath", { id: "gr" }, defs));
+const lot = sv("g", { "clip-path": "url(#gr)" }, bsvg); // 집은 땅 위에서만 보인다
+const HOMES = DATA.homes.map((man, i) => {
+  const w = 176, x = 136 + i * 211, h = man / 10000 * UNIT, y = GROUND - h, g = sv("g", {}, lot);
+  const ghost = sv("rect", { x, y, width: w, height: h, rx: 16, fill: "none", stroke: "#a9cdb3", "stroke-width": 5, "stroke-dasharray": "5 15", "stroke-linecap": "round" }, g);
+  const body = sv("rect", { x, y, width: w, height: h, rx: 16, "clip-path": "url(#u)" }, g);
+  const wins = []; for (let r = 0; r * 104 + 255 < h; r++) for (let c = 0; c < 2; c++) wins.push(sv("rect", { x: x + 34 + c * 62, y: y + 92 + r * 104, width: 46, height: 56, rx: 8, "clip-path": "url(#u)" }, g));
+  const label = el("a num", eok(man).replace(/0억$/, "억").replace(/\.0?억$/, "억"), "font-size:50px", s4);
+  const ok = el("a", "살 수 있음", "font-size:31px;letter-spacing:-.02em;line-height:58px;padding:0 17px;border-radius:29px;background:var(--brass);color:var(--ink)", s4);
+  return { x: x + w / 2, y, g, body, wins, label, ok, i };
+});
+const ground = sv("path", { d: `M60 ${GROUND}H1020`, stroke: "#f6f1e7", "stroke-width": 10, "stroke-linecap": "round" }, bsvg);
+const rsvg = svg(s4);
+const gable = sv("path", { fill: "#14532d" }, rsvg), roof4 = sv("path", { fill: "none", stroke: "#f6f1e7", "stroke-linecap": "round", "stroke-linejoin": "round" }, rsvg);
+const ROWS = [["모아둔 현금", 96], ["한 해 소득", 262]].map(([w, y]) => ({ y, w: el("a", w, "font-size:50px;color:var(--sage-l)", s4), v: el("a num", "", "font-size:62px;width:600px;text-align:right", s4), track: el("a", "", "height:14px;border-radius:7px;background:rgb(246 241 231/.22);width:920px;transform-origin:0 50%", s4), fill: el("a", "", "height:14px;border-radius:7px;background:var(--cream);width:920px;transform-origin:0 50%", s4) }));
+const k4 = el("a", "상황이 바뀌면 결론도 바로 바뀌어요", "font-size:48px;color:var(--sage-l)", s4);
+const HEAD = { jeonse: "전세 먼저가 맞아요", save: "저축 후 사기가 맞아요", now: "지금 사도 맞아요" }; // 문구는 src/fit.ts 결론과 같게
+for (const k in HEAD) HEAD[k] = line(HEAD[k], "font-size:100px;line-height:1.2", s4);
+const note = el("a", "예시 숫자로 계산한 화면이에요", "font-size:34px;color:var(--sage-l)");
+const big = el("a num", "", "font-size:230px;color:var(--cream);letter-spacing:-.05em");
+const A0 = 12.3, A1 = 13.5, B0 = 14.4, B1 = 16.1;
+// 문구가 바뀌는 순간은 데이터(앱 추천이 바뀐 지점)에서 찾는다
+const sampleAt = (t) => { const s = t < (A1 + B0) / 2 ? 0 : 1, k = s ? p(t, B0, B1, io) : p(t, A0, A1, io), seg = DATA.segments[s], f = k * (seg.length - 1), i = Math.floor(f), a = seg[i], b = seg[Math.min(i + 1, seg.length - 1)]; return { cash: lerp(a[0], b[0], f - i), inc: lerp(a[1], b[1], f - i), ceil: lerp(a[2], b[2], f - i), path: a[3], ok: a[4], k: s + k }; };
+const SPAN = {}, LIT = DATA.homes.map(() => 1e9);
+for (let t = 11; t < 17.5; t += 1 / 120) { const s = sampleAt(t); if (s.path) (SPAN[s.path] ??= [t, 0])[1] = t; s.ok.forEach((v, i) => { if (v) LIT[i] = Math.min(LIT[i], t); }); }
+LIT.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0]).forEach(([v, i], n) => (LIT[i] = v + n * .09)); // 켜지는 순서만 살짝 벌린다
+
+/* ── 장면 5: 집마다, 그리고 한 표로 ───── */
+const s5 = el("fill grid", "", "background-color:var(--cream)");
+const lip = svg(), lipRoof = sv("path", { fill: "none", stroke: "#6f9f7d", "stroke-width": 96, "stroke-linecap": "round", "stroke-linejoin": "round" }, lip);
+const T5 = [["집마다 살 수 있는지 보고", 0], ["한 표로 비교해요", 1]].map(([w]) => line(w, "font-size:83px;line-height:1.2", s5));
+const P5 = { x: 130, y: 380, w: 820 }, k5 = P5.w / 390;
+const ph5 = el("a phone", "", `width:${P5.w}px;height:${Math.round(844 * k5)}px;transform-origin:50% 60%`, s5);
+const list5 = img("tall-find", ph5);
+const dim5 = el("fill", "", "background:rgb(28 26 22/.45)", ph5);
+const sheet5 = el("a", "", `width:${P5.w}px;height:${Math.round((844 - DATA.sheetTop) * k5)}px;overflow:hidden;border-radius:${24 * k5}px ${24 * k5}px 0 0`, ph5);
+img("compare", sheet5).style.top = `${-DATA.sheetTop * k5}px`;
+
+/* ── 장면 6: 로고 ────────────────────── */
+const s6 = el("fill");
+const LOGO = { x: 110, y: 600, k: 860 / 245.74 };
+const ROOF = [[14, 52], [50, 20], [86, 52]];
+const lsvg = svg(s6);
+const wordClip = sv("rect", { y: 0, height: H }, sv("clipPath", { id: "w" }, sv("defs", {}, lsvg)));
+const wordG = sv("g", { "clip-path": "url(#w)" }, lsvg), word = sv("path", { fill: "#14532d", d: "M140.0 -548Q140.0 -600 161.5 -639.5Q183.0 -679 224.0 -706.0Q265.0 -733 323.0 -746.5Q381.0 -760 455.0 -760Q528.0 -760 586.5 -746.5Q645.0 -733 686.0 -706.0Q727.0 -679 748.5 -639.5Q770.0 -600 770.0 -548Q770.0 -444 686.0 -390.0Q602.0 -336 455.0 -336Q308.0 -336 224.0 -390.0Q140.0 -444 140.0 -548ZM642.0 -548Q642.0 -594 598.5 -623.0Q555.0 -652 455.0 -652Q355.0 -652 311.5 -623.0Q268.0 -594 268.0 -548Q268.0 -502 311.5 -473.0Q355.0 -444 455.0 -444Q555.0 -444 598.5 -473.0Q642.0 -502 642.0 -548ZM77.0 -154Q54.0 -154 43.0 -170.0Q32.0 -186 32.0 -208Q32.0 -230 43.0 -246.0Q54.0 -262 77.0 -262H833.0Q856.0 -262 867.0 -246.0Q878.0 -230 878.0 -208Q878.0 -186 867.0 -170.0Q856.0 -154 833.0 -154H519.0V107Q519.0 135 499.5 148.0Q480.0 161 455.0 161Q430.0 161 410.5 148.0Q391.0 135 391.0 107V-154ZM1003.0 -614Q980.0 -614 969.0 -630.0Q958.0 -646 958.0 -668Q958.0 -690 969.0 -706.0Q980.0 -722 1003.0 -722H1301.0Q1349.0 -722 1367.5 -704.0Q1386.0 -686 1386.0 -639V-453Q1386.0 -406 1367.5 -388.0Q1349.0 -370 1301.0 -370H1108.0Q1085.0 -370 1085.0 -347V-248Q1085.0 -225 1108.0 -225Q1202.0 -225 1281.0 -229.5Q1360.0 -234 1433.0 -244Q1456.0 -247 1469.5 -233.0Q1483.0 -219 1485.0 -198Q1487.0 -175 1479.0 -157.5Q1471.0 -140 1449.0 -137Q1418.0 -133 1380.0 -129.5Q1342.0 -126 1293.5 -123.0Q1245.0 -120 1183.5 -118.5Q1122.0 -117 1044.0 -117Q996.0 -117 977.5 -135.0Q959.0 -153 959.0 -200V-391Q959.0 -438 977.5 -456.0Q996.0 -474 1044.0 -474H1237.0Q1260.0 -474 1260.0 -497V-591Q1260.0 -614 1237.0 -614ZM1673.0 37Q1673.0 65 1653.5 78.0Q1634.0 91 1608.0 91Q1583.0 91 1563.5 78.0Q1544.0 65 1544.0 37V-729Q1544.0 -757 1563.5 -770.0Q1583.0 -783 1608.0 -783Q1634.0 -783 1653.5 -770.0Q1673.0 -757 1673.0 -729ZM1991.0 -707Q1991.0 -736 2010.5 -749.0Q2030.0 -762 2056.0 -762Q2082.0 -762 2101.5 -749.0Q2121.0 -736 2121.0 -707V-637Q2121.0 -554 2184.0 -508Q2216.0 -485 2243.5 -466.0Q2271.0 -447 2293.0 -433Q2314.0 -419 2315.0 -396.5Q2316.0 -374 2303.0 -356Q2292.0 -339 2270.0 -331.5Q2248.0 -324 2227.0 -338Q2208.0 -350 2182.5 -367.5Q2157.0 -385 2126.0 -407Q2091.0 -433 2076.5 -449.5Q2062.0 -466 2058.0 -480H2057.0Q2053.0 -463 2038.0 -444.5Q2023.0 -426 1986.0 -400Q1955.0 -378 1927.5 -359.0Q1900.0 -340 1868.0 -320Q1847.0 -306 1825.5 -315.0Q1804.0 -324 1792.0 -342Q1786.0 -351 1783.5 -361.5Q1781.0 -372 1781.5 -382.5Q1782.0 -393 1787.0 -402.5Q1792.0 -412 1803.0 -419Q1837.0 -441 1866.5 -461.0Q1896.0 -481 1928.0 -504Q1991.0 -550 1991.0 -633ZM2599.0 -600Q2623.0 -600 2634.0 -584.0Q2645.0 -568 2645.0 -545Q2645.0 -522 2634.0 -505.5Q2623.0 -489 2599.0 -489H2505.0V-360Q2505.0 -332 2485.5 -319.0Q2466.0 -306 2441.0 -306Q2416.0 -306 2396.5 -319.0Q2377.0 -332 2377.0 -360V-729Q2377.0 -757 2396.5 -770.0Q2416.0 -783 2441.0 -783Q2466.0 -783 2485.5 -770.0Q2505.0 -757 2505.0 -729V-600ZM2357.0 -108Q2380.0 -108 2380.0 -131V-145Q2380.0 -168 2357.0 -168H1955.0Q1933.0 -168 1923.0 -183.5Q1913.0 -199 1913.0 -219Q1913.0 -239 1923.0 -254.0Q1933.0 -269 1955.0 -269H2420.0Q2468.0 -269 2486.5 -251.0Q2505.0 -233 2505.0 -186V-94Q2505.0 -47 2486.5 -29.0Q2468.0 -11 2420.0 -11H2063.0Q2040.0 -11 2040.0 12V26Q2040.0 49 2063.0 49H2483.0Q2505.0 49 2515.0 64.5Q2525.0 80 2525.0 100Q2525.0 120 2515.0 135.0Q2505.0 150 2483.0 150H2000.0Q1952.0 150 1933.5 132.0Q1915.0 114 1915.0 67V-25Q1915.0 -72 1933.5 -90.0Q1952.0 -108 2000.0 -108ZM3018.0 -626V-604Q3018.0 -559 3032.0 -530.5Q3046.0 -502 3080.0 -475Q3114.0 -448 3142.0 -427.5Q3170.0 -407 3191.0 -392Q3211.0 -378 3212.5 -355.5Q3214.0 -333 3201.0 -315Q3189.0 -298 3167.5 -290.5Q3146.0 -283 3123.0 -299Q3108.0 -310 3080.5 -330.0Q3053.0 -350 3025.0 -371Q2987.0 -400 2973.5 -416.0Q2960.0 -432 2956.0 -446H2955.0Q2951.0 -430 2936.0 -411.5Q2921.0 -393 2883.0 -364Q2855.0 -343 2825.0 -321.0Q2795.0 -299 2768.0 -280Q2745.0 -264 2723.5 -272.5Q2702.0 -281 2691.0 -297Q2678.0 -315 2678.0 -338.0Q2678.0 -361 2701.0 -377Q2734.0 -400 2764.0 -422.0Q2794.0 -444 2828.0 -471Q2862.0 -498 2876.0 -526.5Q2890.0 -555 2890.0 -600V-626H2740.0Q2717.0 -626 2706.0 -642.0Q2695.0 -658 2695.0 -680Q2695.0 -702 2706.0 -718.0Q2717.0 -734 2740.0 -734H3158.0Q3181.0 -734 3192.0 -718.0Q3203.0 -702 3203.0 -680Q3203.0 -658 3192.0 -642.0Q3181.0 -626 3158.0 -626ZM3423.0 -336Q3423.0 -308 3403.5 -295.0Q3384.0 -282 3359.0 -282Q3334.0 -282 3314.5 -295.0Q3295.0 -308 3295.0 -336V-729Q3295.0 -757 3314.5 -770.0Q3334.0 -783 3359.0 -783Q3384.0 -783 3403.5 -770.0Q3423.0 -757 3423.0 -729ZM3423.0 61Q3423.0 108 3404.5 126.0Q3386.0 144 3338.0 144H2906.0Q2858.0 144 2839.5 126.0Q2821.0 108 2821.0 61V-193Q2821.0 -219 2840.5 -232.0Q2860.0 -245 2883.0 -245Q2907.0 -245 2926.5 -232.0Q2946.0 -219 2946.0 -193V-127H3298.0V-193Q3298.0 -219 3317.5 -232.0Q3337.0 -245 3360.0 -245Q3384.0 -245 3403.5 -232.0Q3423.0 -219 3423.0 -193ZM3275.0 41Q3298.0 41 3298.0 18V-26H2946.0V18Q2946.0 41 2969.0 41Z" }, wordG);
+const roof6 = sv("path", { fill: "none", stroke: "#14532d", "stroke-linecap": "round", "stroke-linejoin": "round" }, lsvg);
+const T6 = ["우리 상황에 맞는 집,", "결론 하나로."].map((w) => line(w, "font-size:105px;line-height:1.24", s6));
+const cta = el("a", "로그인 없이 시작", "font-size:54px;line-height:124px;padding:0 56px;border-radius:62px;background:var(--green);color:var(--cream);transform-origin:0 50%", s6);
+
+/* ── 두 고리: 처음부터 끝까지 한 쌍 ───── */
+// 맞물림(위에선 오른쪽, 아래에선 왼쪽이 앞)은 로고 좌표 비율 그대로 마스크로 만든다
+const ring = svg(), rd = sv("defs", {}, ring);
+const [RL, RR] = ["L", "R"].map((id) => {
+  const m = sv("mask", { id: `m${id}`, maskUnits: "userSpaceOnUse", x: 0, y: -400, width: W, height: H + 800 }, rd);
+  sv("rect", { x: 0, y: -400, width: W, height: H + 800, fill: "#fff" }, m);
+  const clip = sv("rect", { x: 0, width: W, height: 2000 }, sv("clipPath", { id: `c${id}` }, rd));
+  const cut = sv("circle", { fill: "none", stroke: "#000", "clip-path": `url(#c${id})` }, m);
+  return { cut, clip, c: sv("ellipse", { fill: "none", mask: `url(#m${id})` }, ring) };
+});
+function rings(l, r, cl, cr) {
+  const put = (me, a, b, color, top) => {
+    const sw = a.r * 5 / 13.5, mid = a.r - sw / 2;
+    at(me.c, { cx: a.x, cy: a.y, rx: mid * (a.sx ?? 1), ry: mid * (a.sy ?? 1), "stroke-width": sw, stroke: color });
+    at(me.cut, { cx: b.x, cy: b.y, r: b.r * 11 / 13.5, "stroke-width": b.r * 7.2 / 13.5 });
+    at(me.clip, { y: top ? b.y - 2000 : b.y });
+  };
+  put(RL, l, r, cl, true); put(RR, r, l, cr, false);
+}
+const wedge = (ax, ay, w, h) => `M${ax - w} ${ay + h}L${ax} ${ay}L${ax + w} ${ay + h}`;
+const TOP = [note, big]; // 초록 화면 위에 남는 것들
+
+/* ── t초의 화면 ──────────────────────── */
+function render(t) {
+  /* 1 */
+  show(s1, t < 4.2);
+  const press = PILLS.reduce((s, q) => { const x = t - q.land; return x > 0 ? s + Math.exp(-7 * x) * Math.cos(20 * x) : s; }, 0) * .075 + kf(t, [[2.75, 0], [TOSS - .03, .24], [TOSS + .1, -.2, out], [TOSS + .5, 0]]);
+  PILLS.forEach((q, i) => {
+    const x = q.land - t, drop = x > 0 ? -(x * x * 5200 + x * 900) : 0, sq = t > q.land ? Math.exp(-9 * (t - q.land)) * Math.cos(24 * (t - q.land)) * .09 : 0;
+    const fly = Math.max(0, t - TOSS - i * .012), dir = i % 2 ? 1 : -1;
+    const sag = PILLS.slice(i + 1).reduce((s, o) => { const y = t - o.land; return y > 0 ? s + Math.exp(-8 * y) * Math.cos(22 * y) * 12 : s; }, 0) + kf(t, [[2.75, 0], [TOSS - .03, 44], [TOSS + .08, 0, out]]);
+    pos(q.n, q.x + dir * fly * (900 + i * 130), q.y + drop + sag - fly * (2500 + i * 90) + fly * fly * 3300, { r: q.r * (x > 0 ? 1 + x * 5 : 1) + dir * fly * 210, sx: 1 + sq, sy: 1 - sq, c: true });
+  });
+
+  /* 2 */
+  const zoom = kf(t, [[7.75, 0], [8.35, 1]]);
+  show(s2, t > 3.1 && t < 8.6);
+  pos(t2, 196, 126); roll(t2, t, 3.35);
+  const stepNow = t < 5.1 ? 0 : t < 5.85 ? 1 : 2, SX = [200, 366, 532];
+  STEPS.forEach((n, i) => { const k = p(t, 3.55 + i * .08, 3.95 + i * .08); pos(n, SX[i], 276 + (1 - k) * 40, { o: k * lerp(.32, 1, p(t, [3.6, 5.1, 5.85][i], [3.8, 5.3, 6.05][i])) }); });
+  const bw = kf(t, [[5.1, 112], [5.35, 112], [5.85, 112], [6.1, 56]]);
+  stepBar.style.width = `${bw}px`; pos(stepBar, kf(t, [[5.05, SX[0]], [5.35, SX[1]], [5.8, SX[1]], [6.1, SX[2]]]), 362, { sx: p(t, 3.8, 4.15) });
+  pos(phone, PH.x, PH.y + (1 - spring(t, 3.35, 1.5, .72)) * 1650, {});
+  const typed = clamp(Math.floor((t - TYPE0) / .105) + 1 - (t > TYPE0 + .42 ? Math.min(2, Math.floor((t - TYPE0 - .42) / .105) + 1) : 0), 0, 8);
+  const sl1 = kf(t, [[5.08, 0], [5.42, 1]]), sl2 = kf(t, [[5.83, 0], [6.17, 1]]);
+  F.forEach((n, i) => {
+    const x = i < 2 ? -sl1 * 30 : i === 2 ? (1 - sl1) * 100 - sl2 * 30 : (1 - sl2) * 100;
+    const on = i < 2 ? (t < TAPS[0][0] + .04 ? i === 0 : i === 1) && sl1 < 1 : i === 2 ? sl1 > 0 && sl2 < 1 : sl2 > 0 && i === 3 + typed;
+    n.style.transform = `translateX(${x}%)`; show(n, on);
+  });
+  const tap = TAPS.findLast((q) => t >= q[0]) ?? TAPS[0], tk = clamp((t - tap[0]) / .4);
+  at(ripple, { cx: tap[1], cy: tap[2], r: 40 + out(tk) * 90, stroke: TAPS.indexOf(tap) ? "#f6f1e7" : "#14532d", opacity: t >= tap[0] ? (1 - tk) * .8 : 0 });
+
+  /* 3: 누른 버튼이 그대로 화면이 된다 */
+  show(green, t > 7.78 && t < 17.9);
+  const [bx, by] = at2(24, 718), gw = lerp(358 * PH.k, W, zoom), gh = lerp(58 * PH.k, H, zoom);
+  green.style.width = `${gw}px`; green.style.height = `${gh}px`; green.style.borderRadius = `${lerp(28, 0, zoom)}px`;
+  pos(green, lerp(bx, 0, zoom), lerp(by, 0, zoom), { o: p(t, 7.78, 7.86, lin) });
+  const X3 = 11.2;
+  show(s3, t > 8 && t < 11.9);
+  pos(k3, 236, 214 + (1 - p(t, 8.3, 8.7)) * 40, { o: p(t, 8.3, 8.6) * (1 - p(t, X3, X3 + .2)) });
+  H3.forEach((n, i) => { pos(n, 92, n.y); roll(n, t, 8.5 + i * .25, X3 + i * .05, .55); });
+  under.style.width = `${H3[1].querySelector("b").offsetWidth}px`;
+  pos(under, 92, 684, { sx: p(t, 9.3, 9.75, io), o: .8 * (1 - p(t, X3, X3 + .15)) });
+  pos(cap3, 100, 1096 + (1 - p(t, 9.5, 9.9)) * 40, { o: p(t, 9.5, 9.8) * (1 - p(t, X3, X3 + .2)) });
+
+  /* 4 */
+  show(s4, t > 11 && t < 17.9);
+  const S = sampleAt(t), rise = p(t, 17, 17.75, io);
+  s4.style.transform = `translateY(${-rise * 260}px)`;
+  const eave = GROUND - S.ceil / 10000 * UNIT, draw = p(t, 11.35, 12, io), RH = 250, apex = eave - RH;
+  at(underRect, { y: eave });
+  HOMES.forEach((h) => {
+    const up = p(t, 11.5 + h.i * .07, 12.05 + h.i * .07), lit = spring(t, LIT[h.i], 3, .42), on = t > LIT[h.i];
+    at(h.g, { transform: `translate(0 ${(1 - up) * (GROUND - h.y + 90)})` });
+    at(h.body, { fill: mix(C.sage, C.cream, p(t, LIT[h.i], LIT[h.i] + .25)) });
+    h.wins.forEach((w, j) => at(w, { fill: on && t > LIT[h.i] + .1 + (j * 7 % 5) * .05 ? "#f0b45c" : "#14532d", opacity: on ? 1 : .35 }));
+    pos(h.label, h.x, GROUND + 56, { c: true, o: p(t, 11.8 + h.i * .07, 12.1 + h.i * .07) });
+    pos(h.ok, h.x, GROUND - 56, { c: true, s: Math.max(0, lit), o: on ? 1 : 0 });
+  });
+  at(ground, { "stroke-dasharray": "960 2000", "stroke-dashoffset": (1 - p(t, 11.3, 11.8, io)) * 960 });
+  const half = 470;
+  at(roof4, { d: wedge(540, apex, half, RH), "stroke-width": 54, "stroke-dasharray": "1100 3000", "stroke-dashoffset": (1 - draw) * 1100, opacity: draw > 0 ? 1 : 0 });
+  at(gable, { d: wedge(540, apex, half, RH) + "Z", opacity: p(t, 11.6, 11.75, lin) });
+  ROWS.forEach((r, i) => {
+    const k = p(t, 11.45 + i * .1, 11.85 + i * .1), f = (i ? S.inc / 13000 : S.cash / 33000);
+    pos(r.w, 80, r.y + (1 - k) * 30, { o: k }); pos(r.v, 400, r.y - 10 + (1 - k) * 30, { o: k });
+    r.v.textContent = won(Math.round((i ? S.inc : S.cash) / 100) * 100);
+    pos(r.track, 80, r.y + 100, { sx: k }); pos(r.fill, 80, r.y + 100, { sx: k * f }); r.knob = 80 + 920 * f * k;
+  });
+  pos(k4, 80, 452, { o: p(t, 11.9, 12.2) });
+  for (const k in HEAD) { pos(HEAD[k], 80, 516); roll(HEAD[k], t, k === "jeonse" ? 11.75 : SPAN[k][0], k === "now" ? 1e9 : SPAN[k][1], .4); }
+
+  // 상한 숫자: 결론 화면의 큰 글씨가 지붕 안으로 옮겨 앉는다
+  show(big, t > 9.4 && t < 17.9);
+  const cnt = p(t, 9.55, 10.35), mv = p(t, 11.25, 12, io);
+  big.textContent = eok(t < 11 ? cnt * DATA.segments[0][0][2] : S.ceil);
+  const bump = 1 + .05 * Math.exp(-8 * Math.max(0, t - 10.3)) * (t > 10.3 ? 1 : 0);
+  big.style.transformOrigin = "0 50%"; big.style.lineHeight = "1";
+  const bs = lerp(1.18, .44, mv), wpx = big.offsetWidth || 700;
+  pos(big, lerp(88, 540 - wpx * .22, mv), lerp(1184, eave - 182, mv) + (1 - p(t, 9.5, 9.95)) * 80 - rise * 260, { s: bs * bump, o: p(t, 9.5, 9.7) });
+  show(note, t > 8.6 && t < 17.9);
+  pos(note, t < 11.3 ? 100 : 80, 1852 - rise * 260, { o: .85 * p(t, 9, 9.4) });
+
+  /* 5: 지붕 모양 가장자리로 넘어온다 */
+  const wy = lerp(H + 420, -520, rise), wd = `polygon(0 ${wy + 430}px, 50% ${wy}px, 100% ${wy + 430}px, 100% 100%, 0 100%)`;
+  show(s5, t > 17 && t < 22); s5.style.clipPath = rise < 1 ? wd : "none";
+  show(lip, t > 17 && t < 17.8); at(lipRoof, { d: wedge(540, wy, 700, 430 * 700 / 540) });
+  const SW = 19.25;
+  T5.forEach((n) => pos(n, 126, 196)); roll(T5[0], t, 17.55, SW - .1); roll(T5[1], t, SW + .1, 20.95);
+  const gone = p(t, 20.95, 21.5, inn);
+  pos(ph5, P5.x, P5.y + (1 - spring(t, 17.4, 1.4, .78)) * 900 + gone * 1700, { r: gone * 5 });
+  list5.style.transform = `translateY(${-kf(t, [[17.75, 0], [18.75, 372 * k5], [19.2, 372 * k5]])}px)`;
+  const sh = spring(t, SW, 1.7, .85); dim5.style.opacity = clamp(sh);
+  pos(sheet5, 0, (DATA.sheetTop + (1 - sh) * 844) * k5, { o: t > SW ? 1 : 0 });
+
+  /* 6 */
+  show(s6, t > 21);
+  const side = p(t, 22.45, 23.05, io), hx = 540 - 50 * 7, k = lerp(7, LOGO.k, side), ox = lerp(hx, LOGO.x - 8 * LOGO.k, side), oy = lerp(470, LOGO.y - 14 * LOGO.k, side);
+  const L = (x, y) => [ox + x * k, oy + y * k], fell = t - 22;
+  const lift = fell < 0 ? -900 * (1 - clamp((t - 21.68) / .32) ** 2) : -80 * Math.exp(-7 * fell) * Math.abs(Math.sin(11 * fell));
+  const pts = ROOF.map(([x, y]) => L(x, y));
+  at(roof6, { d: `M${pts.map(([x, y]) => `${x} ${y + lift}`).join("L")}`, "stroke-width": 12 * k, opacity: t > 21.68 ? 1 : 0 });
+  const [wx, wyy] = L(109.85, 62.91); at(word, { transform: `translate(${wx} ${wyy}) scale(${.04203 * k})` });
+  at(wordClip, { x: wx - 10, width: p(t, 22.7, 23.25, io) * 700 });
+  T6.forEach((n, i) => { pos(n, 104, 940 + i * 134); roll(n, t, 23.05 + i * .18, 1e9, .6); });
+  const cs = spring(t, 23.75, 2.4, .55); pos(cta, 110, 1276, { s: cs, o: t > 23.75 ? 1 : 0 });
+
+  /* 고리 */
+  const idle = Math.sin(t * 5) * 5, hop = (a, h, d = .42) => { const x = (t - a) / d; return x > 0 && x < 1 ? -4 * h * x * (1 - x) : 0; };
+  const tapS = TAPS.reduce((s, q, i) => s - .2 * Math.exp(-(((t - q[0]) / .07) ** 2)), 1);
+  const land = t > 22 ? Math.exp(-9 * (t - 22)) * Math.sin(24 * (t - 22)) * .12 : 0;
+  const [lx, ly] = L(43, 64.5), [rx, ry] = L(57, 64.5), hit = spring(t, 21.11, 1.7, .86);
+  let l, r;
+  if (t < 3.3) { const jump = t > TOSS ? -(Math.sin(clamp((t - TOSS) / .6) * Math.PI)) * 190 : 0; l = { x: 330, y: 1640 + press * 150 + jump, r: 150, sx: 1 + press * .7, sy: 1 - press }; r = { x: 750, y: 1640 + press * 150 + jump, r: 150, sx: 1 + press * .7, sy: 1 - press }; }
+  else if (t < 8.05) {
+    const j = p(t, 3.3, 4.2, io), y0 = 1640 - Math.sin(clamp((3.3 - TOSS) / .6) * Math.PI) * 190, D = [PH.x + 680 + 88, 0];
+    const Lx = kf(t, [[3.3, 330], [4.1, D[0] - 10], [4.15, D[0] - 10], [4.45, TAPS[0][1]], [4.62, TAPS[0][1]], [5, D[0]], [6.1, D[0]], [6.42, at2(225, 263)[0]], [7.02, at2(225, 263)[0]], [7.6, TAPS[3][1] - 78]]);
+    const Ly = kf(t, [[3.3, y0], [4.1, 900], [4.15, 900], [4.45, TAPS[0][2]], [4.62, TAPS[0][2]], [5, 1000], [6.1, 1000], [6.42, at2(225, 263)[1]], [7.02, at2(225, 263)[1]], [7.6, at2(330, 746)[1]]]);
+    const Rx = kf(t, [[3.3, 750], [4.1, D[0]], [4.55, D[0]], [4.92, TAPS[1][1]], [5.85, TAPS[1][1]], [6.3, D[0]], [6.6, D[0]], [6.95, at2(225, 385)[0]], [7.25, at2(225, 385)[0]], [7.66, TAPS[3][1] + 10]]);
+    const Ry = kf(t, [[3.3, y0], [4.1, 1040], [4.55, 1040], [4.92, TAPS[1][2]], [5.2, TAPS[1][2]], [5.6, TAPS[2][2]], [5.85, TAPS[2][2]], [6.3, 1130], [6.6, 1130], [6.95, at2(225, 385)[1]], [7.25, at2(225, 385)[1]], [7.66, TAPS[3][2]]]);
+    const rr = lerp(150, 40, j), sq = { sx: 1 + press * .7, sy: 1 - press }, py = press * 150 * (1 - j); l = { ...sq, x: Lx, y: Ly + py, r: rr * (t > 4.3 && t < 4.7 || t > 7.6 ? tapS : 1) }; r = { ...sq, x: Rx, y: Ry + py, r: rr * (t > 4.8 ? tapS : 1) };
+  } else if (t < 11.3) {
+    const g = p(t, 8.05, 8.6, io), arc = -Math.sin(g * Math.PI) * 60;
+    l = { x: lerp(TAPS[3][1] - 78, 128, g), y: lerp(at2(330, 746)[1], 250, g) + arc + hop(10.3, 26), r: 40 }; r = { x: lerp(TAPS[3][1] + 10, 128 + 40 * 14 / 13.5, g), y: lerp(TAPS[3][2], 250, g) + arc + hop(10.36, 26), r: 40 };
+  } else if (t < 21.15) {
+    const g = p(t, 11.3, 11.85, io), y = -rise * 260;
+    l = { x: lerp(128, ROWS[0].knob, g), y: lerp(250, ROWS[0].y + 107, g) + y, r: 40 }; r = { x: lerp(128 + 40 * 14 / 13.5, ROWS[1].knob, g), y: lerp(250, ROWS[1].y + 107, g) + y, r: 40 };
+  } else {
+    const R = 13.5 * k; l = { x: lerp(-260, lx, hit), y: ly + land * 60, r: R, sx: 1 + land, sy: 1 - land }; r = { x: lerp(W + 260, rx, hit), y: ry + land * 60, r: R, sx: 1 + land, sy: 1 - land };
+  }
+  const dark = p(t, 7.3, 7.6, lin) * (t < 19 ? 1 : 0);
+  ring.style.clipPath = t > 17 && t < 21.15 ? `polygon(0 0, 100% 0, 100% ${wy + 430}px, 50% ${wy}px, 0 ${wy + 430}px)` : "none";
+  rings(l, r, mix(C.green, C.cream, dark), mix(C.sage, C.sageL, dark));
+}
+
+window.render = render; window.DUR = DUR;
+window.ready = Promise.all([document.fonts.load("800 40px NSR", "우리"), document.fonts.load("700 40px NSR", "우리"), ...[...document.images].map((i) => i.decode())]);
+ready.then(() => {
+  const q = new URLSearchParams(location.search);
+  if (q.has("t")) return render(+q.get("t"));
+  if (q.has("hold")) return render(0);
+  stage.style.zoom = Math.min(innerWidth / W, innerHeight / H);
+  const s = performance.now(); (function tick() { render(((performance.now() - s) / 1000) % DUR); requestAnimationFrame(tick); })();
+});
+</script>
+</html>
