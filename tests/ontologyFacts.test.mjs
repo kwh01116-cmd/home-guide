@@ -194,9 +194,10 @@ test('step6-fix: 출처는 기관 첫 화면이 아니라 원문 주소이고, �
       assert.equal(source.needsOriginalLink, true, `${source.id} 첫 화면 주소면 원문 확인 필요 표시가 있어야 한다`);
     }
   }
-  // 2026-12-19 원문 대조한 8개 출처(월세는 국토부·서울시 분리).
+  // 보금자리론 출처는 HF 상품 페이지 본문 열람 실패로 2026-12-19 유지,
+  // 나머지 8개는 2026-12-22 원문 재대조(월세는 국토부·서울시 분리).
+  assert.equal(FACT_SOURCES['source:hf.bogeumjari-guide'].checkedAt, '2026-12-19');
   for (const id of [
-    'source:hf.bogeumjari-guide',
     'source:nhuf.didimdol',
     'source:nhuf.newborn',
     'source:nhuf.youth-dream',
@@ -206,7 +207,7 @@ test('step6-fix: 출처는 기관 첫 화면이 아니라 원문 주소이고, �
     'source:wolse-support.seoul-2026',
     'source:molit.land-permit',
   ]) {
-    assert.equal(FACT_SOURCES[id].checkedAt, '2026-12-19', id);
+    assert.equal(FACT_SOURCES[id].checkedAt, '2026-12-22', id);
     assert.ok(!homepages.has(FACT_SOURCES[id].url), id);
   }
   assert.equal(factNeedsOriginalLink(FACTS['fact:bang-gongje.seoul']), false);
@@ -215,10 +216,9 @@ test('step6-fix: 출처는 기관 첫 화면이 아니라 원문 주소이고, �
   assert.match(guide, /원문 링크 확인 필요/);
 });
 
-test('공식 원문 미확인 사실은 필드로 정확히 3건 (⑨ 혼인지원금 추가)', () => {
+test('공식 원문 미확인 사실은 필드로 정확히 2건 (디딤돌 평가액 6억은 2026-12-22 마이홈 원문 확인으로 해소)', () => {
   assert.deepEqual(unconfirmedFactIds().sort(), [
     'fact:credit-over-1eok.threshold',
-    'fact:didimdol.price-cap.raised-unconfirmed',
     // 2027 혼인지원금은 예산안 안내라 신청 방법·최종 확정이 공고 전이다.
     'fact:marriage-grant.amount',
   ]);

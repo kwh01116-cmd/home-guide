@@ -17,7 +17,7 @@
 
 import { FACTS, expiredFactNotice } from "./ontology/facts.ts";
 
-export const WOLSE_AS_OF = "2026-12-15";
+export const WOLSE_AS_OF = "2026-12-22";
 export const WOLSE_SOURCE =
   "국토교통부 청년월세 지원사업(정책브리핑 2026-03-18)·복지로 공지 2026-03-20 · 서울주거포털 청년월세지원(2026년 공고)";
 
