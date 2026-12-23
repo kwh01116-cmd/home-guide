@@ -15,8 +15,10 @@ import {
   fieldsForTitle,
   filterPolicyNews,
   gradeForTitle,
+  effectiveGradeRank,
   groupPolicyNewsByDate,
   newCoreItems,
+  sortPolicyNews,
   isPolicyNewsTitle,
   normalizeUrlKey,
   parsePolicyDate,
@@ -147,9 +149,83 @@ test("필터: 기본 핵심+주요·공식만, 분야 칩", () => {
   );
 });
 
-test("서버 핸들러: 부분 실패 허용, 전부 실패 시 error(캐시 없음)", async () => {
+test("서버 핸들러: 부분 실패·파싱 0건 partial·신규 출처 게이트", async () => {
   const originalFetch = globalThis.fetch;
+  const koreaPage = (title, date, id) =>
+    `<a href="/briefing/pressReleaseView.do?newsId=${id}"><span class="text"><strong>${title}</strong></span>` +
+    `<span class="source"><span>${date}</span><span>부처</span></span></a>`;
+  // SH RSS 실응답 모양(EUC-KR 바이트). 모집공고 1건만 남고 당첨자 발표·
+  // 입찰공고는 걸러져야 한다. 본문(content:encoded)은 읽지 않는다.
+  const shRssBytes = Buffer.from(
+    "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iRVVDLUtSIj8+Cjxyc3MgdmVyc2lvbj0iMi4wIj48Y2hhbm5lbD48dGl0bGU+sPiw7SC51yCw+MH2PC90aXRsZT4KPGl0ZW0+PHRpdGxlPjIwMjaz4iAzwvcgx+C6ucHWxcMgwNTB1sDaILjwwf2w+LDtPC90aXRsZT48bGluaz5odHRwOi8vd3d3Lmktc2guY28ua3IvbWFpbi9sYXkyL3Byb2dyYW0vUzFUMjk0QzI5NS93d3cvYnJkL21fMjQxL3ZpZXcuZG8/c2VxPTMxNTMxNjwvbGluaz48cHViRGF0ZT5UdWUsIDIyIERlYyAyMDI2IDAwOjM1OjQzIEdNVDwvcHViRGF0ZT48Y29udGVudDplbmNvZGVkPrq7ua7AuiDA0MH2IL7KtMK02TwvY29udGVudDplbmNvZGVkPjwvaXRlbT4KPGl0ZW0+PHRpdGxlPjIwMjWz4iAzwvcgw7uz4r7IvcnB1sXDIL+5uvE2wvcgtOfDt8DaILnfx6U8L3RpdGxlPjxsaW5rPmh0dHA6Ly93d3cuaS1zaC5jby5rci9tYWluL2xheTIvcHJvZ3JhbS9TMVQyOTRDMjk1L3d3dy9icmQvbV8yNDEvdmlldy5kbz9zZXE9MzE1MTU3PC9saW5rPjxwdWJEYXRlPkZyaSwgMTggRGVjIDIwMjYgMDc6Mjk6NDUgR01UPC9wdWJEYXRlPjxjb250ZW50OmVuY29kZWQ+uru5rjwvY29udGVudDplbmNvZGVkPjwvaXRlbT4KPGl0ZW0+PHRpdGxlPsDTtOu787ChIMDUwvuw+LDtPC90aXRsZT48bGluaz5odHRwOi8vd3d3Lmktc2guY28ua3IvbWFpbi9sYXkyL3Byb2dyYW0vUzFUMjk0QzI5NS93d3cvYnJkL21fMjQxL3ZpZXcuZG8/c2VxPTE8L2xpbms+PHB1YkRhdGU+RnJpLCAxOCBEZWMgMjAyNiAwNzoyOTo0NSBHTVQ8L3B1YkRhdGU+PGNvbnRlbnQ6ZW5jb2RlZD66u7muPC9jb250ZW50OmVuY29kZWQ+PC9pdGVtPgo8L2NoYW5uZWw+PC9yc3M+",
+    "base64",
+  );
+  const fixtures = (seoulHtml) => async (url) => {
+    const u = String(url);
+    if (u.includes("i-sh.co.kr")) {
+      return new Response(shRssBytes, { status: 200 });
+    }
+    if (u.includes("repCode=A00006")) {
+      return new Response(
+        koreaPage("인천 제물포역 공공주택 3,497호 첫 삽", "2026-12-23", 101),
+        { status: 200 },
+      );
+    }
+    if (u.includes("repCode=A00012")) {
+      return new Response(
+        koreaPage("출산지원금 확대, 신혼부부 지원 강화", "2026-12-23", 102) +
+          koreaPage("의료급여 수급자 일상 복귀 우수사례 선정", "2026-12-23", 103),
+        { status: 200 },
+      );
+    }
+    if (u.includes("repCode=B00004")) {
+      return new Response(
+        koreaPage("2026년 종합부동산세, 12월 15일까지 납부하세요", "2026-12-23", 104) +
+          koreaPage("연말정산 꼼꼼하게 챙겨서 혜택으로 돌려받으세요", "2026-12-23", 105),
+        { status: 200 },
+      );
+    }
+    if (u.includes("fsc.go.kr")) {
+      return new Response(
+        '<a href="/no010101/88433?curPage=" title="가계대출 DSR 규제 강화 방안">x</a>' +
+          '<div class="day">2026-12-21</div>',
+        { status: 200 },
+      );
+    }
+    if (u.includes("mofe.go.kr")) {
+      return new Response(
+        `<a href="javascript:fn_egov_select('MOSF_1');">세제개편 방안 발표</a>` +
+          '<span class="date">2026-12-23</span>',
+        { status: 200 },
+      );
+    }
+    if (u.includes("seoul.go.kr")) {
+      return new Response(seoulHtml, { status: 200 });
+    }
+    if (u.includes("reb.or.kr")) {
+      return new Response(
+        '<td><a data-id="123" class="nttInfoBtn">주간 아파트가격동향</a></td><td>2026-12-23</td>',
+        { status: 200 },
+      );
+    }
+    if (u.includes("bok.or.kr")) {
+      return new Response(
+        '<li class="bbsRowCls"><span class="date">2026.12.23</span>' +
+          '<a href="/portal/bbs/P0000559/view.do?nttId=123" class="title">기준금리 동결 결정</a></li>',
+        { status: 200 },
+      );
+    }
+    if (u.includes("hf.go.kr")) {
+      return new Response(
+        '<a href="?mode=view&amp;articleNo=123&amp;article.offset=0&amp;articleLimit=10">' +
+          "<span>12월 보금자리론 금리 동결</span></a><span>2026-12-23</span>",
+        { status: 200 },
+      );
+    }
+    throw new Error(`unexpected url ${u}`);
+  };
   try {
+    // 1) 금융위만 성공, 나머지 조회 실패 → partial
     globalThis.fetch = async (url) => {
       if (String(url).includes("fsc.go.kr")) {
         return new Response(
@@ -168,14 +244,60 @@ test("서버 핸들러: 부분 실패 허용, 전부 실패 시 error(캐시 없
     assert.equal(body.items[0].grade, "핵심");
     assert.equal(body.items[0].url, "https://www.fsc.go.kr/no010101/88433");
 
+    // 2) 전부 실패 → error (부분 실패 결과는 캐시하지 않으므로 재조회)
     globalThis.fetch = async () => {
       throw new Error("down");
     };
     const res2 = await handlePolicyNews();
     const body2 = await res2.json();
-    // 부분 실패 결과는 캐시하지 않으므로 다시 조회해 error가 된다.
     assert.equal(body2.status, "error");
     assert.deepEqual(body2.items, []);
+
+    // 3) 서울시 응답은 왔지만 파싱 0건(목록 구조 변경 가정) → partial로
+    //    표시하고, 신규 출처(복지부·국세청·SH)는 게이트대로 걸러진다.
+    globalThis.fetch = fixtures("<html><body>구조가 바뀐 목록</body></html>");
+    const res3 = await handlePolicyNews();
+    const body3 = await res3.json();
+    assert.equal(body3.status, "ok");
+    assert.equal(body3.partial, true);
+    assert.deepEqual(body3.unavailableSources, ["서울시"]);
+    const titles3 = body3.items.map((i) => i.title);
+    assert.ok(titles3.some((t) => t.includes("공공주택")), "국토부 공공주택 포함");
+    assert.ok(titles3.some((t) => t.includes("출산지원금")), "복지부 출산 포함");
+    assert.ok(!titles3.some((t) => t.includes("의료급여")), "복지부 비관련 제외");
+    assert.ok(titles3.some((t) => t.includes("종합부동산세")), "국세청 종부세 포함");
+    assert.ok(!titles3.some((t) => t.includes("연말정산")), "국세청 비주택 제외");
+    const shItems = body3.items.filter((i) => i.sourceId === "sh");
+    assert.equal(shItems.length, 1, "SH 모집공고만 남음");
+    assert.equal(shItems[0].grade, "주요");
+    assert.equal(shItems[0].publishedAt, "2026-12-22");
+    assert.ok(shItems[0].url.startsWith("https://www.i-sh.co.kr/"));
+    assert.ok(!titles3.some((t) => t.includes("당첨자")), "SH 당첨발표 제외");
+    assert.ok(!titles3.some((t) => t.includes("입찰")), "SH 입찰 제외");
+    // 동결 강등이 서버 분류에도 적용된다
+    assert.equal(
+      body3.items.find((i) => i.title.includes("보금자리론 금리 동결")).grade,
+      "주요",
+    );
+    assert.equal(
+      body3.items.find((i) => i.title.includes("기준금리 동결")).grade,
+      "주요",
+    );
+
+    // 4) 전 출처 파싱 성공 → partial 아님. 서울시 신혼 이자 지원 승격 확인.
+    globalThis.fetch = fixtures(
+      `<a href="javascript:fnTbbsView('777');">신혼부부 6만4천 가구 보증금 이자 지원</a>` +
+        "<td>2026-12-23</td>",
+    );
+    const res4 = await handlePolicyNews();
+    const body4 = await res4.json();
+    assert.equal(body4.status, "ok");
+    assert.equal(body4.partial, false);
+    assert.equal(body4.unavailableSources, undefined);
+    assert.equal(
+      body4.items.find((i) => i.title.includes("이자 지원")).grade,
+      "주요",
+    );
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -259,17 +381,19 @@ test("숏텐츠 순환 풀: 핵심+주요+참고 최신으로 6건 채움", () =
     mk("핵심", "2026-11-02", "https://example.com/core-3"),
     mk("참고", "2026-12-20", "https://example.com/ref-3"),
   ];
-  const pool = selectShorttentsPool(items);
+  const pool = selectShorttentsPool(items, SHORTENTS_POOL_SIZE, "2026-12-23");
   assert.equal(pool.length, SHORTENTS_POOL_SIZE);
   assert.deepEqual(
     pool.map((i) => i.url),
     [
-      "https://example.com/core-1", // 핵심 최신순
-      "https://example.com/core-2",
-      "https://example.com/core-3",
-      "https://example.com/major-1",
-      "https://example.com/ref-1", // 참고는 최신 2건만 채움
+      "https://example.com/core-1", // 5일 전 핵심은 핵심급 유지
+      "https://example.com/major-1", // 주요 최신
+      "https://example.com/core-2", // 21일 전 핵심은 주요급으로 감쇠
+      "https://example.com/ref-1", // 참고 최신부터 채움
       "https://example.com/ref-2",
+      "https://example.com/ref-3",
+      // core-3(51일 전 핵심)은 참고급으로 내려가 풀에서 빠진다 —
+      // 2026-12-23 실측 "11월 보금자리론 금리 인상 풀 고정" 해소.
     ],
   );
   // 입력 순서는 바꾸지 않는다(순수 함수)
@@ -289,20 +413,99 @@ test("숏텐츠 순환 풀: 핵심·주요만으로 차면 참고 제외, 부족
     mk("주요", "2026-12-21", "https://example.com/m1"),
     mk("참고", "2026-12-22", "https://example.com/r0"),
   ];
-  const pool = selectShorttentsPool(many);
+  const pool = selectShorttentsPool(many, SHORTENTS_POOL_SIZE, "2026-12-23");
   assert.equal(pool.length, 6);
   assert.ok(pool.every((i) => i.grade !== "참고"));
   // 6건 미만이면 있는 만큼만, 빈 입력은 빈 풀
-  assert.equal(selectShorttentsPool(many.slice(0, 2)).length, 2);
-  assert.deepEqual(selectShorttentsPool([]), []);
+  assert.equal(selectShorttentsPool(many.slice(0, 2), SHORTENTS_POOL_SIZE, "2026-12-23").length, 2);
+  assert.deepEqual(selectShorttentsPool([], SHORTENTS_POOL_SIZE, "2026-12-23"), []);
   // 날짜 미확인은 같은 등급 맨 뒤, 같은 URL 중복은 한 번만
-  const undated = selectShorttentsPool([
-    mk("핵심", null, "https://example.com/undated"),
-    mk("핵심", "2026-12-01", "https://example.com/dated"),
-    mk("핵심", "2026-12-01", "https://example.com/dated"),
-  ]);
+  const undated = selectShorttentsPool(
+    [
+      mk("핵심", null, "https://example.com/undated"),
+      mk("핵심", "2026-12-01", "https://example.com/dated"),
+      mk("핵심", "2026-12-01", "https://example.com/dated"),
+    ],
+    SHORTENTS_POOL_SIZE,
+    "2026-12-23",
+  );
   assert.deepEqual(
     undated.map((i) => i.url),
     ["https://example.com/dated", "https://example.com/undated"],
+  );
+});
+
+test("띄어쓰기 정규화: 제도개선=제도 개선, 입주자 모집공고=입주자모집", () => {
+  assert.ok(fieldsForTitle("청약제도개선 방안 발표").includes("정책"));
+  assert.ok(fieldsForTitle("행복주택 입주자 모집공고").includes("청약·공급"));
+  assert.equal(gradeForTitle("행복주택 입주자 모집공고").grade, "주요");
+  assert.ok(fieldsForTitle("신혼부부 보증금 이자지원 확대").includes("대출·금리"));
+});
+
+test("실측 누락 키워드: 공공주택·이자 지원·기준시가·출산/혼인/아동수당", () => {
+  // 2026-12-23 누락: 국토부 공공주택 첫삽 발표
+  assert.equal(isPolicyNewsTitle("인천 제물포역 주택 3,497호 공공주택 첫 삽"), true);
+  assert.ok(fieldsForTitle("오피스텔 기준시가 사전열람").includes("세금"));
+  assert.ok(fieldsForTitle("출산지원금 확대 방안").includes("정책"));
+  assert.ok(fieldsForTitle("혼인신고 부부 지원").includes("정책"));
+  assert.ok(audiencesForTitle("혼인신고 부부 지원").includes("신혼"));
+  // 아동 단독은 끌어오지 않는다(학대·안전 발표 오염 방지)
+  assert.equal(isPolicyNewsTitle("아동 안전 실태조사 결과 발표"), false);
+});
+
+test("등급 오판 3건 고정 (2026-12-23 실측)", () => {
+  // 1) 서울시 신혼 이자 지원: 참고 → 주요 (대상+지원 승격)
+  assert.equal(
+    gradeForTitle("신혼부부 6만4천 가구 4,420억원 보증금 이자 지원").grade,
+    "주요",
+  );
+  // 2) 변화 없는 월례 금리 동결: 핵심 → 주요 (동결 강등)
+  assert.equal(gradeForTitle("12월 보금자리론 금리 동결").grade, "주요");
+  assert.equal(gradeForTitle("한국은행 기준금리 동결 결정").grade, "주요");
+  assert.equal(gradeForTitle("보금자리론 금리 현행 유지").grade, "주요");
+  // 변화 발표는 핵심 유지
+  assert.equal(gradeForTitle("11월 보금자리론 금리 인상").grade, "핵심");
+  assert.equal(gradeForTitle("한국은행 기준금리 인상 결정").grade, "핵심");
+  // 대상 없는 지원·확대는 승격하지 않는다
+  assert.equal(gradeForTitle("지역사회 서비스 지원 확대").grade, "참고");
+});
+
+test("신선도 감쇠: 유효 등급 순위와 정렬·새 핵심 점", () => {
+  const today = "2026-12-23";
+  assert.equal(effectiveGradeRank({ grade: "핵심", publishedAt: "2026-12-20" }, today), 0);
+  assert.equal(effectiveGradeRank({ grade: "핵심", publishedAt: "2026-12-02" }, today), 1);
+  // 51일 전 핵심은 참고급
+  assert.equal(effectiveGradeRank({ grade: "핵심", publishedAt: "2026-11-02" }, today), 2);
+  assert.equal(effectiveGradeRank({ grade: "주요", publishedAt: "2026-11-02" }, today), 2);
+  assert.equal(effectiveGradeRank({ grade: "핵심", publishedAt: null }, today), 2);
+  const mk = (grade, publishedAt, url) => ({
+    title: url, source: "서울시", sourceId: "seoul", trust: "A",
+    publishedAt, url, fields: ["정책"], grade, gradeReasons: [],
+    audiences: [], direction: null,
+  });
+  const sorted = sortPolicyNews(
+    [
+      mk("핵심", "2026-11-02", "https://example.com/old-core"),
+      mk("참고", "2026-12-22", "https://example.com/fresh-ref"),
+      mk("핵심", "2026-12-22", "https://example.com/fresh-core"),
+    ],
+    today,
+  );
+  assert.deepEqual(
+    sorted.map((i) => i.url),
+    [
+      "https://example.com/fresh-core",
+      "https://example.com/fresh-ref",
+      "https://example.com/old-core",
+    ],
+  );
+  // 오래된 핵심은 새 소식 점 대상에서 빠진다
+  assert.equal(
+    newCoreItems([mk("핵심", "2026-11-02", "https://example.com/old-core")], [], today).length,
+    0,
+  );
+  assert.equal(
+    newCoreItems([mk("핵심", "2026-12-22", "https://example.com/fresh-core")], [], today).length,
+    1,
   );
 });

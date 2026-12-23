@@ -3,7 +3,11 @@
 // 숫자 요약 금지. Pages Functions에는 Cron이 없어 정기 수집은 하지
 // 않으며, 화면 표기도 "조회 시점 기준"으로 정직하게 둔다.
 // 소스 실측(2026-12-21): 정책브리핑 국토교통부·금융위·재정경제부·서울시·
-// 한국부동산원·한국은행·주택금융공사 목록 HTML 200 확인. 정책브리핑 RSS는
+// 한국부동산원·한국은행·주택금융공사 목록 HTML 200 확인. 2026-12-23
+// 추가: 정책브리핑 보건복지부·국세청(같은 파서), SH공사 공고 RSS(공식
+// RSS 안내 페이지 주소, EUC-KR). robots.txt 직접 확인(2026-12-23):
+// korea.kr은 Allow:/ (fcatalog만 제외), i-sh.co.kr은 일반 에이전트에
+// 관리자·일부 게시판 경로만 제외하고 RSS 경로는 허용. 정책브리핑 RSS는
 // 2026-07-01 중단 공지, 금융위 RSS는 503 점검 중, 국토부 직접 목록은
 // 실측 환경에서 응답 없음(정책브리핑 경유로 대체). PR #52(수집 Worker·
 // D1 마이그레이션·ADMIN_TOKEN)와 무관하게 자립한다 — 새 Secret·바인딩 없음.
@@ -15,6 +19,7 @@ import {
   isPolicyNewsTitle,
   parsePolicyDate,
   sortPolicyNews,
+  titleMatchesAny,
   type PolicyNewsItem,
   type PolicyNewsResult,
 } from "../../src/policyNews.ts";
@@ -36,6 +41,13 @@ interface SourceDef {
   listUrls: string[];
   allowedHosts: string[];
   parse: (html: string) => RawItem[];
+  /** 넓은 출처를 좁히는 필수 키워드(하나라도 있어야 게시 후보). */
+  requiredKeywords?: string[];
+  /** 출처 특성상 빼는 제목 키워드(입찰·당첨발표 등). */
+  excludeKeywords?: string[];
+  /** 응답 인코딩이 UTF-8이 아닌 출처(SH RSS는 EUC-KR). */
+  encoding?: string;
+  accept?: string;
 }
 
 function firstDateNear(html: string, from: number, window = 1200): string | null {
@@ -167,6 +179,33 @@ function parseHf(html: string): RawItem[] {
   return items;
 }
 
+// SH공사(서울주택도시개발공사) 공고 RSS. 공식 RSS 안내 페이지가 주는
+// 주소이며 제목·날짜·링크만 읽는다 — 피드 본문(content:encoded)은
+// 통째로 지우고 파싱하지 않는다(무단배포 금지 문구 실재, 2026-12-23
+// 계획서 확인). 링크가 http로 와서 같은 호스트·경로의 https로 바꾼다.
+function parseShRss(xml: string): RawItem[] {
+  const withoutBody = xml.replace(
+    /<content:encoded>[\s\S]*?<\/content:encoded>/g,
+    "",
+  );
+  const items: RawItem[] = [];
+  const unwrap = (raw: string) =>
+    raw.replace(/^<!\[CDATA\[|\]\]>$/g, "").trim();
+  for (const m of withoutBody.matchAll(/<item>([\s\S]*?)<\/item>/g)) {
+    const block = m[1];
+    const title = block.match(/<title>([\s\S]*?)<\/title>/);
+    const link = block.match(/<link>([\s\S]*?)<\/link>/);
+    const pubDate = block.match(/<pubDate>([\s\S]*?)<\/pubDate>/);
+    if (!title || !link) continue;
+    items.push({
+      title: cleanTitle(unwrap(title[1])),
+      publishedAt: pubDate ? parsePolicyDate(unwrap(pubDate[1])) : null,
+      url: unwrap(link[1]).replace(/^http:\/\//, "https://"),
+    });
+  }
+  return items;
+}
+
 export const POLICY_NEWS_SOURCES: SourceDef[] = [
   {
     id: "korea-molit",
@@ -198,9 +237,12 @@ export const POLICY_NEWS_SOURCES: SourceDef[] = [
   {
     id: "seoul",
     source: "서울시",
+    // 서울시는 하루 발표량이 많아 관련 발표가 하루 만에 3페이지로
+    // 밀린다(2026-12-23 실측: 12-22 신혼 이자 지원이 3페이지).
     listUrls: [
       "https://www.seoul.go.kr/news/news_report.do?bbsNo=158&curPage=1",
       "https://www.seoul.go.kr/news/news_report.do?bbsNo=158&curPage=2",
+      "https://www.seoul.go.kr/news/news_report.do?bbsNo=158&curPage=3",
     ],
     allowedHosts: ["www.seoul.go.kr", "seoul.go.kr"],
     parse: parseSeoul,
@@ -232,6 +274,51 @@ export const POLICY_NEWS_SOURCES: SourceDef[] = [
     allowedHosts: ["corp.hf.go.kr", "www.hf.go.kr", "hf.go.kr"],
     parse: parseHf,
   },
+  {
+    // 보건복지부: 출산·혼인·아동수당·신생아·신혼 발표만 좁게 받는다.
+    // 의료·요양 등 나머지 복지 발표는 주거 소식에 넣지 않는다.
+    id: "korea-mohw",
+    source: "정책브리핑 · 보건복지부",
+    listUrls: [
+      "https://www.korea.kr/briefing/pressReleaseList.do?pageIndex=1&repCode=A00012&period=month",
+      "https://www.korea.kr/briefing/pressReleaseList.do?pageIndex=2&repCode=A00012&period=month",
+    ],
+    allowedHosts: ["www.korea.kr", "korea.kr"],
+    parse: parseKorea,
+    requiredKeywords: ["출산", "혼인", "아동수당", "신생아", "신혼"],
+  },
+  {
+    // 국세청: 주택 세금 키워드만 좁게 받는다(연말정산·체납 명단 등 제외).
+    id: "korea-nts",
+    source: "정책브리핑 · 국세청",
+    listUrls: [
+      "https://www.korea.kr/briefing/pressReleaseList.do?pageIndex=1&repCode=B00004&period=month",
+      "https://www.korea.kr/briefing/pressReleaseList.do?pageIndex=2&repCode=B00004&period=month",
+    ],
+    allowedHosts: ["www.korea.kr", "korea.kr"],
+    parse: parseKorea,
+    requiredKeywords: [
+      "종부세", "종합부동산세", "양도세", "양도소득세", "기준시가",
+      "취득세", "재산세", "보유세",
+    ],
+  },
+  {
+    // SH공사 공고 RSS: 미리내집·장기전세 등 서울 모집공고 직결.
+    // 입찰·개찰·당첨/입주대상자 발표·경쟁률·선정 결과류는 뺀다.
+    id: "sh",
+    source: "SH공사",
+    listUrls: [
+      "https://www.i-sh.co.kr/main/lay2/program/S1T294C295/www/rss/rssNoticeWrite.do",
+    ],
+    allowedHosts: ["www.i-sh.co.kr", "i-sh.co.kr"],
+    parse: parseShRss,
+    excludeKeywords: [
+      "입찰", "개찰", "당첨", "입주대상자 발표", "경쟁률", "수의계약",
+      "선정 결과", "선정결과", "심사결과", "보상계획", "안전점검", "용역",
+    ],
+    encoding: "euc-kr",
+    accept: "application/rss+xml, application/xml, text/xml",
+  },
 ];
 
 function isAllowedUrl(url: string, hosts: string[]): boolean {
@@ -243,25 +330,46 @@ function isAllowedUrl(url: string, hosts: string[]): boolean {
   }
 }
 
+interface SourceFetchResult {
+  items: PolicyNewsItem[];
+  /** 필터 전 파싱 건수. 0이면 목록 구조가 바뀐 것으로 본다. */
+  parsedCount: number;
+}
+
 async function fetchSourcePage(
   def: SourceDef,
   listUrl: string,
   today: string,
-): Promise<PolicyNewsItem[]> {
+): Promise<SourceFetchResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
     const res = await fetch(listUrl, {
       signal: controller.signal,
       headers: {
-        accept: "text/html",
+        accept: def.accept ?? "text/html",
         "user-agent": "home-guide-policy-news/1.0 (+https://home-guide-b6q.pages.dev)",
       },
     });
     if (!res.ok) throw new Error(`${def.id} ${res.status}`);
-    const html = await res.text();
+    const html = def.encoding
+      ? new TextDecoder(def.encoding).decode(await res.arrayBuffer())
+      : await res.text();
+    const parsed = def.parse(html);
     const items: PolicyNewsItem[] = [];
-    for (const raw of def.parse(html)) {
+    for (const raw of parsed) {
+      if (
+        def.requiredKeywords &&
+        !titleMatchesAny(raw.title, def.requiredKeywords)
+      ) {
+        continue;
+      }
+      if (
+        def.excludeKeywords &&
+        titleMatchesAny(raw.title, def.excludeKeywords)
+      ) {
+        continue;
+      }
       if (!isPolicyNewsTitle(raw.title)) continue;
       if (!isAllowedUrl(raw.url, def.allowedHosts)) continue;
       // 미래 날짜(조회일 +1일 초과)는 버린다. 날짜 미확인은 남기되 뒤로.
@@ -276,7 +384,7 @@ async function fetchSourcePage(
         ...classifyTitle(raw.title),
       });
     }
-    return items;
+    return { items, parsedCount: parsed.length };
   } finally {
     clearTimeout(timer);
   }
@@ -285,14 +393,20 @@ async function fetchSourcePage(
 async function fetchSource(
   def: SourceDef,
   today: string,
-): Promise<PolicyNewsItem[]> {
+): Promise<SourceFetchResult> {
   // 목록 1~2페이지. 한 페이지가 실패해도 다른 페이지로 버틴다.
   const settled = await Promise.allSettled(
     def.listUrls.map((url) => fetchSourcePage(def, url, today)),
   );
-  const ok = settled.filter((s) => s.status === "fulfilled");
+  const ok = settled.filter(
+    (s): s is PromiseFulfilledResult<SourceFetchResult> =>
+      s.status === "fulfilled",
+  );
   if (ok.length === 0) throw new Error(`${def.id} all pages failed`);
-  return settled.flatMap((s) => (s.status === "fulfilled" ? s.value : []));
+  return {
+    items: ok.flatMap((s) => s.value.items),
+    parsedCount: ok.reduce((sum, s) => sum + s.value.parsedCount, 0),
+  };
 }
 
 function addDays(isoDate: string, days: number): string {
@@ -315,7 +429,7 @@ async function readEdgeCache(): Promise<PolicyNewsResult | null> {
   try {
     const cache = (globalThis as { caches?: CacheStorage }).caches?.default;
     if (!cache) return null;
-    const hit = await cache.match("https://policy-news-cache.internal/v1");
+    const hit = await cache.match("https://policy-news-cache.internal/v2");
     if (!hit) return null;
     return (await hit.json()) as PolicyNewsResult;
   } catch {
@@ -328,7 +442,7 @@ async function writeEdgeCache(payload: PolicyNewsResult): Promise<void> {
     const cache = (globalThis as { caches?: CacheStorage }).caches?.default;
     if (!cache) return;
     await cache.put(
-      "https://policy-news-cache.internal/v1",
+      "https://policy-news-cache.internal/v2",
       new Response(JSON.stringify(payload), {
         headers: {
           "content-type": "application/json",
@@ -369,14 +483,24 @@ export async function handlePolicyNews(): Promise<Response> {
   const settled = await Promise.allSettled(
     POLICY_NEWS_SOURCES.map((def) => fetchSource(def, today)),
   );
-  const okSources = settled.filter((s) => s.status === "fulfilled");
+  // 조회 실패뿐 아니라 "응답은 왔는데 파싱 0건"도 부분 실패다 — 목록
+  // 구조가 바뀌어 파서가 깨진 상태를 "뉴스 없음"으로 숨기지 않는다.
+  // (관련 제목이 없어 필터에서 0건이 되는 건 정상이라 parsedCount로 가른다.)
+  const unavailableSources = POLICY_NEWS_SOURCES.filter((_, i) => {
+    const s = settled[i];
+    return s.status === "rejected" || s.value.parsedCount === 0;
+  }).map((def) => def.source);
+  const okSources = POLICY_NEWS_SOURCES.length - unavailableSources.length;
   const items = sortPolicyNews(
     dedupePolicyNews(
-      settled.flatMap((s) => (s.status === "fulfilled" ? s.value : [])),
+      settled.flatMap((s) =>
+        s.status === "fulfilled" ? s.value.items : [],
+      ),
     ),
+    today,
   ).slice(0, MAX_ITEMS);
 
-  if (okSources.length === 0) {
+  if (okSources === 0) {
     // 전부 실패: 캐시하지 않고, 24시간 이내 이전 결과가 있으면 stale로.
     const stalePayload = memoryCache?.payload ?? edge;
     if (
@@ -397,6 +521,7 @@ export async function handlePolicyNews(): Promise<Response> {
       refreshMinutes: REFRESH_MINUTES,
       stale: false,
       partial: false,
+      unavailableSources,
       note: "공식 출처를 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.",
     });
   }
@@ -408,9 +533,11 @@ export async function handlePolicyNews(): Promise<Response> {
     fetchedAt: now.toISOString(),
     refreshMinutes: REFRESH_MINUTES,
     stale: false,
-    partial: okSources.length < POLICY_NEWS_SOURCES.length,
+    partial: unavailableSources.length > 0,
+    unavailableSources:
+      unavailableSources.length > 0 ? unavailableSources : undefined,
     note:
-      okSources.length < POLICY_NEWS_SOURCES.length
+      unavailableSources.length > 0
         ? "일부 공식 출처를 불러오지 못해 확인된 목록만 보여드려요."
         : undefined,
   };

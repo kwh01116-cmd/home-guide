@@ -52,6 +52,8 @@ export interface PolicyNewsResult {
   refreshMinutes: number;
   stale: boolean;
   partial: boolean;
+  /** 조회 실패·파싱 0건 출처명. 화면에는 note만 보여주고 이 값은 운영 확인용. */
+  unavailableSources?: string[];
   note?: string;
 }
 
@@ -60,21 +62,29 @@ export const FIELD_KEYWORDS: Record<PolicyNewsField, string[]> = {
   정책: [
     "부동산 대책", "주택정책", "주거정책", "부동산 정책", "대책 발표",
     "제도 개선", "주택 제도",
+    // 보건복지부 출처 선행 조건(2026-12-23 계획): 출산·혼인·아동 범위만.
+    // "아동" 단독은 학대·안전 발표까지 끌어와 아동수당으로 좁힌다.
+    "출산", "혼인", "아동수당",
   ],
   "청약·공급": [
     "청약", "특별공급", "신혼특공", "무순위", "잔여세대", "가점",
     "분양가상한제", "공공분양", "공공임대", "청년주택", "청년안심주택",
     "신혼희망타운", "공급계획", "주택공급", "입주자모집",
+    // 실측 누락(2026-12-23): 공공주택 첫삽 발표가 버려졌고, SH 모집공고
+    // 핵심 유형(미리내집·행복주택·매입임대)이 모집 단어 없으면 빠졌다.
+    "공공주택", "미리내집", "행복주택", "매입임대",
   ],
   "대출·금리": [
     "DSR", "LTV", "DTI", "주택담보대출", "주담대", "신용대출", "정책대출",
     "디딤돌", "보금자리론", "신생아 특례", "신생아특례", "기준금리", "코픽스",
     "COFIX", "대출금리", "금리 동결", "금리 인상", "금리 인하", "금리 조정",
     "전세자금대출",
+    // 실측 누락: 서울시 신혼 보증금 이자 지원 발표가 참고로 밀렸다.
+    "이자 지원",
   ],
   세금: [
     "취득세", "양도세", "양도소득세", "종부세", "종합부동산세", "재산세",
-    "비과세", "보유세", "세제개편",
+    "비과세", "보유세", "세제개편", "기준시가",
   ],
   규제지역: [
     "투기과열지구", "조정대상지역", "토지거래허가", "토허", "규제지역",
@@ -109,7 +119,7 @@ export const MAJOR_KEYWORDS = [
 ];
 
 export const AUDIENCE_KEYWORDS: Record<PolicyNewsAudience, string[]> = {
-  신혼: ["신혼", "신생아", "결혼"],
+  신혼: ["신혼", "신생아", "결혼", "혼인"],
   무주택: ["무주택", "생애최초"],
   청년: ["청년"],
   "전세 세입자": ["전세", "임대차", "세입자", "임차인"],
@@ -158,8 +168,23 @@ export function cleanTitle(raw: string): string {
     .slice(0, 200);
 }
 
+/**
+ * 띄어쓰기 정규화 매칭: "제도개선"과 "제도 개선", "입주자 모집공고"와
+ * "입주자모집"을 같은 것으로 본다(2026-12-23 실측 누락 원인).
+ * 공백·가운뎃점을 지우고 소문자로 맞춰 부분 문자열로 찾는다.
+ */
+function normalizeForMatch(text: string): string {
+  return text.replace(/[\s·]/g, "").toLowerCase();
+}
+
 function matchedKeywords(title: string, keywords: string[]): string[] {
-  return keywords.filter((k) => title.includes(k));
+  const normalized = normalizeForMatch(title);
+  return keywords.filter((k) => normalized.includes(normalizeForMatch(k)));
+}
+
+/** 제목이 키워드 중 하나라도 포함하는지(출처별 좁은 게이트용). */
+export function titleMatchesAny(title: string, keywords: string[]): boolean {
+  return matchedKeywords(title, keywords).length > 0;
 }
 
 export function fieldsForTitle(title: string): PolicyNewsField[] {
@@ -168,14 +193,37 @@ export function fieldsForTitle(title: string): PolicyNewsField[] {
   );
 }
 
+/** 변화 없는 월례 금리 발표 신호 — 핵심에서 주요로 강등한다. */
+const FREEZE_KEYWORDS = ["동결", "유지"];
+/** 대상이 명시된 지원·확대 발표 신호 — 참고에서 주요로 승격한다. */
+const SUPPORT_KEYWORDS = ["지원", "확대"];
+
 export function gradeForTitle(title: string): {
   grade: PolicyNewsGrade;
   reasons: string[];
 } {
   const core = matchedKeywords(title, CORE_KEYWORDS);
-  if (core.length > 0) return { grade: "핵심", reasons: core };
+  if (core.length > 0) {
+    // "12월 보금자리론 금리 동결"처럼 변화 없는 월례 금리 발표는 핵심이
+    // 아니다(2026-12-23 오판). 인상·인하가 함께 있으면 변화 발표로 본다.
+    const freeze = matchedKeywords(title, FREEZE_KEYWORDS);
+    if (
+      freeze.length > 0 &&
+      titleMatchesAny(title, ["금리"]) &&
+      !titleMatchesAny(title, ["인상", "인하"])
+    ) {
+      return { grade: "주요", reasons: [...core, ...freeze] };
+    }
+    return { grade: "핵심", reasons: core };
+  }
   const major = matchedKeywords(title, MAJOR_KEYWORDS);
   if (major.length > 0) return { grade: "주요", reasons: major };
+  // "신혼부부 … 보증금 이자 지원"처럼 대상+지원이 명시된 발표는 주요다
+  // (2026-12-23 오판: 참고로 밀려 숏텐츠 풀 뒤에 붙었다).
+  const support = matchedKeywords(title, SUPPORT_KEYWORDS);
+  if (support.length > 0 && audiencesForTitle(title).length > 0) {
+    return { grade: "주요", reasons: support };
+  }
   return { grade: "참고", reasons: [] };
 }
 
@@ -273,10 +321,62 @@ const GRADE_RANK: Record<PolicyNewsGrade, number> = {
   참고: 2,
 };
 
-/** 기본 정렬: 등급 → 신뢰도(A 먼저) → 날짜 최신순(미확인은 뒤로). */
-export function sortPolicyNews(items: PolicyNewsItem[]): PolicyNewsItem[] {
+/** KST 오늘(YYYY-MM-DD). 신선도 판정 기준일. */
+export function kstTodayString(now: Date = new Date()): string {
+  return new Date(now.getTime() + 9 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10);
+}
+
+/** 발표 후 지난 일수. 날짜 미확인이면 null(지어내지 않는다). */
+export function policyNewsAgeDays(
+  publishedAt: string | null,
+  today: string,
+): number | null {
+  if (!publishedAt) return null;
+  return Math.round(
+    (Date.parse(`${today}T00:00:00Z`) -
+      Date.parse(`${publishedAt}T00:00:00Z`)) /
+      86400000,
+  );
+}
+
+/**
+ * 정렬·풀 선정용 유효 등급 순위(신선도 감쇠, 2026-12-23).
+ * 오래된 핵심이 숏텐츠 풀·홈 배너에 고정되지 않게 한다:
+ * 핵심은 14일까지 핵심급, 30일까지 주요급, 그 뒤는 참고급으로 내려간다.
+ * 주요는 30일까지 주요급. 날짜 미확인은 참고급(신선함을 증명 못 함).
+ * 등급 자체(화면 칩)는 바꾸지 않고 순서에만 쓴다.
+ */
+export function effectiveGradeRank(
+  item: Pick<PolicyNewsItem, "grade" | "publishedAt">,
+  today: string,
+): number {
+  const age = policyNewsAgeDays(item.publishedAt, today);
+  if (age === null) return GRADE_RANK["참고"];
+  if (item.grade === "핵심") {
+    if (age <= 14) return GRADE_RANK["핵심"];
+    if (age <= 30) return GRADE_RANK["주요"];
+    return GRADE_RANK["참고"];
+  }
+  if (item.grade === "주요") {
+    return age <= 30 ? GRADE_RANK["주요"] : GRADE_RANK["참고"];
+  }
+  return GRADE_RANK["참고"];
+}
+
+/**
+ * 기본 정렬: 유효 등급(신선도 감쇠) → 신뢰도(A 먼저) → 날짜 최신순.
+ * today를 안 주면 감쇠 없이 등급만으로 정렬한다.
+ */
+export function sortPolicyNews(
+  items: PolicyNewsItem[],
+  today?: string,
+): PolicyNewsItem[] {
+  const rank = (item: PolicyNewsItem) =>
+    today ? effectiveGradeRank(item, today) : GRADE_RANK[item.grade];
   return [...items].sort((a, b) => {
-    const grade = GRADE_RANK[a.grade] - GRADE_RANK[b.grade];
+    const grade = rank(a) - rank(b);
     if (grade !== 0) return grade;
     if (a.trust !== b.trust) return a.trust === "A" ? -1 : 1;
     if (a.publishedAt && b.publishedAt) {
@@ -284,7 +384,7 @@ export function sortPolicyNews(items: PolicyNewsItem[]): PolicyNewsItem[] {
     }
     if (a.publishedAt) return -1;
     if (b.publishedAt) return 1;
-    return 0;
+    return GRADE_RANK[a.grade] - GRADE_RANK[b.grade];
   });
 }
 
@@ -457,9 +557,16 @@ export function coreNewsKey(item: PolicyNewsItem): string {
 export function newCoreItems(
   items: PolicyNewsItem[],
   seenKeys: string[],
+  today?: string,
 ): PolicyNewsItem[] {
   const seen = new Set(seenKeys);
-  return items.filter(
-    (item) => item.grade === "핵심" && !seen.has(coreNewsKey(item)),
-  );
+  return items.filter((item) => {
+    if (item.grade !== "핵심" || seen.has(coreNewsKey(item))) return false;
+    // 30일 지난 핵심은 새 소식 점 대상이 아니다(홈 고정 방지).
+    if (today) {
+      const age = policyNewsAgeDays(item.publishedAt, today);
+      if (age === null || age > 30) return false;
+    }
+    return true;
+  });
 }
