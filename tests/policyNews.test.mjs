@@ -23,6 +23,10 @@ import {
   titleDedupKey,
 } from "../src/policyNews.ts";
 import { handlePolicyNews } from "../functions/_lib/policyNews.ts";
+import {
+  selectShorttentsPool,
+  SHORTENTS_POOL_SIZE,
+} from "../src/policyNewsPool.ts";
 
 test("분야 분류: 중복 분야 허용, 사전 밖 제목은 게시 불가", () => {
   assert.deepEqual(
@@ -235,5 +239,70 @@ test("새 핵심 판정: 본 적 없는 핵심만, 주요·참고는 점 대상 
   assert.deepEqual(
     newCoreItems(items, ["https://example.com/a"]).map((i) => i.url),
     ["https://example.com/b"],
+  );
+});
+
+test("숏텐츠 순환 풀: 핵심+주요+참고 최신으로 6건 채움", () => {
+  const mk = (grade, publishedAt, url) => ({
+    title: url, source: "서울시", sourceId: "seoul", trust: "A",
+    publishedAt, url, fields: ["정책"], grade, gradeReasons: [],
+    audiences: [], direction: null,
+  });
+  // 라이브 실데이터 모양(2026-12-23): 핵심 3 · 주요 1 · 참고 7
+  const items = [
+    mk("참고", "2026-12-10", "https://example.com/ref-old"),
+    mk("핵심", "2026-12-02", "https://example.com/core-2"),
+    mk("참고", "2026-12-22", "https://example.com/ref-1"),
+    mk("주요", "2026-12-22", "https://example.com/major-1"),
+    mk("핵심", "2026-12-18", "https://example.com/core-1"),
+    mk("참고", "2026-12-21", "https://example.com/ref-2"),
+    mk("핵심", "2026-11-02", "https://example.com/core-3"),
+    mk("참고", "2026-12-20", "https://example.com/ref-3"),
+  ];
+  const pool = selectShorttentsPool(items);
+  assert.equal(pool.length, SHORTENTS_POOL_SIZE);
+  assert.deepEqual(
+    pool.map((i) => i.url),
+    [
+      "https://example.com/core-1", // 핵심 최신순
+      "https://example.com/core-2",
+      "https://example.com/core-3",
+      "https://example.com/major-1",
+      "https://example.com/ref-1", // 참고는 최신 2건만 채움
+      "https://example.com/ref-2",
+    ],
+  );
+  // 입력 순서는 바꾸지 않는다(순수 함수)
+  assert.equal(items[0].url, "https://example.com/ref-old");
+});
+
+test("숏텐츠 순환 풀: 핵심·주요만으로 차면 참고 제외, 부족하면 있는 만큼", () => {
+  const mk = (grade, publishedAt, url) => ({
+    title: url, source: "서울시", sourceId: "seoul", trust: "A",
+    publishedAt, url, fields: ["정책"], grade, gradeReasons: [],
+    audiences: [], direction: null,
+  });
+  const many = [
+    ...Array.from({ length: 5 }, (_, i) =>
+      mk("핵심", `2026-12-${20 - i}`, `https://example.com/c${i}`)),
+    mk("주요", "2026-12-22", "https://example.com/m0"),
+    mk("주요", "2026-12-21", "https://example.com/m1"),
+    mk("참고", "2026-12-22", "https://example.com/r0"),
+  ];
+  const pool = selectShorttentsPool(many);
+  assert.equal(pool.length, 6);
+  assert.ok(pool.every((i) => i.grade !== "참고"));
+  // 6건 미만이면 있는 만큼만, 빈 입력은 빈 풀
+  assert.equal(selectShorttentsPool(many.slice(0, 2)).length, 2);
+  assert.deepEqual(selectShorttentsPool([]), []);
+  // 날짜 미확인은 같은 등급 맨 뒤, 같은 URL 중복은 한 번만
+  const undated = selectShorttentsPool([
+    mk("핵심", null, "https://example.com/undated"),
+    mk("핵심", "2026-12-01", "https://example.com/dated"),
+    mk("핵심", "2026-12-01", "https://example.com/dated"),
+  ]);
+  assert.deepEqual(
+    undated.map((i) => i.url),
+    ["https://example.com/dated", "https://example.com/undated"],
   );
 });
