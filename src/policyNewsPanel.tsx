@@ -106,7 +106,7 @@ export function usePolicyNewsFeed(): PolicyNewsFeed {
   }, [reload]);
 
   const freshCore = useMemo(
-    () => (result?.ok ? newCoreItems(result.items, seenKeys) : []),
+    () => (result?.ok ? newCoreItems(result.items, seenKeys, kstToday()) : []),
     [result, seenKeys],
   );
   const bannerItem = useMemo(
@@ -770,7 +770,7 @@ export function NewsHomeCorner(p: {
 }) {
   const { result, failed } = p.feed;
   const pool = useMemo(
-    () => (result?.ok ? selectShorttentsPool(result.items) : []),
+    () => (result?.ok ? selectShorttentsPool(result.items, undefined, kstToday()) : []),
     [result],
   );
 
@@ -906,7 +906,7 @@ export function PolicyNewsScreen(p: {
   // 숏텐츠 풀은 아래 목록 필터와 무관하게 핵심+주요+참고 최신 6건 고정.
   // 필터를 바꿀 때마다 배너가 재구성되면 읽던 흐름이 끊긴다.
   const shorttentsPool = useMemo(
-    () => (result?.ok ? selectShorttentsPool(result.items) : []),
+    () => (result?.ok ? selectShorttentsPool(result.items, undefined, kstToday()) : []),
     [result],
   );
   const resetFilters = () => {
