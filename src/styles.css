@@ -2493,6 +2493,246 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 }
 
 /* ============================================================
+   소식 숏텐츠 배너 (2026-12-23 목업 확정안 적용)
+   홈 축소 배너 + 전용 화면 카드. 헤더와 펼쳐진 행이 색·경계에서
+   뚝 끊겨 보인다는 Kim 지적(목업 스크린샷 화살표)을 반영해, 카드
+   전체를 하나의 연속 표면으로 만들었다:
+   ① 카드 배경 자체에 그린 틴트 그라데이션 — 헤더도 같은 틴트 위에
+      앉아 활성 행의 연녹과 한 가족으로 읽힌다(흰 헤더/연녹 행의
+      색 단차 제거).
+   ② 왼쪽 등급 레일을 카드 전체 높이로 연장(헤더·상태 문구·행·점을
+      관통하는 척추). 양끝은 마스크로 페이드해 경계에서 끊기지 않는다.
+   ③ 활성 행 위 경계선 제거 + 활성 틴트는 위에서 아래로 옅어지는
+      그라데이션이라 헤더 틴트와 자연스럽게 이어진다.
+   ④ 진행 막대는 행 맨 위 경계선 자리에 얹지 않고, 옅은 트랙 위에
+      둥근 막대로 앉혀 선이 아니라 카드 안 요소로 읽히게 한다.
+   홈 배너도 같은 표면·레일·트랙을 써서 형제 화면이 갈리지 않는다.
+   ============================================================ */
+.shorttents, .news-home-banner {
+  position: relative; overflow: hidden;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background:
+    linear-gradient(180deg,
+      color-mix(in srgb, var(--blue-soft) 58%, var(--surface)) 0,
+      color-mix(in srgb, var(--blue-soft) 30%, var(--surface)) 140px,
+      var(--surface) 300px);
+  box-shadow: 0 6px 20px rgb(28 26 22 / 0.06);
+}
+/* ② 등급 레일: 헤더부터 점 영역까지 관통, 양끝 페이드 */
+.shorttents::before, .news-home-banner::before {
+  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+  background: var(--st-rail, var(--sage));
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 56px, #000 calc(100% - 40px), transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0, #000 56px, #000 calc(100% - 40px), transparent 100%);
+  transition: background-color 0.45s ease;
+  z-index: 3; pointer-events: none;
+}
+
+.st-head {
+  display: flex; align-items: center; gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) var(--space-1);
+}
+.st-head-title {
+  font-family: var(--font-title); font-weight: 800; font-size: var(--text-m2);
+  letter-spacing: -0.01em;
+}
+.st-live {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: var(--text-xs); font-weight: 700; color: var(--blue);
+  white-space: nowrap;
+}
+.st-live i {
+  width: 6px; height: 6px; border-radius: 50%; background: var(--blue);
+  animation: st-pulse 1.8s ease-in-out infinite;
+}
+.st-live.paused { color: var(--faint); }
+.st-live.paused i { background: var(--faint); animation: none; }
+@keyframes st-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+.st-head-spacer { flex: 1; }
+.st-toggle {
+  width: 44px; height: 44px; flex: none; border-radius: 50%;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  color: var(--muted);
+  display: flex; align-items: center; justify-content: center;
+}
+.st-toggle:active { transform: scale(0.94); }
+.st-toggle:disabled { opacity: 0.55; cursor: default; }
+.st-status {
+  margin: 0; padding: 0 var(--space-4) var(--space-3);
+  font-size: var(--text-xs); color: var(--muted); line-height: 1.5;
+  word-break: keep-all;
+}
+
+/* 행: 비활성 행 사이에만 옅은 구분선, 활성 행은 경계선 없이 틴트 전이 */
+.st-row { position: relative; border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent); }
+.st-row:first-child { border-top: 0; }
+.st-row.active {
+  border-top-color: transparent;
+  /* 위 경계에서 틴트가 투명부터 차올라 헤더·위 행과 색 단차가 없다 */
+  background: linear-gradient(180deg,
+    transparent 0,
+    color-mix(in srgb, var(--blue-soft) 62%, transparent) 36px,
+    color-mix(in srgb, var(--blue-soft) 26%, transparent) 72%,
+    transparent 100%);
+}
+.st-row.active + .st-row { border-top-color: transparent; }
+/* ④ 진행 트랙·막대: 경계선 자리가 아니라 행 안쪽 첫 요소로 앉힌다 */
+.st-progress-track {
+  display: block; height: 3px; margin: 0 var(--space-4);
+  border-radius: 999px; overflow: hidden;
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+}
+.st-progress-bar {
+  display: block; height: 100%; width: 0%;
+  border-radius: 999px; background: var(--blue);
+}
+.st-rowhead {
+  width: 100%; display: flex; align-items: center; gap: var(--space-3);
+  text-align: left; background: none; border: 0; color: var(--ink);
+  padding: var(--space-3) var(--space-4); min-height: 56px;
+}
+.st-row.active .st-rowhead { padding-top: var(--space-2); }
+.st-tile {
+  flex: none; width: 36px; height: 36px; border-radius: 12px;
+  background: color-mix(in srgb, var(--surface-2) 82%, transparent);
+  color: var(--muted);
+  display: flex; align-items: center; justify-content: center;
+  transition: width 0.4s cubic-bezier(0.32, 0.72, 0.24, 1),
+    height 0.4s cubic-bezier(0.32, 0.72, 0.24, 1),
+    background-color 0.4s ease, color 0.4s ease;
+}
+.st-row.active .st-tile {
+  width: 44px; height: 44px; border-radius: 14px;
+  background: var(--primary-bg); color: var(--primary-ink);
+}
+.st-title {
+  flex: 1; min-width: 0; font-size: var(--text-m); font-weight: 600;
+  line-height: 1.45; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; word-break: keep-all;
+}
+.st-row.active .st-title {
+  white-space: normal; font-size: var(--text-m2); font-weight: 800;
+  letter-spacing: -0.01em; overflow: hidden;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+}
+.st-grade-mini {
+  flex: none; font-size: var(--text-xs); font-weight: 700; color: var(--muted);
+}
+.st-grade-mini.g-core { color: var(--blue); font-weight: 800; }
+.st-date {
+  flex: none; font-size: var(--text-xs); color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.st-detail {
+  display: grid; grid-template-rows: 0fr;
+  transition: grid-template-rows 0.45s cubic-bezier(0.32, 0.72, 0.24, 1);
+}
+.st-row.active .st-detail { grid-template-rows: 1fr; }
+.st-detail-in { overflow: hidden; min-height: 0; }
+.st-detail-body {
+  padding: var(--space-1) var(--space-4) var(--space-4) 72px;
+  display: flex; flex-direction: column; gap: var(--space-2);
+  opacity: 0; transform: translateY(-4px);
+  transition: opacity 0.35s ease 0.08s,
+    transform 0.35s cubic-bezier(0.32, 0.72, 0.24, 1) 0.08s;
+}
+.st-row.active .st-detail-body { opacity: 1; transform: none; }
+.st-detail-body .policy-news-tags { margin-bottom: 0; }
+.signal-chip.news-tag-aud {
+  background: transparent; color: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.st-meta { margin: 0; font-size: var(--text-s); color: var(--muted); line-height: 1.5; }
+.st-meta b { color: var(--ink); font-weight: 700; }
+.st-actions { display: flex; align-items: center; gap: var(--space-3); }
+.st-origin-btn {
+  display: inline-flex; align-items: center; text-decoration: none;
+  background: var(--primary-bg); color: var(--primary-ink);
+  font-family: var(--font-title); font-weight: 800; font-size: var(--text-s2);
+  padding: var(--space-3) var(--space-4); border-radius: 999px; min-height: 44px;
+}
+.st-origin-btn:active { transform: scale(0.97); }
+.st-count {
+  font-size: var(--text-xs); color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.st-foot {
+  display: flex; align-items: center; justify-content: center;
+  padding: var(--space-1) var(--space-4) var(--space-2);
+}
+.st-dots { display: flex; align-items: center; }
+.st-dot {
+  width: 28px; height: 36px; border: 0; background: none;
+  display: flex; align-items: center; justify-content: center;
+}
+.st-dot i {
+  display: block; width: 6px; height: 6px; border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 22%, transparent);
+  transition: width 0.35s cubic-bezier(0.32, 0.72, 0.24, 1),
+    background-color 0.35s ease;
+}
+.st-dot.on i { width: 20px; background: var(--blue); }
+.shorttents button:focus-visible, .shorttents a:focus-visible,
+.news-home-banner button:focus-visible {
+  outline: 2px solid var(--blue); outline-offset: 2px;
+}
+
+/* 홈 축소 배너: 같은 표면·레일, 진행 트랙은 카드 위 경계가 아니라
+   안쪽에 둥글게 앉혀 이음매가 생기지 않게 한다 */
+.news-home-banner { text-align: left; }
+.hb-progress-track {
+  display: block; height: 3px;
+  margin: var(--space-3) var(--space-4) 0;
+  border-radius: 999px; overflow: hidden;
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+}
+.hb-main {
+  width: 100%; background: none; border: 0; text-align: left;
+  color: var(--ink); padding: 0;
+}
+.hb-body {
+  display: flex; gap: var(--space-3); align-items: flex-start;
+  padding: var(--space-3) var(--space-4) var(--space-2);
+  animation: hb-in 0.32s cubic-bezier(0.32, 0.72, 0.24, 1);
+}
+@keyframes hb-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.hb-tile {
+  flex: none; width: 48px; height: 48px; border-radius: 14px;
+  background: var(--primary-bg); color: var(--primary-ink);
+  display: flex; align-items: center; justify-content: center;
+}
+.hb-main-text { flex: 1; min-width: 0; display: block; }
+.hb-main-text .policy-news-tags { margin-bottom: var(--space-2); }
+.hb-title {
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+  overflow: hidden; font-size: var(--text-m2); font-weight: 800;
+  line-height: 1.45; letter-spacing: -0.01em; word-break: keep-all;
+}
+.hb-meta {
+  display: block; margin-top: var(--space-2);
+  font-size: var(--text-s); color: var(--muted);
+}
+.hb-foot {
+  display: flex; align-items: center; gap: var(--space-2);
+  padding: 0 var(--space-3) var(--space-2) var(--space-4);
+}
+.hb-hint {
+  flex: 1; min-width: 0; font-size: var(--text-xs); color: var(--muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.hb-foot .st-toggle { width: 40px; height: 40px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .st-live i, .hb-body { animation: none; }
+  .st-detail, .st-detail-body, .st-tile, .st-dot i,
+  .shorttents::before, .news-home-banner::before { transition: none; }
+}
+
+/* ============================================================
    카드 내부 간격 전수 (2026-12-21, Kim 실기기 사진 지적:
    용어 풀이 카드·경고 박스·칩 행·링크 행·진행바-단계 간격이
    제각각. 박스 사이 간격은 위 box-gap 섹션이 이미 통일했고,
