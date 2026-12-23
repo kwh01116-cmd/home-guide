@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8" />
+<title>우리살집 소개영상 2: 물음표가 마침표로</title>
+<!-- "살까?"의 점이 떨어져 나와 질문 셋을 지나 "결론 하나로."의 마침표로 앉는다. 움직임은 Anime.js, 도시는 Three.js.
+     npm i --no-save animejs@5.1 three@0.188
+     시각은 전부 박자(128BPM)로 적는다. cue()로 남긴 박자를 dot_sound.py가 그대로 읽어 소리를 놓는다. -->
+<style>
+  @font-face { font-family: NSR; font-weight: 800; src: url(../node_modules/@kfonts/nanum-square-round/NanumSquareRoundEB.woff2); }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { background: #222; overflow: hidden; }
+  #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; background: #14532d; font: 800 60px/1 NSR; letter-spacing: -.03em; color: #f6f1e7; }
+  .sc, .fill { position: absolute; inset: 0; overflow: hidden; }
+  .p { position: absolute; left: 0; top: 0; white-space: nowrap; }
+  .big { position: absolute; font-size: 400px; line-height: 1; letter-spacing: 0; white-space: nowrap; display: flex; }
+  .big span, .t span { display: inline-block; white-space: pre; }
+  .num { font-variant-numeric: tabular-nums; }
+  svg { position: absolute; left: 0; top: 0; overflow: visible; }
+</style>
+<div id="stage"></div>
+<script src="wordmark.js"></script>
+<script src="out/data.js"></script>
+<script type="importmap">{ "imports": { "animejs": "../node_modules/animejs/dist/bundles/anime.esm.js", "three": "../node_modules/three/build/three.module.js" } }</script>
+<script type="module">
+import { createTimeline, stagger, svg as asvg, createSeededRandom } from "animejs";
+import * as T3 from "three";
+
+const W = 1080, H = 1920, BPM = 128, MS = 60000 / BPM, BEATS = 57;
+const G = "#14532d", G2 = "#1f7047", DK = "#0a2415", CR = "#f6f1e7", SL = "#a9cdb3", SG = "#6f9f7d", BR = "#f0b45c", BR2 = "#e3a146", PK = "#ff8a7a", INK = "#1c1a16";
+
+/* ── 도구 ───────────────────────────── */
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), lerp = (a, b, k) => a + (b - a) * k;
+const io = (k) => (k < .5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2), out = (k) => 1 - (1 - k) ** 4, inn = (k) => k ** 3, lin = (k) => k;
+const back = (k) => 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2;
+const spring = (x, f = 1.6, z = .42) => { if (x <= 0) return 0; const w = f * 2 * Math.PI, d = w * Math.sqrt(1 - z * z); return 1 - Math.exp(-z * w * x) * (Math.cos(d * x) + (z * w / d) * Math.sin(d * x)); };
+const p = (b, a, z, e = out) => e(clamp((b - a) / (z - a)));
+const kf = (b, ks) => { if (b <= ks[0][0]) return ks[0][1]; for (let i = 1; i < ks.length; i++) if (b < ks[i][0]) return lerp(ks[i - 1][1], ks[i][1], (ks[i][2] ?? io)((b - ks[i - 1][0]) / (ks[i][0] - ks[i - 1][0]))); return ks.at(-1)[1]; };
+const won = (man) => { const e = Math.floor(man / 10000), r = man % 10000; return [e && `${e}억`, (r || !e) && `${r.toLocaleString("ko-KR")}만`].filter(Boolean).join(" ") + "원"; };
+const eok = (man) => `${(man / 10000).toFixed(2).replace(/\.?0+$/, "")}억`;
+const stage = document.getElementById("stage"), NS = "http://www.w3.org/2000/svg";
+const el = (cls, html = "", css = "", parent = stage) => { const n = document.createElement("div"); n.className = cls; n.innerHTML = html; n.style.cssText = css; parent.append(n); return n; };
+const sv = (tag, at, parent) => { const n = document.createElementNS(NS, tag); for (const k in at) n.setAttribute(k, at[k]); parent?.append(n); return n; };
+const at = (n, k) => { for (const a in k) n.setAttribute(a, k[a]); };
+const svgIn = (parent) => sv("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}` }, parent);
+const chars = (s) => [...s].map((c) => `<span>${c}</span>`).join("");
+const kids = (n) => [...n.children];
+// 글자를 폭·높이에 맞춰 늘려 채운다. 돌려주는 것은 글자들(그대로 움직이면 된다)
+const big = (text, cx, cy, w, h, color, parent, css = "") => { const n = el("big", chars(text), `color:${color};${css}`, parent); n.fit = [cx, cy, w, h]; fits.push(n); n.ch = kids(n); return n; };
+const fits = [];
+const place = (n, x, y, { s = 1, sx = s, sy = s, r = 0, o = 1 } = {}) => { n.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%) rotate(${r}deg) scale(${sx},${sy})`; n.style.opacity = o; n.style.visibility = o <= .001 || !sx || !sy ? "hidden" : "visible"; };
+
+/* ── 박자표 ─────────────────────────── */
+const tl = createTimeline({ autoplay: false, defaults: { ease: "outExpo", duration: MS } });
+const A = (b, targets, props) => tl.add(targets, props, b * MS);
+const CUES = []; const cue = (b, kind, gain = 1, pan = 0) => CUES.push([b, kind, gain, pan]);
+const rnd = createSeededRandom(11), R = (a, b) => rnd(a, b, 4);
+const scenes = [];
+// 장면 하나: a박자에 점이 있던 자리에서 동그랗게 열리고 z박자에 사라진다
+const scene = (a, z, bg, iris, d = .45) => { const n = el("sc", "", `background:${bg};z-index:${scenes.length + 1}`); scenes.push({ n, a, z, iris, d }); return n; };
+
+/* ── 1. 물음표 폭격 (0–6) ───────────── */
+const Q = { x: 885, y: 1236 }; // 물음표의 점
+const HOOK = "M-118 -470C-118 -590 -62 -640 8 -640C86 -640 128 -580 128 -500C128 -372 0 -372 0 -214L0 -150";
+const PAT = {
+  rays: (c, n) => el("p", "", `width:4200px;height:4200px;left:${Q.x - 2100}px;top:${Q.y - 2100}px;border-radius:50%;background:repeating-conic-gradient(${c} 0 9deg,transparent 9deg 18deg)`, n),
+  rings: (c, n) => el("p", "", `width:4200px;height:4200px;left:${Q.x - 2100}px;top:${Q.y - 2100}px;border-radius:50%;background:repeating-radial-gradient(circle,${c} 0 70px,transparent 70px 140px)`, n),
+  bars: (c, n) => el("p", "", `width:3200px;height:3200px;left:-1060px;top:-640px;rotate:-28deg;background:repeating-linear-gradient(90deg,${c} 0 90px,transparent 90px 180px)`, n),
+  dots: (c, n) => el("p", "", `width:1320px;height:2160px;left:-120px;top:-120px;background:radial-gradient(circle,${c} 26px,transparent 27px) 0 0/120px 120px`, n),
+};
+const WORDS = [["살까", 0, G, CR, "rays", G2, BR], ["전세", 1, BR, G, "rings", BR2, CR], ["월세", 2, SL, G, "bars", "#97c0a3", PK], ["청약", 3, PK, G, "dots", "#ff9e90", CR], ["대출", 4, DK, BR, "rays", "#12361f", PK], ["저축", 4.5, CR, G, "bars", "#e9e0cf", BR], ["지금", 5, BR, G, "rays", BR2, CR], ["나중", 5.5, G, SL, "rings", G2, BR]];
+WORDS.forEach(([w, b, bg, fg, pat, pc], i) => {
+  const n = scene(b, 6.2, bg, () => [Q.x, Q.y], i ? .32 : .001), deco = PAT[pat](pc, n);
+  A(b, deco, pat === "bars" ? { translateX: [0, 180], duration: MS * 2.2, ease: "linear" } : pat === "dots" ? { scale: [1.35, 1], duration: MS * 1.2 } : { rotate: [0, pat === "rays" ? 40 : 0], scale: [pat === "rings" ? .72 : 1, 1], duration: MS * 2.4, ease: pat === "rays" ? "linear" : "outQuad" });
+  const at = [372, 960, 610, 780, fg, n], L = i < 4 ? .7 : .42;
+  if (i === 1) for (const [clip, dir] of [["0 0 50% 0", -1], ["50% 0 0 0", 1]]) A(b, big(w, ...at, `clip-path:inset(${clip})`), { "--x": [`${dir * 900}px`, "0px"], duration: MS * L });
+  else {
+    const n1 = big(w, ...at);
+    if (i === 3) for (let k = 1; k < 5; k++) { const e = big(w, 372, 960, 610, 780, k > 2 ? "#ffb4aa" : "#e06a5b", n); n.insertBefore(e, n1); A(b, e, { "--y": [`${(k % 2 ? -1 : 1) * Math.ceil(k / 2) * 620}px`, `${(k % 2 ? -1 : 1) * Math.ceil(k / 2) * 74}px`], duration: MS * .9 }); }
+    if (i === 0) A(0, n1.ch, { scaleY: [1.22, 1], duration: MS * .9, delay: stagger(50), ease: "outElastic(1,.45)" });
+    else if (i === 2) A(b, n1.ch, { translateY: ["-150%", "0%"], rotate: [-25, 0], duration: MS * L, delay: stagger(60), ease: "outBack(1.4)" });
+    else if (i === 3) A(b, n1.ch, { scaleX: [0, 1], duration: MS * .6, delay: stagger(50), ease: "outBack(2)" });
+    else A(b, n1, { "--s": [i % 2 ? 1.6 : .5, 1], duration: MS * L, ease: "outBack(1.6)" });
+  }
+  cue(b, i < 4 ? "slam" : "slam8", i < 4 ? 1 : .8, i % 2 ? .2 : -.2);
+});
+const over = el("fill", "", "z-index:200"), hookSvg = svgIn(over), hookG = sv("g", {}, hookSvg), hook = sv("path", { d: HOOK, fill: "none", "stroke-width": 104, "stroke-linecap": "round", stroke: CR }, hookG);
+
+/* ── 2. 물음표 타일 (6–10) ──────────── */
+const s2 = scene(6, 10.2, DK, () => [540, 960], .001);
+const COLS = 9, ROWS = 17, N2 = COLS * ROWS, PALS = [[G, CR, BR], [BR, G, CR], [SL, G, PK], [CR, G, BR], [PK, G, CR], [G2, SL, BR]];
+const tiles = Array.from({ length: N2 }, (_, i) => {
+  const c = i % COLS, r = Math.floor(i / COLS), a = PALS[(c * 2 + r * 3 + (c * r) % 5) % 6], b = PALS[(c * 2 + r * 3 + (c * r) % 5 + 2) % 6], n = el("p", "", `width:120px;height:120px;left:${c * 120}px;top:${r * 120 - 60}px`, s2);
+  const bg = el("fill", "", `background:${a[0]}`, n), g = sv("svg", { width: 120, height: 120, viewBox: "-60 -60 120 120" }, n), h = sv("path", { d: HOOK, transform: "translate(0 42) scale(.128)", fill: "none", stroke: a[1], "stroke-width": 118, "stroke-linecap": "round" }, g), d = el("p", "", `width:19px;height:19px;border-radius:50%;left:50.5px;top:92px;background:${a[2]}`, n);
+  return { n, bg, g, h, d, a, b, c, r };
+});
+const grid = { grid: [COLS, ROWS], from: "center" }, T2 = (k) => tiles.map((q) => q[k]);
+A(6, T2("n"), { scale: [0, 1], rotate: [-90, 0], duration: MS * .7, delay: stagger(34, grid), ease: "outBack(1.5)" });
+A(7, T2("bg"), { backgroundColor: (_, i) => tiles[i].b[0], duration: 60, delay: stagger(30, grid) });
+A(7, T2("n"), { rotate: [0, 90], duration: MS * .55, delay: stagger(30, grid), ease: "inOutBack(1.6)" });
+A(8, T2("bg"), { backgroundColor: (_, i) => tiles[i].a[0], duration: 60, delay: stagger(26, { grid: [COLS, ROWS], from: "first" }) });
+A(8, T2("n"), { rotate: [90, 360], duration: MS * .7, delay: stagger(26, { grid: [COLS, ROWS], from: "first" }), ease: "inOutBack(1.2)" });
+A(8.75, T2("bg"), { scale: [1, 0], borderRadius: ["0%", "50%"], duration: MS * .5, delay: stagger(16, { ...grid, reversed: true }), ease: "inBack(1.6)" });
+A(8.8, T2("h"), { opacity: [1, 0], duration: MS * .3, delay: stagger(16, { ...grid, reversed: true }), ease: "linear" });
+A(9, T2("d"), { translateX: (_, i) => [0, 540 - tiles[i].c * 120 - 60], translateY: (_, i) => [0, 960 - tiles[i].r * 120 - 42], backgroundColor: BR, duration: MS * .72, delay: stagger(17, { ...grid, reversed: true }), ease: "inQuart" });
+const tape = (text, y, r, bg, fg, dir, b) => { const n = el("p", "", `left:-300px;top:${y}px;width:1700px;height:210px;background:${bg};rotate:${r}deg;overflow:hidden;box-shadow:0 18px 0 rgb(10 36 21/.28)`, s2), m = el("p", `${text}&emsp;`.repeat(8), `font-size:132px;line-height:204px;color:${fg}`, n); A(b, n, { translateX: [dir * 1900, 0], duration: MS * .5 }); A(b, m, { translateX: dir > 0 ? [0, -900] : [-1500, -600], duration: MS * 2.4, ease: "linear" }); A(8.55, n, { translateX: -dir * 2100, duration: MS * .55, ease: "inQuart" }); };
+tape("살까 말까", 640, 7, G, CR, -1, 6.75); tape("고민만 늘어나고", 940, -8, BR, G, 1, 6.5);
+cue(6, "boom", .8); cue(6, "tiles"); cue(6.5, "whoosh", .8, .4); cue(6.75, "whoosh", .7, -.4); cue(7, "flip"); cue(8, "flip"); cue(8.6, "whoosh", .6); cue(9, "suck", 1);
+
+/* ── 3. 세 번만 답하면 (10–14) ─────── */
+const s3 = scene(10, 14.6, CR, () => [540, 960], .001), HOPS = [10.5, 11, 11.5, 12, 12.5, 13], COL3 = [180, 540, 900], LAND = [262, 1068], RB = 58;
+const s3b = [["세", G, CR], ["번", BR, G], ["만", SL, G], ["답", PK, G], ["하", DK, BR], ["면", G2, CR]].map(([c, bg, fg], i) => {
+  const x = i % 3, y = Math.floor(i / 3), box = el("p", "", `left:${x * 360}px;top:${y * 960}px;width:361px;height:961px;background:${bg};transform-origin:50% 100%`, s3), ch = big(c, x * 360 + 180, y ? 1360 : 580, 292, y ? 560 : 620, fg, s3);
+  A(HOPS[i], box, { scaleY: [0, 1], duration: MS * .42, ease: "outExpo" });
+  A(HOPS[i], ch.ch, { scaleY: [0, 1], translateY: ["60%", "0%"], duration: MS * 1.1, ease: "outElastic(1,.5)" });
+  cue(HOPS[i], "hop", .9, (x - 1) * .4); return { box, ch, y };
+});
+cue(10, "blip");
+
+/* ── 4. 상황: 룰렛 (14–18) ─────────── */
+const HUB = [110, 960], s4 = scene(14, 18.6, BR, () => HUB, .5);
+const head = (n, w, parent, fg, bg) => { const h = el("p", `<div class="t" style="display:flex;align-items:center;gap:30px"><i style="font-style:normal;width:138px;height:138px;border-radius:50%;background:${fg};color:${bg};display:grid;place-items:center;font-size:92px;letter-spacing:0">${n}</i><b style="font-size:128px;font-weight:800;color:${fg}">${chars(w)}</b></div>`, "left:76px;top:262px", parent); h.i = h.querySelector("i"); h.c = kids(h.querySelector("b")); return h; };
+const headIn = (b, h) => { A(b, h.i, { scale: [0, 1], rotate: [-200, 0], duration: MS * .8, ease: "outBack(1.8)" }); A(b + .15, h.c, { translateY: ["120%", "0%"], opacity: [0, 1], duration: MS * .6, delay: stagger(45), ease: "outBack(1.6)" }); };
+const wheel = el("p", "", `left:${HUB[0]}px;top:${HUB[1]}px;width:0;height:0`, s4);
+el("p", "", `width:3400px;height:3400px;left:-1700px;top:-1700px;border-radius:50%;background:repeating-conic-gradient(from 72deg,${BR} 0 36deg,${BR2} 36deg 72deg)`, wheel);
+const OPT = ["신혼", "월세 거주", "전세 거주", "갈아타기", "아직 미정"]; // 앱 첫 질문의 선택지
+const spokes = Array.from({ length: 10 }, (_, i) => { const n = el("p", "", `transform-origin:0 0;transform:rotate(${i * 36}deg)`, wheel), t = el("p", OPT[i % 5], `font-size:132px;color:${G};left:270px;transform:translateY(-50%)`, n); return { n, t: el("p", "", "", t), box: t, i }; });
+const h4 = head(1, "상황", s4, G, BR); headIn(14.3, h4);
+A(16.45, spokes.filter((q) => q.i).map((q) => q.box), { left: [270, 1500], opacity: [1, 0], duration: MS * .5, ease: "inQuart" });
+const spin4 = (b) => -396 * (1 - p(b, 14.05, 16.15, (k) => 1 - (1 - k) ** 3.2)) + 5 * Math.sin((b - 16.15) * 14) * Math.exp(-7 * Math.max(0, b - 16.15)) * (b > 16.15 ? 1 : 0);
+for (let i = 1, prev = spin4(14.05); i < 260; i++) { const b = 14.05 + i * .0081, s = spin4(b); if (Math.floor(s / 36) !== Math.floor(prev / 36)) cue(b, "tick", .5 + .4 * (i / 260), -.2); prev = s; }
+const pill4 = el("p", "", `height:300px;border-radius:150px;background:${G}`, s4), pick4 = big("신혼", 590, 960, 560, 214, CR, s4);
+A(16.55, pick4.ch, { scale: [0, 1], rotate: [30, 0], duration: MS * .8, delay: stagger(60), ease: "outBack(2)" }); A(17.45, pick4.ch, { scale: 0, duration: MS * .3, ease: "inBack(1.6)" });
+cue(14, "land", 1); cue(16.5, "pick", 1); cue(17.5, "whoosh", .5);
+
+/* ── 5·9. 3D 판: 지도였다가 도시가 된다 ── */
+const gl = el("sc", "", ""), cv = document.createElement("canvas"); gl.append(cv);
+const ren = new T3.WebGLRenderer({ canvas: cv, antialias: true, preserveDrawingBuffer: true }); ren.setPixelRatio(1); ren.setSize(W, H); ren.shadowMap.enabled = true; ren.shadowMap.type = T3.PCFShadowMap;
+const world = new T3.Scene(), eye = new T3.PerspectiveCamera(26, W / H, 1, 400), sun = new T3.DirectionalLight("#fff6e0", 2.7), sky = new T3.HemisphereLight("#ffffff", "#5c8a6c", 1.7);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0006; sun.shadow.normalBias = .04; Object.assign(sun.shadow.camera, { left: -34, right: 34, top: 34, bottom: -34, near: 1, far: 140 }); world.add(sun, sun.target, sky);
+const N = 21, PIT = 2.5, SZ = 1.96, HERO = [[4, 2], [1, 2], [1, 0], [3, 1]].map(([x, z], k) => ({ x, z, man: DATA.homes[k] }));
+const cells = []; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = i - 10, z = j - 10, river = Math.abs(z - 6 - Math.sin(x * .42) * 1.6) < 1.15, hero = HERO.findIndex((h) => h.x === x && h.z === z), d = Math.hypot(x, z); cells.push({ x, z, d, river, hero, park: rnd(0, 9) < 1, h: hero >= 0 ? HERO[hero].man / 10000 * 1.35 : river ? .12 : 1.4 + rnd(0, 100) / 100 * (d < 6 ? 3.6 : 6.4) }); }
+const box = new T3.BoxGeometry(1, 1, 1), blocks = new T3.InstancedMesh(box, new T3.MeshLambertMaterial(), cells.length); blocks.castShadow = blocks.receiveShadow = true; blocks.frustumCulled = false;
+const wins = []; cells.forEach((c, k) => { if (c.river) return; for (let r = 0; r * .95 + 1 < c.h; r++) for (const side of [0, 1]) for (const u of [-.48, 0, .48]) wins.push({ k, r, side, u, z: rnd(0, 100) / 100 }); });
+const panes = new T3.InstancedMesh(new T3.PlaneGeometry(.3, .48), new T3.MeshBasicMaterial(), wins.length); panes.frustumCulled = false;
+const floor = new T3.Mesh(new T3.PlaneGeometry(400, 400), new T3.MeshLambertMaterial()); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; world.add(blocks, panes, floor);
+const O = new T3.Object3D(), K = (c) => new T3.Color(c), kA = new T3.Color(), V3 = new T3.Vector3();
+const CITY = [K("#f6f1e7"), K("#a9cdb3"), K("#dfe9d6"), K("#7fb08d")], PALE = K("#fdfaf3"), PARK = K("#6f9f7d"), RIV = K("#1f7047"), RIV2 = K("#0f4426"), DARKW = K("#4d8a66"), LITW = K("#ffb93f"), HOT = K("#ffd27d"), BGMAP = K("#a9cdb3"), BGCITY = K("#14532d");
+const PINB = 19.5, LITB = [38, 39, 40, 41], ORDER = [2, 1, 3, 0]; // 살 수 있게 되는 순서(싼 집부터)
+const hAt = (c, b) => {
+  if (b < 30) { const g = p(b, 18.05 + c.d * .05, 18.75 + c.d * .05, back), x = (b - PINB) * 7.5 - c.d, wave = b > PINB ? Math.exp(-(x * x) / 1.7) * 2.6 * Math.exp(-(b - PINB) * .75) : 0; return c.river ? .1 : Math.max(.02, g * (c.park ? .3 : .62) + wave); }
+  const rise = spring((b - 36.1 - c.d * .085) * MS / 1000, 1.5, .5); return Math.max(.02, c.h * rise);
+};
+const camAt = (b) => b < 30
+  ? { az: kf(b, [[18, 10], [22.6, 62, lin]]), el: kf(b, [[18, 66], [19.4, 44, out], [22.6, 40, lin]]), R: kf(b, [[18, 118], [19.45, 74, out], [19.6, 71, out], [22.6, 66, lin]]), t: [0, 0, 0] }
+  : { az: kf(b, [[36, -58], [38, 24, out], [41.6, 74, lin], [46.5, 118, lin]]), el: kf(b, [[36, 9], [37.9, 37, io], [41.6, 33, lin], [43, 58], [46.5, 60, lin]]), R: kf(b, [[36, 34], [37.9, 62, io], [41.6, 54, lin], [43, 92], [46.5, 96, lin]]), t: [0, kf(b, [[36, 5], [38, 3.4]]), 0] };
+const aim = (b) => { const c = camAt(b), a = c.az * Math.PI / 180, e = c.el * Math.PI / 180; eye.position.set(c.t[0] + c.R * Math.cos(e) * Math.sin(a), c.t[1] + c.R * Math.sin(e), c.t[2] + c.R * Math.cos(e) * Math.cos(a)); eye.lookAt(...c.t); eye.updateMatrixWorld(); };
+const proj = (x, y, z) => { V3.set(x, y, z).project(eye); return [(V3.x + 1) * W / 2, (1 - V3.y) * H / 2]; };
+const roof = (k, b) => { const h = HERO[k], c = cells.find((q) => q.hero === k); return proj(h.x * PIT, hAt(c, b), h.z * PIT); };
+const glOn = (b) => (b >= 18 && b < 22.6) || (b >= 36 && b < 46.6);
+function draw3(b) {
+  const city = b > 30, a = camAt(b).az * Math.PI / 180, light = a + 1.15; aim(b);
+  kA.copy(city ? BGCITY : BGMAP); world.background = kA.clone(); floor.material.color.copy(kA).multiplyScalar(city ? .8 : .72);
+  sun.position.set(40 * Math.sin(light), 46, 40 * Math.cos(light));
+  const lit = (c) => LITB.reduce((s, B, n) => { const h = HERO[ORDER[n]], d = Math.hypot(c.x - h.x, c.z - h.z); return Math.max(s, clamp((b - B) * 9 - d * (n === 3 ? .8 : 2.4))) * (n === 3 || d < 3.2 || s ? 1 : 0) || s; }, 0);
+  cells.forEach((c, k) => {
+    const h = hAt(c, b); c.now = h; c.lit = city && c.hero < 0 ? (b > LITB[3] ? clamp((b - LITB[3]) * 7 - Math.hypot(c.x - 0, c.z - 1) * .55) : 0) : city ? clamp((b - LITB[ORDER.indexOf(c.hero)]) * 8) : 0;
+    O.position.set(c.x * PIT, h / 2, c.z * PIT); O.rotation.y = 0; O.scale.set(c.river ? PIT : SZ, h, c.river ? PIT : SZ); O.updateMatrix(); blocks.setMatrixAt(k, O.matrix);
+    if (!city) { const w = b > PINB ? Math.exp(-(((b - PINB) * 7.5 - c.d) ** 2) / 1.7) * Math.exp(-(b - PINB) * .5) : 0; kA.copy(c.river ? RIV : c.park ? PARK : PALE).lerp(HOT, c.river ? 0 : clamp(w * 1.3)); }
+    else { kA.copy(c.river ? RIV2 : c.hero >= 0 ? CITY[0] : CITY[(c.x * 3 + c.z * 7 + 400) % 4]); if (c.hero < 0 && !c.river) kA.multiplyScalar(.8); else if (c.hero >= 0) kA.lerp(HOT, c.lit * .55); }
+    blocks.setColorAt(k, kA);
+  });
+  blocks.instanceMatrix.needsUpdate = true; blocks.instanceColor.needsUpdate = true;
+  // 창은 카메라를 보는 두 면에만 붙인다
+  const sx = Math.sin(a) >= 0 ? 1 : -1, sz = Math.cos(a) >= 0 ? 1 : -1; panes.visible = city;
+  if (city) { wins.forEach((w, i) => { const c = cells[w.k], y = (w.r * .95 + .95) * c.now / c.h; O.scale.setScalar(1); O.scale.y = Math.max(.001, c.now / c.h); if (w.side) { O.position.set(c.x * PIT + w.u, y, c.z * PIT + sz * (SZ / 2 + .012)); O.rotation.y = sz > 0 ? 0 : Math.PI; } else { O.position.set(c.x * PIT + sx * (SZ / 2 + .012), y, c.z * PIT + w.u); O.rotation.y = sx * Math.PI / 2; } O.updateMatrix(); panes.setMatrixAt(i, O.matrix); panes.setColorAt(i, kA.copy(DARKW).lerp(LITW, w.z < (c.hero >= 0 ? 1 : .72) ? clamp(c.lit * 1.6 - w.z * .6) : 0)); }); panes.instanceMatrix.needsUpdate = true; panes.instanceColor.needsUpdate = true; }
+  ren.render(world, eye);
+}
+
+/* ── 5. 지역: 핀 (18–22) ───────────── */
+const s5 = el("sc", "", "background:none;z-index:60"), h5 = head(2, "지역", s5, G, SL); headIn(18.35, h5);
+const pinSvg = svgIn(s5), pinG = sv("g", {}, pinSvg), CIRC = "M0 -58C32 -58 58 -32 58 0C58 32 32 58 0 58C-32 58 -58 32 -58 0C-58 -32 -32 -58 0 -58Z", PIN = "M0 -330C92 -330 150 -264 150 -186C150 -96 58 -52 0 0C-58 -52 -150 -96 -150 -186C-150 -264 -92 -330 0 -330Z";
+const pin = sv("path", { d: PIN, fill: G }, pinG);
+const tag5 = el("p", `<div class="t" style="font-size:104px;line-height:176px;padding:0 60px;border-radius:88px;background:${G};color:${CR}">${chars("서울 전역")}</div>`, "", s5), tag5c = kids(tag5.firstChild);
+A(20.05, tag5c, { translateY: ["110%", "0%"], opacity: [0, 1], duration: MS * .6, delay: stagger(40), ease: "outBack(1.8)" });
+cue(18, "land", .8); cue(18.1, "tiles", .7); cue(19.1, "whoosh", .7); cue(19.5, "boom", .8); cue(20, "pick", .7);
+
+/* ── 6. 돈: 동전 (22–26) ───────────── */
+const s6 = scene(22, 26.4, G, () => P5, .5); scenes.at(-1).n.style.zIndex = 70;
+const h6 = head(3, "돈", s6, CR, G); headIn(22.35, h6); const cSvg = svgIn(s6); s6.append(h6); const TH = 58, BASE = 1300;
+const coins = [[290, 10], [790, 4]].flatMap(([x, n], c) => Array.from({ length: n }, (_, i) => { const g = sv("g", {}, cSvg), y = BASE - i * TH; sv("path", { d: `M-190 0V${-TH}A190 62 0 0 1 190 ${-TH}V0A190 62 0 0 1 -190 0Z`, fill: BR2 }, g); for (let k = -5; k < 6; k++) sv("path", { d: `M${k * 34} ${Math.sqrt(1 - (k * 34 / 190) ** 2) * 62 - 6}v${-TH + 14}`, stroke: "#c98a34", "stroke-width": 7, "stroke-linecap": "round" }, g); sv("ellipse", { cy: -TH, rx: 190, ry: 62, fill: BR }, g); sv("ellipse", { cy: -TH, rx: 138, ry: 43, fill: "none", stroke: "#c98a34", "stroke-width": 9 }, g); const b = c ? 23.5 + i * .25 : 22.5 + i * .19; cue(b, "coin", .75, c ? .35 : -.35); return { g, x, y, b, i, c }; }));
+const money = [["모아둔 현금", 290], ["한 해 소득", 790]].map(([w, x], i) => ({ x, i, w: el("p", w, `font-size:58px;color:${SL}`, s6), v: el("p num", "", `font-size:78px;color:${CR}`, s6) }));
+cue(22, "land", .8); cue(25.2, "suck", .7);
+
+/* ── 7. 한꺼번에 계산 (26–30) ──────── */
+const C7 = [540, 1010], s7 = scene(26, 30.6, DK, () => C7, .4); s7.style.zIndex = 80;
+const r7 = svgIn(s7), rot7 = [0, 1, 2].map((k) => { const g = sv("g", {}, r7), n = [96, 60, 36][k], r = [560, 420, 300][k]; return { g, k, ticks: Array.from({ length: n }, (_, i) => sv("line", { x1: 0, y1: -r, x2: 0, y2: -r - [64, 44, 30][k], stroke: [G2, BR, SL][k], "stroke-width": [12, 14, 12][k], "stroke-linecap": "round", transform: `rotate(${i * 360 / n})` }, g)) }; });
+rot7.forEach(({ ticks, k }) => { A(26.1 + k * .15, ticks, { opacity: [0, 1], duration: 90, delay: stagger([5, 8, 12][k]), ease: "linear" }); for (let b = 27; b < 29.2; b += .5) A(b, ticks, { strokeWidth: [[34, 30, 26][k], [12, 14, 12][k]], duration: MS * .45, delay: stagger(3, { from: Math.floor((b * 7 + k * 11) % ticks.length) }) }); });
+const TERMS = ["현금", "소득", "LTV", "DSR", "취득세", "중개보수", "생애최초", "지역"].map((w, i) => { const b = 27.2 + i * .25; cue(b, "gulp", .55 + i * .05, i % 2 ? .3 : -.3); return { n: el("p", w, `font-size:112px;color:${[CR, PK, SL][i % 3]}`, s7), b, a: i * 137 + 200 }; });
+const t7 = el("p", `<div class="t" style="font-size:112px">${chars("한꺼번에 계산해서")}</div>`, "left:76px;top:262px", s7), t7c = kids(t7.firstChild);
+A(26.2, t7c, { translateY: ["100%", "0%"], opacity: [0, 1], scale: [.4, 1], duration: MS * .6, delay: stagger(24), ease: "outBack(1.8)" }); A(29, t7c, { opacity: 0, translateY: "-60%", duration: MS * .3, delay: stagger(10), ease: "inQuad" });
+cue(26, "riser", 1);
+
+/* ── 8. 결론 (30–36) ───────────────── */
+const s8 = scene(30, 36.6, G, () => C7, .001); s8.style.zIndex = 85;
+const burst = [BR, PK, CR, SL, G].map((c, i) => { const n = el("p", "", `width:2400px;height:2400px;left:-660px;top:${C7[1] - 1200}px;border-radius:50%;background:${c}`, s8); A(30 + i * .11, n, { scale: [0, 1], duration: MS * .75, ease: "outQuart" }); return n; });
+const ray8 = PAT.rays(G2, s8); ray8.style.left = "-1560px"; ray8.style.top = `${C7[1] - 2100}px`; A(30.55, ray8, { scale: [0, 1], duration: MS * .8 }); A(30.55, ray8, { rotate: [0, 70], duration: MS * 6, ease: "linear" });
+const ROW8 = [["지금", CR, 30.2], ["사도", CR, 31], ["맞아요", BR, 32]].map(([w, c, b], i) => { const n = big(w, 540, 480 + i * 420, 940, 372, c, s8); A(b, n.ch, { scale: [2.6, 1], opacity: [0, 1], rotate: [(i - 1) * 18, 0], duration: MS * .5, delay: stagger(34), ease: "outExpo" }); cue(b, "slam", 1.1, (i - 1) * .25); return { n, b }; });
+const SHP = [(c) => `<rect x="-26" y="-26" width="52" height="52" fill="${c}"/>`, (c) => `<circle r="28" fill="${c}"/>`, (c) => `<path d="M-40 24L0 -20L40 24" fill="none" stroke="${c}" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>`, (c) => `<circle r="26" fill="none" stroke="${c}" stroke-width="15"/>`, (c) => `<rect x="-44" y="-10" width="88" height="20" rx="10" fill="${c}"/>`];
+const cBack = svgIn(s8), cFront = svgIn(s8); s8.insertBefore(cBack, ROW8[0].n); const conf = Array.from({ length: 110 }, (_, i) => { const g = sv("g", {}, i % 3 && i % 5 < 2 ? cFront : cBack); g.innerHTML = SHP[i % 5]([BR, PK, CR, SL, SG][(i * 3) % 5]); const a = R(0, 628) / 100, v = R(700, 3100); return { g, vx: Math.cos(a) * v * .62, vy: Math.sin(a) * v - 900, w: R(-700, 700), s: R(70, 170) / 100, r: R(0, 360), b: i % 3 ? 30 : 32 }; });
+const n8 = el("p", "예시 숫자로 계산한 결과예요", `font-size:50px;color:${SL}`, s8);
+cue(30, "drop", 1.2); cue(33, "stretch", .6, -.3); cue(34, "stretch", .6, .3); cue(35, "stretch", .6);
+
+/* ── 9. 도시 위 판정, 한 표로 (36–46) ── */
+const s9 = el("sc", "", "background:none;z-index:95"), dim9 = el("fill", "", `background:${G}`, s9), lift9 = el("p", "", `width:1080px;height:680px;background:linear-gradient(${G} 62%,transparent)`, s9);
+const ttl9 = [["집마다 살 수 있는지", 36.9, 41.6], ["한 표로 비교까지", 42, 45.7]].map(([w, a, z]) => { const n = el("p", `<div class="t" style="font-size:112px">${chars(w)}</div>`, "left:76px;top:262px", s9), c = kids(n.firstChild); A(a, c, { translateY: ["110%", "0%"], rotate: [14, 0], opacity: [0, 1], duration: MS * .6, delay: stagger(24), ease: "outBack(1.6)" }); A(z, c, { translateY: "-90%", opacity: 0, duration: MS * .3, delay: stagger(9), ease: "inQuad" }); return n; });
+const ceilEnd = DATA.segments[1].at(-1)[2], sub9 = el("p", `예시 상한 ${(ceilEnd / 10000).toFixed(2)}억 기준`, `font-size:56px;color:${SL};left:80px;top:404px`, s9);
+A(37.4, sub9, { opacity: [0, 1], translateX: [-60, 0], duration: MS * .6 }); A(45.7, sub9, { opacity: 0, duration: MS * .3 });
+const okEnd = DATA.segments[1].at(-1)[4], cards = ORDER.map((k, n) => { const man = HERO[k].man, c = el("p", "", `width:900px;height:200px;border-radius:100px;background:${CR};color:${G};overflow:hidden`, s9), bar = el("p", "", `height:100%;background:${SL};width:100%;transform-origin:0 50%`, c); const price = el("p", eok(man), "font-size:92px;left:56px;top:54px", c), pct = el("p", `상한의 ${Math.round(man / ceilEnd * 100)}%`, `font-size:46px;left:366px;top:80px`, c), ok = el("p", okEnd[k] ? "살 수 있음" : "부족", `font-size:50px;line-height:104px;padding:0 34px;border-radius:52px;background:${BR};color:${INK};right:46px;left:auto;top:48px`, c); const m = el("p", `<svg width="96" height="96" viewBox="-48 -48 96 96" style="position:static;display:block"><circle r="46" fill="${CR}"/><path d="M-20 1L-6 16L21 -14" fill="none" stroke="${G}" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/></svg>`, "", s9); return { c, m, bar, price, pct, ok, k, n, man }; });
+LITB.forEach((b, i) => { cue(b, "hop", 1, (i - 1.5) * .25); cue(b + .02, "light", .8 + i * .08, (i - 1.5) * .25); }); cue(36, "boom", .9); cue(36.1, "tiles", .8); cue(41.7, "whoosh", .8); [0, 1, 2, 3].forEach((i) => cue(42.35 + i * .16, "pick", .5, (i - 1.5) * .2));
+
+/* ── 10. 마침표 (46–57) ─────────────── */
+const sA = scene(46, 50.4, BR, () => [540, 960], .5); sA.style.zIndex = 100;
+const rayA = PAT.rings(BR2, sA); rayA.style.left = "-1560px"; rayA.style.top = "-1140px"; A(46, rayA, { scale: [.5, 1], duration: MS * 3 });
+const endT = [["물음표는", 540, 700, 940], ["여기까지", 480, 1130, 800]].map(([w, x, y, wd], i) => { const n = big(w, x, y, wd, 330, G, sA); A(47.05 + i * .4, n.ch, { translateY: ["-130%", "0%"], scaleY: [1.8, 1], opacity: [0, 1], duration: MS * .8, delay: stagger(42), ease: "outBounce" }); A(49.45, n.ch, { scale: 0, duration: MS * .35, delay: stagger(16), ease: "inBack(1.6)" }); return n; });
+const sB = scene(50, 99, G, () => [540, 760], .5); sB.style.zIndex = 110;
+const rayB = PAT.rays("#175c33", sB); rayB.style.left = "-1560px"; rayB.style.top = "-1340px"; A(50, rayB, { rotate: [0, 50], duration: MS * 7, ease: "outQuad" });
+const L = { x: 110, y: 560, k: 860 / 245.74 }, lsvg = svgIn(sB), rd = sv("defs", {}, lsvg);
+const logoRing = ["L", "R"].map((id) => { const m = sv("mask", { id: `m${id}`, maskUnits: "userSpaceOnUse", x: -900, y: -900, width: 3000, height: 3400 }, rd); sv("rect", { x: -900, y: -900, width: 3000, height: 3400, fill: "#fff" }, m); const clip = sv("rect", { x: -900, width: 3000, height: 2000 }, sv("clipPath", { id: `c${id}` }, rd)); return { clip, cut: sv("circle", { fill: "none", stroke: "#000", "clip-path": `url(#c${id})` }, m), c: sv("circle", { fill: "none", mask: `url(#m${id})` }, lsvg) }; });
+const roofP = sv("path", { fill: "none", stroke: "#f3ecdd", "stroke-linecap": "round", "stroke-linejoin": "round" }, lsvg), wordClip = sv("rect", { y: 0, height: H }, sv("clipPath", { id: "wc" }, rd)), word = sv("path", { fill: "#f3ecdd", d: WORDMARK }, sv("g", { "clip-path": "url(#wc)" }, lsvg));
+const tagT = [["우리 상황에 맞는 집,", 940], ["결론 하나로", 1078]].map(([w, y], i) => { const n = el("p", `<div class="t" style="font-size:108px;line-height:1.24">${chars(w)}</div>`, `left:100px;top:${y}px`, sB); n.c = kids(n.firstChild); A(51.7 + i * .55, n.c, { translateY: ["100%", "0%"], opacity: [0, 1], rotate: [12, 0], duration: MS * .6, delay: stagger(26), ease: "outBack(1.7)" }); return n; });
+const cta = el("p", "로그인 없이 시작", `font-size:58px;line-height:132px;padding:0 60px;border-radius:66px;background:${CR};color:${G}`, sB);
+const cEnd = svgIn(sB); sB.insertBefore(cEnd, lsvg); const pops = Array.from({ length: 30 }, (_, i) => { const g = sv("g", {}, cEnd); g.innerHTML = SHP[i % 5]([SL, PK, SG][i % 3]); const a = R(-314, 0) / 100, v = R(1000, 2200); return { g, vx: Math.cos(a) * v * .8, vy: Math.sin(a) * v, w: R(-600, 600), s: R(35, 80) / 100, r: R(0, 360) }; });
+const END_DOT = [0, 0]; // 글자 폭을 잰 뒤 채운다
+cue(46, "boom", .9); cue(46.85, "whoosh", .4); cue(47.3, "slam8", .6); cue(47.7, "slam8", .6); cue(48.5, "hop", 1.2); cue(48.5, "boom", .6); cue(49.5, "suck", .5); cue(50, "land", 1); cue(50.75, "ring", 1); cue(51.25, "roof", 1.2); cue(53.5, "hop", 1.3); cue(53.5, "final", 1); cue(54, "pick", .6);
+
+/* ── 점: 처음부터 끝까지 한 알 ───────── */
+const dotN = el("p", "", "width:200px;height:200px;border-radius:50%;z-index:210;left:-100px;top:-100px", stage);
+const hopY = (b, a, z, y0, y1, h) => { const k = clamp((b - a) / (z - a)); return lerp(y0, y1, k) - 4 * h * k * (1 - k); };
+const THUD = [10.5, 11, 11.5, 12, 12.5, 13, 14, 19.5, 38, 39, 40, 41, 48.5, 50, 53.5];
+const squash = (b) => { for (const t of THUD) { const x = b - t; if (x >= 0 && x < 1.2) return Math.exp(-6.5 * x) * Math.cos(15 * x) * .42; } const nx = THUD.find((t) => t > b); return nx - b < .3 ? -.2 * (1 - (nx - b) / .3) : 0; };
+const P5 = (aim(22), proj(0, .62, 0)); P5[1] -= 486; // 지도를 떠나는 순간의 점
+function dot(b) {
+  const beatP = 1 + .22 * Math.exp(-7 * (b % 1)); let x = Q.x, y = Q.y, r = 62, c = BR, o = 1;
+  if (b < 6) { c = WORDS.findLast((w) => b >= w[1])[6]; r = 62 * beatP; }
+  else if (b < 10) { const k = p(b, 6, 6.5, io); x = lerp(Q.x, 540, k); y = lerp(Q.y, 960, k); r = lerp(62, 0, p(b, 6, 6.6)) + (b > 9.3 ? lerp(0, 118, p(b, 9.35, 9.9, lin)) + Math.sin(b * 70) * 5 : 0); r = b > 9.88 ? lerp(118, RB, p(b, 9.88, 10, inn)) : r; }
+  else if (b < 14) {
+    r = RB; const xs = [540, ...HOPS.map((_, i) => COL3[i % 3])], ys = [960, ...HOPS.map((_, i) => LAND[i < 3 ? 0 : 1] - RB)], ts = [10, ...HOPS], i = ts.findLastIndex((t) => b >= t);
+    if (i < 6) { const k = (b - ts[i]) / (ts[i + 1] - ts[i]); x = lerp(xs[i], xs[i + 1], k); y = hopY(b, ts[i], ts[i + 1], ys[i], ys[i + 1], i === 3 ? 60 : 210); } else { x = lerp(xs[6], HUB[0], p(b, 13, 14, lin)); y = hopY(b, 13, 14, ys[6], HUB[1], 620); }
+  }
+  else if (b < 18) { x = HUB[0]; y = HUB[1]; r = lerp(RB, 170, spring((b - 14) * .47, 1.4, .5)); c = G; if (b > 16.3) { r = lerp(170, 150, p(b, 16.3, 16.6)); x = lerp(HUB[0], 200, p(b, 16.3, 16.7)); } if (b > 17.55) { const k = p(b, 17.55, 18, io); x = lerp(200, 540, k); y = hopY(b, 17.55, 18, 960, 960, 0); r = lerp(150, 60, k); } }
+  else if (b < 22) { const [tx, ty] = (aim(b), proj(0, .62, 0)), up = b < PINB ? kf(b, [[18, 0], [18.7, 1250, out], [18.95, 1250], [PINB, 0, inn]]) : b > 21.5 ? kf(b, [[21.5, 0], [22, 300, out]]) : 0; const k = p(b, 18, 18.4, io); x = lerp(540, tx, k); y = lerp(960, ty - 186, k) - up; r = 60; c = BR; }
+  else if (b < 26) { const k = clamp((b - 22) / .5); x = lerp(P5[0], 290, k); y = hopY(b, 22, 22.5, P5[1], BASE - TH, 120); r = 70; o = b < 22.5 ? 1 : 0; if (b > 25.15) { [x, y] = C7; o = 1; r = lerp(0, 92, p(b, 25.2, 25.95, lin)); } }
+  else if (b < 30) { [x, y] = C7; r = lerp(92, 60, p(b, 26, 26.3)) + TERMS.reduce((s, q) => s + (b > q.b ? 13 + 26 * Math.exp(-7 * (b - q.b)) : 0), 0); if (b > 29.3) r = lerp(164, 22, p(b, 29.3, 29.5, io)) + (b > 29.5 ? Math.sin(b * 90) * 4 : 0); }
+  else if (b < 36) { [x, y] = C7; r = lerp(22, 60, p(b, 30, 30.1)); o = b < 30.02 ? 1 : 0; }
+  else if (b < 46) {
+    aim(b); r = 46; const pts = ORDER.map((k) => roof(k, b)), i = LITB.findLastIndex((t) => b >= t);
+    if (b < 38) { const k = clamp((b - 37.3) / .7); x = lerp(900, pts[0][0], k); y = lerp(-120, pts[0][1] - r, k * k); o = b > 37.3 ? 1 : 0; }
+    else if (i < 3) { const k = b - LITB[i]; x = lerp(pts[i][0], pts[i + 1][0], k); y = lerp(pts[i][1], pts[i + 1][1], k) - r - 4 * 250 * k * (1 - k); }
+    else { const k = p(b, 41, 41.9, lin); x = lerp(pts[3][0], 540, k); y = pts[3][1] - r - k * 1900 + k * k * 400; o = k < 1 ? 1 : 0; if (b > 45.6) { x = 540; y = 960; o = 1; r = lerp(0, 74, p(b, 45.6, 46, back)); } }
+  }
+  else if (b < 50) { const land = [968, 1244]; r = 62; c = CR; const qx = 540, qy = 1480; if (b < 47.2) { x = 540; y = lerp(960, qy, p(b, 46, 46.4)); r = 62 * beatP; } else if (b < 48.5) { x = lerp(qx, land[0], p(b, 47.3, 47.95, io)); y = b < 47.9 ? qy : hopY(b, 47.9, 48.5, qy, land[1], 190); } else { [x, y] = land; if (b > 49.5) { const k = p(b, 49.5, 50, lin); x = lerp(land[0], 540, k); y = hopY(b, 49.5, 50, land[1], 760, 300); } } }
+  else { r = 62; if (b < 52.4) { const k = p(b, 50, 50.4, io); x = 540; y = 760; r = lerp(62, 0, k); o = k < 1 ? 1 : 0; } else { const k = clamp((b - 52.6) / .9); r = 19; x = lerp(1160, END_DOT[0], k); y = b < 52.6 ? -200 : lerp(200, END_DOT[1], k) - Math.abs(Math.sin(k * Math.PI * 1.5)) * 300 * (1 - k); r = lerp(46, 19, k); } }
+  return { x, y, r: Math.max(0, r), c, o };
+}
+
+/* ── t초의 화면 ──────────────────────── */
+function render(t, now = t) {
+  const b = t * 1000 / MS, nb = now * 1000 / MS;
+  tl.seek(0, true); tl.seek(Math.max(.001, t * 1000), true);
+  for (const s of scenes) { const on = b >= s.a && b < s.z; s.n.style.display = on ? "" : "none"; if (on) { const k = (b - s.a) / s.d, [x, y] = s.iris(); s.n.style.clipPath = k < 1 && s.d > .01 ? `circle(${out(clamp(k)) * 2250}px at ${x}px ${y}px)` : "none"; } }
+  for (const n of fits) { if (n.parentNode.style.display === "none") continue; const [x, y, w, h] = n.fit, g = (v, d) => n.style.getPropertyValue(v) || d; n.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%) translate(${g("--x", "0px")},${g("--y", "0px")}) scale(${w / n.w0 * +g("--s", 1)},${h / 336 * +g("--s", 1) * (n.sy ?? 1)})`; }
+
+  /* 1·10 물음표 갈고리 */
+  const q1 = b < 6.5, qA = b >= 46 && b < 47.9; hookSvg.style.display = q1 || qA ? "" : "none";
+  if (q1) { const wd = WORDS.findLast((w) => b >= w[1]), f = b % (b < 4 ? 1 : .5), k = p(b, 6, 6.5, io); at(hook, { stroke: b >= 6 ? CR : wd[3], "stroke-dasharray": "none" }); at(hookG, { transform: `translate(${lerp(Q.x, 540, k)} ${lerp(Q.y, 1002, k)}) rotate(${(b < 4 ? 13 : -10) * Math.exp(-6 * f) * Math.sin(17 * f)}) scale(${lerp(1, .128, k)})`, opacity: k < 1 ? 1 : 0 }); }
+  if (qA) { const L0 = 900, un = p(b, 46.85, 47.2, inn); at(hook, { stroke: G, "stroke-dasharray": `${L0} ${L0}`, "stroke-dashoffset": -un * L0 }); at(hookG, { transform: `translate(540 1480) scale(${1.05 * spring((b - 46.1) * .47, 1.6, .5)})`, opacity: un < 1 ? 1 : 0 }); }
+
+  /* 4 */
+  if (b >= 14 && b < 18.6) { const turn = spin4(b); wheel.style.transform = `rotate(${turn}deg)`; spokes.forEach((q) => { const a = Math.abs((((turn + q.i * 36) % 360) + 540) % 360 - 180); q.n.style.opacity = 1 - clamp((a - 40) / 20); }); const k = p(b, 16.4, 16.75) - p(b, 17.55, 17.95, io); pill4.style.left = "50px"; pill4.style.top = "810px"; pill4.style.width = `${300 + 660 * k}px`; pill4.style.opacity = b > 16.4 && b < 17.95 ? 1 : 0; }
+
+  /* 3D */
+  const g3 = glOn(b); gl.style.display = g3 ? "" : "none";
+  if (g3) { const a = b < 30 ? 18 : 36, k = (b - a) / .5; gl.style.zIndex = b < 30 ? 55 : 90; gl.style.clipPath = k < 1 ? `circle(${out(clamp(k)) * 2250}px at 540px 960px)` : "none"; if (!window.DRY) draw3(b); }
+  s5.style.display = b >= 18 && b < 22.4 ? "" : "none";
+  if (b >= 18 && b < 22.4) { const d = dot(b), k = spring((b - 18.75) * .47, 2, .55) * (1 - p(b, 21.35, 21.55, inn)); at(pinG, { transform: `translate(${d.x} ${d.y + 186}) scale(${k * (1 + squash(b) * .3)} ${k * (1 - squash(b) * .5)})` }); place(tag5, d.x, d.y + 330, { s: spring((b - 19.95) * .47, 1.9, .5) * (1 - p(b, 21.3, 21.5, inn)) }); }
+
+  /* 6 */
+  if (b >= 22 && b < 26.4) {
+    coins.forEach((c) => { const x = b - c.b, f = p(b, 25.1 + (c.c ? 3 - c.i : 9 - c.i) * .05, 25.75 + (c.c ? 3 - c.i : 9 - c.i) * .05, inn), sag = x > 0 ? Math.exp(-8 * x) * Math.cos(20 * x) * .3 : 0, bump = coins.reduce((s, o) => (o.c === c.c && o.i > c.i && b > o.b ? s + Math.exp(-9 * (b - o.b)) * Math.sin(18 * (b - o.b)) * 7 : s), 0); const y = x < 0 ? c.y - (x * x * 5200 + -x * 1700) : c.y + bump; at(c.g, { transform: `translate(${lerp(c.x, 540, f) + Math.sin(f * 9) * 260 * f * (1 - f) * 2} ${lerp(y, C7[1], f)}) rotate(${f * 420 + (x < 0 ? x * 80 : 0)}) scale(${(1 + sag * .25) * (1 - f * .92)} ${(1 - sag) * (1 - f * .92)})`, opacity: f < 1 && (c.i || c.c || x >= 0) ? 1 : 0 }); });
+    money.forEach((m) => { const last = coins.filter((c) => c.c === m.i), n = last.filter((c) => nb >= c.b).length / last.length, k = p(b, 22.4 + m.i * .9, 22.8 + m.i * .9, back), o = 1 - p(b, 25.05, 25.3); m.v.textContent = won(Math.round((m.i ? 12000 : 30000) * n)); place(m.w, m.x, 1424, { s: k, o }); place(m.v, m.x, 1514, { s: k * (1 + .12 * Math.exp(-9 * Math.min(...last.map((c) => (nb >= c.b ? b - c.b : 9))))), o }); });
+  }
+
+  /* 7 */
+  if (b >= 26 && b < 30.6) {
+    const imp = p(b, 29.05, 29.45, inn); rot7.forEach(({ g, k }) => at(g, { transform: `translate(${C7}) rotate(${(k % 2 ? -1 : 1) * ((b - 26) ** 1.7 * 26 + imp * 160)}) scale(${(1 + .03 * Math.exp(-6 * (b * 2 % 1))) * (1 - imp)})`, opacity: imp < 1 ? 1 : 0 }));
+    TERMS.forEach((q) => { const k = clamp((b - q.b + 1.05) / 1.05), rr = lerp(920, 40, k * k), a = (q.a + k * k * 330) * Math.PI / 180; place(q.n, C7[0] + Math.cos(a) * rr * .52, C7[1] + Math.sin(a) * rr * .54, { s: lerp(1.15, .25, k ** 4), r: Math.sin(a) * 12, o: k > 0 && k < 1 ? 1 : 0 }); });
+  }
+
+  /* 8 */
+  if (b >= 30 && b < 36.6) {
+    conf.forEach((q) => { const x = (b - q.b) * MS / 1000; at(q.g, { transform: `translate(${540 + q.vx * x} ${C7[1] + q.vy * x + 2300 * x * x}) rotate(${q.r + q.w * x}) scale(${q.s * clamp(x * 14)})`, opacity: x > 0 && x < 2.6 ? 1 : 0 }); });
+    // 줄 높이가 박자마다 옮겨 다닌다
+    const wt = [[1, 1, 1], [1.75, .62, .62], [.62, 1.75, .62], [.56, .56, 1.88]], step = b < 33 ? 0 : b < 34 ? 1 : b < 35 ? 2 : 3, k = step ? spring((b - 32 - step) * .47, 2, .55) : 1, hs = [0, 1, 2].map((i) => lerp(wt[Math.max(0, step - 1)][i], wt[step][i], k) * 400); let y = 280;
+    ROW8.forEach(({ n }, i) => { n.fit[1] = y + hs[i] / 2; n.fit[3] = hs[i] - 62; y += hs[i] + 6; const [cx, cy, w, h] = n.fit; n.style.transform = `translate(${cx}px,${cy}px) translate(-50%,-50%) scale(${w / n.w0},${h / 336})`; });
+    place(n8, 540, 1560, { o: p(b, 32.4, 32.8) });
+  }
+
+  /* 9 */
+  const on9 = b >= 36 && b < 46.6; s9.style.display = on9 ? "" : "none";
+  if (on9) {
+    if (!g3 || window.DRY) aim(b); const tb = (n) => p(b, 41.75 + n * .1, 42.5 + n * .1, io), end = (n) => p(b, 45.45 + n * .06, 45.85 + n * .06, inn);
+    dim9.style.opacity = .8 * p(b, 41.8, 42.5) * 1; lift9.style.opacity = p(b, 36.7, 37.2);
+    cards.forEach((q) => { const B0 = LITB[q.n], pop = spring((b - B0 - .05) * .47, 2.2, .5), k = tb(q.n), e = end(q.n), [rx, ry] = roof(q.k, b), y0 = 600 + q.n * 232, w = lerp(720, 924, k), away = q.n < 3 ? p(b, B0 + .92, B0 + 1.12, inn) : 0, mk = q.n < 3 ? spring((b - B0 - 1.05) * .47, 2.2, .5) * (1 - p(b, 41.7, 41.9)) : 0; q.c.style.width = `${w}px`; q.pct.style.opacity = p(b, 42.4, 42.7); q.bar.style.transform = `scaleX(${p(b, 42.5 + q.n * .12, 43.4 + q.n * .12, io) * q.man / ceilEnd})`; q.c.style.zIndex = q.n; const s = lerp(.66, 1, k) * (b > B0 ? pop : 0) * (1 - e) * (k > 0 ? Math.max(1 - away, k) : 1 - away); place(q.m, rx, ry - 62, { s: mk, o: b > B0 + 1.05 ? 1 : 0 }); place(q.c, lerp(lerp(clamp(rx, 270, 810), 540, k), 540, e), lerp(lerp(clamp(ry - 190, 560, 1500), y0 + 100, k), 960, e), { s, o: b > B0 ? 1 : 0 }); });
+  }
+
+  /* 10 로고 */
+  if (b >= 50) {
+    const k7 = 7.4, side = p(b, 51.45, 52.1, io), k = lerp(k7, L.k, side), ox = lerp(540 - 50 * k7, L.x - 8 * L.k, side), oy = lerp(440, L.y - 14 * L.k, side), P = (x, y) => [ox + x * k, oy + y * k], hit = spring((b - 50.15) * .47, 1.5, .74), fall = (b - 51.25) * .47, lift = fall < 0 ? -1100 * (1 - clamp(1 + fall / .2) ** 2) : -70 * Math.exp(-7 * fall) * Math.abs(Math.sin(13 * fall)), jig = fall > 0 ? Math.exp(-8 * fall) * Math.sin(24 * fall) * 16 : 0;
+    const [lx, ly] = P(43, 64.5), [rx, ry] = P(57, 64.5), rg = [{ x: lerp(-320, lx, hit), y: ly + jig }, { x: lerp(1400, rx, hit), y: ry + jig }], Rr = 13.5 * k, sw = 5 * k;
+    logoRing.forEach((q, i) => { const me = rg[i], ot = rg[1 - i]; at(q.c, { cx: me.x, cy: me.y, r: Rr - sw / 2, stroke: i ? SL : "#f3ecdd", "stroke-width": sw }); at(q.cut, { cx: ot.x, cy: ot.y, r: 11 * k, "stroke-width": 7.2 * k }); at(q.clip, { y: i ? ot.y : ot.y - 2000 }); });
+    at(roofP, { d: `M${[[14, 52], [50, 20], [86, 52]].map(([x, y]) => { const q = P(x, y); return `${q[0]} ${q[1] + lift}`; }).join("L")}`, "stroke-width": 12 * k, opacity: b > 50.8 ? 1 : 0 });
+    const [wx, wy] = P(109.85, 62.91); at(word, { transform: `translate(${wx} ${wy}) scale(${.04203 * k})` }); at(wordClip, { x: wx - 10, width: p(b, 51.75, 52.35, io) * 700 });
+    pops.forEach((q) => { const x = (b - 53.5) * MS / 1000; at(q.g, { transform: `translate(${END_DOT[0] + q.vx * x} ${END_DOT[1] + q.vy * x + 3400 * x * x}) rotate(${q.r + q.w * x}) scale(${q.s * clamp(x * 14)})`, opacity: x > 0 && x < 1.6 ? 1 : 0 }); });
+    cta.style.transform = `translate(100px,1288px) scale(${spring((b - 54) * .47, 2.1, .5)})`; cta.style.transformOrigin = "0 50%";
+  }
+
+  /* 점 */
+  const d = dot(b), q = squash(b); dotN.style.background = d.c; dotN.style.opacity = d.o; dotN.style.zIndex = b > 37 && b < 41.95 ? 94 : 210; /* 도시에서는 가격표 뒤로 지난다 */ dotN.style.transform = `translate(${d.x}px,${d.y + Math.max(0, q) * d.r * .8}px) scale(${d.r / 100 * (1 + q * .7)},${d.r / 100 * (1 - q)})`;
+}
+// 3D에서 셔터가 열린 동안 움직인 거리(px): 화면에 비친 점 몇 개로 잰다
+window.extra = (t0, t1) => { const [a, b] = [t0, t1].map((t) => t * 1000 / MS); if (!glOn(a)) return 0; const pts = [[-12, 0, -12], [12, 0, 12], [-12, 0, 12], [12, 0, -12], [0, 6, 0]], q = [a, b].map((v) => (aim(v), pts.map((z) => proj(...z)))); const tall = cells.filter((c, i) => i % 9 === 0).map((c) => { const y = [a, b].map((v) => (aim(v), proj(c.x * PIT, hAt(c, v), c.z * PIT))); return Math.hypot(y[0][0] - y[1][0], y[0][1] - y[1][1]); }); return Math.max(...tall, ...q[0].map((v, i) => Math.hypot(v[0] - q[1][i][0], v[1] - q[1][i][1])).filter((v) => v < 400)); };
+window.most = (t) => (glOn(t * 1000 / MS) ? 10 : 24);
+window.CUES = { bpm: BPM, beats: BEATS, cues: CUES };
+window.render = render; window.START = 0; window.END = BEATS * MS / 1000;
+window.cover = () => render(.42);
+window.ready = Promise.all([document.fonts.load("800 40px NSR", "우리")]).then(() => { fits.forEach((n) => { n.w0 = n.offsetWidth; }); const e = tagT[1]; END_DOT[0] = 100 + e.offsetWidth + 24; END_DOT[1] = 1078 + 108; tl.init?.(); });
+ready.then(() => {
+  const q = new URLSearchParams(location.search);
+  if (q.has("t")) return render(+q.get("t"));
+  if (q.has("hold")) return render(0);
+  stage.style.zoom = Math.min(innerWidth / W, innerHeight / H);
+  const s = performance.now(); (function tick() { render(((performance.now() - s) / 1000) % END); requestAnimationFrame(tick); })();
+});
+</script>
+</html>
