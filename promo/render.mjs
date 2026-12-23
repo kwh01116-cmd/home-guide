@@ -1,20 +1,19 @@
-// 소개영상 2단계: scene.html을 프레임마다 찍어 mp4로 묶는다.
-//   python3 promo/sound.py && node promo/render.mjs          → promo/out/woorisaljip-intro.mp4
-//   node promo/render.mjs --stills 0,2.5,9 <폴더>             → 그 순간만 png로
+// 소개영상 3단계: scene.html을 찍어 mp4와 커버로 묶는다.
+//   python3 promo/sound.py && node promo/render.mjs          → promo/out/woorisaljip-intro.mp4, woorisaljip-cover.png
+//   node promo/render.mjs --stills 0.5,2.5,9 <폴더>           → 그 순간만 png로
 import fs from "node:fs";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
-const here = path.dirname(fileURLToPath(import.meta.url));
-const FPS = 60, WORKERS = 4;
+const here = path.dirname(fileURLToPath(import.meta.url)), out = (n) => path.join(here, "out", n);
+const FPS = 60, WORKERS = 4, CHUNK = 30;
+// 모션블러: 한 프레임을 셔터가 열린 동안 여러 번 나눠 찍어 평균 낸다. 움직인 길 그대로 번진다.
+// 빨리 움직인 프레임일수록 잘게 나눈다(한 번에 3px 이하). 적게 나누면 글자가 여러 겹으로 갈라져 보인다.
+const MOST = 24, SHUTTER = 270 / 360;
 const args = process.argv.slice(2);
-const stills = args[0] === "--stills" ? args[1].split(",").map(Number) : null;
-const frames = stills ? path.resolve(args[2]) : path.join(here, "out/frames");
-fs.rmSync(path.join(here, "out/frames"), { recursive: true, force: true });
-fs.mkdirSync(frames, { recursive: true });
 
 async function open() {
   const browser = await chromium.launch({ args: ["--allow-file-access-from-files"] });
@@ -23,29 +22,55 @@ async function open() {
   await page.goto(`file://${here}/scene.html?hold`);
   await page.evaluate(() => window.ready);
   const cdp = await page.context().newCDPSession(page);
-  return { browser, page, async grab(t, file) {
-    await page.evaluate((x) => window.render(x), t);
-    const { data } = await cdp.send("Page.captureScreenshot", { format: "png", optimizeForSpeed: true });
-    fs.writeFileSync(file, Buffer.from(data, "base64"));
-  } };
+  const shoot = async () => Buffer.from((await cdp.send("Page.captureScreenshot", { format: "png", optimizeForSpeed: true })).data, "base64");
+  // 셔터가 열린 동안 가장 멀리 움직인 요소의 거리(px)
+  const travel = (a, b) => page.evaluate(([a, b]) => {
+    const all = document.querySelectorAll("#stage *"), rects = () => [...all].map((n) => (n.checkVisibility({ visibilityProperty: true }) ? n.getBoundingClientRect() : null));
+    window.render(a, a); const p = rects(); window.render(b, a); const q = rects();
+    return Math.max(0, ...p.map((r, i) => { const s = q[i]; return !r || !s || !r.width || r.bottom < 0 || r.top > 1920 || r.right < 0 || r.left > 1080 ? 0 : Math.max(Math.abs(r.left - s.left), Math.abs(r.right - s.right), Math.abs(r.top - s.top), Math.abs(r.bottom - s.bottom)); }));
+  }, [a, b]);
+  return { browser, page, travel, shoot, grab: async (t, now = t) => { await page.evaluate(([a, b]) => window.render(a, b), [t, now]); return shoot(); } };
 }
 
-if (stills) {
-  const s = await open();
-  for (const t of stills) await s.grab(t, path.join(frames, `t${t.toFixed(2).padStart(5, "0")}.png`));
-  await s.browser.close();
-} else {
-  const total = 25.5 * FPS;
-  await Promise.all(Array.from({ length: WORKERS }, async (_, w) => {
-    const s = await open();
-    for (let i = w; i < total; i += WORKERS) await s.grab(i / FPS, path.join(frames, `${String(i).padStart(5, "0")}.png`));
-    await s.browser.close();
-  }));
-  const out = path.join(here, "out/woorisaljip-intro.mp4"), wav = path.join(here, "out/sound.wav");
-  execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-framerate", String(FPS), "-i", path.join(frames, "%05d.png"),
-    ...(fs.existsSync(wav) ? ["-i", wav, "-c:a", "aac", "-b:a", "192k", "-shortest"] : []),
-    "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
-    "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-movflags", "+faststart", out], { stdio: "inherit" });
-  fs.rmSync(frames, { recursive: true });
-  console.log(out);
+const main = await open();
+if (args[0] === "--stills") {
+  fs.mkdirSync(args[2], { recursive: true });
+  for (const t of args[1].split(",").map(Number)) fs.writeFileSync(path.join(args[2], `t${t.toFixed(2).padStart(5, "0")}.png`), await main.grab(t));
+  await main.browser.close();
+  process.exit();
 }
+
+const { START, END } = await main.page.evaluate(() => ({ START, END }));
+await main.page.evaluate(() => window.cover());
+fs.writeFileSync(out("woorisaljip-cover.png"), await main.shoot());
+await main.browser.close();
+
+const total = Math.round((END - START) * FPS), dir = out("chunks");
+fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
+const jobs = Array.from({ length: Math.ceil(total / CHUNK) }, (_, i) => i), name = (i) => path.join(dir, `${String(i).padStart(3, "0")}.mkv`);
+let done = 0, shots = 0;
+await Promise.all(Array.from({ length: WORKERS }, async () => {
+  const s = await open();
+  for (let c; (c = jobs.shift()) !== undefined; ) {
+    const avg = spawn("python3", [path.join(here, "average.py")], { stdio: ["pipe", "pipe", "inherit"] });
+    const ff = spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "1080x1920", "-framerate", String(FPS), "-i", "-", "-c:v", "libx264rgb", "-qp", "0", "-preset", "ultrafast", name(c)], { stdio: ["pipe", "inherit", "inherit"] });
+    avg.stdout.pipe(ff.stdin);
+    const closed = Promise.all([avg, ff].map((x) => new Promise((ok, no) => x.on("close", (code) => (code ? no(new Error(`${x.spawnfile} ${code}`)) : ok())))));
+    const push = (b) => new Promise((ok) => (avg.stdin.write(b) ? ok() : avg.stdin.once("drain", ok)));
+    for (let i = c * CHUNK; i < Math.min(total, (c + 1) * CHUNK); i++) {
+      const now = START + i / FPS, px = await s.travel(now, now + SHUTTER / FPS), n = Math.min(MOST, Math.max(1, Math.ceil(px / 3)));
+      shots += n;
+      await push(Buffer.from([n]));
+      for (let j = 0; j < n; j++) { const b = await s.grab(now + (j / n) * SHUTTER / FPS, now), len = Buffer.alloc(4); len.writeUInt32LE(b.length); await push(Buffer.concat([len, b])); }
+    }
+    avg.stdin.end(); await closed;
+    console.log(`${++done}/${Math.ceil(total / CHUNK)}`);
+  }
+  await s.browser.close();
+}));
+fs.writeFileSync(path.join(dir, "list.txt"), Array.from({ length: Math.ceil(total / CHUNK) }, (_, i) => `file '${name(i)}'`).join("\n"));
+execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", path.join(dir, "list.txt"), "-i", out("sound.wav"), "-map", "0:v", "-map", "1:a",
+  "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+  "-c:v", "libx264", "-preset", "slow", "-crf", "14", "-c:a", "aac", "-b:a", "320k", "-movflags", "+faststart", out("woorisaljip-intro.mp4")], { stdio: "inherit" });
+fs.rmSync(dir, { recursive: true });
+console.log(out("woorisaljip-intro.mp4"), `${total}프레임, 찍은 장수 ${shots}`);
