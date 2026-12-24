@@ -842,3 +842,26 @@ test("정부24 혜택: 행 파싱·신혼/주거 필터·미신청 상태", asyn
   const res = await handleGovBenefits(new Request("https://x/api"), {});
   assert.equal((await res.json()).status, "key_not_set");
 });
+
+test("유튜브 블록: 행 파싱·주거 필터·키 없으면 숨김 상태", async () => {
+  const { parsePlaylistItem, filterHousingVideos, handleYoutubeNews } =
+    await import("../functions/_lib/youtubeNews.ts");
+  const video = parsePlaylistItem({
+    snippet: {
+      title: "신혼특공 청약 신청 방법 총정리",
+      channelTitle: "국토교통부",
+      publishedAt: "2026-12-20T00:00:00Z",
+      resourceId: { videoId: "abc123" },
+    },
+  });
+  assert.equal(video.url, "https://www.youtube.com/watch?v=abc123");
+  assert.equal(video.publishedAt, "2026-12-20");
+  assert.equal(parsePlaylistItem({ snippet: { title: "Private video" } }), null);
+  const filtered = filterHousingVideos([
+    video,
+    { ...video, title: "철도 여행 브이로그", url: "https://www.youtube.com/watch?v=x" },
+  ]);
+  assert.equal(filtered.length, 1);
+  const res = await handleYoutubeNews(new Request("https://x/api"), {});
+  assert.equal((await res.json()).status, "key_not_set");
+});

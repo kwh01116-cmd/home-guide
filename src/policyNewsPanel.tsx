@@ -1055,6 +1055,60 @@ function GovBenefitsCard() {
 }
 
 /**
+ * 유튜브 독립 블록(블록 ⑤). 공식 소식과 섞지 않고 따로 보여주며,
+ * API 키가 없으면 조용히 숨는다. 제목·채널·링크만 표시한다.
+ */
+function YoutubeBlock() {
+  const [items, setItems] = useState<
+    Array<{ title: string; channel: string; publishedAt: string | null; url: string }>
+  >([]);
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/youtube-news", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        if (alive && data?.status === "ok" && Array.isArray(data.items)) {
+          setItems(data.items);
+        }
+      })
+      .catch(() => {
+        // 숨김 유지
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (items.length === 0) return null;
+  return (
+    <section className="card policy-news-card" aria-label="공식 채널 주거 영상">
+      <h3 className="section-title">공식 채널 주거 영상</h3>
+      <p className="card-meta">유튜브 공식 채널 최신 영상 · 제목을 누르면 유튜브로 이동해요</p>
+      <div className="closing-notice-list">
+        {items.map((item) => (
+          <div key={item.url} className="closing-notice">
+            <div className="closing-notice-main">
+              <p className="closing-notice-name">
+                <a href={item.url} target="_blank" rel="noreferrer">
+                  {item.title}
+                </a>
+              </p>
+              <p className="card-meta">
+                {item.channel}
+                {item.publishedAt ? ` · ${dateLabel(item.publishedAt)}` : ""}
+              </p>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/**
  * 출처 안내 푸터 토글 (Kim 지시 2026-12-24: "저 푸터도 좀 토글형식으로").
  * 기본은 접힌 상태로 제목 줄만 보이고, 누르면 설명문이 펼쳐진다.
  * 문구 내용은 푸터 시절 그대로다.
@@ -1270,6 +1324,7 @@ export function PolicyNewsScreen(p: {
 
       <ClosingNotices />
       <GovBenefitsCard />
+      <YoutubeBlock />
 
       {groups.map((group) => (
         <div key={group.label} className="news-date-group">

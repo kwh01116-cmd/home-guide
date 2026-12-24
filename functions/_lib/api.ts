@@ -65,6 +65,7 @@ import {
 } from "../../src/regions.ts";
 import { handlePolicyNews } from "./policyNews.ts";
 import { handleGovBenefits } from "./govBenefits.ts";
+import { handleYoutubeNews } from "./youtubeNews.ts";
 
 // ── D1 최소 인터페이스 (@cloudflare/workers-types 의존성 없이) ──────────────
 
@@ -82,6 +83,8 @@ export interface Env {
   DB?: D1DatabaseLike;
   /** 공공데이터포털 일반 인증키 (secret). 없으면 실거래 자동 조회만 503. */
   MOLIT_SERVICE_KEY?: string;
+  /** YouTube Data API 키 (secret). 없으면 유튜브 블록만 숨는다. */
+  YOUTUBE_API_KEY?: string;
 }
 
 // ── 상수 ────────────────────────────────────────────────────────────────────
@@ -6080,6 +6083,7 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   "/api/public-rental": { POST: handlePublicRental },
   "/api/policy-news": { POST: handlePolicyNews },
   "/api/gov-benefits": { POST: handleGovBenefits },
+  "/api/youtube-news": { POST: handleYoutubeNews },
   "/api/commerce": { POST: handleCommerce },
 };
 
