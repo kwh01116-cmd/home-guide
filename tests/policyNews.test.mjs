@@ -756,6 +756,25 @@ test("정부24 혜택: 행 파싱·신혼/주거 필터·미신청 상태", asyn
     parseGovBenefitRow({ 서비스명: "신혼부부 지원", 상세조회URL: "" }).url,
     null,
   );
+  // 상세조회URL이 비어 있으면 온라인신청사이트URL(공식 도메인)을 쓴다.
+  assert.equal(
+    parseGovBenefitRow({
+      서비스명: "버팀목전세자금대출",
+      상세조회URL: "-",
+      온라인신청사이트URL: "https://enhuf.molit.go.kr/",
+    }).url,
+    "https://enhuf.molit.go.kr/",
+  );
+  // 키워드 겹침(기존주택 전세임대주택)이 신혼 항목을 밀어내지 않는다.
+  const stacked = filterGovBenefits([
+    { ...row, name: "기존주택 전세임대주택 지원사업" },
+    { ...row, name: "부도 임대주택 퇴거자 전세자금 융자" },
+    row,
+  ]);
+  assert.deepEqual(
+    stacked.map((item) => item.name),
+    ["신혼부부 전세자금대출 이자 지원", "기존주택 전세임대주택 지원사업"],
+  );
   const filtered = filterGovBenefits([
     row,
     { ...row, name: "농업인 영농자금 지원", summary: "영농 자금" },
