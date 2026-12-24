@@ -159,7 +159,7 @@ test("동명 구: 주소 맥락으로 가르고, 맥락 없는 중구는 서울 
 
 test("칩 왕복: 타 시도 전역·시군구와 기존 서울/경기 칩 하위호환", () => {
   const busanAll = {
-    sido: "busan", districts: [], budgetMan: 70000, rooms: 3,
+    sido: "busan", districts: [], budgetMinMan: 0, budgetMan: 70000, rooms: 3,
     walkMin: 10, avoids: ["언덕"], housingTypes: [],
   };
   assert.ok(chipsFromPrefs(busanAll).includes("지역 부산 전역"));
@@ -186,7 +186,7 @@ test("칩 왕복: 타 시도 전역·시군구와 기존 서울/경기 칩 하�
 
 test("후보 필터·플랫폼 링크·붙여넣기 파서 전국 반영", () => {
   const prefs = {
-    sido: "busan", districts: ["부산 해운대구"], budgetMan: 0,
+    sido: "busan", districts: ["부산 해운대구"], budgetMinMan: 0, budgetMan: 0,
     rooms: 0, walkMin: 0, avoids: [], housingTypes: [],
   };
   assert.equal(
@@ -284,11 +284,11 @@ function apiRequest(path, body) {
 
 test("백엔드 전국 조회: discover/wolse 타 시도 전역, 잘못된 지역만 400", async () => {
   const discover = await handleApiRequest(
-    apiRequest("/api/discover", { sido: "busan", districts: [], budgetMan: 70000 }), {},
+    apiRequest("/api/discover", { sido: "busan", districts: [], budgetMinMan: 0, budgetMan: 70000 }), {},
   );
   assert.equal(discover.status, 503); // 지역 해소 성공 → 키 없음
   const discoverNamed = await handleApiRequest(
-    apiRequest("/api/discover", { districts: ["부산 해운대구"], budgetMan: 70000 }), {},
+    apiRequest("/api/discover", { districts: ["부산 해운대구"], budgetMinMan: 0, budgetMan: 70000 }), {},
   );
   assert.equal(discoverNamed.status, 503);
   const discoverBad = await handleApiRequest(

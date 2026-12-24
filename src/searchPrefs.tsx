@@ -11,7 +11,8 @@ import {
   SIDO_LABEL,
 } from "./regions";
 import { AmountField } from "./amountField";
-import { budgetChoicesForCeiling } from "./budgetChoices";
+import { budgetRangeDomain } from "./budgetRange";
+import { BudgetRangeSlider } from "./budgetRangeSlider";
 import { MAX_MONEY_MAN, MAX_MONEY_MESSAGE } from "./inputFx";
 import {
   HOUSING_TYPE_LABELS,
@@ -42,8 +43,16 @@ export function SearchPrefsEditor({ prefs, onChange, ceilingMan, regionOnly }: S
     : sidoEntries;
   const budgetOverCeiling =
     ceilingMan !== undefined && prefs.budgetMan > 0 && prefs.budgetMan > ceilingMan;
-  const budgetChoices =
-    ceilingMan !== undefined ? budgetChoicesForCeiling(ceilingMan) : [];
+  const budgetDomain = budgetRangeDomain(ceilingMan);
+  const budgetMinMan = prefs.budgetMinMan ?? 0;
+  const budgetRangeText =
+    budgetMinMan > 0 && prefs.budgetMan > 0
+      ? `찾기 예산 ${formatMan(budgetMinMan)} ~ ${formatMan(prefs.budgetMan)}`
+      : budgetMinMan > 0
+        ? `찾기 예산 ${formatMan(budgetMinMan)} 이상`
+        : prefs.budgetMan > 0
+          ? `찾기 예산 ${formatMan(prefs.budgetMan)} 이하`
+          : "찾기 예산 무관";
 
   return (
     <div>
@@ -124,32 +133,44 @@ export function SearchPrefsEditor({ prefs, onChange, ceilingMan, regionOnly }: S
       {regionOnly ? null : (
       <>
       <p className="section-note" style={{ marginTop: 0 }}>
-        찾기 예산 상한
-        {budgetChoices.length > 0
-          ? " · 앱 계산 기준 상한 근처만 골라요. 더 낮거나 높게 보려면 직접 입력해요."
-          : ""}
+        찾기 예산
+        {budgetDomain
+          ? " · 양쪽 손잡이를 끌어 범위를 정해요. 구간 밖 금액은 직접 입력해요."
+          : " · 직접 입력해요. 비우면 무관이에요."}
       </p>
-      {budgetChoices.length > 0 && (
-        <div className="chip-row" role="group" aria-label="찾기 예산 고르기">
-          {budgetChoices.map((choiceMan, index) => (
-            <button
-              key={choiceMan}
-              type="button"
-              className={prefs.budgetMan === choiceMan ? "chip on" : "chip"}
-              aria-pressed={prefs.budgetMan === choiceMan}
-              onClick={() => onChange({ ...prefs, budgetMan: choiceMan })}
-            >
-              {index === 0
-                ? `상한까지 ${formatMan(choiceMan)}`
-                : `${formatMan(choiceMan)} 이하`}
-            </button>
-          ))}
-        </div>
+      {budgetDomain && (
+        <BudgetRangeSlider
+          domain={budgetDomain}
+          values={{ budgetMinMan, budgetMan: prefs.budgetMan }}
+          onCommit={(next) => onChange({ ...prefs, ...next })}
+        />
       )}
       <div className="find-grid">
         <AmountField
           variant="fixed"
-          label="직접 입력"
+          label="하한 직접 입력"
+          unit="만원"
+          value={budgetMinMan > 0 ? budgetMinMan : undefined}
+          emptyValue={0}
+          max={MAX_MONEY_MAN}
+          maxMessage={MAX_MONEY_MESSAGE}
+          integerMessage="만원 단위 정수만 입력할 수 있어요."
+          placeholder="비우면 하한 없음"
+          ariaLabel="찾기 예산 하한 직접 입력 만원"
+          onChange={(value) =>
+            onChange({
+              ...prefs,
+              budgetMinMan:
+                value && prefs.budgetMan > 0 && value > prefs.budgetMan
+                  ? prefs.budgetMan
+                  : (value ?? 0),
+            })
+          }
+          className="find-field"
+        />
+        <AmountField
+          variant="fixed"
+          label="상한 직접 입력"
           unit="만원"
           value={prefs.budgetMan > 0 ? prefs.budgetMan : undefined}
           emptyValue={0}
@@ -159,16 +180,32 @@ export function SearchPrefsEditor({ prefs, onChange, ceilingMan, regionOnly }: S
           placeholder="비우면 무관"
           ariaLabel="찾기 예산 상한 직접 입력 만원"
           onChange={(value) =>
-            onChange({ ...prefs, budgetMan: value ?? 0 })
+            onChange({
+              ...prefs,
+              budgetMan: value ?? 0,
+              budgetMinMan:
+                value && budgetMinMan > value ? value : budgetMinMan,
+            })
           }
           className="find-field"
         />
       </div>
+      {(budgetMinMan > 0 || prefs.budgetMan > 0) && (
+        <div className="chip-row" role="group" aria-label="찾기 예산 초기화">
+          <button
+            type="button"
+            className="chip"
+            onClick={() =>
+              onChange({ ...prefs, budgetMinMan: 0, budgetMan: 0 })
+            }
+          >
+            예산 무관으로
+          </button>
+        </div>
+      )}
       {ceilingMan !== undefined && (
         <p className="section-note" role={budgetOverCeiling ? "alert" : undefined}>
-          {prefs.budgetMan > 0
-            ? `찾기 예산 ${formatMan(prefs.budgetMan)} 이하 · 앱 계산 기준 상한 ${formatMan(ceilingMan)}`
-            : `찾기 예산 무관 · 앱 계산 기준 상한 ${formatMan(ceilingMan)}`}
+          {`${budgetRangeText} · 앱 계산 기준 상한 ${formatMan(ceilingMan)}`}
           {budgetOverCeiling
             ? ` — 예산이 상한보다 ${formatMan(prefs.budgetMan - ceilingMan)} 높습니다. 조건을 충족해도 지금 현금으로는 못 살 수 있습니다.`
             : prefs.budgetMan > 0

@@ -19,6 +19,7 @@ test("검색 조건 칩 인코딩 왕복 (무관 포함)", () => {
   const prefs = {
     sido: "seoul",
     districts: ["동작구", "관악구"],
+    budgetMinMan: 0,
     budgetMan: 65_000,
     rooms: 3,
     walkMin: 10,
@@ -27,7 +28,7 @@ test("검색 조건 칩 인코딩 왕복 (무관 포함)", () => {
   };
   assert.deepEqual(prefsFromChips(chipsFromPrefs(prefs)), prefs);
 
-  const any = { sido: "seoul", districts: [], budgetMan: 0, rooms: 0, walkMin: 0, avoids: [], housingTypes: [] };
+  const any = { sido: "seoul", districts: [], budgetMinMan: 0, budgetMan: 0, rooms: 0, walkMin: 0, avoids: [], housingTypes: [] };
   assert.deepEqual(prefsFromChips(chipsFromPrefs(any)), any);
 
   // 상담 확장 피할 조건도 보존된다.
@@ -147,7 +148,7 @@ test("지역 미선택은 서울 전역이다 (관악 기본값 강제 없음)",
   assert.deepEqual(prefsFromChips(["지역 무관"]).districts, []);
   assert.equal(districtLabel([]), "서울 전역");
   assert.equal(districtLabel(["관악구"]), "관악구");
-  const any = { sido: "seoul", districts: [], budgetMan: 70_000, rooms: 3, walkMin: 10, avoids: [], housingTypes: [] };
+  const any = { sido: "seoul", districts: [], budgetMinMan: 0, budgetMan: 70_000, rooms: 3, walkMin: 10, avoids: [], housingTypes: [] };
   assert.ok(chipsFromPrefs(any).includes("지역 서울 전역"));
   assert.deepEqual(prefsFromChips(chipsFromPrefs(any)), any);
   assert.ok(searchPhrase(any).startsWith("서울 전역 "));

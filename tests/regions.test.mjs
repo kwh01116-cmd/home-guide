@@ -115,7 +115,7 @@ test("가격별 상한은 경기 비규제에도 적용, 전세 이자지원은 
 
 test("칩 왕복: 경기 전역·시군구, 기존 서울 칩 하위호환", () => {
   const gyeonggiAll = {
-    sido: "gyeonggi", districts: [], budgetMan: 70000, rooms: 3,
+    sido: "gyeonggi", districts: [], budgetMinMan: 0, budgetMan: 70000, rooms: 3,
     walkMin: 10, avoids: ["언덕"], housingTypes: [],
   };
   assert.ok(chipsFromPrefs(gyeonggiAll).includes("지역 경기 전역"));
@@ -138,7 +138,7 @@ test("칩 왕복: 경기 전역·시군구, 기존 서울 칩 하위호환", () 
 
 test("검색 문구·플랫폼 링크 경기 반영", () => {
   const prefs = {
-    sido: "gyeonggi", districts: ["성남 분당구"], budgetMan: 70000,
+    sido: "gyeonggi", districts: ["성남 분당구"], budgetMinMan: 0, budgetMan: 70000,
     rooms: 3, walkMin: 10, avoids: [], housingTypes: [],
   };
   assert.ok(searchPhrase(prefs).startsWith("성남 분당구 "));
@@ -150,7 +150,7 @@ test("검색 문구·플랫폼 링크 경기 반영", () => {
 
 test("후보 필터: 타 시도 위반, 행정주소 매칭", () => {
   const prefs = {
-    sido: "gyeonggi", districts: ["성남 분당구"], budgetMan: 0,
+    sido: "gyeonggi", districts: ["성남 분당구"], budgetMinMan: 0, budgetMan: 0,
     rooms: 0, walkMin: 0, avoids: [], housingTypes: [],
   };
   assert.equal(candidateMatchesPrefs({ address: "경기도 성남시 분당구 정자동" }, prefs).matches, true);
@@ -196,11 +196,11 @@ function apiRequest(path, body) {
 
 test("discover 경기: 전역·시군구 모두 키 없음 503까지 도달, 잘못된 지역만 400", async () => {
   const all = await handleApiRequest(
-    apiRequest("/api/discover", { sido: "gyeonggi", districts: [], budgetMan: 70000 }), {},
+    apiRequest("/api/discover", { sido: "gyeonggi", districts: [], budgetMinMan: 0, budgetMan: 70000 }), {},
   );
   assert.equal(all.status, 503);
   const named = await handleApiRequest(
-    apiRequest("/api/discover", { sido: "gyeonggi", districts: ["성남 분당구"], budgetMan: 70000 }), {},
+    apiRequest("/api/discover", { sido: "gyeonggi", districts: ["성남 분당구"], budgetMinMan: 0, budgetMan: 70000 }), {},
   );
   assert.equal(named.status, 503);
   const bad = await handleApiRequest(

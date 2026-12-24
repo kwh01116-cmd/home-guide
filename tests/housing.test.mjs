@@ -60,6 +60,7 @@ test("유형 조건 칩 왕복 + 기존 저장 조건은 전체로 읽힌다", (
   const prefs = {
     sido: "seoul",
     districts: ["관악구"],
+    budgetMinMan: 0,
     budgetMan: 70_000,
     rooms: 3,
     walkMin: 10,

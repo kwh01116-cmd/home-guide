@@ -35,6 +35,9 @@ export interface SearchPrefs {
   sido: Sido;
   /** 빈 배열 = sido 전역(그 시도 시군구 전부). */
   districts: string[];
+  /** 찾기 예산 하한(만원). 0 = 하한 없음 (하한 칩이 없던 기존 저장 조건의 기본값). */
+  budgetMinMan: number;
+  /** 찾기 예산 상한(만원). 0 = 무관. */
   budgetMan: number;
   rooms: number;
   walkMin: number; // 0 = 무관
@@ -145,18 +148,29 @@ export function prefsFromChips(chips: string[]): SearchPrefs {
       : seoulLoose;
   const budget = text.match(/([\d.]+)\s*억/);
   const budgetManWon = text.match(/([\d,]+)\s*만원\s*이하/);
+  // 하한 칩("예산 하한 49000만원")이 없는 기존 저장 조건은 하한 없음(0)으로
+  // 읽는다 — 조건이 갑자기 좁아지지 않게.
+  const budgetMinChip = text.match(/예산\s*하한\s*([\d,]+)\s*만원/);
+  const budgetMan = /예산\s*무관/.test(text)
+    ? 0
+    : budgetManWon
+      ? Number(budgetManWon[1].replace(/,/g, ""))
+      : budget
+        ? Math.round(Number(budget[1]) * 10_000)
+        : 0;
+  const budgetMinRaw = budgetMinChip
+    ? Number(budgetMinChip[1].replace(/,/g, ""))
+    : 0;
   const rooms = text.match(/방\s*(\d)/);
   const walk = text.match(/도보\s*(\d+)\s*분/);
   return {
     sido,
     districts,
-    budgetMan: /예산\s*무관/.test(text)
-      ? 0
-      : budgetManWon
-        ? Number(budgetManWon[1].replace(/,/g, ""))
-        : budget
-          ? Math.round(Number(budget[1]) * 10_000)
-          : 0,
+    // 하한이 상한을 넘은 저장값은 상한까지로 맞춘다(빈 범위로 후보가
+    // 전부 사라지지 않게).
+    budgetMinMan:
+      budgetMan > 0 && budgetMinRaw > budgetMan ? budgetMan : budgetMinRaw,
+    budgetMan,
     rooms: /방\s*무관/.test(text) ? 0 : rooms ? Number(rooms[1]) : 0,
     walkMin: /도보\s*무관/.test(text) ? 0 : walk ? Number(walk[1]) : 0,
     avoids: [
@@ -195,6 +209,7 @@ export function chipsFromPrefs(p: SearchPrefs): string[] {
         : `${p.budgetMan}만원 이하`
       : "예산 무관",
   );
+  if ((p.budgetMinMan ?? 0) > 0) chips.push(`예산 하한 ${p.budgetMinMan}만원`);
   chips.push(p.rooms > 0 ? `방 ${p.rooms}개` : "방 무관");
   chips.push(p.walkMin > 0 ? `역 도보 ${p.walkMin}분` : "역 도보 무관");
   const types = (p.housingTypes ?? []).filter((t) =>
@@ -213,7 +228,13 @@ export function searchPhrase(p: SearchPrefs): string {
   const parts = [
     districtLabel(p.districts, p.sido ?? "seoul"),
     p.rooms > 0 ? `방${p.rooms}개` : "",
-    p.budgetMan > 0 ? `${trimEok(p.budgetMan)} 이하` : "",
+    (p.budgetMinMan ?? 0) > 0 && p.budgetMan > 0
+      ? `${trimEok(p.budgetMinMan)}~${trimEok(p.budgetMan)}`
+      : (p.budgetMinMan ?? 0) > 0
+        ? `${trimEok(p.budgetMinMan)} 이상`
+        : p.budgetMan > 0
+          ? `${trimEok(p.budgetMan)} 이하`
+          : "",
     p.walkMin > 0 ? `역 도보 ${p.walkMin}분 이내` : "",
     p.housingTypes?.length
       ? `${p.housingTypes.map((t) => HOUSING_TYPE_LABELS[t]).join("·")} 매매`
@@ -1247,6 +1268,8 @@ export type PrefsMatchCode =
   | "match:region-outside"
   | "match:region-unknown"
   | "match:over-budget"
+  | "match:under-budget-min"
+  | "match:budget-min-unknown"
   | "match:rooms-unknown"
   | "match:rooms-short"
   | "match:walk-unknown"
@@ -1315,6 +1338,12 @@ export function candidateMatchesPrefs(
   }
   if (p.budgetMan > 0 && (c.priceMan ?? 0) > p.budgetMan) {
     failures.push({ code: "match:over-budget", text: "예산 초과" });
+  }
+  if ((p.budgetMinMan ?? 0) > 0) {
+    if (!c.priceMan)
+      unknowns.push({ code: "match:budget-min-unknown", text: "가격 미확인" });
+    else if (c.priceMan < p.budgetMinMan)
+      failures.push({ code: "match:under-budget-min", text: "예산 하한 미만" });
   }
   if (p.rooms > 0) {
     if (!c.rooms) unknowns.push({ code: "match:rooms-unknown", text: "방 수 미확인" });

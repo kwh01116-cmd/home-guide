@@ -133,11 +133,16 @@ export function suggestionGroups(
   prefs: SearchPrefs,
   conditions: Conditions,
 ) {
-  const typeFiltered = result.suggestions.filter((s) =>
-    housingTypeMatches(
-      classifyHousingType(s.name, s.areaSqm),
-      prefs.housingTypes,
-    ),
+  const typeFiltered = result.suggestions.filter(
+    (s) =>
+      housingTypeMatches(
+        classifyHousingType(s.name, s.areaSqm),
+        prefs.housingTypes,
+      ) &&
+      // 찾기 예산 하한보다 싼 면적형은 제안에서 뺀다. 하한이 없으면(0)
+      // 기존처럼 전부 본다.
+      ((prefs.budgetMinMan ?? 0) <= 0 ||
+        s.latestPriceMan >= (prefs.budgetMinMan ?? 0)),
   );
   const byShortfall = (a: DiscoverSuggestion, b: DiscoverSuggestion) =>
     evaluateCandidate(a.latestPriceMan, conditions).shortfallMan -
@@ -418,8 +423,8 @@ export function DiscoverPanel({
             {result.warnings ? ` · 일부 기간 조회 실패 ${result.warnings.failedMonths}건` : ""}
           </p>
           <p className="section-note">
-            {prefs.budgetMan > 0
-              ? `찾기 예산 ${formatMan(prefs.budgetMan)} 기준으로 조회했습니다. ${rangeNote}`
+            {prefs.budgetMan > 0 || (prefs.budgetMinMan ?? 0) > 0
+              ? `찾기 예산 ${(prefs.budgetMinMan ?? 0) > 0 ? `${formatMan(prefs.budgetMinMan)} 이상 ` : ""}${prefs.budgetMan > 0 ? `${formatMan(prefs.budgetMan)} 이하 ` : ""}기준으로 조회했습니다. ${rangeNote}`
               : `예산 무관이어도 무제한으로 보지 않습니다. ${rangeNote}`}
           </p>
           <p className="section-note">{result.note}</p>
