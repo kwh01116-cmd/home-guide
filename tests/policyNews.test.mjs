@@ -188,6 +188,31 @@ test("서버 핸들러: 부분 실패·파싱 0건 partial·신규 출처 게이
         { status: 200 },
       );
     }
+    if (u.includes("repCode=A00001")) {
+      return new Response(
+        koreaPage("육아휴직 급여 상한 인상 방안", "2026-12-23", 106) +
+          koreaPage("중대재해 사고백서 발간", "2026-12-23", 107),
+        { status: 200 },
+      );
+    }
+    if (u.includes("repCode=A00013")) {
+      return new Response(
+        koreaPage("신혼부부 양육수당 확대 방안", "2026-12-23", 108),
+        { status: 200 },
+      );
+    }
+    if (u.includes("repCode=A00004")) {
+      return new Response(
+        koreaPage("부동산 불법행위 대응협의회 개최", "2026-12-23", 109),
+        { status: 200 },
+      );
+    }
+    if (u.includes("m.korea.kr")) {
+      // 상세: 공공누리 미부착 응답(요약 없음이 정상 경로)
+      return new Response("<div>공공누리가 부착되지 않은 자료</div>", {
+        status: 200,
+      });
+    }
     if (u.includes("fsc.go.kr")) {
       return new Response(
         '<a href="/no010101/88433?curPage=" title="가계대출 DSR 규제 강화 방안">x</a>' +
@@ -270,6 +295,10 @@ test("서버 핸들러: 부분 실패·파싱 0건 partial·신규 출처 게이
     assert.ok(!titles3.some((t) => t.includes("의료급여")), "복지부 비관련 제외");
     assert.ok(titles3.some((t) => t.includes("종합부동산세")), "국세청 종부세 포함");
     assert.ok(!titles3.some((t) => t.includes("연말정산")), "국세청 비주택 제외");
+    assert.ok(titles3.some((t) => t.includes("육아휴직")), "고용부 육아휴직 포함");
+    assert.ok(!titles3.some((t) => t.includes("중대재해")), "고용부 비관련 제외");
+    assert.ok(titles3.some((t) => t.includes("양육수당")), "성평등부 양육 포함");
+    assert.ok(titles3.some((t) => t.includes("부동산 불법행위")), "국무조정실 포함");
     const shItems = body3.items.filter((i) => i.sourceId === "sh");
     assert.equal(shItems.length, 1, "SH 모집공고만 남음");
     assert.equal(shItems[0].grade, "주요");
@@ -526,7 +555,7 @@ test("출처 안내 푸터 토글: 기본 접힘·버튼 시맨틱·문구 유�
   assert.match(panel, /className="news-source-footer-toggle"\s*aria-expanded=\{open\}\s*aria-controls=\{bodyId\}/);
   assert.match(panel, /aria-hidden=\{!open\}/);
   // 제목·설명문 내용 유지.
-  assert.ok(panel.includes("출처 안내 · 공식 10곳"));
+  assert.ok(panel.includes("출처 안내 · 공식 13곳"));
   assert.ok(panel.includes("공공누리 제1유형(출처표시) 표시가 건별로"));
   assert.ok(panel.includes("원문에서 확인하시기 바랍니다."));
   // 접힌 본문은 화면·보조기기에서 숨고, reduced-motion에서는 모션 없음.
@@ -662,4 +691,13 @@ test("HWPX 첨부: 본문 문단 추출·첨부 주소 판별, 깨진 파일은 
     "https://www.korea.kr/common/download.do?fileId=123&tblKey=GMN",
   );
   assert.equal(findHwpxAttachmentUrl("<div>첨부 없음</div>"), null);
+});
+
+test("부처 3곳 키워드: 육아휴직·양육·부동산 불법 제목 게시 가능", () => {
+  assert.equal(isPolicyNewsTitle("육아휴직 급여 상한 인상 방안 발표"), true);
+  assert.equal(isPolicyNewsTitle("부모급여 지급 대상 확대"), true);
+  assert.equal(isPolicyNewsTitle("부동산 불법행위 대응협의회 개최"), true);
+  assert.equal(isPolicyNewsTitle("주택시장 안정 대책 논의"), true);
+  // 좁은 게이트 밖 제목은 여전히 제외
+  assert.equal(isPolicyNewsTitle("고용노동부 양성평등위원회 개최"), false);
 });

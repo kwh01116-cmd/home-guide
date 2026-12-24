@@ -938,7 +938,7 @@ function NewsSourceFooter() {
         aria-controls={bodyId}
         onClick={() => setOpen((v) => !v)}
       >
-        <span className="news-source-footer-title">출처 안내 · 공식 10곳</span>
+        <span className="news-source-footer-title">출처 안내 · 공식 13곳</span>
         <svg
           className="news-source-footer-chevron"
           width="16"
@@ -964,7 +964,8 @@ function NewsSourceFooter() {
       >
         <div className="news-source-footer-body-in">
           <p>
-            정책브리핑(국토교통부·보건복지부·국세청)·금융위원회·재정경제부·
+            정책브리핑(국토교통부·보건복지부·국세청·고용노동부·
+            성평등가족부·국무조정실)·금융위원회·재정경제부·
             서울시·한국부동산원·한국은행·한국주택금융공사·SH공사의
             보도자료·공고 목록을 조회 시점에 읽어 제목·출처·날짜·원문
             링크를 보여줍니다. 공공누리 제1유형(출처표시) 표시가 건별로
@@ -1040,7 +1041,7 @@ export function PolicyNewsScreen(p: {
       <div className="card policy-news-card">
         <h2 className="section-title policy-news-heading">부동산 소식</h2>
         <p className="card-meta">
-          공식 출처 10곳 · 조회 시점 기준 · 출처 원문 링크
+          공식 출처 13곳 · 조회 시점 기준 · 출처 원문 링크
           {result && (
             <>
               <br />
