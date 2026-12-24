@@ -36,7 +36,6 @@ import {
 } from "./policyNews";
 import { selectShorttentsPool } from "./policyNewsPool";
 import { safeSetItem } from "./storage";
-import { Fold } from "./ui";
 
 const FIELDS: Array<PolicyNewsField | "전체"> = [
   "전체", "정책", "청약·공급", "대출·금리", "세금", "규제지역", "전월세",
@@ -926,7 +925,7 @@ export function PolicyNewsScreen(p: {
       <div className="card policy-news-card">
         <h2 className="section-title policy-news-heading">부동산 소식</h2>
         <p className="card-meta">
-          공식 출처 7곳 · 조회 시점 기준 · 출처 원문 링크
+          공식 출처 10곳 · 조회 시점 기준 · 출처 원문 링크
           {result && (
             <>
               <br />
@@ -1031,15 +1030,20 @@ export function PolicyNewsScreen(p: {
         </div>
       ))}
 
-      <Fold title="출처 안내" summary="공식 7곳">
-        <p className="card-meta">
-          정책브리핑(국토교통부)·금융위원회·재정경제부·서울시·한국부동산원·
-          한국은행·한국주택금융공사의 보도자료 목록을 조회 시점에 읽어
-          제목·출처·날짜·원문 링크만 보여줍니다. 본문은 복제하지 않으며,
-          금리 등 숫자는 원제목에 있는 경우에만 그대로 표시됩니다. 목록
-          반영이 늦어질 수 있어 확정 내용은 원문에서 확인하시기 바랍니다.
+      {/* 출처 안내는 카드가 아니라 화면 맨 아래 푸터로 작게 둔다
+          (Kim 지시 2026-12-24: 홈페이지 하단 이용약관처럼). 접기 없이
+          항상 작은 글자로 노출한다. */}
+      <footer className="news-source-footer" aria-label="출처 안내">
+        <p className="news-source-footer-title">출처 안내 · 공식 10곳</p>
+        <p>
+          정책브리핑(국토교통부·보건복지부·국세청)·금융위원회·재정경제부·
+          서울시·한국부동산원·한국은행·한국주택금융공사·SH공사의
+          보도자료·공고 목록을 조회 시점에 읽어 제목·출처·날짜·원문
+          링크만 보여줍니다. 본문은 복제하지 않으며, 금리 등 숫자는
+          원제목에 있는 경우에만 그대로 표시됩니다. 목록 반영이 늦어질 수
+          있어 확정 내용은 원문에서 확인하시기 바랍니다.
         </p>
-      </Fold>
+      </footer>
     </section>
   );
 }

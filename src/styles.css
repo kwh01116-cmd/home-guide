@@ -2370,7 +2370,22 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
    활성 칩은 기존 .chip.on 규칙을 그대로 쓴다.
    ============================================================ */
 .policy-news { display: flex; flex-direction: column; gap: var(--box-gap); }
-.policy-news > .fold { margin: 0; }
+/* 출처 안내 푸터: 카드 없이 구분선 위 작은 글자만 (2026-12-24) */
+.news-source-footer {
+  margin-top: var(--space-3);
+  padding: var(--space-4) var(--space-1) 0;
+  border-top: 1px solid var(--line);
+  color: var(--faint);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  word-break: keep-all;
+}
+.news-source-footer p { margin: 0; }
+.news-source-footer-title {
+  margin-bottom: var(--space-1);
+  color: var(--muted);
+  font-weight: 700;
+}
 .policy-news-card { padding: 16px; }
 .policy-news-heading { margin: 0 0 8px; font-size: 18px; }
 .policy-news > .card > .card-meta { margin-bottom: var(--box-gap); }
