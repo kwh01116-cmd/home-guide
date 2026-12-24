@@ -719,3 +719,27 @@ test("마감 임박 공고 선별: closing 먼저, 마감일 순, 최대 3건", 
   );
   assert.deepEqual(selectClosingNotices([]), []);
 });
+
+test("정부24 혜택: 행 파싱·신혼/주거 필터·미신청 상태", async () => {
+  const { parseGovBenefitRow, filterGovBenefits, handleGovBenefits } =
+    await import("../functions/_lib/govBenefits.ts");
+  const row = parseGovBenefitRow({
+    서비스명: "신혼부부 전세자금대출 이자 지원",
+    서비스목적요약: "신혼부부의 주거비 부담을 줄여요",
+    지원대상: "혼인 7년 이내 무주택 가구",
+    소관기관명: "국토교통부",
+    신청기한: "상시신청",
+    상세조회URL: "https://www.gov.kr/portal/service/123",
+  });
+  assert.equal(row.name, "신혼부부 전세자금대출 이자 지원");
+  assert.equal(row.url, "https://www.gov.kr/portal/service/123");
+  assert.equal(parseGovBenefitRow({}), null);
+  const filtered = filterGovBenefits([
+    row,
+    { ...row, name: "농업인 영농자금 지원", summary: "영농 자금" },
+  ]);
+  assert.equal(filtered.length, 1);
+  // 키 없으면 key_not_set, 화면은 숨긴다.
+  const res = await handleGovBenefits(new Request("https://x/api"), {});
+  assert.equal((await res.json()).status, "key_not_set");
+});
