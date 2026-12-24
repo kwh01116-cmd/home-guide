@@ -1,18 +1,18 @@
-// 부동산 소식 코너 (블렌드 1안 헤더 진입점형 + 하단 배너 절충, 2026-12-21).
-// 앱 전반 코너다: 어느 탭에서든 상단 '소식' 버튼으로 전용 화면에 들어가고,
-// 홈에는 핵심 1건 코너, 새 핵심이 있을 때만 탭바 위 한 줄 배너가 뜬다.
-// 조회는 앱에서 한 번만 해서 헤더 점·홈 코너·배너·전용 화면이 공유한다.
-// 공식(A등급) 보도자료 제목·출처·날짜·원문 링크·태그·등급만 보여준다.
-// 본문 요약·숫자 요약 없음. 계산 로직과 무관하다.
-//
-// 숏텐츠 배너 (2026-12-23 목업 확정안 적용): 홈 코너 축소 배너와 전용
-// 화면 상단 카드가 같은 규칙으로 순환한다 — 핵심+주요+참고 최신 6건,
-// 4초 자동 넘김(진행 막대는 Kim 지시 2026-12-24로 숨김 — 알아서
-// 넘어가기만 한다), 직접 고르면 12초 멈췄다 재개,
-// 일시정지/재생 버튼 상시, 포인터·키보드 포커스·숨은 탭에서는 멈춤,
-// 움직임 줄이기 설정이면 자동 넘김을 끄고 문구로 알린다.
-// 이미지·본문 요약은 데이터에 없어 분야 아이콘 타일+칩+출처·날짜+
-// 원문 버튼으로만 보여준다. 등급 근거·신뢰도 코드는 화면에 내지 않는다.
+// 부동산 소식 코너 (2026-12-24 제안 ① 오늘 결론형으로 개편).
+// 전용 화면: 날짜 제목+출처·갱신 메타 → 초록 "오늘 결론" 히어로
+// (오늘 마감 공고 수 + 핵심 소식 1줄) → 요약 카드 1개 → 종류별
+// 진입점 행(공고/혜택/공식 소식/가격 지표/공식 채널 영상) →
+// 오늘 마감 공고 → 혜택 → 공식 소식 전체(필터는 목록 바로 위) →
+// 가격 지표 → 영상 독립 블록 → 고지·출처 안내.
+// 요약 카드 건은 아래 목록에서 빼 중복을 없앤다. 필터는 목록에만
+// 적용되므로 히어로 아래가 아니라 목록 가까이에 둔다.
+// 홈 코너 숏텐츠 배너와 하단 한 줄 배너는 유지한다 — 홈 진입점
+// 역할이라 전용 화면 구조와 무관하고, 자동 넘김(4초, 진행 막대
+// 비표시)·크로스페이드 규칙도 그대로다. 전용 화면 숏텐츠 카드는
+// 결론 히어로와 겹치고 목록 중복의 원인이라 걷어냈다.
+// 공식(A등급) 보도자료 제목·출처·날짜·원문 링크·태그만 보여주고,
+// 공공누리 제1유형 확인 건만 자체 요약+출처표시를 병기한다.
+// 계산 로직과 무관하다.
 import {
   useCallback,
   useEffect,
@@ -39,6 +39,15 @@ import {
   type PolicyNewsResult,
 } from "./policyNews";
 import { selectShorttentsPool } from "./policyNewsPool";
+import {
+  buildNewsConclusion,
+  closingDetailLine,
+  newsDayCounts,
+  pickCoreNews,
+  pickSummaryNews,
+  todayClosingNotices,
+  type ConclusionActionKind,
+} from "./newsConclusion";
 import { fetchApplyhome, type ApplyhomeNotice } from "./rents";
 import { safeSetItem } from "./storage";
 import { PrivacySheet } from "./privacy";
@@ -231,18 +240,22 @@ function NewsSummary({ item, compact }: { item: PolicyNewsItem; compact?: boolea
   );
 }
 
-function NewsCard({ item }: { item: PolicyNewsItem }) {
+function NewsCard(p: { item: PolicyNewsItem; summaryCard?: boolean }) {
+  const { item } = p;
   return (
-    <article className="card policy-news-card">
+    <article
+      className={`card policy-news-card${p.summaryCard ? " news-summary-card" : ""}`}
+    >
       <NewsTags item={item} />
       <h3 className="policy-news-title">
         <a href={item.url} target="_blank" rel="noreferrer">
           {item.title}
         </a>
       </h3>
-      <NewsSummary item={item} />
+      <NewsSummary item={item} compact={p.summaryCard} />
       <p className="card-meta">
-        {item.source} · {item.publishedAt ?? "날짜 미확인"}
+        {item.source} · {dateLabel(item.publishedAt)}
+        {item.publishedAt ? " 발표" : ""}
         {item.alsoFrom && item.alsoFrom.length > 0
           ? ` · 관련 보도 ${item.alsoFrom.join(", ")}`
           : ""}
@@ -315,12 +328,6 @@ function dateLabel(iso: string | null): string {
   if (!iso) return "날짜 미확인";
   const [, m, d] = iso.split("-");
   return `${Number(m)}월 ${Number(d)}일`;
-}
-
-function dateShort(iso: string | null): string {
-  if (!iso) return "날짜 미확인";
-  const [, m, d] = iso.split("-");
-  return `${Number(m)}.${Number(d)}`;
 }
 
 /** 등급 레일 색. 세이지·토프는 글자 금지 토큰이라 레일·점에만 쓴다. */
@@ -507,42 +514,6 @@ function useShorttentsRotation(length: number): ShorttentsRotation {
   };
 }
 
-function rotationStatus(r: ShorttentsRotation, length: number): {
-  live: string;
-  paused: boolean;
-  message: string;
-} {
-  if (length <= 1) {
-    return { live: "소식 1건", paused: true, message: "지금 보여드릴 소식은 1건이에요." };
-  }
-  if (r.reduced) {
-    return {
-      live: "자동 넘김 꺼짐",
-      paused: true,
-      message: "움직임 줄이기 설정이라 자동으로 넘어가지 않아요. 행을 누르면 그 소식을 볼 수 있어요.",
-    };
-  }
-  if (!r.playing) {
-    return {
-      live: "멈춤",
-      paused: true,
-      message: "자동 넘김을 멈췄어요. 재생 버튼을 누르면 다시 넘어가요.",
-    };
-  }
-  if (r.manualLeftSec !== null) {
-    return {
-      live: "잠시 멈춤",
-      paused: true,
-      message: `직접 고른 소식을 보는 중이에요. ${r.manualLeftSec}초 뒤 자동으로 다시 넘어가요.`,
-    };
-  }
-  return {
-    live: "자동 넘김",
-    paused: false,
-    message: "알아서 다음 소식으로 넘어가요. 행을 누르면 그 소식을 볼 수 있어요.",
-  };
-}
-
 function RotationToggle(p: { rotation: ShorttentsRotation }) {
   const r = p.rotation;
   const showPause = r.playing && !r.reduced;
@@ -597,112 +568,6 @@ function RotationDots(p: {
         </button>
       ))}
     </div>
-  );
-}
-
-/**
- * 전용 화면 상단 숏텐츠 카드: 제목 행이 쌓이고 한 행만 펼쳐지며
- * 자동으로 다음 행으로 넘어간다. 헤더부터 펼쳐진 행까지 한 장의
- * 카드 표면으로 읽히게, 카드 전체에 그린 틴트 그라데이션과 왼쪽
- * 등급 레일(헤더까지 연장)을 깔고 활성 행 경계선은 없앴다.
- */
-function ShorttentsCard(p: { pool: PolicyNewsItem[] }) {
-  const r = useShorttentsRotation(p.pool.length);
-  const active = p.pool[r.index];
-  const status = rotationStatus(r, p.pool.length);
-  if (!active) return null;
-  return (
-    <section
-      className="shorttents"
-      aria-label="지금 봐야 할 소식"
-      style={
-        { "--st-rail": railColor(active.grade), "--st-dir": r.dir } as CSSProperties
-      }
-      {...r.handlers}
-    >
-      <div className="st-head">
-        <span className="st-head-title">지금 봐야 할 소식</span>
-        <span className={status.paused ? "st-live paused" : "st-live"}>
-          <i aria-hidden="true" />
-          {status.live}
-        </span>
-        <span className="st-head-spacer" />
-        <RotationToggle rotation={r} />
-      </div>
-      <p className="st-status">{status.message}</p>
-      <div className="st-rows">
-        {p.pool.map((item, i) => {
-          const isActive = i === r.index;
-          return (
-            <div
-              key={item.url}
-              className={isActive ? "st-row active" : "st-row"}
-              style={{ "--st-row-rail": railColor(item.grade) } as CSSProperties}
-            >
-              <button
-                type="button"
-                className="st-rowhead"
-                onClick={() => r.goTo(i, true)}
-                aria-expanded={isActive}
-                aria-label={item.title}
-              >
-                <span className="st-tile">
-                  <FieldIcon field={item.fields[0]} size={22} />
-                </span>
-                <span className="st-title">{item.title}</span>
-                {/* 등급·날짜는 활성 행에서 접히며 사라진다(즉시 언마운트하면
-                    제목 폭이 뚝 넓어져 전환이 끊긴다). 버튼 aria-label이
-                    제목이라 보조기술에는 중복으로 읽히지 않는다. */}
-                <span
-                  className={`st-grade-mini${
-                    item.grade === "핵심" ? " g-core" : ""
-                  }`}
-                  aria-hidden="true"
-                >
-                  {item.grade}
-                </span>
-                <span className="st-date" aria-hidden="true">
-                  {dateShort(item.publishedAt)}
-                </span>
-              </button>
-              <div className="st-detail" aria-hidden={!isActive}>
-                <div className="st-detail-in">
-                  <div
-                    className="st-detail-body"
-                    data-ui-audit-allow="child-outside-parent off-token"
-                    data-ui-audit-reason="접힌 행 상세는 grid 0fr로 접혀 bbox가 행 밖에 있는 게 정상, 왼쪽 72px는 카드 패딩16+타일44+간격12 정렬값"
-                  >
-                    <NewsTags item={item} />
-                    <p className="st-meta">
-                      <b>{item.source}</b> · {dateLabel(item.publishedAt)}
-                      {item.publishedAt ? " 발표" : ""}
-                    </p>
-                    <NewsSummary item={item} compact />
-                    <div className="st-actions">
-                      <a
-                        className="st-origin-btn"
-                        href={item.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        tabIndex={isActive ? undefined : -1}
-                      >
-                        원문 보기 ›
-                      </a>
-                      <span className="st-count">
-                        {i + 1} / {p.pool.length}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-      <div className="st-foot">
-        <RotationDots pool={p.pool} rotation={r} />
-      </div>
-    </section>
   );
 }
 
@@ -924,176 +789,360 @@ export function NewsBanner(p: {
   );
 }
 
-/**
- * 마감 임박 공고(청약홈 분양정보 API, 블록 ④). 소식은 선별만 보여주고
- * 상세는 청약 탭과 공고 원문이 맡는다. 조회 실패·해당 없음이면 조용히
- * 숨는다 — 소식 본문을 막지 않는다.
- */
-function ClosingNotices() {
-  const [notices, setNotices] = useState<ApplyhomeNotice[]>([]);
+/* ── 오늘 결론형 전용 화면 블록 (2026-12-24) ──
+ * 공고·혜택·가격 지표·영상은 한 번만 조회해 결론 히어로 숫자,
+ * 진입점 행, 각 섹션이 같은 데이터를 나눠 쓴다. 조회 실패한 종류는
+ * 섹션과 진입점 행이 조용히 숨고, 공고만은 결론 문장이 건수를
+ * 단정하지 않도록 상태를 따로 들고 있는다. */
+
+interface GovBenefit {
+  name: string;
+  summary: string;
+  agency: string;
+  deadline: string;
+  url: string | null;
+}
+
+interface KosisIndicator {
+  name: string;
+  value: number;
+  period: string;
+  changePct: number | null;
+  unit: string | null;
+  tableName: string;
+  url: string | null;
+}
+
+interface YoutubeItem {
+  title: string;
+  channel: string;
+  publishedAt: string | null;
+  url: string;
+}
+
+interface NewsExtras {
+  noticesState: "loading" | "ok" | "failed";
+  notices: ApplyhomeNotice[];
+  benefits: GovBenefit[];
+  kosis: KosisIndicator[];
+  videos: YoutubeItem[];
+}
+
+function useNewsExtras(): NewsExtras {
+  const [extras, setExtras] = useState<NewsExtras>({
+    noticesState: "loading",
+    notices: [],
+    benefits: [],
+    kosis: [],
+    videos: [],
+  });
   useEffect(() => {
     let alive = true;
+    const patch = (part: Partial<NewsExtras>) => {
+      if (alive) setExtras((prev) => ({ ...prev, ...part }));
+    };
     fetchApplyhome("nationwide")
       .then((result) => {
-        if (alive && result.status === "ok") {
-          setNotices(selectClosingNotices(result.notices));
+        if (result.status === "ok") {
+          patch({ noticesState: "ok", notices: result.notices });
+        } else {
+          patch({ noticesState: "failed" });
         }
       })
-      .catch(() => {
-        // 숨김 유지
-      });
+      .catch(() => patch({ noticesState: "failed" }));
+    const post = (path: string) =>
+      fetch(path, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      }).then((res) => res.json());
+    post("/api/gov-benefits")
+      .then((data) => {
+        if (data?.status === "ok" && Array.isArray(data.items)) {
+          patch({ benefits: data.items });
+        }
+      })
+      .catch(() => {});
+    post("/api/kosis-indicators")
+      .then((data) => {
+        if (data?.status === "ok" && Array.isArray(data.items)) {
+          patch({ kosis: data.items });
+        }
+      })
+      .catch(() => {});
+    post("/api/youtube-news")
+      .then((data) => {
+        if (data?.status === "ok" && Array.isArray(data.items)) {
+          patch({ videos: data.items });
+        }
+      })
+      .catch(() => {});
     return () => {
       alive = false;
     };
   }, []);
-  if (notices.length === 0) return null;
+  return extras;
+}
+
+/** 섹션으로 부드럽게 이동. 움직임 줄이기 설정이면 즉시 이동한다. */
+function scrollToSection(id: string) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const reduced = window.matchMedia(
+    "(prefers-reduced-motion: reduce)",
+  ).matches;
+  el.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+}
+
+/**
+ * 오늘 결론 히어로: 초록 카드에 오늘 마감 공고 수와 핵심 소식 1줄,
+ * 다음 행동 버튼 하나. 숫자는 실데이터 그대로, 자격 단정은 없다.
+ */
+function ConclusionHero(p: {
+  headline: string;
+  detail: string | null;
+  coreLine: string | null;
+  action: { kind: ConclusionActionKind; label: string } | null;
+  onAction: (kind: ConclusionActionKind) => void;
+}) {
   return (
-    <section className="card policy-news-card" aria-label="마감 임박 공고">
-      <h3 className="section-title">마감 임박 공고</h3>
-      <p className="card-meta">청약홈 분양정보 · 접수 마감 빠른 순</p>
-      <div className="closing-notice-list">
-        {notices.map((notice) => (
-          <div
-            key={`${notice.houseManageNo}-${notice.pblancNo}`}
-            className="closing-notice"
-          >
-            <div className="closing-notice-main">
-              <p className="closing-notice-name">{notice.name}</p>
-              <p className="card-meta">
-                {notice.areaName} · {notice.categoryLabel}
-                {notice.receiptEnd
-                  ? ` · 접수 마감 ${dateLabel(notice.receiptEnd)}`
-                  : ""}
-              </p>
-            </div>
-            <span className="signal-chip news-grade-core">
-              {notice.statusLabel}
+    <section className="news-hero" aria-label="오늘 결론">
+      <p className="news-hero-kicker">오늘 결론</p>
+      <h3 className="news-hero-headline">{p.headline}</h3>
+      {p.detail && <p className="news-hero-detail">{p.detail}</p>}
+      {p.coreLine && <p className="news-hero-core">{p.coreLine}</p>}
+      {p.action && (
+        <button
+          type="button"
+          className="news-hero-btn"
+          onClick={() => p.onAction(p.action!.kind)}
+        >
+          {p.action.label}
+        </button>
+      )}
+    </section>
+  );
+}
+
+const ENTRY_ICON_PATHS: Record<string, string[]> = {
+  closing: ["M3 5h18v16H3z", "M3 10h18", "M8 3v4", "M16 3v4"],
+  benefits: [
+    "M4 10h16v10H4z",
+    "M12 10v10",
+    "M4 14h16",
+    "M12 10c-4 0-5-5-2-5 2 0 2 3 2 5z",
+    "M12 10c4 0 5-5 2-5-2 0-2 3-2 5z",
+  ],
+  list: ["M5 4h14v16H5z", "M9 9h6", "M9 13h6"],
+  kosis: ["M4 19V9", "M10 19V5", "M16 19v-8", "M22 19H2"],
+  video: ["M7 5v14l12-7z"],
+};
+
+interface EntryRow {
+  id: string;
+  icon: keyof typeof ENTRY_ICON_PATHS;
+  name: string;
+  /** 숫자 부분(굵게) — 없으면 null */
+  strong: string | null;
+  rest: string;
+}
+
+/** 종류별 진입점 행 카드: 누르면 해당 섹션으로 이동한다. */
+function NewsEntryRows(p: { rows: EntryRow[] }) {
+  if (p.rows.length === 0) return null;
+  return (
+    <nav className="card news-entry-card" aria-label="종류별 바로가기">
+      {p.rows.map((row) => (
+        <button
+          key={row.id}
+          type="button"
+          className="news-entry-row"
+          onClick={() => scrollToSection(row.id)}
+          aria-label={`${row.name} 섹션으로 이동`}
+        >
+          <span className="news-entry-icon" aria-hidden="true">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill={row.icon === "video" ? "currentColor" : "none"}
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              {ENTRY_ICON_PATHS[row.icon].map((d) => (
+                <path key={d} d={d} />
+              ))}
+            </svg>
+          </span>
+          <span className="news-entry-main">
+            <span className="news-entry-name">{row.name}</span>
+            <span className="news-entry-num">
+              {row.strong && <b>{row.strong}</b>}
+              {row.rest}
             </span>
-            {notice.url && (
-              <a
-                className="closing-notice-link"
-                href={notice.url}
-                target="_blank"
-                rel="noreferrer"
-              >
-                공고 보기 ›
-              </a>
-            )}
-          </div>
-        ))}
-      </div>
-    </section>
+          </span>
+          <span className="news-corner-chevron" aria-hidden="true">›</span>
+        </button>
+      ))}
+    </nav>
   );
 }
 
-/**
- * 받을 수 있는 혜택(정부24 공공서비스 API, 블록 ④b). 활용신청 전이면
- * 서버가 not_registered를 돌려주고 카드는 조용히 숨는다.
- */
-function GovBenefitsCard() {
-  const [items, setItems] = useState<
-    Array<{
-      name: string;
-      summary: string;
-      agency: string;
-      deadline: string;
-      url: string | null;
-    }>
-  >([]);
-  useEffect(() => {
-    let alive = true;
-    fetch("/api/gov-benefits", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: "{}",
-    })
-      .then((res) => res.json())
-      .then((data) => {
-        if (alive && data?.status === "ok" && Array.isArray(data.items)) {
-          setItems(data.items);
-        }
-      })
-      .catch(() => {
-        // 숨김 유지
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
-  if (items.length === 0) return null;
+function NewsSectionHead(p: {
+  title: string;
+  sub?: string;
+  actionLabel?: string;
+  onAction?: () => void;
+}) {
   return (
-    <section className="card policy-news-card" aria-label="받을 수 있는 혜택">
-      <h3 className="section-title">받을 수 있는 혜택</h3>
-      <p className="card-meta">정부24 공공서비스 · 신혼·주거 관련</p>
-      <div className="closing-notice-list">
-        {items.map((item) => (
-          <div key={item.name} className="closing-notice">
-            <div className="closing-notice-main">
-              <p className="closing-notice-name">{item.name}</p>
-              {item.summary && (
-                <p className="news-summary-line">{item.summary}</p>
-              )}
-              <p className="card-meta">
-                {item.agency}
-                {item.deadline ? ` · 신청기한 ${item.deadline}` : ""}
-              </p>
-            </div>
-            {item.url && (
-              <a
-                className="closing-notice-link"
-                href={item.url}
-                target="_blank"
-                rel="noreferrer"
+    <div className="news-sec-head">
+      <div className="news-sec-head-text">
+        <h3 className="news-sec-title">{p.title}</h3>
+        {p.sub && <p className="news-sec-sub">{p.sub}</p>}
+      </div>
+      {p.actionLabel && p.onAction && (
+        <button type="button" className="text-btn" onClick={p.onAction}>
+          {p.actionLabel}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * 마감 공고 섹션(청약홈 분양정보 API). 오늘 마감 건이 있으면 그
+ * 전부를(많으면 5건+외 n건), 없으면 마감 임박 선별을 보여준다.
+ * 상세는 청약 탭과 공고 원문이 맡는다.
+ */
+function ClosingSection(p: {
+  todayNotices: ApplyhomeNotice[];
+  soonNotices: ApplyhomeNotice[];
+  today: string;
+  onOpenCheongyak?: () => void;
+}) {
+  const isToday = p.todayNotices.length > 0;
+  const shown = isToday ? p.todayNotices.slice(0, 5) : p.soonNotices;
+  if (shown.length === 0) return null;
+  const rest = isToday ? p.todayNotices.length - shown.length : 0;
+  return (
+    <section
+      id="news-sec-closing"
+      className="news-sec"
+      aria-label={isToday ? "오늘 마감 공고" : "마감 임박 공고"}
+    >
+      <NewsSectionHead
+        title={isToday ? "오늘 마감 공고" : "마감 임박 공고"}
+        sub="청약홈 분양정보 · 접수 마감 빠른 순 · 자격과 일정은 공고 원문에서 확인해요"
+        actionLabel={p.onOpenCheongyak ? "공고 전체 ›" : undefined}
+        onAction={p.onOpenCheongyak}
+      />
+      <div className="card policy-news-card news-rows-card">
+        <div className="closing-notice-list">
+          {shown.map((notice) => (
+            <div
+              key={`${notice.houseManageNo}-${notice.pblancNo}`}
+              className="closing-notice"
+            >
+              <div className="closing-notice-main">
+                <p className="closing-notice-name">{notice.name}</p>
+                <p className="card-meta">
+                  {notice.areaName} · {notice.categoryLabel}
+                  {notice.receiptEnd
+                    ? ` · 접수 마감 ${dateLabel(notice.receiptEnd)}`
+                    : ""}
+                </p>
+              </div>
+              <span
+                className={
+                  notice.receiptEnd === p.today
+                    ? "signal-chip news-closing-today"
+                    : "signal-chip news-grade-core"
+                }
               >
-                자세히 보기 ›
-              </a>
-            )}
-          </div>
-        ))}
+                {notice.receiptEnd === p.today
+                  ? "오늘 접수 마감"
+                  : notice.statusLabel}
+              </span>
+              {notice.url && (
+                <a
+                  className="closing-notice-link"
+                  href={notice.url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  공고 보기 ›
+                </a>
+              )}
+            </div>
+          ))}
+        </div>
+        {rest > 0 && (
+          <p className="news-rows-rest">
+            오늘 마감 공고가 {rest}건 더 있어요. 공고 전체에서 볼 수 있어요.
+          </p>
+        )}
       </div>
     </section>
   );
 }
 
 /**
- * 주택가격지수 카드(KOSIS, 2026-12-24). 한국부동산원
- * 전국주택가격동향조사의 매매·전세·월세 지수 최신값만 보여주고,
- * 키가 없거나 조회가 실패하면 조용히 숨는다. 지표명·수치·기준시점·
- * 출처·원문 링크만 표시한다.
+ * 받을 수 있는 혜택(정부24 공공서비스 API). 활용신청 전이면 서버가
+ * not_registered를 돌려주고 섹션은 조용히 숨는다.
  */
-function KosisCard() {
-  const [items, setItems] = useState<
-    Array<{
-      name: string;
-      value: number;
-      period: string;
-      changePct: number | null;
-      unit: string | null;
-      tableName: string;
-      url: string | null;
-    }>
-  >([]);
-  useEffect(() => {
-    let alive = true;
-    fetch("/api/kosis-indicators", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: "{}",
-    })
-      .then((res) => res.json())
-      .then((data) => {
-        if (alive && data?.status === "ok" && Array.isArray(data.items)) {
-          setItems(data.items);
-        }
-      })
-      .catch(() => {
-        // 숨김 유지
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
-  if (items.length === 0) return null;
+function BenefitsSection(p: { items: GovBenefit[] }) {
+  if (p.items.length === 0) return null;
+  return (
+    <section
+      id="news-sec-benefits"
+      className="news-sec"
+      aria-label="받을 수 있는 혜택"
+    >
+      <NewsSectionHead
+        title="받을 수 있는 혜택"
+        sub="정부24 공공서비스 · 신혼·주거 관련"
+      />
+      <div className="card policy-news-card news-rows-card">
+        <div className="closing-notice-list">
+          {p.items.map((item) => (
+            <div key={item.name} className="closing-notice">
+              <div className="closing-notice-main">
+                <p className="closing-notice-name">{item.name}</p>
+                {item.summary && (
+                  <p className="news-summary-line">{item.summary}</p>
+                )}
+                <p className="card-meta">
+                  {item.agency}
+                  {item.deadline ? ` · 신청기한 ${item.deadline}` : ""}
+                </p>
+              </div>
+              {item.url && (
+                <a
+                  className="closing-notice-link"
+                  href={item.url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  자세히 보기 ›
+                </a>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * 주택가격지수(KOSIS, 2026-12-24). 한국부동산원 전국주택가격동향조사의
+ * 매매·전세·월세 지수 최신값만 보여주고, 키가 없거나 조회가
+ * 실패하면 조용히 숨는다. 지표명·수치·기준시점·출처·원문 링크만.
+ */
+function KosisSection(p: { items: KosisIndicator[] }) {
+  if (p.items.length === 0) return null;
   const periodText = (period: string) => {
     const [year, month] = period.split("-");
     return year && month ? `${year}년 ${Number(month)}월` : period;
@@ -1104,105 +1153,89 @@ function KosisCard() {
     return `전월 대비 ${sign}${changePct.toFixed(2)}%`;
   };
   return (
-    <section className="card policy-news-card" aria-label="주택가격지수">
-      <h3 className="section-title">주택가격지수</h3>
-      <p className="card-meta">
-        한국부동산원 전국주택가격동향조사 · 전국 주택종합
-      </p>
-      <p className="news-summary-line">
-        전국 주택종합 지수와 전월 대비 변동을 보여줘요.
-      </p>
-      <div className="closing-notice-list">
-        {items.map((item) => (
-          <div key={item.name} className="closing-notice">
-            <div className="closing-notice-main">
-              <p className="closing-notice-name">{item.name}</p>
-              <p className="card-meta">
-                {periodText(item.period)} 기준
-                {changeText(item.changePct)
-                  ? ` · ${changeText(item.changePct)}`
-                  : ""}
-                {item.unit ? ` · ${item.unit}` : ""}
-              </p>
+    <section id="news-sec-kosis" className="news-sec" aria-label="가격 지표">
+      <NewsSectionHead
+        title="가격 지표"
+        sub="한국부동산원 전국주택가격동향조사 · 전국 주택종합 지수와 전월 대비 변동을 보여줘요"
+      />
+      <div className="card policy-news-card news-rows-card">
+        <div className="closing-notice-list">
+          {p.items.map((item) => (
+            <div key={item.name} className="closing-notice">
+              <div className="closing-notice-main">
+                <p className="closing-notice-name">{item.name}</p>
+                <p className="card-meta">
+                  {periodText(item.period)} 기준
+                  {changeText(item.changePct)
+                    ? ` · ${changeText(item.changePct)}`
+                    : ""}
+                  {item.unit ? ` · ${item.unit}` : ""}
+                </p>
+              </div>
+              <span className="signal-chip news-grade-core">
+                {String(item.value)}
+              </span>
+              {item.url && (
+                <a
+                  className="closing-notice-link"
+                  href={item.url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  원문 보기 ›
+                </a>
+              )}
             </div>
-            <span className="signal-chip news-grade-core">
-              {String(item.value)}
-            </span>
-            {item.url && (
+          ))}
+        </div>
+        <p className="news-summary-source">
+          출처: 한국부동산원 전국주택가격동향조사, 통계청 KOSIS. 지수는
+          기준시점을 100으로 본 값입니다. 확정 내용은 원문에서
+          확인하시기 바랍니다.
+        </p>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * 유튜브 독립 블록. 공식 소식과 섞지 않고 따로 보여주며, API 키가
+ * 없으면 조용히 숨는다. 제목·채널·링크만 표시한다.
+ */
+function YoutubeSection(p: { items: YoutubeItem[] }) {
+  if (p.items.length === 0) return null;
+  return (
+    <section
+      id="news-sec-video"
+      className="news-sec"
+      aria-label="공식 채널 주거 영상"
+    >
+      <NewsSectionHead
+        title="공식 채널 주거 영상"
+        sub="유튜브 공식 채널 최신 영상 · 영상 보기를 누르면 유튜브로 이동해요"
+      />
+      <div className="card policy-news-card news-rows-card">
+        <div className="closing-notice-list">
+          {p.items.map((item) => (
+            <div key={item.url} className="closing-notice">
+              <div className="closing-notice-main">
+                <p className="closing-notice-name">{item.title}</p>
+                <p className="card-meta">
+                  {item.channel}
+                  {item.publishedAt ? ` · ${dateLabel(item.publishedAt)}` : ""}
+                </p>
+              </div>
               <a
                 className="closing-notice-link"
                 href={item.url}
                 target="_blank"
                 rel="noreferrer"
               >
-                원문 보기 ›
+                영상 보기 ›
               </a>
-            )}
-          </div>
-        ))}
-      </div>
-      <p className="news-summary-source">
-        출처: 한국부동산원 전국주택가격동향조사, 통계청 KOSIS. 지수는
-        기준시점을 100으로 본 값입니다. 확정 내용은 원문에서
-        확인하시기 바랍니다.
-      </p>
-    </section>
-  );
-}
-
-/**
- * 유튜브 독립 블록(블록 ⑤). 공식 소식과 섞지 않고 따로 보여주며,
- * API 키가 없으면 조용히 숨는다. 제목·채널·링크만 표시한다.
- */
-function YoutubeBlock() {
-  const [items, setItems] = useState<
-    Array<{ title: string; channel: string; publishedAt: string | null; url: string }>
-  >([]);
-  useEffect(() => {
-    let alive = true;
-    fetch("/api/youtube-news", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: "{}",
-    })
-      .then((res) => res.json())
-      .then((data) => {
-        if (alive && data?.status === "ok" && Array.isArray(data.items)) {
-          setItems(data.items);
-        }
-      })
-      .catch(() => {
-        // 숨김 유지
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
-  if (items.length === 0) return null;
-  return (
-    <section className="card policy-news-card" aria-label="공식 채널 주거 영상">
-      <h3 className="section-title">공식 채널 주거 영상</h3>
-      <p className="card-meta">유튜브 공식 채널 최신 영상 · 영상 보기를 누르면 유튜브로 이동해요</p>
-      <div className="closing-notice-list">
-        {items.map((item) => (
-          <div key={item.url} className="closing-notice">
-            <div className="closing-notice-main">
-              <p className="closing-notice-name">{item.title}</p>
-              <p className="card-meta">
-                {item.channel}
-                {item.publishedAt ? ` · ${dateLabel(item.publishedAt)}` : ""}
-              </p>
             </div>
-            <a
-              className="closing-notice-link"
-              href={item.url}
-              target="_blank"
-              rel="noreferrer"
-            >
-              영상 보기 ›
-            </a>
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
     </section>
   );
@@ -1276,13 +1309,21 @@ function NewsSourceFooter() {
   );
 }
 
-/** 전용 소식 화면: 분야·등급·공식만·내 상황 필터 + 날짜 그룹. */
+/**
+ * 전용 소식 화면(오늘 결론형): 날짜 제목 → 오늘 결론 히어로 → 요약
+ * 카드 1개 → 종류별 진입점 → 마감 공고 → 혜택 → 공식 소식 전체
+ * (필터는 목록 바로 위, 요약 카드 건은 목록에서 제외) → 가격 지표
+ * → 영상 독립 블록 → 고지·출처 안내.
+ */
 export function PolicyNewsScreen(p: {
   feed: PolicyNewsFeed;
   userType: string | undefined;
   onClose: () => void;
+  onOpenCheongyak?: () => void;
 }) {
   const { result, failed, reload } = p.feed;
+  const extras = useNewsExtras();
+  const today = kstToday();
   const [field, setField] = useState<PolicyNewsField | "전체">(
     DEFAULT_POLICY_NEWS_FILTER.field,
   );
@@ -1298,7 +1339,46 @@ export function PolicyNewsScreen(p: {
     [p.userType],
   );
 
-  const visible = useMemo(
+  const items = useMemo(
+    () => (result?.ok ? result.items : []),
+    [result],
+  );
+  const coreItem = useMemo(
+    () => (result?.ok ? pickCoreNews(items, today) : null),
+    [result, items, today],
+  );
+  const summaryItem = useMemo(
+    () => (result?.ok ? pickSummaryNews(items, today) : null),
+    [result, items, today],
+  );
+  const todayNotices = useMemo(
+    () =>
+      extras.noticesState === "ok"
+        ? todayClosingNotices(extras.notices, today)
+        : [],
+    [extras, today],
+  );
+  const soonNotices = useMemo(
+    () =>
+      extras.noticesState === "ok"
+        ? selectClosingNotices(extras.notices)
+        : [],
+    [extras],
+  );
+  const conclusion = buildNewsConclusion({
+    noticesState: extras.noticesState,
+    todayClosingCount: todayNotices.length,
+    coreItem,
+    benefitsCount: extras.benefits.length,
+    today,
+  });
+  const onConclusionAction = (kind: ConclusionActionKind) => {
+    if (kind === "closing") scrollToSection("news-sec-closing");
+    else if (kind === "benefits") scrollToSection("news-sec-benefits");
+    else scrollToSection("news-summary-card");
+  };
+
+  const filtered = useMemo(
     () =>
       result
         ? filterPolicyNews(result.items, {
@@ -1310,15 +1390,20 @@ export function PolicyNewsScreen(p: {
         : [],
     [result, field, grades, officialOnly, mineOnly, myAudiences],
   );
-  const groups = useMemo(
-    () => groupPolicyNewsByDate(visible, kstToday()),
-    [visible],
+  // 요약 카드에 나온 건은 목록에서 뺀다(같은 소식을 두 번 읽지 않게).
+  const summaryInList = summaryItem
+    ? filtered.some((item) => item.url === summaryItem.url)
+    : false;
+  const visible = useMemo(
+    () =>
+      summaryItem
+        ? filtered.filter((item) => item.url !== summaryItem.url)
+        : filtered,
+    [filtered, summaryItem],
   );
-  // 숏텐츠 풀은 아래 목록 필터와 무관하게 핵심+주요+참고 최신 6건 고정.
-  // 필터를 바꿀 때마다 배너가 재구성되면 읽던 흐름이 끊긴다.
-  const shorttentsPool = useMemo(
-    () => (result?.ok ? selectShorttentsPool(result.items, undefined, kstToday()) : []),
-    [result],
+  const groups = useMemo(
+    () => groupPolicyNewsByDate(visible, today),
+    [visible, today],
   );
   const resetFilters = () => {
     setField(DEFAULT_POLICY_NEWS_FILTER.field);
@@ -1327,6 +1412,82 @@ export function PolicyNewsScreen(p: {
     setMineOnly(false);
   };
 
+  const entryRows: EntryRow[] = [];
+  if (extras.noticesState === "ok" && todayNotices.length > 0) {
+    const detail = closingDetailLine(todayNotices);
+    entryRows.push({
+      id: "news-sec-closing",
+      icon: "closing",
+      name: "공고",
+      strong: `오늘 마감 ${todayNotices.length}건`,
+      rest: detail ? ` · ${detail}` : "",
+    });
+  } else if (extras.noticesState === "ok" && soonNotices.length > 0) {
+    const closingCount = extras.notices.filter(
+      (n) => n.status === "closing",
+    ).length;
+    entryRows.push({
+      id: "news-sec-closing",
+      icon: "closing",
+      name: "공고",
+      strong: null,
+      rest:
+        closingCount > 0
+          ? `마감 임박 ${closingCount}건 · 가장 빠른 마감 ${dateLabel(soonNotices[0].receiptEnd)}`
+          : `접수 중 공고 · 가장 빠른 마감 ${dateLabel(soonNotices[0].receiptEnd)}`,
+    });
+  }
+  if (extras.benefits.length > 0) {
+    entryRows.push({
+      id: "news-sec-benefits",
+      icon: "benefits",
+      name: "혜택",
+      strong: null,
+      rest: `받을 수 있는 혜택 ${extras.benefits.length}건`,
+    });
+  }
+  if (result?.ok && items.length > 0) {
+    const counts = newsDayCounts(items, today);
+    entryRows.push({
+      id: "news-sec-list",
+      icon: "list",
+      name: "공식 소식",
+      strong: null,
+      rest: `오늘 ${counts.today}건 · 최근 7일 ${counts.recent7}건`,
+    });
+  }
+  if (extras.kosis.length > 0) {
+    const first = extras.kosis[0];
+    const [year, month] = first.period.split("-");
+    entryRows.push({
+      id: "news-sec-kosis",
+      icon: "kosis",
+      name: "가격 지표",
+      strong: null,
+      rest: `${first.name} ${String(first.value)}${
+        year && month ? ` · ${year}년 ${Number(month)}월 기준` : ""
+      }`,
+    });
+  }
+  if (extras.videos.length > 0) {
+    const todayVideos = extras.videos.filter(
+      (v) => v.publishedAt === today,
+    ).length;
+    const channels = [...new Set(extras.videos.map((v) => v.channel))];
+    entryRows.push({
+      id: "news-sec-video",
+      icon: "video",
+      name: "공식 채널 영상",
+      strong: null,
+      rest:
+        todayVideos > 0
+          ? `오늘 게시 ${todayVideos}건 · ${channels.join("·")}`
+          : `최신 영상 ${extras.videos.length}건 · ${channels.join("·")}`,
+    });
+  }
+
+  const showHero = Boolean(result?.ok) || extras.noticesState === "ok";
+
   return (
     <section aria-label="부동산 소식" className="policy-news">
       <div className="news-screen-head">
@@ -1334,121 +1495,177 @@ export function PolicyNewsScreen(p: {
           ‹ 뒤로
         </button>
       </div>
-      <div className="card policy-news-card">
-        <h2 className="section-title policy-news-heading">부동산 소식</h2>
-        <p className="card-meta">
-          공식 출처 13곳 · 조회 시점 기준 · 출처 원문 링크
+      <div className="news-date-head">
+        <h2 className="news-date-title">{dateLabel(today)} 소식</h2>
+        <p className="card-meta news-date-meta">
+          공식 출처 13곳
           {result && (
             <>
-              <br />
+              {" · "}
               {fetchedAtLabel(result.fetchedAt)}
               {result.stale ? " · 이전 조회 결과" : ""}
             </>
           )}
         </p>
         {result?.note && <p className="section-note">{result.note}</p>}
-
-        <div className="chip-row chip-scroll" role="group" aria-label="분야 필터">
-          {FIELDS.map((f) => (
-            <button
-              key={f}
-              type="button"
-              className={field === f ? "chip on" : "chip"}
-              aria-pressed={field === f}
-              onClick={() => setField(f)}
-            >
-              {f}
-            </button>
-          ))}
-        </div>
-        <div className="chip-row" role="group" aria-label="중요도 필터">
-          {GRADE_OPTIONS.map((opt) => (
-            <button
-              key={opt.label}
-              type="button"
-              className={grades.join() === opt.grades.join() ? "chip on" : "chip"}
-              aria-pressed={grades.join() === opt.grades.join()}
-              onClick={() => setGrades(opt.grades)}
-            >
-              {opt.label}
-            </button>
-          ))}
-          <button
-            type="button"
-            className={officialOnly ? "chip on" : "chip"}
-            aria-pressed={officialOnly}
-            onClick={() => setOfficialOnly((v) => !v)}
-          >
-            공식만 보기
-          </button>
-          <button
-            type="button"
-            className={mineOnly ? "chip on" : "chip"}
-            aria-pressed={mineOnly}
-            onClick={() => setMineOnly((v) => !v)}
-          >
-            내 상황만 보기
-          </button>
-        </div>
-        {mineOnly && (
-          <p className="section-note">
-            {myAudiences.length > 0
-              ? `제목에 ${myAudiences.join("·")} 대상이 드러난 발표만 표시합니다. 규제·금리처럼 모두에게 중요한 발표도 제목에 대상이 없으면 빠질 수 있습니다.`
-              : "내 정보에서 상황을 먼저 고르면, 제목에 그 대상이 드러난 발표만 골라 표시합니다."}
-          </p>
-        )}
-
-        {!result && !failed && (
-          <p className="section-note">공식 출처를 조회하고 있습니다…</p>
-        )}
-        {(failed || (result && !result.ok)) && (
-          <div className="dup-box">
-            <p className="card-meta">
-              {result?.note ??
-                "소식을 불러오지 못했습니다. 다른 탭은 그대로 볼 수 있습니다."}
-            </p>
-            <button type="button" className="btn" onClick={reload}>
-              다시 조회하기
-            </button>
-          </div>
-        )}
-        {result?.ok && visible.length === 0 && (
-          <div className="dup-box">
-            <p className="card-meta">
-              이 조건에 맞는 공식 발표가 아직 없어요.
-              {mineOnly
-                ? " 내 상황 필터는 제목에 대상이 드러난 발표만 남겨서 비는 날이 많습니다."
-                : " 등급 범위 확대 필요."}
-            </p>
-            <button type="button" className="btn" onClick={resetFilters}>
-              전체 보기
-            </button>
-          </div>
-        )}
       </div>
 
-      {result?.ok && shorttentsPool.length > 0 && (
-        <ShorttentsCard pool={shorttentsPool} />
+      {!result && !failed && (
+        <p className="section-note">공식 출처를 조회하고 있습니다…</p>
+      )}
+      {(failed || (result && !result.ok)) && (
+        <div className="dup-box">
+          <p className="card-meta">
+            {result?.note ??
+              "소식을 불러오지 못했습니다. 다른 탭은 그대로 볼 수 있습니다."}
+          </p>
+          <button type="button" className="btn" onClick={reload}>
+            다시 조회하기
+          </button>
+        </div>
       )}
 
-      <ClosingNotices />
-      <KosisCard />
-      <GovBenefitsCard />
-      <YoutubeBlock />
+      {showHero && (
+        <ConclusionHero
+          headline={conclusion.headline}
+          detail={
+            todayNotices.length > 0
+              ? closingDetailLine(todayNotices)
+              : null
+          }
+          coreLine={conclusion.coreLine}
+          action={conclusion.action}
+          onAction={onConclusionAction}
+        />
+      )}
 
-      {groups.map((group) => (
-        <div key={group.label} className="news-date-group">
-          <h3 className="news-date-label">{group.label}</h3>
-          <div className="card-list policy-news-list">
-            {group.items.map((item) => (
-              <NewsCard key={item.url} item={item} />
-            ))}
-          </div>
+      {summaryItem && (
+        <div id="news-summary-card" className="news-anchor">
+          <NewsCard item={summaryItem} summaryCard />
         </div>
-      ))}
+      )}
 
-      {/* 출처 안내는 카드가 아니라 화면 맨 아래 푸터 토글로 작게 둔다
-          (Kim 지시 2026-12-24). 기본 접힘, 제목 줄을 누르면 펼쳐진다. */}
+      <NewsEntryRows rows={entryRows} />
+
+      <ClosingSection
+        todayNotices={todayNotices}
+        soonNotices={soonNotices}
+        today={today}
+        onOpenCheongyak={p.onOpenCheongyak}
+      />
+      <BenefitsSection items={extras.benefits} />
+
+      {result?.ok && (
+        <section
+          id="news-sec-list"
+          className="news-sec"
+          aria-label="공식 소식 전체"
+        >
+          <NewsSectionHead
+            title="공식 소식 전체"
+            sub={
+              summaryInList
+                ? "위 요약 카드 1건은 목록에서 뺐어요."
+                : undefined
+            }
+          />
+          {/* 필터는 목록에만 적용되므로 목록 바로 위에 둔다. */}
+          <div className="news-list-filters">
+            <div
+              className="chip-row chip-scroll"
+              role="group"
+              aria-label="분야 필터"
+            >
+              {FIELDS.map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  className={field === f ? "chip on" : "chip"}
+                  aria-pressed={field === f}
+                  onClick={() => setField(f)}
+                >
+                  {f}
+                </button>
+              ))}
+            </div>
+            <div className="chip-row" role="group" aria-label="중요도 필터">
+              {GRADE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.label}
+                  type="button"
+                  className={
+                    grades.join() === opt.grades.join() ? "chip on" : "chip"
+                  }
+                  aria-pressed={grades.join() === opt.grades.join()}
+                  onClick={() => setGrades(opt.grades)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                className={officialOnly ? "chip on" : "chip"}
+                aria-pressed={officialOnly}
+                onClick={() => setOfficialOnly((v) => !v)}
+              >
+                공식만 보기
+              </button>
+              <button
+                type="button"
+                className={mineOnly ? "chip on" : "chip"}
+                aria-pressed={mineOnly}
+                onClick={() => setMineOnly((v) => !v)}
+              >
+                내 상황만 보기
+              </button>
+            </div>
+            {mineOnly && (
+              <p className="section-note">
+                {myAudiences.length > 0
+                  ? `제목에 ${myAudiences.join("·")} 대상이 드러난 발표만 표시합니다. 규제·금리처럼 모두에게 중요한 발표도 제목에 대상이 없으면 빠질 수 있습니다.`
+                  : "내 정보에서 상황을 먼저 고르면, 제목에 그 대상이 드러난 발표만 골라 표시합니다."}
+              </p>
+            )}
+          </div>
+
+          {visible.length === 0 && (
+            <div className="dup-box">
+              <p className="card-meta">
+                {filtered.length > 0
+                  ? "이 조건에 맞는 소식은 위 요약 카드에 나온 1건뿐이에요."
+                  : mineOnly
+                    ? "이 조건에 맞는 공식 발표가 아직 없어요. 내 상황 필터는 제목에 대상이 드러난 발표만 남겨서 비는 날이 많습니다."
+                    : "이 조건에 맞는 공식 발표가 아직 없어요. 등급 범위 확대 필요."}
+              </p>
+              <button type="button" className="btn" onClick={resetFilters}>
+                전체 보기
+              </button>
+            </div>
+          )}
+
+          {groups.map((group) => (
+            <div key={group.label} className="news-date-group">
+              <h4 className="news-date-label">{group.label}</h4>
+              <div className="card-list policy-news-list">
+                {group.items.map((item) => (
+                  <NewsCard key={item.url} item={item} />
+                ))}
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
+
+      <KosisSection items={extras.kosis} />
+      <YoutubeSection items={extras.videos} />
+
+      {/* 고지 문구(합니다체) + 출처 안내 푸터 토글(Kim 지시 2026-12-24).
+          기본 접힘, 제목 줄을 누르면 펼쳐진다. */}
+      <p className="news-notice">
+        소식의 제목과 날짜는 공식 출처 원문을 기준으로 합니다. 요약은
+        공공누리 제1유형 자료를 자체 요약한 것이며, 자세한 내용은
+        원문에서 확인하시기 바랍니다.
+      </p>
       <NewsSourceFooter />
     </section>
   );
