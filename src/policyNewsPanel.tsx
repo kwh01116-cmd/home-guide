@@ -1056,6 +1056,101 @@ function GovBenefitsCard() {
 }
 
 /**
+ * 주택가격지수 카드(KOSIS, 2026-12-24). 한국부동산원
+ * 전국주택가격동향조사의 매매·전세·월세 지수 최신값만 보여주고,
+ * 키가 없거나 조회가 실패하면 조용히 숨는다. 지표명·수치·기준시점·
+ * 출처·원문 링크만 표시한다.
+ */
+function KosisCard() {
+  const [items, setItems] = useState<
+    Array<{
+      name: string;
+      value: number;
+      period: string;
+      changePct: number | null;
+      unit: string | null;
+      tableName: string;
+      url: string | null;
+    }>
+  >([]);
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/kosis-indicators", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        if (alive && data?.status === "ok" && Array.isArray(data.items)) {
+          setItems(data.items);
+        }
+      })
+      .catch(() => {
+        // 숨김 유지
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (items.length === 0) return null;
+  const periodText = (period: string) => {
+    const [year, month] = period.split("-");
+    return year && month ? `${year}년 ${Number(month)}월` : period;
+  };
+  const changeText = (changePct: number | null) => {
+    if (changePct === null) return null;
+    const sign = changePct > 0 ? "+" : "";
+    return `전월 대비 ${sign}${changePct.toFixed(2)}%`;
+  };
+  return (
+    <section className="card policy-news-card" aria-label="주택가격지수">
+      <h3 className="section-title">주택가격지수</h3>
+      <p className="card-meta">
+        한국부동산원 전국주택가격동향조사 · 전국 주택종합
+      </p>
+      <p className="news-summary-line">
+        전국 주택종합 지수와 전월 대비 변동을 보여줘요.
+      </p>
+      <div className="closing-notice-list">
+        {items.map((item) => (
+          <div key={item.name} className="closing-notice">
+            <div className="closing-notice-main">
+              <p className="closing-notice-name">{item.name}</p>
+              <p className="card-meta">
+                {periodText(item.period)} 기준
+                {changeText(item.changePct)
+                  ? ` · ${changeText(item.changePct)}`
+                  : ""}
+                {item.unit ? ` · ${item.unit}` : ""}
+              </p>
+            </div>
+            <span className="signal-chip news-grade-core">
+              {String(item.value)}
+            </span>
+            {item.url && (
+              <a
+                className="closing-notice-link"
+                href={item.url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                원문 보기 ›
+              </a>
+            )}
+          </div>
+        ))}
+      </div>
+      <p className="news-summary-source">
+        출처: 한국부동산원 전국주택가격동향조사, 통계청 KOSIS. 지수는
+        기준시점을 100으로 본 값입니다. 확정 내용은 원문에서
+        확인하시기 바랍니다.
+      </p>
+    </section>
+  );
+}
+
+/**
  * 유튜브 독립 블록(블록 ⑤). 공식 소식과 섞지 않고 따로 보여주며,
  * API 키가 없으면 조용히 숨는다. 제목·채널·링크만 표시한다.
  */
@@ -1337,6 +1432,7 @@ export function PolicyNewsScreen(p: {
       )}
 
       <ClosingNotices />
+      <KosisCard />
       <GovBenefitsCard />
       <YoutubeBlock />
 
