@@ -202,6 +202,32 @@ function NewsTags({ item }: { item: PolicyNewsItem }) {
   );
 }
 
+/**
+ * 공공누리 제1유형 확인 건의 자체 요약. 요약이 없는 건은 아무것도
+ * 그리지 않는다(제목+링크만). 출처표시는 공공누리 조건이라 항상 병기.
+ */
+function NewsSummary({ item, compact }: { item: PolicyNewsItem; compact?: boolean }) {
+  if (!item.summary || item.summary.length === 0) return null;
+  const lines = compact ? item.summary.slice(0, 2) : item.summary;
+  return (
+    <div className="news-summary">
+      {lines.map((line) => (
+        <p key={line} className="news-summary-line">{line}</p>
+      ))}
+      {item.keyNumbers && item.keyNumbers.length > 0 && (
+        <div className="chip-row news-key-numbers" aria-label="핵심 숫자">
+          {item.keyNumbers.map((n) => (
+            <span key={n} className="signal-chip news-key-number">{n}</span>
+          ))}
+        </div>
+      )}
+      <p className="news-summary-source">
+        자체 요약 · 출처 {item.source} (공공누리 제1유형)
+      </p>
+    </div>
+  );
+}
+
 function NewsCard({ item }: { item: PolicyNewsItem }) {
   return (
     <article className="card policy-news-card">
@@ -211,6 +237,7 @@ function NewsCard({ item }: { item: PolicyNewsItem }) {
           {item.title}
         </a>
       </h3>
+      <NewsSummary item={item} />
       <p className="card-meta">
         {item.source} · {item.publishedAt ?? "날짜 미확인"}
         {item.alsoFrom && item.alsoFrom.length > 0
@@ -647,6 +674,7 @@ function ShorttentsCard(p: { pool: PolicyNewsItem[] }) {
                       <b>{item.source}</b> · {dateLabel(item.publishedAt)}
                       {item.publishedAt ? " 발표" : ""}
                     </p>
+                    <NewsSummary item={item} compact />
                     <div className="st-actions">
                       <a
                         className="st-origin-btn"
@@ -939,9 +967,11 @@ function NewsSourceFooter() {
             정책브리핑(국토교통부·보건복지부·국세청)·금융위원회·재정경제부·
             서울시·한국부동산원·한국은행·한국주택금융공사·SH공사의
             보도자료·공고 목록을 조회 시점에 읽어 제목·출처·날짜·원문
-            링크만 보여줍니다. 본문은 복제하지 않으며, 금리 등 숫자는
-            원제목에 있는 경우에만 그대로 표시됩니다. 목록 반영이 늦어질 수
-            있어 확정 내용은 원문에서 확인하시기 바랍니다.
+            링크를 보여줍니다. 공공누리 제1유형(출처표시) 표시가 건별로
+            확인된 정책브리핑 자료만 자체 문장으로 요약해 함께 보여드리며,
+            사진·이미지는 사용하지 않습니다. 표시가 없는 자료는 제목과
+            원문 링크만 보여줍니다. 목록 반영이 늦어질 수 있어 확정 내용은
+            원문에서 확인하시기 바랍니다.
           </p>
         </div>
       </div>

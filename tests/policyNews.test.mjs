@@ -12,6 +12,8 @@ import {
   classifyTitle,
   dedupePolicyNews,
   detectKoglType1,
+  extractPressParagraphs,
+  summarizePressBody,
   directionForTitle,
   fieldsForTitle,
   filterPolicyNews,
@@ -525,8 +527,8 @@ test("출처 안내 푸터 토글: 기본 접힘·버튼 시맨틱·문구 유�
   assert.match(panel, /aria-hidden=\{!open\}/);
   // 제목·설명문 내용 유지.
   assert.ok(panel.includes("출처 안내 · 공식 10곳"));
-  assert.ok(panel.includes("본문은 복제하지 않으며"));
-  assert.ok(panel.includes("확정 내용은 원문에서 확인하시기 바랍니다."));
+  assert.ok(panel.includes("공공누리 제1유형(출처표시) 표시가 건별로"));
+  assert.ok(panel.includes("원문에서 확인하시기 바랍니다."));
   // 접힌 본문은 화면·보조기기에서 숨고, reduced-motion에서는 모션 없음.
   assert.match(css, /\.news-source-footer-body \{[^}]*grid-template-rows: 0fr;[^}]*visibility: hidden;/);
   assert.match(css, /\.news-source-footer-body\.open \{[^}]*grid-template-rows: 1fr;[^}]*visibility: visible;/);
@@ -582,4 +584,34 @@ test("공공누리 1유형 판별: 마크+문구 둘 다일 때만 true", () => 
   assert.equal(detectKoglType1(`<!-- ${type1} -->`), false);
   // 표시 없는 일반 상세.
   assert.equal(detectKoglType1("<div>보도자료 본문</div>"), false);
+});
+
+test("자체 요약: 핵심 문장 선별·압축·숫자 칩, 원문 그대로 아님", () => {
+  const html =
+    '<div class="fr-view">' +
+    "<p>□ 정부는 신혼부부 전세자금대출 한도를 3억원으로 확대한다.</p>" +
+    "<p>신청 기간은 2027년 1월 1일부터 2027년 12월 31일까지이다.</p>" +
+    "<p>담당자 문의는 044-201-0000으로 하면 된다.</p>" +
+    "<p>이날 회의에서는 여러 안건을 논의했다.</p>" +
+    '</div><div class="law_copy_wrap"></div>';
+  const paragraphs = extractPressParagraphs(html);
+  // 담당자·연락처 문단은 제외된다.
+  assert.ok(paragraphs.every((p) => !p.includes("044-")));
+  const made = summarizePressBody(paragraphs, "신혼부부 전세자금대출 한도 확대");
+  assert.ok(made);
+  assert.ok(made.summary.length >= 2 && made.summary.length <= 3);
+  assert.ok(made.summary[0].includes("3억원"));
+  assert.ok(made.summary[0].endsWith("해요."));
+  assert.ok(made.keyNumbers.includes("3억원"));
+  // 연도 단독은 핵심 숫자가 아니다.
+  assert.ok(!made.keyNumbers.includes("2027년"));
+});
+
+test("자체 요약: 본문 없거나 신호 없으면 요약 없음", () => {
+  assert.deepEqual(extractPressParagraphs("<div>첨부파일 참고</div>"), []);
+  assert.equal(
+    summarizePressBody(["이날 회의에서는 여러 안건을 논의했다."], "회의"),
+    null,
+  );
+  assert.equal(summarizePressBody([], "제목"), null);
 });
