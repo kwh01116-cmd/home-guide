@@ -42,6 +42,7 @@ import { ComplexSpecRows } from "./specRows";
 import { ReasonChips } from "./reasonChips";
 import type { Reason } from "./ontology/reasons";
 import { SchoolLine } from "./schoolSection";
+import { ViewPanel } from "./viewPanel";
 
 interface DetailTrade {
   date: string;
@@ -562,6 +563,17 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
           backLabel="상세로"
         />
       </Fold>
+
+      <ViewPanel
+        key={c.id}
+        orientationText={c.orientation || null}
+        floorText={c.floor || null}
+        households={c.households ?? null}
+        stationWalkMin={c.stationWalkMin > 0 ? c.stationWalkMin : null}
+        lat={c.lat ?? null}
+        lng={c.lng ?? null}
+        mapQuery={isExampleCandidateId(c.id) ? null : `${c.address} ${c.name}`.trim()}
+      />
 
       <Fold
         title="돈 · 근거 · 동네 · 진행"

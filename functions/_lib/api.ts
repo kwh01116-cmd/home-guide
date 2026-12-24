@@ -3040,6 +3040,13 @@ export type ComplexSourceStatus =
   | "error"
   | "skipped";
 
+/** 건축물대장 표제부 동별 행 (조망·일조 판정의 동 배치 근거). */
+export interface ComplexDong {
+  name: string; // 동명 (없으면 빈 문자열)
+  floors: number | null; // 지상층수 grndFlrCnt
+  heightM: number | null; // 높이 heit (m, 미기재면 null)
+}
+
 export interface ComplexInfo {
   households: number | null; // 세대수
   buildings: number | null; // 동수
@@ -3058,6 +3065,7 @@ export interface ComplexInfo {
   landAreaSqm: number | null; // 대지면적 ㎡ (건축물대장)
   totalFloorAreaSqm: number | null; // 연면적 ㎡ (건축물대장)
   mainPurpose: string | null; // 주용도 (건축물대장)
+  dongs: ComplexDong[]; // 동별 층수·높이 (건축물대장 표제부, 없으면 빈 배열)
 }
 
 const emptyComplexInfo = (): ComplexInfo => ({
@@ -3078,6 +3086,7 @@ const emptyComplexInfo = (): ComplexInfo => ({
   landAreaSqm: null,
   totalFloorAreaSqm: null,
   mainPurpose: null,
+  dongs: [],
 });
 
 export interface PublicDataItems {
@@ -3265,6 +3274,20 @@ export function buildingInfoFromItems(
   };
 }
 
+/** 건축물대장 표제부 item 목록 → 동별 층수·높이. 층수·높이 둘 다 없는 행은 버린다. */
+export function dongsFromTitleItems(
+  items: Record<string, string>[],
+): ComplexDong[] {
+  return items
+    .map((item) => ({
+      name: (item.dongNm ?? "").trim(),
+      floors: positiveInt(item.grndFlrCnt),
+      heightM: positiveNumber(item.heit),
+    }))
+    .filter((dong) => dong.floors !== null || dong.heightM !== null)
+    .sort((a, b) => a.name.localeCompare(b.name, "ko-KR"));
+}
+
 /**
  * 건축물대장 표제부 item 목록 → 단지 정보. 총괄표제부가 없는 소규모 단지
  * (실호출 확인: 신동아·코스코수) 보완용. 동별 행을 합산한다.
@@ -3315,6 +3338,7 @@ export function buildingTitleInfoFromItems(
     landAreaSqm: max((item) => positiveNumber(item.platArea)),
     totalFloorAreaSqm: sum((item) => positiveNumber(item.totArea)),
     mainPurpose: nonEmpty(items[0]?.mainPurpsCdNm),
+    dongs: dongsFromTitleItems(items),
   };
 }
 
@@ -3402,13 +3426,14 @@ export function mergeComplexInfo(
     heating: kapt?.heating ?? null,
     corridorType: kapt?.corridorType ?? null,
     builder: kapt?.builder ?? null,
-    maxFloor: kapt?.maxFloor ?? null,
+    maxFloor: pick(kapt?.maxFloor, building?.maxFloor),
     elevators: kapt?.elevators ?? null,
     floorAreaRatio: building?.floorAreaRatio ?? null,
     buildingCoverageRatio: building?.buildingCoverageRatio ?? null,
     landAreaSqm: building?.landAreaSqm ?? null,
     totalFloorAreaSqm: building?.totalFloorAreaSqm ?? null,
     mainPurpose: building?.mainPurpose ?? null,
+    dongs: building?.dongs ?? [],
   };
   if (merged.parkingTotal !== null && merged.households) {
     merged.parkingPerHousehold =
@@ -3506,7 +3531,30 @@ async function fetchBuildingInfo(
     );
     if (outcome.status === "ok") {
       const info = buildingInfoFromItems(outcome.items, input.name);
-      return { status: info ? "ok" : "not_found", info };
+      if (!info) return { status: "not_found", info: null };
+      // 동별 층수·높이는 표제부에만 있다. 같은 서비스·같은 키로 한 번 더
+      // 조회하고, 실패해도 총괄표제부 정보는 그대로 쓴다(동 목록만 빈다).
+      const titleOutcome = await fetchComplexUpstream(
+        complexUrl(BUILDING_TITLE_ENDPOINT, serviceKey, {
+          sigunguCd: input.sigunguCd,
+          bjdongCd: input.bjdongCd,
+          platGbCd,
+          bun: input.bonbun,
+          ji: input.bubun,
+          numOfRows: "100",
+          pageNo: "1",
+        }),
+      );
+      if (titleOutcome.status === "ok") {
+        info.dongs = dongsFromTitleItems(titleOutcome.items);
+        if (info.maxFloor === null && info.dongs.length > 0) {
+          const floors = info.dongs
+            .map((dong) => dong.floors)
+            .filter((v): v is number => v !== null);
+          if (floors.length > 0) info.maxFloor = Math.max(...floors);
+        }
+      }
+      return { status: "ok", info };
     }
     lastStatus = outcome.status;
     if (outcome.status !== "not_found") {

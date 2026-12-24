@@ -422,7 +422,8 @@ test("platGbCd 폴백: 변환값으로 자료가 없으면 대지(0)로 다시 �
     const plats = calls
       .filter((u) => u.includes("BldRgstHubService"))
       .map((u) => new URL(u).searchParams.get("platGbCd"));
-    assert.deepEqual(plats, ["1", "0"]);
+    // 총괄표제부 1→0 폴백 뒤, 동별 층수·높이용 표제부를 같은 platGbCd(0)로 한 번 더 조회한다
+    assert.deepEqual(plats, ["1", "0", "0"]);
   });
 });
 

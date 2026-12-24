@@ -46,6 +46,7 @@ import { RentLookup } from "./rentLookup";
 import { coordPrecisionLabel } from "./transport";
 import { TransportLine } from "./transportSection";
 import { SchoolLine } from "./schoolSection";
+import { ViewPanel } from "./viewPanel";
 
 async function copyText(text: string): Promise<boolean> {
   try {
@@ -688,6 +689,30 @@ export function DiscoverDetail({
           </p>
         )}
       </Fold>
+
+      <ViewPanel
+        key={`${s.name}|${s.areaSqm}`}
+        totalFloor={
+          complex.kind === "done" ? (complex.result.info?.maxFloor ?? null) : null
+        }
+        buildingCoverageRatio={
+          complex.kind === "done"
+            ? (complex.result.info?.buildingCoverageRatio ?? null)
+            : null
+        }
+        households={
+          complex.kind === "done" ? (complex.result.info?.households ?? null) : null
+        }
+        buildings={
+          complex.kind === "done" ? (complex.result.info?.buildings ?? null) : null
+        }
+        dongs={
+          complex.kind === "done" ? (complex.result.info?.dongs ?? []) : []
+        }
+        lat={geo.kind === "done" ? geo.result.lat : null}
+        lng={geo.kind === "done" ? geo.result.lng : null}
+        mapQuery={`${s.district} ${s.dong} ${s.name}`.trim()}
+      />
 
       <Fold title="외부에서 매물 찾기" summary="플랫폼 3곳">
         <div className="chip-row" style={{ marginTop: 0 }}>
