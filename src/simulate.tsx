@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { Fold } from "./ui";
+import { AmountField } from "./amountField";
+import { MAX_MONEY_MAN, MAX_MONEY_MESSAGE } from "./inputFx";
 import {
   assumptionText,
   cashBreakdown,
@@ -29,25 +31,21 @@ interface SliderFieldProps {
 function SliderField({ label, hint, value, min, max, step, onChange }: SliderFieldProps) {
   const clamp = (v: number) => Math.min(max, Math.max(min, Number.isFinite(v) ? v : min));
   return (
-    <div className="field">
-      <label className="field-label">
-        {label}
-        {hint && <span className="field-hint">{hint}</span>}
-      </label>
-      <div className="field-input">
-        <input
-          type="number"
-          inputMode="numeric"
-          aria-label={`${label} (만원)`}
-          value={value}
-          min={min}
-          max={max}
-          step={step}
-          onChange={(e) => onChange(clamp(Number(e.target.value)))}
-          style={{ fontSize: 18 }}
-        />
-        <span className="field-eok">{formatMan(value)}</span>
-      </div>
+    <div className="fx-field fx-row">
+      <AmountField
+        variant="fixed"
+        label={label}
+        hint={hint}
+        unit="만원"
+        value={value}
+        emptyValue={min}
+        decimal
+        max={MAX_MONEY_MAN}
+        maxMessage={MAX_MONEY_MESSAGE}
+        ariaLabel={`${label} (만원)`}
+        eokText={formatMan(value)}
+        onChange={(v) => onChange(clamp(v ?? min))}
+      />
       <input
         type="range"
         aria-label={`${label} 슬라이더`}

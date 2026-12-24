@@ -18,6 +18,8 @@ import {
 } from "./wolse";
 import { entryByName, SIDO_LABEL, sidoFromRegionLabel } from "./regions";
 import { Fold } from "./ui";
+import { AmountField } from "./amountField";
+import { MAX_MONEY_MAN, MAX_MONEY_MESSAGE } from "./inputFx";
 import { JEONSE_EXAMPLE_DEPOSIT_MAN } from "./jeonse";
 
 const th: CSSProperties = {
@@ -103,27 +105,21 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
     unit: string,
     money = false,
   ) => (
-    <label className="field">
-      <span className="field-label">
-        {label}
-        <span className="field-hint">{hint}</span>
-      </span>
-      <span className="field-input">
-        <input
-          type="number"
-          inputMode="decimal"
-          min={0}
-          value={Number.isFinite(value) ? value : ""}
-          onChange={(e) => {
-            const raw = e.target.value.replace(/[^0-9.]/g, "");
-            set(raw === "" ? 0 : Number(raw));
-          }}
-          aria-label={`${label} (${unit})`}
-        />
-        <span className="field-unit">{unit}</span>
-        {money && <span className="field-eok">{formatMan(value)}</span>}
-      </span>
-    </label>
+    <AmountField
+      label={label}
+      hint={hint}
+      unit={unit}
+      value={value}
+      emptyValue={0}
+      decimal
+      max={money ? MAX_MONEY_MAN : 100}
+      maxMessage={
+        money ? MAX_MONEY_MESSAGE : "100%/년을 넘게 입력할 수 없어요."
+      }
+      eokText={money && value >= 10_000 ? formatMan(value) : undefined}
+      onChange={(v) => set(v ?? 0)}
+      className="fx-row"
+    />
   );
 
   // 선택 지역 라벨을 그대로 조회 범위로 바꾼다. "과천시"·"목포시"처럼
@@ -170,7 +166,7 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
       </p>
 
       {numField("월세 보증금", "보증부월세 보증금", depositMan, setDepositMan, "만원", true)}
-      {numField("월세", "관리비 제외", rentMan, setRentMan, "만원/월")}
+      {numField("월세", "관리비 제외", rentMan, setRentMan, "만원/월", true)}
       {numField(
         "같은 집 전세 보증금",
         c.jeonseDepositMan ? "내 정보의 전세 보증금 재사용" : "방법 탭과 같은 전세 예시 보증금 — 같은 집 전세라면 얼마인지",
