@@ -342,6 +342,7 @@ async function fetchIndicator(
   spec: IndicatorSpec,
   key: string,
   signal: AbortSignal,
+  trace: string[],
 ): Promise<FetchOutcome> {
   let sawTable = false;
   let stage = "search_empty";
@@ -363,13 +364,20 @@ async function fetchIndicator(
       if (error) {
         if (isKeyError(error)) return { kind: "key_invalid", stage: "search_key" };
         stage = `search_err_${error.code}`;
+        trace.push(`search[${term}|org=${orgFilter || "all"}]:err${error.code}`);
         continue;
       }
-      if (!Array.isArray(body) || body.length === 0) continue;
+      if (!Array.isArray(body) || body.length === 0) {
+        trace.push(`search[${term}|org=${orgFilter || "all"}]:empty`);
+        continue;
+      }
       const candidates = rankKosisTables(body as Row[], spec).slice(0, 3);
+      trace.push(
+        `search[${term}|org=${orgFilter || "all"}]:rows${body.length}->cand[${candidates.map((c) => `${c.tableName}(${c.tblId})`).join(",")}]`,
+      );
       for (const table of candidates) {
         sawTable = true;
-        const result = await fetchTableData(spec, table, key, signal);
+        const result = await fetchTableData(spec, table, key, signal, trace);
         if (result === "key_invalid") {
           return { kind: "key_invalid", stage: "data_key" };
         }
@@ -389,6 +397,7 @@ async function fetchTableData(
   table: KosisTableCandidate,
   key: string,
   signal: AbortSignal,
+  trace: string[],
 ): Promise<
   | { indicator: KosisIndicator; stage: string }
   | { indicator: null; stage: string }
@@ -418,16 +427,31 @@ async function fetchTableData(
     if (error) {
       if (isKeyError(error)) return "key_invalid";
       stage = `data_err_${error.code}_axes${axes}`;
+      trace.push(`data[${table.tableName}]axes${axes}:err${error.code}`);
       continue;
     }
-    if (!Array.isArray(body) || body.length === 0) continue;
+    if (!Array.isArray(body) || body.length === 0) {
+      trace.push(`data[${table.tableName}]axes${axes}:empty`);
+      continue;
+    }
     const indicator = pickKosisIndicator(body as Row[], spec, table);
-    if (indicator) return { indicator, stage: `ok_axes${axes}` };
-    // 행은 왔는데 전국·종합을 못 골랐으면 분류명 표본을 진단에 남긴다.
-    const sample = (body as Row[])
+    if (indicator) {
+      trace.push(`data[${table.tableName}]axes${axes}:ok rows${body.length}`);
+      return { indicator, stage: `ok_axes${axes}` };
+    }
+    // 행은 왔는데 못 골랐으면 항목명·분류명·시점 표본을 진단에 남긴다.
+    const rows = body as Row[];
+    const items = [...new Set(rows.map((row) => str(row, "ITM_NM")))].slice(0, 8);
+    const sample = rows
       .slice(0, 3)
-      .map((row) => classNames(row).join("/"))
+      .map(
+        (row) =>
+          `${str(row, "ITM_NM")}|${classNames(row).join("/")}|${str(row, "PRD_DE")}|${str(row, "UNIT_NM")}|${str(row, "DT")}`,
+      )
       .join(";");
+    trace.push(
+      `data[${table.tableName}]axes${axes}:pick_fail rows${rows.length} items[${items.join(",")}] sample[${sample}]`,
+    );
     return { indicator: null, stage: `pick_fail_axes${axes}:${sample}` };
   }
   return { indicator: null, stage };
@@ -449,10 +473,14 @@ export async function handleKosisIndicators(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
+    const traces: string[][] = INDICATORS.map(() => []);
     const outcomes = await Promise.all(
-      INDICATORS.map((spec) =>
-        fetchIndicator(spec, key, controller.signal).catch(
-          (): FetchOutcome => ({ kind: "error", stage: "exception" }),
+      INDICATORS.map((spec, i) =>
+        fetchIndicator(spec, key, controller.signal, traces[i]).catch(
+          (): FetchOutcome => ({
+            kind: "error",
+            stage: `exception after ${traces[i].join(" > ")}`.slice(0, 1500),
+          }),
         ),
       ),
     );
@@ -474,7 +502,10 @@ export async function handleKosisIndicators(
       fetchedAt: items.length > 0 ? new Date().toISOString() : null,
       detail: outcomes.map((outcome, i) => ({
         name: INDICATORS[i].name,
-        stage: outcome.stage,
+        stage: (traces[i].length > 0
+          ? `${outcome.stage} :: ${traces[i].join(" > ")}`
+          : outcome.stage
+        ).slice(0, 1500),
         ...(outcome.kind === "ok"
           ? { tableName: outcome.indicator.tableName }
           : {}),
