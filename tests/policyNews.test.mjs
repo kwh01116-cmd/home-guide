@@ -734,11 +734,91 @@ test("정부24 혜택: 행 파싱·신혼/주거 필터·미신청 상태", asyn
   assert.equal(row.name, "신혼부부 전세자금대출 이자 지원");
   assert.equal(row.url, "https://www.gov.kr/portal/service/123");
   assert.equal(parseGovBenefitRow({}), null);
+  // 실제 상세조회URL은 http로 온다 — https로 올려 받아야 링크가 뜬다.
+  const httpRow = parseGovBenefitRow({
+    서비스명: "주택금융공사 월세자금보증",
+    소관기관명: "한국주택금융공사",
+    상세조회URL: "http://www.gov.kr/portal/rcvfvrSvc/dtlEx/123456789012",
+  });
+  assert.equal(
+    httpRow.url,
+    "https://www.gov.kr/portal/rcvfvrSvc/dtlEx/123456789012",
+  );
+  // gov.kr 밖 주소·빈 주소는 링크 없이 둔다(지어내지 않음).
+  assert.equal(
+    parseGovBenefitRow({
+      서비스명: "신혼부부 지원",
+      상세조회URL: "https://example.com/portal/rcvfvrSvc/dtlEx/1",
+    }).url,
+    null,
+  );
+  assert.equal(
+    parseGovBenefitRow({ 서비스명: "신혼부부 지원", 상세조회URL: "" }).url,
+    null,
+  );
   const filtered = filterGovBenefits([
     row,
     { ...row, name: "농업인 영농자금 지원", summary: "영농 자금" },
   ]);
   assert.equal(filtered.length, 1);
+  // 2026-12-24 라이브 실측 오탐 3건은 전부 탈락해야 한다.
+  const liveNoise = filterGovBenefits([
+    {
+      name: "귀어 창업 및 주택구입 지원(융자)",
+      summary: "귀어업 지원자에 창업 및 주택구입 자금 지원",
+      target: "",
+      agency: "해양수산부",
+      deadline: "",
+      url: null,
+    },
+    {
+      name: "유해생물 구제(쏙)",
+      summary: "쏙 구제에 필요한 장비 임대 등",
+      target: "",
+      agency: "해양수산부",
+      deadline: "",
+      url: null,
+    },
+    {
+      name: "수산장비 임대",
+      summary: "어업인에게 수산장비 임대",
+      target: "",
+      agency: "해양수산부",
+      deadline: "",
+      url: null,
+    },
+    {
+      name: "주택금융공사 월세자금보증",
+      summary: "월세대출 대상자에게 월세자금보증을 지원",
+      target: "",
+      agency: "한국주택금융공사",
+      deadline: "",
+      url: null,
+    },
+  ]);
+  assert.deepEqual(
+    liveNoise.map((item) => item.name),
+    ["주택금융공사 월세자금보증"],
+  );
+  // 요약에만 키워드가 있거나, 화이트리스트 밖 기관이면 탈락한다.
+  assert.equal(
+    filterGovBenefits([
+      { ...row, name: "장비 임대 지원", summary: "주택 관련 장비" },
+      { ...row, agency: "해양수산부" },
+      { ...row, agency: "경상남도 남해군" },
+    ]).length,
+    0,
+  );
+  // 신혼·전세가 출산·양육보다 앞에 오고, 같은 이름은 한 번만 나온다.
+  const ranked = filterGovBenefits([
+    { ...row, name: "아동수당", agency: "보건복지부" },
+    row,
+    row,
+  ]);
+  assert.deepEqual(
+    ranked.map((item) => item.name),
+    ["신혼부부 전세자금대출 이자 지원", "아동수당"],
+  );
   // 키 없으면 key_not_set, 화면은 숨긴다.
   const res = await handleGovBenefits(new Request("https://x/api"), {});
   assert.equal((await res.json()).status, "key_not_set");
