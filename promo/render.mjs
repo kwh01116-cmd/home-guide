@@ -1,8 +1,8 @@
 // 소개영상 3단계: scene.html을 찍어 mp4와 커버로 묶는다.
 //   node promo/render.mjs [컨셉]                         → promo/out/woorisaljip-<컨셉>.mp4 와 커버. 소리(wav)를 먼저 만들어 둔다
 //   node promo/render.mjs [컨셉] --stills 0.5,2.5,9 <폴더>  → 그 순간만 png로
-//   node promo/render.mjs dot --cues                     → 장면에 적힌 박자를 out/dot-cues.json으로
-//   컨셉: intro(지붕, 기본), dot(물음표가 마침표로)
+//   node promo/render.mjs <컨셉> --cues                  → 장면에 적힌 박자를 out/<컨셉>-cues.json으로
+//   컨셉: intro(지붕, 기본), dot(물음표가 마침표로), light(불빛, 30·40대)
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync, spawn } from "node:child_process";
@@ -16,7 +16,7 @@ const FPS = 60, WORKERS = 4, CHUNK = 30;
 // 빨리 움직인 프레임일수록 잘게 나눈다(한 번에 3px 이하, 많아야 24번). 적게 나누면 글자가 여러 겹으로 갈라져 보인다.
 const SHUTTER = 270 / 360;
 const args = process.argv.slice(2), name = args[0] && !args[0].startsWith("--") ? args.shift() : "intro";
-const { html, wav, cover } = { intro: { html: "scene.html", wav: "sound.wav", cover: "woorisaljip-cover.png" }, dot: { html: "dot.html", wav: "dot-sound.wav", cover: "woorisaljip-dot-cover.png" } }[name];
+const { html, wav, cover } = { intro: { html: "scene.html", wav: "sound.wav", cover: "woorisaljip-cover.png" }, dot: { html: "dot.html", wav: "dot-sound.wav", cover: "woorisaljip-dot-cover.png" }, light: { html: "light.html", wav: "light-sound.wav", cover: "woorisaljip-light-cover.png" } }[name];
 
 async function open() {
   const browser = await chromium.launch({ args: ["--allow-file-access-from-files", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
