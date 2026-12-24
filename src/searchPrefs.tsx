@@ -11,6 +11,7 @@ import {
   SIDO_LABEL,
 } from "./regions";
 import { AmountField } from "./amountField";
+import { budgetChoicesForCeiling } from "./budgetChoices";
 import { MAX_MONEY_MAN, MAX_MONEY_MESSAGE } from "./inputFx";
 import {
   HOUSING_TYPE_LABELS,
@@ -41,6 +42,8 @@ export function SearchPrefsEditor({ prefs, onChange, ceilingMan, regionOnly }: S
     : sidoEntries;
   const budgetOverCeiling =
     ceilingMan !== undefined && prefs.budgetMan > 0 && prefs.budgetMan > ceilingMan;
+  const budgetChoices =
+    ceilingMan !== undefined ? budgetChoicesForCeiling(ceilingMan) : [];
 
   return (
     <div>
@@ -120,18 +123,41 @@ export function SearchPrefsEditor({ prefs, onChange, ceilingMan, regionOnly }: S
       </p>
       {regionOnly ? null : (
       <>
+      <p className="section-note" style={{ marginTop: 0 }}>
+        찾기 예산 상한
+        {budgetChoices.length > 0
+          ? " · 앱 계산 기준 상한 근처만 골라요. 더 낮거나 높게 보려면 직접 입력해요."
+          : ""}
+      </p>
+      {budgetChoices.length > 0 && (
+        <div className="chip-row" role="group" aria-label="찾기 예산 고르기">
+          {budgetChoices.map((choiceMan, index) => (
+            <button
+              key={choiceMan}
+              type="button"
+              className={prefs.budgetMan === choiceMan ? "chip on" : "chip"}
+              aria-pressed={prefs.budgetMan === choiceMan}
+              onClick={() => onChange({ ...prefs, budgetMan: choiceMan })}
+            >
+              {index === 0
+                ? `상한까지 ${formatMan(choiceMan)}`
+                : `${formatMan(choiceMan)} 이하`}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="find-grid">
         <AmountField
           variant="fixed"
-          label="찾기 예산 상한"
+          label="직접 입력"
           unit="만원"
           value={prefs.budgetMan > 0 ? prefs.budgetMan : undefined}
           emptyValue={0}
           max={MAX_MONEY_MAN}
           maxMessage={MAX_MONEY_MESSAGE}
           integerMessage="만원 단위 정수만 입력할 수 있어요."
-          placeholder="무관"
-          ariaLabel="찾기 예산 상한 만원"
+          placeholder="비우면 무관"
+          ariaLabel="찾기 예산 상한 직접 입력 만원"
           onChange={(value) =>
             onChange({ ...prefs, budgetMan: value ?? 0 })
           }
@@ -141,8 +167,8 @@ export function SearchPrefsEditor({ prefs, onChange, ceilingMan, regionOnly }: S
       {ceilingMan !== undefined && (
         <p className="section-note" role={budgetOverCeiling ? "alert" : undefined}>
           {prefs.budgetMan > 0
-            ? `찾기 예산 ${formatMan(prefs.budgetMan)} · 매수 상한 ${formatMan(ceilingMan)}`
-            : `찾기 예산 무관 · 매수 상한 ${formatMan(ceilingMan)}`}
+            ? `찾기 예산 ${formatMan(prefs.budgetMan)} 이하 · 앱 계산 기준 상한 ${formatMan(ceilingMan)}`
+            : `찾기 예산 무관 · 앱 계산 기준 상한 ${formatMan(ceilingMan)}`}
           {budgetOverCeiling
             ? ` — 예산이 상한보다 ${formatMan(prefs.budgetMan - ceilingMan)} 높습니다. 조건을 충족해도 지금 현금으로는 못 살 수 있습니다.`
             : prefs.budgetMan > 0
