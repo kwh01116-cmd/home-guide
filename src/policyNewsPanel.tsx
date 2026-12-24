@@ -7,7 +7,8 @@
 //
 // 숏텐츠 배너 (2026-12-23 목업 확정안 적용): 홈 코너 축소 배너와 전용
 // 화면 상단 카드가 같은 규칙으로 순환한다 — 핵심+주요+참고 최신 6건,
-// 4초 자동 넘김(진행 막대 동기), 직접 고르면 12초 멈췄다 재개,
+// 4초 자동 넘김(진행 막대는 Kim 지시 2026-12-24로 숨김 — 알아서
+// 넘어가기만 한다), 직접 고르면 12초 멈췄다 재개,
 // 일시정지/재생 버튼 상시, 포인터·키보드 포커스·숨은 탭에서는 멈춤,
 // 움직임 줄이기 설정이면 자동 넘김을 끄고 문구로 알린다.
 // 이미지·본문 요약은 데이터에 없어 분야 아이콘 타일+칩+출처·날짜+
@@ -16,6 +17,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -306,7 +308,8 @@ interface ShorttentsRotation {
   manualLeftSec: number | null;
   goTo: (next: number, manual: boolean) => void;
   toggle: () => void;
-  barRef: (el: HTMLElement | null) => void;
+  /** 마지막 이동 방향(다음 +1 / 이전 -1). 전환이 흐르는 방향을 맞춘다 */
+  dir: number;
   handlers: {
     onPointerEnter: (e: ReactPointerEvent) => void;
     onPointerLeave: () => void;
@@ -323,8 +326,9 @@ interface ShorttentsRotation {
 }
 
 /**
- * 순환 시계 하나가 진행 막대와 항목 전환을 같이 민다(막대와 실제 전환이
- * 어긋나지 않게). 막대 너비는 리렌더 없이 DOM에 직접 쓴다.
+ * 순환 시계: 4초가 차면 다음 항목으로 넘어간다. 진행 막대는 보여주지
+ * 않는다(Kim 지시 2026-12-24) — 멈춤 여부는 일시정지 버튼 아이콘과
+ * 상태 문구(자동 넘김/멈춤/잠시 멈춤)로 읽힌다.
  */
 function useShorttentsRotation(length: number): ShorttentsRotation {
   const [index, setIndex] = useState(0);
@@ -336,9 +340,9 @@ function useShorttentsRotation(length: number): ShorttentsRotation {
   );
   const [manualUntil, setManualUntil] = useState(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const progressRef = useRef(0);
+  const [dir, setDir] = useState(1);
+  const elapsedRef = useRef(0);
   const holdRef = useRef(false);
-  const barElRef = useRef<HTMLElement | null>(null);
   const swipeRef = useRef<{ x: number; y: number } | null>(null);
   const suppressClickUntilRef = useRef(0);
   const stateRef = useRef({ index, playing, reduced, manualUntil, length });
@@ -356,35 +360,25 @@ function useShorttentsRotation(length: number): ShorttentsRotation {
     if (index >= length) setIndex(0);
   }, [index, length]);
 
-  const paintBar = useCallback(() => {
-    if (barElRef.current) {
-      barElRef.current.style.width = `${Math.min(1, progressRef.current) * 100}%`;
+  const goTo = useCallback((next: number, manual: boolean) => {
+    const s = stateRef.current;
+    if (s.length === 0) return;
+    if (next !== s.index) setDir(next > s.index ? 1 : -1);
+    setIndex(((next % s.length) + s.length) % s.length);
+    elapsedRef.current = 0;
+    if (manual && s.playing && !s.reduced) {
+      setManualUntil(Date.now() + RESUME_AFTER_MS);
+      setNowMs(Date.now());
     }
   }, []);
-
-  const goTo = useCallback(
-    (next: number, manual: boolean) => {
-      const s = stateRef.current;
-      if (s.length === 0) return;
-      setIndex(((next % s.length) + s.length) % s.length);
-      progressRef.current = 0;
-      paintBar();
-      if (manual && s.playing && !s.reduced) {
-        setManualUntil(Date.now() + RESUME_AFTER_MS);
-        setNowMs(Date.now());
-      }
-    },
-    [paintBar],
-  );
 
   const toggle = useCallback(() => {
     const s = stateRef.current;
     if (s.reduced) return;
     setPlaying((v) => !v);
     setManualUntil(0);
-    progressRef.current = 0;
-    paintBar();
-  }, [paintBar]);
+    elapsedRef.current = 0;
+  }, []);
 
   useEffect(() => {
     let last = performance.now();
@@ -393,8 +387,10 @@ function useShorttentsRotation(length: number): ShorttentsRotation {
       const dt = now - last;
       last = now;
       const s = stateRef.current;
-      if (s.manualUntil > Date.now()) {
-        // 남은 초 문구는 1초 단위로만 다시 그린다.
+      if (s.manualUntil > Date.now() - 1000) {
+        // 남은 초 문구는 1초 단위로만 다시 그린다. 만료 직후 1초까지
+        // 갱신해야 문구가 '잠시 멈춤 1초 뒤'에 고정되지 않고
+        // '자동 넘김'으로 돌아온다(실제 재개와 표시 일치).
         setNowMs((prev) =>
           Math.floor(Date.now() / 1000) !== Math.floor(prev / 1000)
             ? Date.now()
@@ -409,16 +405,16 @@ function useShorttentsRotation(length: number): ShorttentsRotation {
         !document.hidden &&
         Date.now() >= s.manualUntil;
       if (running) {
-        progressRef.current += dt / ROTATE_MS;
-        if (progressRef.current >= 1) {
-          progressRef.current = 0;
+        elapsedRef.current += dt / ROTATE_MS;
+        if (elapsedRef.current >= 1) {
+          elapsedRef.current = 0;
+          setDir(1);
           setIndex((i) => (i + 1) % s.length);
         }
       }
-      paintBar();
     }, 100);
     return () => window.clearInterval(id);
-  }, [paintBar]);
+  }, []);
 
   const manualLeftSec =
     manualUntil > nowMs ? Math.ceil((manualUntil - nowMs) / 1000) : null;
@@ -430,10 +426,7 @@ function useShorttentsRotation(length: number): ShorttentsRotation {
     manualLeftSec,
     goTo,
     toggle,
-    barRef: (el) => {
-      barElRef.current = el;
-      paintBar();
-    },
+    dir,
     handlers: {
       // 마우스가 카드 위에 머무는 동안만 멈춘다. 터치는 탭 뒤에도
       // pointerenter가 남을 수 있어 제외한다(12초 재개 규칙이 우선).
@@ -516,7 +509,7 @@ function rotationStatus(r: ShorttentsRotation, length: number): {
   return {
     live: "자동 넘김",
     paused: false,
-    message: "4초마다 다음 소식으로 넘어가요. 행을 누르면 그 소식을 볼 수 있어요.",
+    message: "알아서 다음 소식으로 넘어가요. 행을 누르면 그 소식을 볼 수 있어요.",
   };
 }
 
@@ -592,7 +585,9 @@ function ShorttentsCard(p: { pool: PolicyNewsItem[] }) {
     <section
       className="shorttents"
       aria-label="지금 봐야 할 소식"
-      style={{ "--st-rail": railColor(active.grade) } as CSSProperties}
+      style={
+        { "--st-rail": railColor(active.grade), "--st-dir": r.dir } as CSSProperties
+      }
       {...r.handlers}
     >
       <div className="st-head">
@@ -614,11 +609,6 @@ function ShorttentsCard(p: { pool: PolicyNewsItem[] }) {
               className={isActive ? "st-row active" : "st-row"}
               style={{ "--st-row-rail": railColor(item.grade) } as CSSProperties}
             >
-              {isActive && (
-                <span className="st-progress-track" aria-hidden="true">
-                  <span className="st-progress-bar" ref={r.barRef} />
-                </span>
-              )}
               <button
                 type="button"
                 className="st-rowhead"
@@ -627,21 +617,23 @@ function ShorttentsCard(p: { pool: PolicyNewsItem[] }) {
                 aria-label={item.title}
               >
                 <span className="st-tile">
-                  <FieldIcon field={item.fields[0]} size={isActive ? 22 : 20} />
+                  <FieldIcon field={item.fields[0]} size={22} />
                 </span>
                 <span className="st-title">{item.title}</span>
-                {!isActive && (
-                  <>
-                    <span
-                      className={`st-grade-mini${
-                        item.grade === "핵심" ? " g-core" : ""
-                      }`}
-                    >
-                      {item.grade}
-                    </span>
-                    <span className="st-date">{dateShort(item.publishedAt)}</span>
-                  </>
-                )}
+                {/* 등급·날짜는 활성 행에서 접히며 사라진다(즉시 언마운트하면
+                    제목 폭이 뚝 넓어져 전환이 끊긴다). 버튼 aria-label이
+                    제목이라 보조기술에는 중복으로 읽히지 않는다. */}
+                <span
+                  className={`st-grade-mini${
+                    item.grade === "핵심" ? " g-core" : ""
+                  }`}
+                  aria-hidden="true"
+                >
+                  {item.grade}
+                </span>
+                <span className="st-date" aria-hidden="true">
+                  {dateShort(item.publishedAt)}
+                </span>
               </button>
               <div className="st-detail" aria-hidden={!isActive}>
                 <div className="st-detail-in">
@@ -691,40 +683,76 @@ function ShorttentsCard(p: { pool: PolicyNewsItem[] }) {
 function NewsHomeBanner(p: { pool: PolicyNewsItem[]; onOpen: () => void }) {
   const r = useShorttentsRotation(p.pool.length);
   const item = p.pool[r.index];
+  // 겹친 스택 높이는 활성 항목 높이로 맞추고 CSS 전환으로 움직인다.
+  // 가장 긴 항목 높이를 고정하면 짧은 소식에서 빈 공간이 남고, 높이를
+  // 그냥 두면 제목 줄 수만큼 한 프레임에 점프한다.
+  const bodyRefs = useRef<Array<HTMLElement | null>>([]);
+  const [stackH, setStackH] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const el = bodyRefs.current[r.index];
+      if (el) setStackH(el.offsetHeight);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    bodyRefs.current.forEach((el) => el && ro.observe(el));
+    return () => ro.disconnect();
+  }, [r.index, p.pool]);
   if (!item) return null;
   const hint = r.reduced
     ? "눌러서 전체 보기"
     : !r.playing || r.manualLeftSec !== null
       ? "잠시 멈춤"
-      : "4초마다 넘어가요";
+      : "자동으로 넘어가요";
   return (
     <section
       className="news-home-banner"
       aria-label="부동산 소식 배너"
-      style={{ "--st-rail": railColor(item.grade) } as CSSProperties}
+      style={
+        { "--st-rail": railColor(item.grade), "--st-dir": r.dir } as CSSProperties
+      }
       {...r.handlers}
     >
-      <span className="hb-progress-track" aria-hidden="true">
-        <span className="st-progress-bar" ref={r.barRef} />
-      </span>
       <button
         type="button"
         className="hb-main"
         onClick={p.onOpen}
         aria-label={`부동산 소식: ${item.title}. 눌러서 소식 전체 보기`}
       >
-        <span className="hb-body" key={item.url}>
-          <span className="hb-tile">
-            <FieldIcon field={item.fields[0]} size={24} />
-          </span>
-          <span className="hb-main-text">
-            <NewsTags item={item} />
-            <span className="hb-title">{item.title}</span>
-            <span className="hb-meta">
-              {item.source} · {dateLabel(item.publishedAt)}
-              {item.publishedAt ? " 발표" : ""}
+        {/* 풀 전체를 같은 칸에 겹쳐 두고 투명도·위치만 전환한다.
+            한 건만 갈아 끼우면 옛 내용이 즉시 사라지고 제목 줄 수만큼
+            배너 높이가 점프해 아래 내용이 흔들린다. 겹친 스택은 가장
+            긴 제목 높이를 유지해 높이가 고정되고, 옛/새 내용이
+            크로스페이드한다. 비활성은 aria-hidden이라 중복으로 읽히지
+            않는다(버튼 aria-label이 현재 제목을 말한다). */}
+        <span
+          className="hb-stack"
+          style={stackH === null ? undefined : { height: stackH }}
+          data-ui-audit-allow="child-outside-parent vertical-clip"
+          data-ui-audit-reason="겹친 스택의 비활성 항목은 활성 높이로 잘리는 게 정상(visibility hidden)"
+        >
+          {p.pool.map((entry, i) => (
+            <span
+              key={entry.url}
+              ref={(el) => {
+                bodyRefs.current[i] = el;
+              }}
+              className={i === r.index ? "hb-body on" : "hb-body"}
+              aria-hidden={i !== r.index}
+            >
+              <span className="hb-tile">
+                <FieldIcon field={entry.fields[0]} size={24} />
+              </span>
+              <span className="hb-main-text">
+                <NewsTags item={entry} />
+                <span className="hb-title">{entry.title}</span>
+                <span className="hb-meta">
+                  {entry.source} · {dateLabel(entry.publishedAt)}
+                  {entry.publishedAt ? " 발표" : ""}
+                </span>
+              </span>
             </span>
-          </span>
+          ))}
         </span>
       </button>
       <div className="hb-foot">
