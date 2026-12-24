@@ -348,6 +348,31 @@ button { font: inherit; cursor: pointer; color: inherit; padding: 0; }
 .find-field > span:first-child { display: block; font-size: 13px; font-weight: 700; color: var(--muted); margin-bottom: 8px; }
 .find-field input[type="text"] { flex: 1; min-width: 0; min-height: 54px; font-size: 17px; font-weight: 700; border: 1px solid var(--line); border-radius: 14px; padding: 8px 16px; color: var(--ink); background: var(--surface-2); }
 .find-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+
+/* 찾기 예산 듀얼 레인지 슬라이더 — 라벨 높이를 고정해 드래그 중
+   레이아웃이 출렁이지 않게 하고, 손잡이는 44px 터치 영역 안에
+   28px 원으로 그린다. 드래그 중에는 전환 없이 손가락을 1:1로
+   따라가고, 키보드·직접 입력으로 바뀔 때만 짧게 감속해 자리 잡는다. */
+.budget-range { margin-bottom: 12px; padding: 0 4px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.budget-range-labels { position: relative; height: 24px; }
+.budget-range-label { position: absolute; top: 0; white-space: nowrap; font-size: 14px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
+.budget-range-track { position: relative; height: 44px; cursor: pointer; }
+.budget-range-track::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 6px; transform: translateY(-50%); border-radius: 999px; background: var(--surface-3); }
+.budget-range-fill { position: absolute; top: 50%; height: 6px; transform: translateY(-50%); border-radius: 999px; background: var(--blue-strong); }
+.budget-range-handle { position: absolute; top: 50%; width: 44px; height: 44px; transform: translate(-50%, -50%); display: flex; align-items: center; justify-content: center; cursor: grab; border-radius: 50%; outline: none; }
+.budget-range-handle:focus-visible { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--blue); }
+.budget-range-knob { width: 28px; height: 28px; border-radius: 50%; background: var(--surface); border: 2px solid var(--blue-strong); box-shadow: 0 1px 4px rgb(0 0 0 / 0.25); pointer-events: none; }
+.budget-range-handle.active { cursor: grabbing; }
+.budget-range-handle.active .budget-range-knob { background: var(--blue-strong); }
+.budget-range-ends { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.budget-range:not(.dragging) .budget-range-handle,
+.budget-range:not(.dragging) .budget-range-fill,
+.budget-range:not(.dragging) .budget-range-label { transition: left 120ms ease-out, width 120ms ease-out, transform 120ms ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .budget-range .budget-range-handle,
+  .budget-range .budget-range-fill,
+  .budget-range .budget-range-label { transition: none; }
+}
 .signal-chip { font-size: 13px; font-weight: 700; color: var(--warn); background: var(--warn-soft); border-radius: 999px; padding: 7px 12px; }
 .expand-btn.danger { color: var(--red); }
 

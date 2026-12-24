@@ -1258,7 +1258,13 @@ export default function App() {
   const settingSummary = (p: SearchPrefs) =>
     [
       districtLabel(p.districts, p.sido ?? "seoul"),
-      p.budgetMan > 0 ? `${formatMan(p.budgetMan)} 이하` : "예산 무관",
+      (p.budgetMinMan ?? 0) > 0 && p.budgetMan > 0
+        ? `예산 ${formatMan(p.budgetMinMan)} ~ ${formatMan(p.budgetMan)}`
+        : (p.budgetMinMan ?? 0) > 0
+          ? `예산 ${formatMan(p.budgetMinMan)} 이상`
+          : p.budgetMan > 0
+            ? `${formatMan(p.budgetMan)} 이하`
+            : "예산 무관",
       p.rooms > 0 ? `방 ${p.rooms}개` : "방 무관",
       p.walkMin > 0 ? `역 ${p.walkMin}분` : "도보 무관",
       p.housingTypes.length
