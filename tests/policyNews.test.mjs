@@ -867,7 +867,7 @@ test("유튜브 블록: 행 파싱·주거 필터·키 없으면 숨김 상태",
 });
 
 test("KOSIS 지표: 통합검색 순위·전국종합 선별·키 없으면 숨김 상태", async () => {
-  const { rankKosisTables, pickKosisIndicator, kosisUrl, handleKosisIndicators } =
+  const { rankKosisTables, pickKosisIndicator, kosisUrl, handleKosisIndicators, latestKosisIndicator } =
     await import("../functions/_lib/kosisNews.ts");
   const spec = {
     name: "매매가격지수",
@@ -952,6 +952,53 @@ test("KOSIS 지표: 통합검색 순위·전국종합 선별·키 없으면 숨�
     ),
     null,
   );
+  // 실측 행 모양(2026-12-24 라이브): 항목명은 지수 없는 "매매가격",
+  // 분류는 종합/전국 순서, 값은 소수 13자리까지 온다.
+  const real = pickKosisIndicator(
+    [
+      { C1_NM: "종합", C2_NM: "전국", ITM_NM: "매매가격", UNIT_NM: "2026.6＝100.0", PRD_DE: "202609", DT: "100.9799226" },
+      { C1_NM: "종합", C2_NM: "전국", ITM_NM: "매매가격", UNIT_NM: "2026.6＝100.0", PRD_DE: "202610", DT: "101.2619323" },
+      { C1_NM: "종합", C2_NM: "수도권", ITM_NM: "매매가격", PRD_DE: "202610", DT: "102.5" },
+      { C1_NM: "아파트", C2_NM: "전국", ITM_NM: "매매가격", PRD_DE: "202610", DT: "103.5" },
+    ],
+    spec,
+    table,
+  );
+  assert.equal(real.value, 101.26);
+  assert.equal(real.period, "2026-10");
+  assert.equal(real.changePct, 0.28);
+  // 준전세 표·항목은 전세 지표로 쓰지 않는다.
+  const jeonseSpec = {
+    name: "전세가격지수",
+    searchTerms: ["유형별 전세가격지수"],
+    tableKeywords: ["전세가격지수"],
+  };
+  const jeonseRanked = rankKosisTables(
+    [
+      { ORG_ID: "408", ORG_NM: "한국부동산원", TBL_ID: "DT_J1", TBL_NM: "유형별 준전세가격지수", STAT_NM: "전국주택가격동향조사" },
+      { ORG_ID: "408", ORG_NM: "한국부동산원", TBL_ID: "DT_J2", TBL_NM: "유형별 전세가격지수", STAT_NM: "전국주택가격동향조사" },
+    ],
+    jeonseSpec,
+  );
+  assert.equal(jeonseRanked[0].tblId, "DT_J2");
+  assert.equal(
+    pickKosisIndicator(
+      [{ C1_NM: "종합", C2_NM: "전국", ITM_NM: "준전세가격", PRD_DE: "202610", DT: "101.0" }],
+      jeonseSpec,
+      jeonseRanked[0],
+    ),
+    null,
+  );
+  // 기준시점 개편으로 같은 이름 표가 여럿이면 가장 최근 시점을 쓴다.
+  assert.equal(
+    latestKosisIndicator([
+      { period: "2026-01", value: 101.45 },
+      { period: "2026-10", value: 101.26 },
+      { period: "2026-06", value: 101.09 },
+    ]).period,
+    "2026-10",
+  );
+  assert.equal(latestKosisIndicator([]), null);
   const res = await handleKosisIndicators(new Request("https://x/api"), {});
   assert.equal((await res.json()).status, "key_not_set");
 });

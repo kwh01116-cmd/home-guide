@@ -120,6 +120,8 @@ export interface KosisTableCandidate {
 }
 
 const TABLE_PENALTIES: Array<[string, number]> = [
+  ["준전세", 60],
+  ["주간", 60],
   ["규모별", 40],
   ["연령별", 40],
   ["시군구", 40],
@@ -244,13 +246,21 @@ export function pickKosisIndicator(
       changes.push({ period, value, classes });
       continue;
     }
-    // 지수 항목만: 항목명이 비었거나 가격지수를 가리킬 때만 받는다.
-    if (
-      itemName &&
-      !spec.tableKeywords.some((k) => normalize(itemName).includes(normalize(k))) &&
-      !itemName.includes("지수")
-    ) {
-      continue;
+    // 지수 항목만 받는다. 실측(2026-12-24 라이브 trace) 항목명은
+    // "매매가격지수"가 아니라 "매매가격"처럼 지수 없는 이름이라,
+    // 핵심어와 핵심어에서 지수를 뗀 이름을 모두 받는다. 준전세가격처럼
+    // 앞에 다른 말이 붙은 항목은 핵심어와 정확히 같지 않아 걸러진다.
+    if (itemName) {
+      const item = normalize(itemName);
+      const accepted = spec.tableKeywords.some((k) => {
+        const keyword = normalize(k);
+        return (
+          item === keyword ||
+          item === keyword.replace(/지수$/, "") ||
+          item.includes(keyword)
+        );
+      });
+      if (!accepted && item !== "지수") continue;
     }
     points.push({
       period,
@@ -305,7 +315,7 @@ export function pickKosisIndicator(
       : null;
   return {
     name: spec.name,
-    value: latest.value,
+    value: Math.round(latest.value * 100) / 100,
     period: latest.period,
     changePct,
     unit: latest.unit,
@@ -338,11 +348,18 @@ type FetchOutcome =
   | { kind: "ok"; indicator: KosisIndicator; stage: string }
   | { kind: "key_invalid" | "table_not_found" | "error"; stage: string };
 
+/** 같은 이름의 표가 기준시점 개편으로 여럿이면 가장 최근 시점의 표를 쓴다. */
+export function latestKosisIndicator(
+  indicators: KosisIndicator[],
+): KosisIndicator | null {
+  if (indicators.length === 0) return null;
+  return [...indicators].sort((a, b) => b.period.localeCompare(a.period))[0];
+}
+
 async function fetchIndicator(
   spec: IndicatorSpec,
   key: string,
   signal: AbortSignal,
-  trace: string[],
 ): Promise<FetchOutcome> {
   let sawTable = false;
   let stage = "search_empty";
@@ -364,28 +381,31 @@ async function fetchIndicator(
       if (error) {
         if (isKeyError(error)) return { kind: "key_invalid", stage: "search_key" };
         stage = `search_err_${error.code}`;
-        trace.push(`search[${term}|org=${orgFilter || "all"}]:err${error.code}`);
         continue;
       }
-      if (!Array.isArray(body) || body.length === 0) {
-        trace.push(`search[${term}|org=${orgFilter || "all"}]:empty`);
-        continue;
-      }
+      if (!Array.isArray(body) || body.length === 0) continue;
       const candidates = rankKosisTables(body as Row[], spec).slice(0, 3);
-      trace.push(
-        `search[${term}|org=${orgFilter || "all"}]:rows${body.length}->cand[${candidates.map((c) => `${c.tableName}(${c.tblId})`).join(",")}]`,
-      );
+      // 같은 이름의 표가 기준시점 개편으로 여럿(예: 2025.3=100,
+      // 2026.1=100, 2026.6=100)이라 후보를 모두 보고 가장 최근
+      // 시점의 값을 쓴다. 찾으면 다음 검색어로 넘어가지 않는다
+      // (호출 수를 줄여 20초 제한 안에 끝내기 위함).
+      const found: KosisIndicator[] = [];
+      let foundStage = "";
       for (const table of candidates) {
         sawTable = true;
-        const result = await fetchTableData(spec, table, key, signal, trace);
+        const result = await fetchTableData(spec, table, key, signal);
         if (result === "key_invalid") {
           return { kind: "key_invalid", stage: "data_key" };
         }
         if (result.indicator) {
-          return { kind: "ok", indicator: result.indicator, stage: result.stage };
+          found.push(result.indicator);
+          foundStage = result.stage;
+        } else {
+          stage = result.stage;
         }
-        stage = result.stage;
       }
+      const latest = latestKosisIndicator(found);
+      if (latest) return { kind: "ok", indicator: latest, stage: foundStage };
       if (candidates.length > 0) break;
     }
   }
@@ -397,7 +417,6 @@ async function fetchTableData(
   table: KosisTableCandidate,
   key: string,
   signal: AbortSignal,
-  trace: string[],
 ): Promise<
   | { indicator: KosisIndicator; stage: string }
   | { indicator: null; stage: string }
@@ -427,32 +446,12 @@ async function fetchTableData(
     if (error) {
       if (isKeyError(error)) return "key_invalid";
       stage = `data_err_${error.code}_axes${axes}`;
-      trace.push(`data[${table.tableName}]axes${axes}:err${error.code}`);
       continue;
     }
-    if (!Array.isArray(body) || body.length === 0) {
-      trace.push(`data[${table.tableName}]axes${axes}:empty`);
-      continue;
-    }
+    if (!Array.isArray(body) || body.length === 0) continue;
     const indicator = pickKosisIndicator(body as Row[], spec, table);
-    if (indicator) {
-      trace.push(`data[${table.tableName}]axes${axes}:ok rows${body.length}`);
-      return { indicator, stage: `ok_axes${axes}` };
-    }
-    // 행은 왔는데 못 골랐으면 항목명·분류명·시점 표본을 진단에 남긴다.
-    const rows = body as Row[];
-    const items = [...new Set(rows.map((row) => str(row, "ITM_NM")))].slice(0, 8);
-    const sample = rows
-      .slice(0, 3)
-      .map(
-        (row) =>
-          `${str(row, "ITM_NM")}|${classNames(row).join("/")}|${str(row, "PRD_DE")}|${str(row, "UNIT_NM")}|${str(row, "DT")}`,
-      )
-      .join(";");
-    trace.push(
-      `data[${table.tableName}]axes${axes}:pick_fail rows${rows.length} items[${items.join(",")}] sample[${sample}]`,
-    );
-    return { indicator: null, stage: `pick_fail_axes${axes}:${sample}` };
+    if (indicator) return { indicator, stage: `ok_axes${axes}` };
+    return { indicator: null, stage: `pick_fail_axes${axes}` };
   }
   return { indicator: null, stage };
 }
@@ -473,14 +472,10 @@ export async function handleKosisIndicators(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
-    const traces: string[][] = INDICATORS.map(() => []);
     const outcomes = await Promise.all(
-      INDICATORS.map((spec, i) =>
-        fetchIndicator(spec, key, controller.signal, traces[i]).catch(
-          (): FetchOutcome => ({
-            kind: "error",
-            stage: `exception after ${traces[i].join(" > ")}`.slice(0, 1500),
-          }),
+      INDICATORS.map((spec) =>
+        fetchIndicator(spec, key, controller.signal).catch(
+          (): FetchOutcome => ({ kind: "error", stage: "exception" }),
         ),
       ),
     );
@@ -502,10 +497,7 @@ export async function handleKosisIndicators(
       fetchedAt: items.length > 0 ? new Date().toISOString() : null,
       detail: outcomes.map((outcome, i) => ({
         name: INDICATORS[i].name,
-        stage: (traces[i].length > 0
-          ? `${outcome.stage} :: ${traces[i].join(" > ")}`
-          : outcome.stage
-        ).slice(0, 1500),
+        stage: outcome.stage,
         ...(outcome.kind === "ok"
           ? { tableName: outcome.indicator.tableName }
           : {}),
