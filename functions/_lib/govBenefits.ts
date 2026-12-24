@@ -12,6 +12,8 @@ export interface GovBenefit {
   agency: string;
   deadline: string;
   url: string | null;
+  /** 정부24 조회수. 표시 순서용, 화면에는 안 나온다. */
+  views: number;
 }
 
 export interface GovBenefitsResult {
@@ -61,6 +63,7 @@ const NAME_KEYWORD_SCORES: Array<[string, number]> = [
   ["버팀목", 60],
   ["보금자리", 60],
   ["임대주택", 50],
+  ["청년", 45],
   ["출산", 40],
   ["첫만남", 40],
   ["부모급여", 40],
@@ -72,6 +75,8 @@ const NAME_KEYWORD_SCORES: Array<[string, number]> = [
 const EXCLUDE_WORDS = [
   "귀어", "귀농", "어업", "수산", "농업", "농어촌", "영농",
   "축산", "산림", "임업",
+  // 신혼·일반 무주택과 거리가 먼 특수 상황 (2026-12-24 실측 상위 노출)
+  "부도", "퇴거",
 ];
 
 function normalizeServiceKey(key: string): string {
@@ -95,23 +100,55 @@ function text(row: Record<string, unknown>, keys: string[]): string {
 /**
  * 상세조회URL은 실제로 "http://www.gov.kr/portal/rcvfvrSvc/dtlEx/…"로
  * 온다(2026-12-24 실측: https만 허용하던 검사가 전부 버려 url이
- * 전부 null이었다). gov.kr 주소만 받되 http는 https로 올려 쓴다 —
+ * 전부 null이었다). 그래도 라이브에서 여전히 null이라, 후보 필드를
+ * 차례로 시도하고 공식 도메인(gov.kr·go.kr·or.kr)까지 받는다.
+ * 주소는 응답에 있는 것만 쓰고, http는 https로 올려 쓴다 —
  * 같은 주소가 https로 열리는 것을 확인했다. 그 밖의 주소는 버린다.
  */
+const URL_FIELDS = [
+  "상세조회URL",
+  "상세조회Url",
+  "서비스상세URL",
+  "온라인신청사이트URL",
+  "detailUrl",
+  "url",
+];
+
 function detailUrl(raw: string): string | null {
+  const cleaned = raw.trim();
+  if (!cleaned || cleaned === "-") return null;
+  const withProtocol = cleaned.startsWith("//")
+    ? `https:${cleaned}`
+    : /^[a-z0-9.-]+\.[a-z]{2,}(\/|$)/i.test(cleaned)
+      ? `https://${cleaned}`
+      : cleaned;
   try {
-    const parsed = new URL(raw);
+    const parsed = new URL(withProtocol);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
       return null;
     }
-    if (parsed.hostname !== "gov.kr" && parsed.hostname !== "www.gov.kr") {
-      return null;
-    }
+    const host = parsed.hostname;
+    const official =
+      host === "gov.kr" ||
+      host.endsWith(".gov.kr") ||
+      host.endsWith(".go.kr") ||
+      host.endsWith(".or.kr");
+    if (!official) return null;
     parsed.protocol = "https:";
     return parsed.toString();
   } catch {
     return null;
   }
+}
+
+function rowUrl(row: Record<string, unknown>): string | null {
+  for (const field of URL_FIELDS) {
+    const value = row[field];
+    if (typeof value !== "string") continue;
+    const url = detailUrl(value);
+    if (url) return url;
+  }
+  return null;
 }
 
 /** 정부24 목록 행 → 혜택 카드. 이름 없는 행은 버린다(지어내지 않음). */
@@ -126,7 +163,11 @@ export function parseGovBenefitRow(
     target: text(row, ["지원대상", "target"]).slice(0, 160),
     agency: text(row, ["소관기관명", "agency"]).slice(0, 60),
     deadline: text(row, ["신청기한", "deadline"]).slice(0, 60),
-    url: detailUrl(text(row, ["상세조회URL", "detailUrl", "url"])),
+    url: rowUrl(row),
+    views:
+      typeof row["조회수"] === "number" && Number.isFinite(row["조회수"])
+        ? row["조회수"]
+        : 0,
   };
 }
 
@@ -136,11 +177,16 @@ function benefitScore(item: GovBenefit): number | null {
   }
   const haystack = `${item.name} ${item.summary}`;
   if (EXCLUDE_WORDS.some((word) => haystack.includes(word))) return null;
+  // 합산하면 "기존주택 전세임대주택"처럼 키워드가 겹친 항목이 신혼
+  // 항목을 밀어낸다(2026-12-24 실측). 최고점 하나만 쓰고, 신혼이
+  // 이름에 있으면 가산한다.
   let score = 0;
   for (const [keyword, points] of NAME_KEYWORD_SCORES) {
-    if (item.name.includes(keyword)) score += points;
+    if (item.name.includes(keyword)) score = Math.max(score, points);
   }
-  return score > 0 ? score : null;
+  if (score === 0) return null;
+  if (item.name.includes("신혼")) score += 20;
+  return score;
 }
 
 export function filterGovBenefits(items: GovBenefit[], limit = 4): GovBenefit[] {
@@ -151,7 +197,12 @@ export function filterGovBenefits(items: GovBenefit[], limit = 4): GovBenefit[] 
       (entry): entry is { item: GovBenefit; index: number; score: number } =>
         entry.score !== null,
     )
-    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        (b.item.views ?? 0) - (a.item.views ?? 0) ||
+        a.index - b.index,
+    )
     .filter(({ item }) => {
       if (seen.has(item.name)) return false;
       seen.add(item.name);
