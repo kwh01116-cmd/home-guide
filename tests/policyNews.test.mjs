@@ -509,3 +509,25 @@ test("신선도 감쇠: 유효 등급 순위와 정렬·새 핵심 점", () => {
     1,
   );
 });
+
+test("출처 안내 푸터 토글: 기본 접힘·버튼 시맨틱·문구 유지 (2026-12-24)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const panel = readFileSync(
+    new URL("../src/policyNewsPanel.tsx", import.meta.url),
+    "utf8",
+  );
+  const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+  // 기본 접힘 상태로 시작한다.
+  assert.match(panel, /function NewsSourceFooter\(\) \{\s*const \[open, setOpen\] = useState\(false\);/);
+  // 버튼 시맨틱 + aria-expanded/controls 연결.
+  assert.match(panel, /className="news-source-footer-toggle"\s*aria-expanded=\{open\}\s*aria-controls=\{bodyId\}/);
+  assert.match(panel, /aria-hidden=\{!open\}/);
+  // 제목·설명문 내용 유지.
+  assert.ok(panel.includes("출처 안내 · 공식 10곳"));
+  assert.ok(panel.includes("본문은 복제하지 않으며"));
+  assert.ok(panel.includes("확정 내용은 원문에서 확인하시기 바랍니다."));
+  // 접힌 본문은 화면·보조기기에서 숨고, reduced-motion에서는 모션 없음.
+  assert.match(css, /\.news-source-footer-body \{[^}]*grid-template-rows: 0fr;[^}]*visibility: hidden;/);
+  assert.match(css, /\.news-source-footer-body\.open \{[^}]*grid-template-rows: 1fr;[^}]*visibility: visible;/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.news-source-footer-chevron,/);
+});
