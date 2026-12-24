@@ -3355,3 +3355,30 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
   color: var(--faint);
   word-break: keep-all;
 }
+
+/* 마감 임박 공고 (블록 ④, 2026-12-24) */
+.closing-notice-list { display: flex; flex-direction: column; }
+.closing-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--line);
+}
+.closing-notice:first-child { border-top: none; }
+.closing-notice-main { flex: 1 1 220px; min-width: 0; }
+.closing-notice-name {
+  margin: 0 0 var(--space-1);
+  font-weight: 700;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+.closing-notice-link {
+  flex: none;
+  font-size: var(--text-s);
+  font-weight: 700;
+  color: var(--blue);
+  text-decoration: none;
+  padding: var(--space-2) 0;
+}

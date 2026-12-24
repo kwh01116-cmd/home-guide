@@ -701,3 +701,21 @@ test("부처 3곳 키워드: 육아휴직·양육·부동산 불법 제목 게�
   // 좁은 게이트 밖 제목은 여전히 제외
   assert.equal(isPolicyNewsTitle("고용노동부 양성평등위원회 개최"), false);
 });
+
+test("마감 임박 공고 선별: closing 먼저, 마감일 순, 최대 3건", async () => {
+  const { selectClosingNotices } = await import("../src/policyNews.ts");
+  const mk = (status, receiptEnd, name) => ({ status, receiptEnd, name });
+  const picked = selectClosingNotices([
+    mk("upcoming", "2026-12-28", "예정"),
+    mk("open", "2026-12-30", "접수중 늦음"),
+    mk("closing", "2026-12-26", "임박 늦음"),
+    mk("closing", "2026-12-25", "임박 빠름"),
+    mk("closed", "2026-12-20", "종료"),
+    mk("open", "2026-12-27", "접수중 빠름"),
+  ]);
+  assert.deepEqual(
+    picked.map((n) => n.name),
+    ["임박 빠름", "임박 늦음", "접수중 빠름"],
+  );
+  assert.deepEqual(selectClosingNotices([]), []);
+});
