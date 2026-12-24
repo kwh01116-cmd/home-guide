@@ -5,6 +5,7 @@
 <!-- 퇴근길 한강 너머 불빛 → 창문마다 같은 고민 → 기준 하나(선) → 해가 뜨고 살 수 있는 집이 켜진다 → 우리 살 집 하나.
      이야기와 근거는 light-story.md, 숫자는 light-data.mjs. 움직임은 Anime.js, 도시는 Three.js(city.js).
      npm i --no-save animejs@5.1 three@0.188
+     주소 끝에 ?reel을 붙이면 10초 릴스가 된다.
      시각은 초로 적는다(80BPM, 한 마디 3초). cue()로 남긴 시각을 light_sound.py가 그대로 읽는다. 글자는 늘리거나 누르지 않는다 -->
 <style>
   @font-face { font-family: NSR; font-weight: 800; src: url(../node_modules/@kfonts/nanum-square-round/NanumSquareRoundEB.woff2); }
@@ -63,12 +64,14 @@ const glow = document.createElement("canvas"); glow.width = 270; glow.height = 4
 const flat = el("fill", "", "z-index:20"), dark = el("fill", "", `z-index:40;background:${NIGHT}`), over = el("fill", "", "z-index:100");
 
 /* ── 말: 한 글자씩 떠오른다. 크기는 달라도 비율은 그대로 ── */
-const says = [];
-const say = (lines, a, z, { y = 304, size = 88, gap = .6, color = CR, parent = over } = {}) => {
+const REEL = new URLSearchParams(location.search).has("reel"); // 10초 릴스: 같은 장면을 짧은 이야기로 다시 엮는다
+const rl = createTimeline({ autoplay: false, defaults: { ease: "outExpo", duration: 700 } }), says = [];
+const say = (lines, a, z, { y = 304, size = 88, gap = .6, color = CR, parent = over, reel = false, cut = false } = {}) => {
+  const A = (t, targets, props) => (reel ? rl : tl).add(targets, props, t * 1000);
   const n = el("say", lines.map(([s, c]) => `<div style="${c ? `color:${c}` : ""}">${chars(s)}</div>`).join(""), `top:${y}px;font-size:${size}px;color:${color}`, parent);
   [...n.children].forEach((d, i) => A(a + (Array.isArray(gap) ? gap[i] : i * gap), d.children, { opacity: [0, 1], translateY: ["36px", "0px"], duration: 620, delay: stagger(26) }));
-  if (z < END) A(z - .28, n, { opacity: [1, 0], translateY: ["0px", "-26px"], duration: 280, ease: "inQuad" });
-  says.push({ n, a, z }); return n;
+  if (z < END && !cut) A(z - .28, n, { opacity: [1, 0], translateY: ["0px", "-26px"], duration: 280, ease: "inQuad" });
+  says.push({ n, a, z, reel }); return n;
 };
 
 /* ── 도시 ───────────────────────────── */
@@ -232,10 +235,12 @@ say([["아이 재우고"], ["오늘도 시세만 본다", BR]], 14.95, 17.75, { 
   const lamp = sv("g", {}, g); w.pend = lamp; w.cone = sv("path", { d: "M-120 256 L120 256 L520 1000 L-520 1000 Z", fill: grad("cone", [[0, "#fff0c4", .75], [1, "#ffdc95", 0]]) }, lamp); sv("path", { d: "M0 -20 V160", stroke: "#2b1c10", "stroke-width": 8 }, lamp); sv("path", { d: "M-128 252 Q-120 158 0 150 Q120 158 128 252 Z", fill: G }, lamp); w.bulb = sv("ellipse", { cx: 0, cy: 254, rx: 92, ry: 20, fill: "#fff5d8" }, lamp);
   w.night = sv("rect", { width: WW, height: WH, fill: "#071012" }, g);
 }
+const mids = HOME.map((h) => { const [x, y] = cellAt(...h); return [x + WW / 2, y + WH / 2]; });
+const hop = (a, b, k, s = 1) => [lerp(mids[a][0], mids[b][0], k), lerp(mids[a][1], mids[b][1], k), s * (1 - .5 * Math.sin(Math.PI * k))];
 const view = (t) => { // 다음 집으로 건너갈 때 조금 물러났다가 다가간다
-  let i = 0; while (i < 4 && t > T2[i + 1] - .42) i++; const c = (n) => [cellAt(...HOME[n])[0] + WW / 2, cellAt(...HOME[n])[1] + WH / 2], rest = 1 + .035 * clamp((t - T2[i] - .3) / 2.4);
-  if (i === 0) return [...c(0), lerp(.3, rest, p(t, 5.88, 6.7))];
-  const k = p(t, T2[i] - .42, T2[i] + .42, io), a = c(i - 1), b = c(i); return [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(1.035, rest, k) * (1 - .5 * Math.sin(Math.PI * k))];
+  let i = 0; while (i < 4 && t > T2[i + 1] - .42) i++; const rest = 1 + .035 * clamp((t - T2[i] - .3) / 2.4);
+  if (i === 0) return [...mids[0], lerp(.3, rest, p(t, 5.88, 6.7))];
+  const k = p(t, T2[i] - .42, T2[i] + .42, io); return hop(i - 1, i, k, lerp(1.035, rest, k));
 };
 for (const t of T2.slice(1)) cue(t, "pan");
 
@@ -284,9 +289,31 @@ const cta = el("p", "로그인 없이 시작", `font-size:56px;line-height:132px
 
 /* ── 그리기 ─────────────────────────── */
 const mid = (n, x, y, s = 1, o = 1) => { n.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%) scale(${s})`; n.style.opacity = o; n.style.visibility = o <= .002 || s <= .001 ? "hidden" : "visible"; };
+const paint = [ // 방마다: t는 그 방의 시각
+  (t) => { const w = rooms[0], u = t - 6;
+      at(w.card, { transform: `translate(${460 + (u > .42 ? 9 * Math.sin(u * 70) * Math.exp(-(u - .42) * 9) : 0)} ${lerp(-330, 34, spring(u - .3, 1.7, .6))})` });
+      const TO = [[262, 740], [360, 760], [664, 730]]; w.items.forEach((q, i) => { const a = u - 1.2 - i * .15, k = clamp(a / .42), y = lerp(q.y, TO[i][1], k ** 2) - 60 * Math.sin(Math.PI * clamp(a / .3)) * (1 - k); at(q.q, { transform: `translate(${lerp(q.x, TO[i][0], k)} ${y}) rotate(${k * [14, -20, 30][i]}) scale(${lerp(1, .82, k)})`, visibility: k >= 1 && u > 2.2 ? "hidden" : "inherit" }); at(w.marks[i], { opacity: a > .02 ? 1 : 0 }); });
+      w.flaps.forEach(({ L: [l, r], x, y, a, tape }, i) => { const k = 1 - Math.min(1.04, spring(u - 1.95 - i * .1, 2, .7)), j = u > 1.7 && u < 1.95 ? 2 * Math.sin(u * 60) : 0; at(l, { transform: `rotate(${-128 * k + j} ${x} ${y + 23})` }); at(r, { transform: `rotate(${128 * k - j} ${x + a} ${y + 23})` }); at(tape, { opacity: u > 2.2 ? 1 : 0, height: Math.max(1, 96 * p(u, 2.2, 2.45)) }); }); },
+  (t) => { const w = rooms[1], u = t - 9; const j = u - .65, hop = j > 0 && j < .4 ? Math.sin(Math.PI * j / .4) * 60 : 0; at(w.kid, { transform: `translate(${lerp(760, 432, p(u, .05, .7, io))} ${892 - hop})` }); at(w.head, { transform: `rotate(${3 * Math.sin(u * 3.4)} 0 -300)` }); at(w.bag, { transform: `rotate(${4 * Math.sin(u * 7) * Math.exp(-Math.max(0, u - .7) * 1.4)} 0 -280)` }); },
+  (t) => { const w = rooms[2]; const k = lampOn(t); at(w.lamp[0], { opacity: .15 + .85 * k }); at(w.lamp[1], { opacity: k }); at(w.h, { opacity: .12 + .88 * k }); at(w.led, { opacity: .5 + .5 * Math.sin(t * 5) }); w.shoes.forEach((q, i) => { const a = p(t, 12.2 + i * .15, 12.62 + i * .15), z = lerp(.62, 1, a); at(q.q, { transform: `translate(${lerp(460, q.x, a)} ${lerp(800, q.y, a)}) scale(${q.s * z} ${z})`, opacity: clamp(a * 5) }); }); },
+  (t) => { const w = rooms[3], u = t - 15; const y = 748 - 9 * Math.sin(u * 1.9); at(w.blanket, { d: `M60 1000 C60 ${y + 60} 90 ${y} 190 ${y - 8} C360 ${y - 40} 520 ${y - 64} 760 ${y + 4} C870 ${y + 30} 960 ${y + 60} 960 1000 Z` }); at(w.fold, { d: `M96 ${y + 16} C170 ${y - 6} 270 ${y - 14} 350 ${y - 26}` });
+      const dim = p(t, 17.32, 17.5, lin), f = [.45, 1.1, 1.7].reduce((a, k) => a + p(u, k, k + .5), 0); at(w.phone, { transform: `translate(652 ${lerp(1240, 474, spring(u - .12, 1.4, .72)) + 5 * Math.sin(u * 2.2)}) rotate(${7 + 1.4 * Math.sin(u * 1.7)})` }); at(w.scr, { opacity: 1 - dim }); at(w.light, { opacity: (.8 + .2 * Math.sin(u * 13) * Math.sin(u * 5)) * p(u, .1, .5) * (1 - dim) }); at(w.feed, { transform: `translate(0 ${-Math.max(0, f - 1) * 108})` }); w.clock.textContent = ["오후 11:48", "오전 12:31", "오전 1:26"][u < 1.1 ? 0 : u < 1.7 ? 1 : 2]; w.stars.forEach((n, i) => at(n, { opacity: .35 + .5 * Math.abs(Math.sin(t * 1.3 + i * 1.9)) })); },
+  (t) => { const w = rooms[4]; const off = p(t, FALL, FALL + .1, lin); w.steam.forEach(({ n, dx, ph }) => { const a = t * 2 + ph; at(n, { d: `M${dx} -112 q${10 * Math.sin(a)} -22 0 -44 t${6 * Math.sin(a + 1)} -44` }); }); at(w.pend, { transform: `translate(460 0) rotate(${2.4 * Math.sin(t * 1.6)})` }); at(w.cone, { opacity: 1 - off }); at(w.night, { opacity: .82 * off }); at(w.bulb, { fill: mix("#fff5d8", "#3a3a30", off) }); at(w.h, { opacity: 1 - off }); },
+];
+const logo = (t) => {
+  const big = 7.4, side = p(t, 44.45, 45.05, io), k = lerp(big, L.k, side), ox = lerp(540 - 50 * big, L.x - 8 * L.k, side), oy = lerp(470, L.y - 14 * L.k, side), P = (x, y) => [ox + x * k, oy + y * k], join = spring(t - 43.1, 1.4, .8), fall = t - 44.05, lift = fall < 0 ? -1200 * (1 - clamp(1 + fall / .3) ** 2) : -60 * Math.exp(-7 * fall) * Math.abs(Math.sin(13 * fall)), jig = fall > 0 ? Math.exp(-8 * fall) * Math.sin(24 * fall) * 14 : 0;
+  const [lx, ly] = P(43, 64.5), [rx, ry] = P(57, 64.5), rg = [{ x: lerp(-320, lx, join), y: ly + jig }, { x: lerp(1400, rx, join), y: ry + jig }], Rr = 13.5 * k, sw = 5 * k;
+  logoRing.forEach((q, i) => { const me = rg[i], ot = rg[1 - i]; at(q.c, { cx: me.x, cy: me.y, r: Rr - sw / 2, stroke: i ? SG : G, "stroke-width": sw }); at(q.cut, { cx: ot.x, cy: ot.y, r: 11 * k, "stroke-width": 7.2 * k }); at(q.clip, { y: i ? ot.y : ot.y - 2000 }); });
+  at(roofP, { d: `M${[[14, 52], [50, 20], [86, 52]].map(([x, y]) => { const q = P(x, y); return `${q[0]} ${q[1] + lift}`; }).join("L")}`, "stroke-width": 12 * k, opacity: t > 43.6 ? 1 : 0 });
+  const [wx, wy] = P(109.85, 62.91); at(word, { transform: `translate(${wx} ${wy}) scale(${.04203 * k})` }); at(wordClip, { x: wx - 10, width: p(t, 44.7, 45.2, io) * 700 });
+};
+const look = ([fx, fy, s]) => {
+  facade.style.transform = `translate(${540 - fx * s}px,${1080 - fy * s}px) scale(${s})`;
+    [...others, ...rooms].forEach((w) => { w.g.style.display = Math.abs(w.x + WW / 2 - fx) < 540 / s + 700 && w.y + WH / 2 - fy > -1080 / s - 700 && w.y + WH / 2 - fy < 840 / s + 700 ? "" : "none"; });
+};
 function render(t) {
   tl.seek(0, true); tl.seek(Math.max(.001, t * 1000), true);
-  says.forEach(({ n, a, z }) => show(n, t >= a && t < z));
+  says.forEach(({ n, a, z, reel }) => show(n, !REEL && !reel && t >= a && t < z));
   const g3 = on3(t); show(back, g3); if (g3) draw3(t);
 
   /* 1 */
@@ -296,22 +323,8 @@ function render(t) {
   /* 2, 3 */
   const r2 = t > 5.86 && t < 24.9; show(flat, r2);
   if (r2) {
-    const [fx, fy, s] = view(t); facade.style.transform = `translate(${540 - fx * s}px,${1080 - fy * s}px) scale(${s})`; flat.style.opacity = p(t, 5.86, 6.0, lin);
-    [...others, ...rooms].forEach((w) => { w.g.style.display = Math.abs(w.x + WW / 2 - fx) < 540 / s + 700 && w.y + WH / 2 - fy > -1080 / s - 700 && w.y + WH / 2 - fy < 840 / s + 700 ? "" : "none"; });
-    let w, u;
-    if (t < 9.6) {
-      w = rooms[0]; u = t - 6;
-      at(w.card, { transform: `translate(${460 + (u > .42 ? 9 * Math.sin(u * 70) * Math.exp(-(u - .42) * 9) : 0)} ${lerp(-330, 34, spring(u - .3, 1.7, .6))})` });
-      const TO = [[262, 740], [360, 760], [664, 730]]; w.items.forEach((q, i) => { const a = u - 1.2 - i * .15, k = clamp(a / .42), y = lerp(q.y, TO[i][1], k ** 2) - 60 * Math.sin(Math.PI * clamp(a / .3)) * (1 - k); at(q.q, { transform: `translate(${lerp(q.x, TO[i][0], k)} ${y}) rotate(${k * [14, -20, 30][i]}) scale(${lerp(1, .82, k)})`, visibility: k >= 1 && u > 2.2 ? "hidden" : "inherit" }); at(w.marks[i], { opacity: a > .02 ? 1 : 0 }); });
-      w.flaps.forEach(({ L: [l, r], x, y, a, tape }, i) => { const k = 1 - Math.min(1.04, spring(u - 1.95 - i * .1, 2, .7)), j = u > 1.7 && u < 1.95 ? 2 * Math.sin(u * 60) : 0; at(l, { transform: `rotate(${-128 * k + j} ${x} ${y + 23})` }); at(r, { transform: `rotate(${128 * k - j} ${x + a} ${y + 23})` }); at(tape, { opacity: u > 2.2 ? 1 : 0, height: Math.max(1, 96 * p(u, 2.2, 2.45)) }); });
-    }
-    if (t > 8.2 && t < 12.6) { w = rooms[1]; u = t - 9; const j = u - .65, hop = j > 0 && j < .4 ? Math.sin(Math.PI * j / .4) * 60 : 0; at(w.kid, { transform: `translate(${lerp(760, 432, p(u, .05, .7, io))} ${892 - hop})` }); at(w.head, { transform: `rotate(${3 * Math.sin(u * 3.4)} 0 -300)` }); at(w.bag, { transform: `rotate(${4 * Math.sin(u * 7) * Math.exp(-Math.max(0, u - .7) * 1.4)} 0 -280)` }); }
-    if (t > 11.2 && t < 15.6) { w = rooms[2]; const k = lampOn(t); at(w.lamp[0], { opacity: .15 + .85 * k }); at(w.lamp[1], { opacity: k }); at(w.h, { opacity: .12 + .88 * k }); at(w.led, { opacity: .5 + .5 * Math.sin(t * 5) }); w.shoes.forEach((q, i) => { const a = p(t, 12.2 + i * .15, 12.62 + i * .15), z = lerp(.62, 1, a); at(q.q, { transform: `translate(${lerp(460, q.x, a)} ${lerp(800, q.y, a)}) scale(${q.s * z} ${z})`, opacity: clamp(a * 5) }); }); }
-    if (t > 14.2 && t < 18.6) {
-      w = rooms[3]; u = t - 15; const y = 748 - 9 * Math.sin(u * 1.9); at(w.blanket, { d: `M60 1000 C60 ${y + 60} 90 ${y} 190 ${y - 8} C360 ${y - 40} 520 ${y - 64} 760 ${y + 4} C870 ${y + 30} 960 ${y + 60} 960 1000 Z` }); at(w.fold, { d: `M96 ${y + 16} C170 ${y - 6} 270 ${y - 14} 350 ${y - 26}` });
-      const dim = p(t, 17.32, 17.5, lin), f = [.45, 1.1, 1.7].reduce((a, k) => a + p(u, k, k + .5), 0); at(w.phone, { transform: `translate(652 ${lerp(1240, 474, spring(u - .12, 1.4, .72)) + 5 * Math.sin(u * 2.2)}) rotate(${7 + 1.4 * Math.sin(u * 1.7)})` }); at(w.scr, { opacity: 1 - dim }); at(w.light, { opacity: (.8 + .2 * Math.sin(u * 13) * Math.sin(u * 5)) * p(u, .1, .5) * (1 - dim) }); at(w.feed, { transform: `translate(0 ${-Math.max(0, f - 1) * 108})` }); w.clock.textContent = ["오후 11:48", "오전 12:31", "오전 1:26"][u < 1.1 ? 0 : u < 1.7 ? 1 : 2]; w.stars.forEach((n, i) => at(n, { opacity: .35 + .5 * Math.abs(Math.sin(t * 1.3 + i * 1.9)) }));
-    }
-    if (t > 17) { w = rooms[4]; const off = p(t, FALL, FALL + .1, lin); w.steam.forEach(({ n, dx, ph }) => { const a = t * 2 + ph; at(n, { d: `M${dx} -112 q${10 * Math.sin(a)} -22 0 -44 t${6 * Math.sin(a + 1)} -44` }); }); at(w.pend, { transform: `translate(460 0) rotate(${2.4 * Math.sin(t * 1.6)})` }); at(w.cone, { opacity: 1 - off }); at(w.night, { opacity: .82 * off }); at(w.bulb, { fill: mix("#fff5d8", "#3a3a30", off) }); at(w.h, { opacity: 1 - off }); }
+    look(view(t)); flat.style.opacity = p(t, 5.86, 6.0, lin);
+    if (t < 9.6) paint[0](t); if (t > 8.2 && t < 12.6) paint[1](t); if (t > 11.2 && t < 15.6) paint[2](t); if (t > 14.2 && t < 18.6) paint[3](t); if (t > 17) paint[4](t);
   }
   /* 말풍선: 톡톡 나오고, 불이 꺼지면 우수수 떨어진다 */
   const rt = t > 18.4 && t < 24; show(talk.parentNode, rt);
@@ -337,31 +350,49 @@ function render(t) {
   show(star, t > 40.5 && t < 43.4); if (t > 40.5 && t < 43.4) { const [x, y] = city.proj(IN2.x, IN2.y, IN2.z); star.style.transform = `translate(${x - 210}px,${y - 210}px) scale(${spring(t - 40.55, 1.3, .5) * (1 + .1 * Math.sin((t - 41) * 4.2)) + 5 * p(t, 42.2, 43.1, inn)})`; const q = p(t, 42.45, 43.15, inn) * 2300; last.style.maskImage = `radial-gradient(circle at ${x}px ${y}px,#000 ${q * .7}px,transparent ${q}px)`; } else last.style.maskImage = "none";
   const r6 = t > 42.45; show(last, r6);
   if (r6) {
-    const big = 7.4, side = p(t, 44.45, 45.05, io), k = lerp(big, L.k, side), ox = lerp(540 - 50 * big, L.x - 8 * L.k, side), oy = lerp(470, L.y - 14 * L.k, side), P = (x, y) => [ox + x * k, oy + y * k], join = spring(t - 43.1, 1.4, .8), fall = t - 44.05, lift = fall < 0 ? -1200 * (1 - clamp(1 + fall / .3) ** 2) : -60 * Math.exp(-7 * fall) * Math.abs(Math.sin(13 * fall)), jig = fall > 0 ? Math.exp(-8 * fall) * Math.sin(24 * fall) * 14 : 0;
-    const [lx, ly] = P(43, 64.5), [rx, ry] = P(57, 64.5), rg = [{ x: lerp(-320, lx, join), y: ly + jig }, { x: lerp(1400, rx, join), y: ry + jig }], Rr = 13.5 * k, sw = 5 * k;
-    logoRing.forEach((q, i) => { const me = rg[i], ot = rg[1 - i]; at(q.c, { cx: me.x, cy: me.y, r: Rr - sw / 2, stroke: i ? SG : G, "stroke-width": sw }); at(q.cut, { cx: ot.x, cy: ot.y, r: 11 * k, "stroke-width": 7.2 * k }); at(q.clip, { y: i ? ot.y : ot.y - 2000 }); });
-    at(roofP, { d: `M${[[14, 52], [50, 20], [86, 52]].map(([x, y]) => { const q = P(x, y); return `${q[0]} ${q[1] + lift}`; }).join("L")}`, "stroke-width": 12 * k, opacity: t > 43.6 ? 1 : 0 });
-    const [wx, wy] = P(109.85, 62.91); at(word, { transform: `translate(${wx} ${wy}) scale(${.04203 * k})` }); at(wordClip, { x: wx - 10, width: p(t, 44.7, 45.2, io) * 700 });
+    logo(t);
     mid(cta, 540, 1400, spring(t - 46.3, 1.8, .6));
   }
+}
+/* ── 릴스 (10.5초, 96BPM. 한 박 0.625초) ──
+   긴 영상의 시각을 빠르게 훑고(MAP), 창문 셋은 따로 건너다닌다. 말은 짧게 다시 썼다 */
+const MAP = [[0, 3.1], [1.7, 4.9], [2.3, 5.86], [2.62, 6.7], [3.3, 8.5]], DAWN = [[5, 26.5], [5.15, 27], [5.5, 28.3], [6.4, 31.3], [6.7, 32.1], [7.5, 32.7]], LOGO = [[7.4, 43.1], [7.8125, 44.05], [8, 44.45], [8.4, 45.2], [10.5, 45.3]], KID = [[3.3, 9.1], [4.15, 11.1]], NIGHTS = [[4.2, 15], [5, 17]];
+const go = (r, m) => { if (r <= m[0][0]) return m[0][1]; for (let i = 1; i < m.length; i++) if (r < m[i][0]) return lerp(m[i - 1][1], m[i][1], (r - m[i - 1][0]) / (m[i][0] - m[i - 1][0])); return m.at(-1)[1]; };
+const inv = (t, m) => go(t, m.map(([a, b]) => [b, a])), HOP = [3.4375, 4.375], REND = 10.5;
+const reelT = (r) => (r < HOP[0] - .2 ? go(r, MAP) : r < 4.25 ? go(r, KID) : r < 5 ? go(r, NIGHTS) : r < 7.85 ? go(r, DAWN) : go(r, LOGO));
+if (REEL) {
+  say([["저렇게 집이 많은데"], ["우리 집은 없네", BR]], -1.2, 1.95, { y: 400, size: 96, gap: [0, 1.85], reel: true });
+  [["또 만기", 2.45, 3.4], ["곧 입학", 3.42, 4.34], ["밤마다 시세", 4.36, 5]].forEach(([w, a, z]) => say([[w, BR]], a, z, { y: 330, size: 124, reel: true, cut: z === 5 }));
+  say([["얼마까지 되는지 알면"]], 5.42, 6.4, { y: 236, size: 88, color: G, reel: true }); say([["살 집이 보여요"]], 6.42, 7.75, { y: 236, size: 88, color: G, reel: true });
+  say([["우리 상황에 맞는 집,"], ["결론 하나로."]], 8.2, 99, { y: 1000, size: 96, color: G, parent: last, gap: .25, reel: true });
+  note.style.top = "1490px"; // 릴스 화면 아래쪽 글에 가리지 않게
+  CUES.length = 0; [[0, "train"], [1.4, "dive"], [2.55, "buzz"], [2.98, "drop", .8, -.4], [3.05, "drop", .8], [3.12, "drop", .8, .4], [3.24, "tape"], [HOP[0], "pan"], [HOP[1], "pan"], ...[9.35, 9.65, 9.95, 10.25, 10.55].map((t) => [inv(t, KID), "pencil", .9, -.2]), [4.5, "scroll"], [4.72, "scroll"], [5, "line"], [5.15, "dawn"], [inv(28.4, DAWN), "pop", .8, -.3], [inv(28.7, DAWN), "pop", .8, .3], [inv(29.6, DAWN), "sweep"], ...tags.map(({ t }, i) => [inv(t, DAWN), order[i] === 2 ? "light" : "tag", 1, (i - 1.5) / 3]), [7.2, "dusk"], [7.45, "ring"], [LOGO[1][0], "roof"], [8.75, "final"]].forEach((c) => cue(...c));
+}
+function reel(r) {
+  const t = reelT(r); render(t);
+  rl.seek(0, true); rl.seek(Math.max(.001, r * 1000), true); says.forEach(({ n, a, z, reel }) => show(n, reel && r >= a && r < z));
+  if (r >= HOP[0] - .2 && r < 5) { const i = r < 4.18 ? 0 : 1; paint[0](8.5); paint[1](go(r, KID)); if (r > 4.1) paint[3](go(r, NIGHTS)); look(hop([0, 1][i], [1, 3][i], p(r, HOP[i] - .2, HOP[i] + .14, io), 1.02)); }
+  if (r >= 7.4 && r < 7.85) { const s = city.slabs[city.homes[0]], [x, y] = city.proj(s.x, s.h * .55, s.z + 3.2), q = p(r, 7.4, 7.82, inn) * 2300; show(last, true); logo(go(r, LOGO)); last.style.maskImage = `radial-gradient(circle at ${x}px ${y}px,#000 ${q * .7}px,transparent ${q}px)`; }
+  mid(cta, 540, 1400, spring(r - 8.75, 1.8, .6));
 }
 // 3D에서 셔터가 열린 동안 움직인 거리(px): 화면에 비친 점 몇 개로 잰다
 window.extra = (a, b) => { if (!on3(a)) return 0; const pts = [...city.homes.map((i) => city.slabs[i]), ...city.slabs.slice(4, 40)].flatMap((s) => [[s.x, 0, s.z], [s.x, s.h, s.z]]), q = [a, b].map((t) => (aim(t), pts.map((v) => city.proj(...v)))), seen = q[0].map((v, i) => [v, q[1][i]]).filter(([v]) => v[2] < 1 && v[0] > -200 && v[0] < 1280 && v[1] > -200 && v[1] < 2120).map(([v, w]) => Math.hypot(v[0] - w[0], v[1] - w[1])); return Math.max(a < 6 ? 90 : 0, ...seen); };
 window.most = (t) => (on3(t) ? 10 : 24);
-window.CUES = { cues: CUES, end: END };
-window.render = render; window.START = 0; window.END = END;
-window.cover = () => render(4.4);
+window.CUES = { cues: CUES, end: REEL ? REND : END };
+window.render = REEL ? reel : render; window.START = 0; window.END = REEL ? REND : END;
+window.cover = () => window.render(REEL ? 1.3 : 4.4);
+if (REEL) { const { extra, most } = window, flatR = (r) => r >= HOP[0] - .2 && r < 5; window.extra = (a, b) => (flatR(a) || reelT(a) > reelT(b) ? 0 : extra(reelT(a), reelT(b))); window.most = (r) => (flatR(r) ? 24 : most(reelT(r))); }
 window.ready = document.fonts.load("800 40px NSR", "우리").then(() => {
   TALK.forEach((b) => { const px = b.size * .62, w = b.w = Math.max(...b.tx.map((x) => x.getComputedTextLength())) + px * 2, h = b.h, r = Math.min(b.size * .8, h / 2); b.tx.forEach((x) => at(x, { x: px })); at(b.box, { d: b.side ? `M${r} 0 H${w - r} Q${w} 0 ${w} ${r} V${h} H${r} Q0 ${h} 0 ${h - r} V${r} Q0 0 ${r} 0 Z` : `M${r} 0 H${w - r} Q${w} 0 ${w} ${r} V${h - r} Q${w} ${h} ${w - r} ${h} H0 V${r} Q0 0 ${r} 0 Z` }); });
   const q = key.firstChild.children, l = q[q.length - 1]; dotAt.x = l.offsetLeft + l.offsetWidth + 26; lineN.style.transformOrigin = `${dotAt.x}px 50%`; dotAt.y = KEY.y + key.offsetHeight / 2 + KEY.size * .32;
-  tl.init?.();
+  tl.init?.(); rl.init?.();
 });
 ready.then(() => {
   const q = new URLSearchParams(location.search);
-  if (q.has("t")) return render(+q.get("t"));
-  if (q.has("hold")) return render(0);
+  if (q.has("t")) return window.render(+q.get("t"));
+  if (q.has("hold")) return window.render(0);
   stage.style.zoom = Math.min(innerWidth / W, innerHeight / H);
-  const s = performance.now(); (function tick() { render(((performance.now() - s) / 1000) % END); requestAnimationFrame(tick); })();
+  const s = performance.now(); (function tick() { window.render(((performance.now() - s) / 1000) % window.END); requestAnimationFrame(tick); })();
 });
 </script>
 </html>

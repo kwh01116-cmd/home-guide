@@ -10,6 +10,20 @@ SFX=<효과음 폴더> python3 promo/light_sound.py
 node promo/render.mjs light               # out/woorisaljip-light.mp4 와 커버
 ```
 
+## 10초 릴스
+같은 장면을 짧은 이야기로 다시 엮었다. 긴 영상을 자른 것이 아니라 시간표, 글, 음악이 따로다.
+```
+node promo/render.mjs reel --cues
+SFX=<효과음 폴더> python3 promo/light_sound.py reel
+node promo/render.mjs reel                # out/woorisaljip-reel.mp4 와 커버
+```
+| 초 | 화면 | 글 |
+|---|---|---|
+| 0–2.3 | 퇴근길 전철 | 저렇게 집이 많은데 / 우리 집은 없네 |
+| 2.3–5 | 창문 셋 | 또 만기, 곧 입학, 밤마다 시세 |
+| 5–7.4 | 아침, 상한 선 | 얼마까지 되는지 알면 / 살 집이 보여요 |
+| 7.4–10.5 | 창문 불빛에서 로고 | 우리 상황에 맞는 집, 결론 하나로. |
+
 ## 조사에서 나온 정서와 장면
 2026년 12월에 찾았다. 기사 본문은 열지 못해서 검색 결과가 보여준 인용으로 확인했다.
 
