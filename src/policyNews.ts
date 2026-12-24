@@ -48,6 +48,15 @@ export interface PolicyNewsItem {
    * 없음을 확인한 것, undefined는 판별 실패·대상 아님 — 둘 다 요약 없음.
    */
   koglType1?: boolean;
+  /**
+   * 공공누리 제1유형 확인 건의 자체 요약(2~3줄). 원문 문장을 그대로
+   * 가져오지 않고 핵심 문장을 골라 압축·어미 변환한 것이다
+   * (summarizePressBody). 본문 텍스트가 없거나 확신 있는 문장이
+   * 없으면 undefined — 제목+링크만 보여준다.
+   */
+  summary?: string[];
+  /** 요약 문장에서 뽑은 핵심 숫자(금액·호수·기간 등, 원문 표기 그대로) */
+  keyNumbers?: string[];
 }
 
 export interface PolicyNewsResult {
@@ -595,4 +604,154 @@ export function newCoreItems(
     }
     return true;
   });
+}
+
+/* ── 공공누리 1유형 자체 요약 (블록 ②, 2026-12-24) ──────────────────
+ * 방식: 추출식 압축. 정책브리핑 모바일 상세의 본문 문단(fr-view)에서
+ * 숫자·대상·기간 신호가 있는 문장을 골라, 괄호 부연과 앞머리 상투구를
+ * 걷어내고 어미를 해요체로 바꿔 2~3줄로 만든다. 원문 문장을 그대로
+ * 복사하지 않으며, 숫자는 원문 표기를 그대로 옮겨 대조 가능하게 둔다.
+ * 본문이 첨부파일에만 있는 건(fr-view 없음)은 요약하지 않는다 —
+ * 첨부파일·문서뷰어 내부 경로를 파고드는 우회는 하지 않는다.
+ * 담당자·연락처 등 개인정보 문장은 제외한다. */
+
+const PRESS_BOILERPLATE = [
+  "전재하여 제공", "첨부파일을 참고", "자세한 내용은 첨부",
+  "담당자", "문의", "연락처", "보도자료 내용입니다",
+];
+const PHONE_PATTERN = /\d{2,4}-\d{3,4}-\d{4}/;
+const NUMBER_UNIT_PATTERN =
+  /\d[\d,]*\.?\d*\s*(?:억\s*원|만\s*원|원|%|퍼센트|호|가구|명|개월|년|일|배|평|㎡|건|곳|개)/g;
+const SUMMARY_SIGNAL_WORDS = [
+  "신혼", "청년", "무주택", "전세", "월세", "청약", "분양", "대출",
+  "금리", "신청", "시행", "대상", "지원", "확대", "연장", "유지",
+  "인상", "인하", "완화", "강화", "기간", "부터", "까지", "마감",
+];
+
+/** 모바일 상세 HTML에서 본문 문단 텍스트만 뽑는다. 없으면 빈 배열. */
+export function extractPressParagraphs(html: string): string[] {
+  const start = html.indexOf('class="fr-view"');
+  if (start < 0) return [];
+  const end = html.indexOf("law_copy_wrap", start);
+  const segment = html.slice(start, end > start ? end : undefined);
+  const paragraphs: string[] = [];
+  for (const m of segment.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/g)) {
+    const text = decodeEntities(m[1].replace(/<[^>]+>/g, " "))
+      .replace(/\s+/g, " ")
+      .replace(/^[□○●■▶▷ㅇ·\-–—\s]+/, "")
+      .trim();
+    if (text.length < 20) continue;
+    if (PRESS_BOILERPLATE.some((w) => text.includes(w))) continue;
+    if (PHONE_PATTERN.test(text)) continue;
+    paragraphs.push(text);
+  }
+  return paragraphs;
+}
+
+function splitSentences(paragraph: string): string[] {
+  return paragraph
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(
+      (s) =>
+        s.length >= 18 && s.length <= 220 && /(?:다|요|음|함|됨)\.?$/.test(s),
+    );
+}
+
+/** 어미를 해요체로 바꾸고 괄호 부연을 걷어낸 압축 문장. */
+export function compressSentence(sentence: string): string {
+  let s = sentence
+    .replace(/\([^)]*(?:담당|문의|전화|연락)[^)]*\)/g, "")
+    .replace(/^[□○●■▶▷ㅇ·\-–—\s]+/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  // 너무 길면 쉼표 절 경계에서 앞부분만 남긴다(숫자가 든 절은 유지).
+  if (s.length > 115) {
+    const clauses = s.split(/,\s*/);
+    let acc = "";
+    for (const clause of clauses) {
+      if (acc && acc.length + clause.length > 115) break;
+      acc = acc ? `${acc}, ${clause}` : clause;
+    }
+    if (acc.length >= 30) s = acc;
+  }
+  const endings: Array<[RegExp, string]> = [
+    [/예정이다\.?$/, "예정이에요."],
+    [/계획이다\.?$/, "계획이에요."],
+    [/것이다\.?$/, "것이에요."],
+    [/한다\.?$/, "해요."],
+    [/된다\.?$/, "돼요."],
+    [/이다\.?$/, "예요."],
+    [/있다\.?$/, "있어요."],
+    [/없다\.?$/, "없어요."],
+    [/했다\.?$/, "했어요."],
+    [/됐다\.?$/, "됐어요."],
+    [/였다\.?$/, "였어요."],
+    [/겠다\.?$/, "겠어요."],
+    [/밝혔다\.?$/, "밝혔어요."],
+    // 그 밖의 어미는 억지로 바꾸지 않는다("회의다"→"회의요" 같은
+    // 오변환 방지). 압축·선별 자체가 자체 문장화의 일부다.
+  ];
+  for (const [re, replacement] of endings) {
+    if (re.test(s)) {
+      s = s.replace(re, replacement);
+      break;
+    }
+  }
+  if (!/[.!?]$/.test(s)) s += ".";
+  return s;
+}
+
+/**
+ * 본문 문단에서 자체 요약 2~3줄 + 핵심 숫자를 만든다.
+ * 숫자나 대상·기간 신호가 있는 문장이 하나도 없으면 null(요약 없음).
+ */
+export function summarizePressBody(
+  paragraphs: string[],
+  title: string,
+): { summary: string[]; keyNumbers: string[] } | null {
+  const titleWords = title
+    .replace(/[^0-9a-zA-Z가-힣 ]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 2);
+  const scored: Array<{ sentence: string; score: number; index: number }> = [];
+  let index = 0;
+  for (const paragraph of paragraphs) {
+    for (const sentence of splitSentences(paragraph)) {
+      if (PHONE_PATTERN.test(sentence)) continue;
+      if (PRESS_BOILERPLATE.some((w) => sentence.includes(w))) continue;
+      const numbers = sentence.match(NUMBER_UNIT_PATTERN) ?? [];
+      const signals = SUMMARY_SIGNAL_WORDS.filter((w) =>
+        sentence.includes(w),
+      ).length;
+      const titleHits = titleWords.filter((w) =>
+        sentence.includes(w),
+      ).length;
+      const score = numbers.length * 3 + signals + titleHits * 2;
+      // 숫자도 신호도 없는 문장은 요약 재료로 쓰지 않는다.
+      if (numbers.length === 0 && signals === 0) continue;
+      scored.push({ sentence, score, index: index++ });
+    }
+  }
+  if (scored.length === 0) return null;
+  const picked = [...scored]
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .slice(0, 3)
+    .sort((a, b) => a.index - b.index);
+  const summary = picked.map((p) => compressSentence(p.sentence));
+  // 압축 결과가 원문과 완전히 같으면(변환 실패) 그 줄은 버린다.
+  const own = summary.filter(
+    (line, i) => line !== picked[i].sentence.trim(),
+  );
+  if (own.length === 0) return null;
+  const keyNumbers: string[] = [];
+  for (const line of own) {
+    for (const m of line.matchAll(NUMBER_UNIT_PATTERN)) {
+      const value = m[0].replace(/\s+/g, "");
+      // 연도·날짜 단독(2026년·24일)은 핵심 숫자로 치지 않는다.
+      if (/^\d{4}년$/.test(value) || /^\d{1,2}일$/.test(value)) continue;
+      if (!keyNumbers.includes(value)) keyNumbers.push(value);
+    }
+  }
+  return { summary: own.slice(0, 3), keyNumbers: keyNumbers.slice(0, 4) };
 }

@@ -3336,3 +3336,22 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 /* 도움말이 없는 고정형 칸은 빈 줄을 예약하지 않는다(슬라이더 간격 유지).
    오류가 뜨면 그때만 줄이 생긴다. */
 .fx-helper-empty { min-height: 0; margin-top: 0; }
+
+/* 공공누리 1유형 자체 요약 (블록 ②, 2026-12-24) */
+.news-summary { margin: 0 0 var(--space-2); }
+.news-summary-line {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-s);
+  line-height: 1.55;
+  color: var(--ink);
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+.news-key-numbers { margin-top: var(--space-2); }
+.news-key-number { font-variant-numeric: tabular-nums; }
+.news-summary-source {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-xs);
+  color: var(--faint);
+  word-break: keep-all;
+}

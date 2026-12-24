@@ -17,6 +17,8 @@ import {
   cleanTitle,
   dedupePolicyNews,
   detectKoglType1,
+  extractPressParagraphs,
+  summarizePressBody,
   isPolicyNewsTitle,
   parsePolicyDate,
   sortPolicyNews,
@@ -442,7 +444,21 @@ async function markKoglType1(items: PolicyNewsItem[]): Promise<void> {
           },
         );
         if (!res.ok) return;
-        item.koglType1 = detectKoglType1(await res.text());
+        const html = await res.text();
+        item.koglType1 = detectKoglType1(html);
+        // 요약은 공공누리 1유형 확인 건만, 본문 텍스트가 있을 때만.
+        if (item.koglType1) {
+          const made = summarizePressBody(
+            extractPressParagraphs(html),
+            item.title,
+          );
+          if (made) {
+            item.summary = made.summary;
+            if (made.keyNumbers.length > 0) {
+              item.keyNumbers = made.keyNumbers;
+            }
+          }
+        }
       } catch {
         // 판별 불가 — undefined 유지(요약 없음이 기본값이다).
       } finally {
@@ -472,7 +488,7 @@ async function readEdgeCache(): Promise<PolicyNewsResult | null> {
   try {
     const cache = (globalThis as { caches?: CacheStorage }).caches?.default;
     if (!cache) return null;
-    const hit = await cache.match("https://policy-news-cache.internal/v3");
+    const hit = await cache.match("https://policy-news-cache.internal/v4");
     if (!hit) return null;
     return (await hit.json()) as PolicyNewsResult;
   } catch {
@@ -485,7 +501,7 @@ async function writeEdgeCache(payload: PolicyNewsResult): Promise<void> {
     const cache = (globalThis as { caches?: CacheStorage }).caches?.default;
     if (!cache) return;
     await cache.put(
-      "https://policy-news-cache.internal/v3",
+      "https://policy-news-cache.internal/v4",
       new Response(JSON.stringify(payload), {
         headers: {
           "content-type": "application/json",
