@@ -2455,7 +2455,7 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
   min-height: 0;
 }
 .news-source-footer-body-in p {
-  padding-bottom: var(--space-4);
+  padding-bottom: var(--space-2);
   opacity: 0;
   transform: translateY(-4px);
   transition: opacity 0.16s ease,
@@ -2467,6 +2467,9 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
   transition: opacity 0.22s ease 0.04s,
     transform 0.26s cubic-bezier(0.22, 1, 0.36, 1) 0.04s;
 }
+/* 종류별 출처 문단: 라벨은 한 단계 진하게, 마지막 문단만 아래 여백을 넉넉히 */
+.news-source-footer-body-in p:last-child { padding-bottom: var(--space-4); }
+.news-source-footer-body-in b { color: var(--muted); }
 @media (prefers-reduced-motion: reduce) {
   .news-source-footer-chevron,
   .news-source-footer-body,
@@ -3385,9 +3388,3 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 .news-list-filters .chip-scroll { margin-bottom: var(--space-2); }
 .news-sec .news-date-label { margin-top: var(--space-2); }
 
-/* 고지 문구(합니다체): 카드 없이 작은 글자 */
-.news-notice {
-  margin: var(--space-3) var(--space-1) 0;
-  font-size: var(--text-xs); color: var(--faint); line-height: 1.65;
-  word-break: keep-all;
-}

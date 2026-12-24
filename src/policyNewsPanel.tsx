@@ -1,5 +1,5 @@
 // 부동산 소식 코너 (2026-12-24 제안 ① 오늘 결론형으로 개편).
-// 전용 화면: 날짜 제목+출처·갱신 메타 → 초록 "오늘 결론" 히어로
+// 전용 화면: 날짜 제목+갱신 메타 → 초록 "오늘 결론" 히어로
 // (오늘 마감 공고 수 + 핵심 소식 1줄) → 요약 카드 1개 → 종류별
 // 진입점 행(공고/혜택/공식 소식/가격 지표/공식 채널 영상) →
 // 오늘 마감 공고 → 혜택 → 공식 소식 전체(필터는 목록 바로 위) →
@@ -12,6 +12,11 @@
 // 결론 히어로와 겹치고 목록 중복의 원인이라 걷어냈다.
 // 공식(A등급) 보도자료 제목·출처·날짜·원문 링크·태그만 보여주고,
 // 공공누리 제1유형 확인 건만 자체 요약+출처표시를 병기한다.
+// 출처 설명은 한 군데로 모은다(Kim 지시 2026-12-24: "Source 언급하는건
+// 한군데 몰아서 출처 토글형으로"): 종류별 출처·이용 조건 설명은 화면
+// 아래 출처 안내 토글 하나에만 두고, 섹션 머리말·머리 메타에서는
+// 출처 문구를 걷어낸다. 단 건별 법적 출처표시(공공누리 요약 줄, KOSIS
+// 출처 줄)와 카드 데이터인 기관명·채널명·원문 링크는 카드에 남긴다.
 // 계산 로직과 무관하다.
 import {
   useCallback,
@@ -253,8 +258,14 @@ function NewsCard(p: { item: PolicyNewsItem; summaryCard?: boolean }) {
         </a>
       </h3>
       <NewsSummary item={item} compact={p.summaryCard} />
+      {/* 요약이 있으면 출처는 요약 아래 법적 출처표시 줄이 맡으므로
+          메타에서 기관명을 반복하지 않는다. 요약이 없는 건은 이
+          메타가 유일한 기관 표기라 그대로 둔다. */}
       <p className="card-meta">
-        {item.source} · {dateLabel(item.publishedAt)}
+        {item.summary && item.summary.length > 0
+          ? ""
+          : `${item.source} · `}
+        {dateLabel(item.publishedAt)}
         {item.publishedAt ? " 발표" : ""}
         {item.alsoFrom && item.alsoFrom.length > 0
           ? ` · 관련 보도 ${item.alsoFrom.join(", ")}`
@@ -1034,7 +1045,7 @@ function ClosingSection(p: {
     >
       <NewsSectionHead
         title={isToday ? "오늘 마감 공고" : "마감 임박 공고"}
-        sub="청약홈 분양정보 · 접수 마감 빠른 순 · 자격과 일정은 공고 원문에서 확인해요"
+        sub="접수 마감 빠른 순 · 자격과 일정은 공고에서 확인해요"
         actionLabel={p.onOpenCheongyak ? "공고 전체 ›" : undefined}
         onAction={p.onOpenCheongyak}
       />
@@ -1102,7 +1113,7 @@ function BenefitsSection(p: { items: GovBenefit[] }) {
     >
       <NewsSectionHead
         title="받을 수 있는 혜택"
-        sub="정부24 공공서비스 · 신혼·주거 관련"
+        sub="신혼·주거 관련 혜택을 골랐어요"
       />
       <div className="card policy-news-card news-rows-card">
         <div className="closing-notice-list">
@@ -1156,7 +1167,7 @@ function KosisSection(p: { items: KosisIndicator[] }) {
     <section id="news-sec-kosis" className="news-sec" aria-label="가격 지표">
       <NewsSectionHead
         title="가격 지표"
-        sub="한국부동산원 전국주택가격동향조사 · 전국 주택종합 지수와 전월 대비 변동을 보여줘요"
+        sub="전국 주택종합 지수와 전월 대비 변동을 보여줘요"
       />
       <div className="card policy-news-card news-rows-card">
         <div className="closing-notice-list">
@@ -1188,10 +1199,10 @@ function KosisSection(p: { items: KosisIndicator[] }) {
             </div>
           ))}
         </div>
+        {/* KOSIS 이용 지침상 출처 명시는 의무라 이 한 줄만 카드에
+            남긴다. 지수 설명·확정 고지는 출처 안내 토글로 모았다. */}
         <p className="news-summary-source">
-          출처: 한국부동산원 전국주택가격동향조사, 통계청 KOSIS. 지수는
-          기준시점을 100으로 본 값입니다. 확정 내용은 원문에서
-          확인하시기 바랍니다.
+          출처: 한국부동산원 전국주택가격동향조사 · 통계청 KOSIS
         </p>
       </div>
     </section>
@@ -1212,7 +1223,7 @@ function YoutubeSection(p: { items: YoutubeItem[] }) {
     >
       <NewsSectionHead
         title="공식 채널 주거 영상"
-        sub="유튜브 공식 채널 최신 영상 · 영상 보기를 누르면 유튜브로 이동해요"
+        sub="영상 보기를 누르면 유튜브로 이동해요"
       />
       <div className="card policy-news-card news-rows-card">
         <div className="closing-notice-list">
@@ -1242,9 +1253,12 @@ function YoutubeSection(p: { items: YoutubeItem[] }) {
 }
 
 /**
- * 출처 안내 푸터 토글 (Kim 지시 2026-12-24: "저 푸터도 좀 토글형식으로").
- * 기본은 접힌 상태로 제목 줄만 보이고, 누르면 설명문이 펼쳐진다.
- * 문구 내용은 푸터 시절 그대로다.
+ * 출처 안내 토글 — 소식 화면의 출처 설명은 여기 한 군데에만 둔다
+ * (Kim 지시 2026-12-24: "Source 언급하는건 한군데 몰아서 출처
+ * 토글형으로"). 공식 소식 13곳뿐 아니라 공고(청약홈)·혜택(정부24)·
+ * 가격 지표(KOSIS)·영상(유튜브) 출처와 고지 문구까지 이 토글로
+ * 모았다. 기본은 접힌 상태로 제목 줄만 보이고, 누르면 펼쳐진다.
+ * 건별 법적 출처표시(공공누리 요약 줄·KOSIS 출처 줄)는 카드에 남는다.
  */
 function NewsSourceFooter() {
   const [open, setOpen] = useState(false);
@@ -1285,15 +1299,38 @@ function NewsSourceFooter() {
       >
         <div className="news-source-footer-body-in">
           <p>
-            정책브리핑(국토교통부·보건복지부·국세청·고용노동부·
-            성평등가족부·국무조정실)·금융위원회·재정경제부·
+            <b>공식 소식</b> 정책브리핑(국토교통부·보건복지부·국세청·
+            고용노동부·성평등가족부·국무조정실)·금융위원회·재정경제부·
             서울시·한국부동산원·한국은행·한국주택금융공사·SH공사의
             보도자료·공고 목록을 조회 시점에 읽어 제목·출처·날짜·원문
             링크를 보여줍니다. 공공누리 제1유형(출처표시) 표시가 건별로
             확인된 정책브리핑 자료만 자체 문장으로 요약해 함께 보여드리며,
             사진·이미지는 사용하지 않습니다. 표시가 없는 자료는 제목과
-            원문 링크만 보여줍니다. 목록 반영이 늦어질 수 있어 확정 내용은
-            원문에서 확인하시기 바랍니다.
+            원문 링크만 보여줍니다.
+          </p>
+          <p>
+            <b>공고</b> 청약홈 분양정보를 조회 시점에 읽어 보여줍니다.
+            자격과 일정은 공고 원문에서 확인하시기 바랍니다.
+          </p>
+          <p>
+            <b>혜택</b> 정부24 공공서비스에서 신혼·주거 관련 혜택을
+            골라 보여줍니다. 신청 조건과 기한은 자세히 보기에서
+            확인하시기 바랍니다.
+          </p>
+          <p>
+            <b>가격 지표</b> 한국부동산원 전국주택가격동향조사를
+            통계청 KOSIS에서 조회해 보여줍니다. 지수는 기준시점을
+            100으로 본 값입니다.
+          </p>
+          <p>
+            <b>영상</b> 유튜브 공식 채널의 최신 영상 제목·채널·게시일·
+            링크만 보여줍니다.
+          </p>
+          <p>
+            소식의 제목과 날짜는 공식 출처 원문을 기준으로 합니다.
+            요약은 공공누리 제1유형 자료를 자체 요약한 것이며, 목록
+            반영이 늦어질 수 있어 확정 내용은 원문에서 확인하시기
+            바랍니다.
           </p>
         </div>
       </div>
@@ -1497,21 +1534,17 @@ export function PolicyNewsScreen(p: {
       </div>
       <div className="news-date-head">
         <h2 className="news-date-title">{dateLabel(today)} 소식</h2>
-        <p className="card-meta news-date-meta">
-          공식 출처 13곳
-          {result && (
-            <>
-              {" · "}
-              {fetchedAtLabel(result.fetchedAt)}
-              {result.stale ? " · 이전 조회 결과" : ""}
-            </>
-          )}
-        </p>
+        {result && (
+          <p className="card-meta news-date-meta">
+            {fetchedAtLabel(result.fetchedAt)}
+            {result.stale ? " · 이전 조회 결과" : ""}
+          </p>
+        )}
         {result?.note && <p className="section-note">{result.note}</p>}
       </div>
 
       {!result && !failed && (
-        <p className="section-note">공식 출처를 조회하고 있습니다…</p>
+        <p className="section-note">소식을 불러오는 중이에요…</p>
       )}
       {(failed || (result && !result.ok)) && (
         <div className="dup-box">
@@ -1659,13 +1692,8 @@ export function PolicyNewsScreen(p: {
       <KosisSection items={extras.kosis} />
       <YoutubeSection items={extras.videos} />
 
-      {/* 고지 문구(합니다체) + 출처 안내 푸터 토글(Kim 지시 2026-12-24).
-          기본 접힘, 제목 줄을 누르면 펼쳐진다. */}
-      <p className="news-notice">
-        소식의 제목과 날짜는 공식 출처 원문을 기준으로 합니다. 요약은
-        공공누리 제1유형 자료를 자체 요약한 것이며, 자세한 내용은
-        원문에서 확인하시기 바랍니다.
-      </p>
+      {/* 출처 설명·고지 문구는 출처 안내 토글 한 군데에만 둔다
+          (Kim 지시 2026-12-24). 기본 접힘, 제목 줄을 누르면 펼쳐진다. */}
       <NewsSourceFooter />
     </section>
   );

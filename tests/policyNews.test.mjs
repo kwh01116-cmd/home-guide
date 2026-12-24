@@ -564,6 +564,32 @@ test("출처 안내 푸터 토글: 기본 접힘·버튼 시맨틱·문구 유�
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.news-source-footer-chevron,/);
 });
 
+test("출처 설명 한 군데: 토글에만, 법적 출처표시는 카드에 유지 (2026-12-24)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const panel = readFileSync(
+    new URL("../src/policyNewsPanel.tsx", import.meta.url),
+    "utf8",
+  );
+  // 머리 메타·섹션 머리말·독립 고지 문단에서 출처 문구를 걷어냈다.
+  assert.ok(!panel.includes("공식 출처 13곳\n"), "머리 메타에 출처 문구 잔존");
+  assert.ok(!panel.includes('sub="청약홈 분양정보'), "공고 머리말 출처 잔존");
+  assert.ok(!panel.includes('sub="정부24 공공서비스'), "혜택 머리말 출처 잔존");
+  assert.ok(!panel.includes('sub="한국부동산원 전국주택가격동향조사'), "가격 지표 머리말 출처 잔존");
+  assert.ok(!panel.includes('sub="유튜브 공식 채널 최신 영상'), "영상 머리말 출처 잔존");
+  assert.ok(!panel.includes("news-notice"), "독립 고지 문단 잔존");
+  // 종류별 출처 설명은 출처 안내 토글 본문에 모였다.
+  for (const label of ["공식 소식", "공고", "혜택", "가격 지표", "영상"]) {
+    assert.ok(panel.includes(`<b>${label}</b>`), `토글에 ${label} 출처 설명 없음`);
+  }
+  assert.ok(panel.includes("청약홈 분양정보를 조회 시점에"));
+  assert.ok(panel.includes("정부24 공공서비스에서 신혼·주거 관련"));
+  assert.ok(panel.includes("통계청 KOSIS에서 조회해"));
+  assert.ok(panel.includes("유튜브 공식 채널의 최신 영상"));
+  // 법적 출처표시는 카드에 남는다: 공공누리 요약 줄 + KOSIS 출처 한 줄.
+  assert.ok(panel.includes("자체 요약 · 출처 {item.source} (공공누리 제1유형)"));
+  assert.ok(panel.includes("출처: 한국부동산원 전국주택가격동향조사 · 통계청 KOSIS"));
+});
+
 test("숏텐츠 자동 넘김: 진행 막대 없음, 4초 순환·12초 재개 유지", async () => {
   const { readFileSync } = await import("node:fs");
   const panel = readFileSync(
