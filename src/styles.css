@@ -2370,10 +2370,13 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
    활성 칩은 기존 .chip.on 규칙을 그대로 쓴다.
    ============================================================ */
 .policy-news { display: flex; flex-direction: column; gap: var(--box-gap); }
-/* 출처 안내 푸터: 카드 없이 구분선 위 작은 글자만 (2026-12-24) */
+/* 출처 안내 푸터 토글: 카드 없이 구분선 위 작은 글자만 (2026-12-24).
+   기본 접힘 — 제목 줄만 보이고 누르면 설명문이 펼쳐진다. 펼침은
+   숏텐츠 상세와 같은 grid 0fr→1fr 방식이라 중간에 다시 눌러도
+   끊기지 않고 이어진다. 들어올 때 빠르게 감속, 나갈 때는 더 짧게. */
 .news-source-footer {
   margin-top: var(--space-3);
-  padding: var(--space-4) var(--space-1) 0;
+  padding: 0 var(--space-1);
   border-top: 1px solid var(--line);
   color: var(--faint);
   font-size: var(--text-xs);
@@ -2381,10 +2384,72 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
   word-break: keep-all;
 }
 .news-source-footer p { margin: 0; }
+.news-source-footer-toggle {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
 .news-source-footer-title {
-  margin-bottom: var(--space-1);
   color: var(--muted);
   font-weight: 700;
+}
+.news-source-footer-chevron {
+  flex: none;
+  color: var(--faint);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.news-source-footer-toggle[aria-expanded="true"] .news-source-footer-chevron {
+  transform: rotate(180deg);
+}
+.news-source-footer-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition: grid-template-rows 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0.18s;
+}
+.news-source-footer-body.open {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  transition: grid-template-rows 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s;
+}
+.news-source-footer-body-in {
+  overflow: hidden;
+  min-height: 0;
+}
+.news-source-footer-body-in p {
+  padding-bottom: var(--space-4);
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: opacity 0.16s ease,
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.news-source-footer-body.open .news-source-footer-body-in p {
+  opacity: 1;
+  transform: none;
+  transition: opacity 0.22s ease 0.04s,
+    transform 0.26s cubic-bezier(0.22, 1, 0.36, 1) 0.04s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .news-source-footer-chevron,
+  .news-source-footer-body,
+  .news-source-footer-body.open,
+  .news-source-footer-body-in p,
+  .news-source-footer-body.open .news-source-footer-body-in p {
+    transition: none;
+  }
 }
 .policy-news-card { padding: 16px; }
 .policy-news-heading { margin: 0 0 8px; font-size: 18px; }

@@ -15,6 +15,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -864,6 +865,62 @@ export function NewsBanner(p: {
   );
 }
 
+/**
+ * 출처 안내 푸터 토글 (Kim 지시 2026-12-24: "저 푸터도 좀 토글형식으로").
+ * 기본은 접힌 상태로 제목 줄만 보이고, 누르면 설명문이 펼쳐진다.
+ * 문구 내용은 푸터 시절 그대로다.
+ */
+function NewsSourceFooter() {
+  const [open, setOpen] = useState(false);
+  const bodyId = useId();
+  return (
+    <footer className="news-source-footer">
+      <button
+        type="button"
+        className="news-source-footer-toggle"
+        aria-expanded={open}
+        aria-controls={bodyId}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span className="news-source-footer-title">출처 안내 · 공식 10곳</span>
+        <svg
+          className="news-source-footer-chevron"
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </button>
+      <div
+        className={`news-source-footer-body${open ? " open" : ""}`}
+        id={bodyId}
+        role="region"
+        aria-label="출처 안내"
+        aria-hidden={!open}
+      >
+        <div className="news-source-footer-body-in">
+          <p>
+            정책브리핑(국토교통부·보건복지부·국세청)·금융위원회·재정경제부·
+            서울시·한국부동산원·한국은행·한국주택금융공사·SH공사의
+            보도자료·공고 목록을 조회 시점에 읽어 제목·출처·날짜·원문
+            링크만 보여줍니다. 본문은 복제하지 않으며, 금리 등 숫자는
+            원제목에 있는 경우에만 그대로 표시됩니다. 목록 반영이 늦어질 수
+            있어 확정 내용은 원문에서 확인하시기 바랍니다.
+          </p>
+        </div>
+      </div>
+    </footer>
+  );
+}
+
 /** 전용 소식 화면: 분야·등급·공식만·내 상황 필터 + 날짜 그룹. */
 export function PolicyNewsScreen(p: {
   feed: PolicyNewsFeed;
@@ -1030,20 +1087,9 @@ export function PolicyNewsScreen(p: {
         </div>
       ))}
 
-      {/* 출처 안내는 카드가 아니라 화면 맨 아래 푸터로 작게 둔다
-          (Kim 지시 2026-12-24: 홈페이지 하단 이용약관처럼). 접기 없이
-          항상 작은 글자로 노출한다. */}
-      <footer className="news-source-footer" aria-label="출처 안내">
-        <p className="news-source-footer-title">출처 안내 · 공식 10곳</p>
-        <p>
-          정책브리핑(국토교통부·보건복지부·국세청)·금융위원회·재정경제부·
-          서울시·한국부동산원·한국은행·한국주택금융공사·SH공사의
-          보도자료·공고 목록을 조회 시점에 읽어 제목·출처·날짜·원문
-          링크만 보여줍니다. 본문은 복제하지 않으며, 금리 등 숫자는
-          원제목에 있는 경우에만 그대로 표시됩니다. 목록 반영이 늦어질 수
-          있어 확정 내용은 원문에서 확인하시기 바랍니다.
-        </p>
-      </footer>
+      {/* 출처 안내는 카드가 아니라 화면 맨 아래 푸터 토글로 작게 둔다
+          (Kim 지시 2026-12-24). 기본 접힘, 제목 줄을 누르면 펼쳐진다. */}
+      <NewsSourceFooter />
     </section>
   );
 }
