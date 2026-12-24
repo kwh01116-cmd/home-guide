@@ -2161,7 +2161,7 @@ export default function App() {
               <h1>{newsOpen ? "부동산 소식" : PAGE_HEADS[tab].title}</h1>
               <p>
                 {newsOpen
-                  ? "공식 발표 제목·출처·원문만 모읍니다. 본문 요약은 없습니다."
+                  ? "오늘 마감 공고와 핵심 소식을 먼저 봐요."
                   : PAGE_HEADS[tab].desc}
               </p>
             </div>
@@ -2202,6 +2202,7 @@ export default function App() {
             feed={newsFeed}
             userType={resolveConditions(conditions).userType}
             onClose={closeNews}
+            onOpenCheongyak={() => navigate("cheongyak")}
           />
         )}
         {!flowOpen && !newsOpen && tab === "home" && (

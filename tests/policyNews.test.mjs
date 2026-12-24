@@ -955,3 +955,122 @@ test("KOSIS 지표: 통합검색 순위·전국종합 선별·키 없으면 숨�
   const res = await handleKosisIndicators(new Request("https://x/api"), {});
   assert.equal((await res.json()).status, "key_not_set");
 });
+
+test("오늘 결론: 마감 건수·0건 전환·조회 실패 시 단정 금지", async () => {
+  const {
+    buildNewsConclusion,
+    closingDetailLine,
+    newsDayCounts,
+    pickCoreNews,
+    pickSummaryNews,
+    todayClosingNotices,
+  } = await import("../src/newsConclusion.ts");
+  const today = "2026-12-24";
+  const notice = (status, receiptEnd, areaName = "경기") => ({
+    status,
+    receiptEnd,
+    name: "공고",
+    areaName,
+    categoryLabel: "APT 분양",
+  });
+  const todays = todayClosingNotices(
+    [
+      notice("closing", "2026-12-24"),
+      notice("open", "2026-12-24"),
+      notice("closing", "2026-12-26"),
+      notice("closed", "2026-12-24"),
+      notice("upcoming", "2026-12-24"),
+    ],
+    today,
+  );
+  assert.equal(todays.length, 2);
+  assert.equal(closingDetailLine(todays), "경기 · APT 분양");
+  assert.equal(closingDetailLine([]), null);
+
+  const item = (grade, publishedAt, url, summary) => ({
+    title: `제목 ${url}`,
+    source: "정책브리핑",
+    sourceId: "korea",
+    trust: "A",
+    publishedAt,
+    url,
+    fields: ["정책"],
+    grade,
+    gradeReasons: [],
+    audiences: [],
+    direction: null,
+    ...(summary ? { summary } : {}),
+  });
+  const items = [
+    item("주요", "2026-12-24", "https://example.com/major"),
+    item("핵심", "2026-12-18", "https://example.com/core", ["요약이에요."]),
+    item("참고", "2026-12-10", "https://example.com/ref"),
+    item("참고", null, "https://example.com/nodate"),
+  ];
+  // 핵심 소식은 유효 등급 첫 건, 요약 카드는 요약 있는 건 우선.
+  assert.equal(pickCoreNews(items, today).url, "https://example.com/core");
+  assert.equal(pickSummaryNews(items, today).url, "https://example.com/core");
+  const noSummary = items.map(({ summary, ...rest }) => rest);
+  assert.equal(
+    pickSummaryNews(noSummary, today).url,
+    "https://example.com/core",
+  );
+  assert.equal(pickCoreNews([], today), null);
+  assert.deepEqual(newsDayCounts(items, today), { today: 1, recent7: 2 });
+
+  const core = pickCoreNews(items, today);
+  const withClosing = buildNewsConclusion({
+    noticesState: "ok",
+    todayClosingCount: 3,
+    coreItem: core,
+    benefitsCount: 4,
+    today,
+  });
+  assert.equal(withClosing.headline, "오늘 마감 공고 3건 있어요");
+  assert.equal(withClosing.action.kind, "closing");
+  assert.ok(withClosing.coreLine.includes("핵심 소식은"));
+  // 자격 단정 문구는 만들지 않는다.
+  assert.ok(!/신청할 수|자격이|받을 수 있어요/.test(withClosing.headline));
+  assert.ok(!/신청할 수|자격이/.test(withClosing.coreLine));
+
+  const zero = buildNewsConclusion({
+    noticesState: "ok",
+    todayClosingCount: 0,
+    coreItem: core,
+    benefitsCount: 4,
+    today,
+  });
+  assert.equal(zero.headline, "오늘 마감 공고는 없어요");
+  assert.equal(zero.action.kind, "benefits");
+  const zeroNoBenefits = buildNewsConclusion({
+    noticesState: "ok",
+    todayClosingCount: 0,
+    coreItem: core,
+    benefitsCount: 0,
+    today,
+  });
+  assert.equal(zeroNoBenefits.action.kind, "summary");
+
+  // 조회 중·실패는 0건이라고 말하지 않는다.
+  for (const noticesState of ["loading", "failed"]) {
+    const c = buildNewsConclusion({
+      noticesState,
+      todayClosingCount: 0,
+      coreItem: core,
+      benefitsCount: 4,
+      today,
+    });
+    assert.ok(!c.headline.includes("없어요"), c.headline);
+    assert.equal(c.action.kind, "summary");
+  }
+  // 오늘 나온 핵심은 그렇게 말한다.
+  const todayCore = buildNewsConclusion({
+    noticesState: "ok",
+    todayClosingCount: 0,
+    coreItem: item("핵심", "2026-12-24", "https://example.com/today-core"),
+    benefitsCount: 0,
+    today,
+  });
+  assert.ok(todayCore.coreLine.startsWith("오늘 나온 핵심 소식은"));
+});
+
