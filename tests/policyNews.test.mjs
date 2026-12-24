@@ -531,3 +531,22 @@ test("출처 안내 푸터 토글: 기본 접힘·버튼 시맨틱·문구 유�
   assert.match(css, /\.news-source-footer-body\.open \{[^}]*grid-template-rows: 1fr;[^}]*visibility: visible;/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.news-source-footer-chevron,/);
 });
+
+test("숏텐츠 자동 넘김: 진행 막대 없음, 4초 순환·12초 재개 유지", async () => {
+  const { readFileSync } = await import("node:fs");
+  const panel = readFileSync(
+    new URL("../src/policyNewsPanel.tsx", import.meta.url), "utf8");
+  const styles = readFileSync(
+    new URL("../src/styles.css", import.meta.url), "utf8");
+  // Kim 지시 2026-12-24: 4초 타임라인은 보이지 않게, 자동 넘김은 유지.
+  assert.ok(!panel.includes("st-progress"), "진행 막대 DOM이 남아 있다");
+  assert.ok(!panel.includes("hb-progress"), "홈 배너 진행 막대가 남아 있다");
+  assert.ok(!styles.includes(".st-progress"), "진행 막대 CSS가 남아 있다");
+  assert.ok(!styles.includes(".hb-progress"), "홈 배너 진행 막대 CSS가 남아 있다");
+  assert.ok(panel.includes("const ROTATE_MS = 4000"), "자동 넘김 주기 변경됨");
+  assert.ok(
+    panel.includes("const RESUME_AFTER_MS = 12000"), "직접 고른 뒤 재개 시간 변경됨");
+  // 홈 배너는 겹친 스택 크로스페이드(높이 점프 방지)로 넘어간다.
+  assert.ok(panel.includes("hb-stack"), "홈 배너 스택이 없다");
+  assert.ok(styles.includes(".hb-body.on"), "홈 배너 활성 전환 CSS가 없다");
+});
