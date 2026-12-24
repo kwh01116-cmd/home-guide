@@ -64,6 +64,7 @@ import {
   type Sido,
 } from "../../src/regions.ts";
 import { handlePolicyNews } from "./policyNews.ts";
+import { handleGovBenefits } from "./govBenefits.ts";
 
 // ── D1 최소 인터페이스 (@cloudflare/workers-types 의존성 없이) ──────────────
 
@@ -6078,6 +6079,7 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   "/api/applyhome": { POST: handleApplyhome },
   "/api/public-rental": { POST: handlePublicRental },
   "/api/policy-news": { POST: handlePolicyNews },
+  "/api/gov-benefits": { POST: handleGovBenefits },
   "/api/commerce": { POST: handleCommerce },
 };
 

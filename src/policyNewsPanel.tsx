@@ -986,6 +986,75 @@ function ClosingNotices() {
 }
 
 /**
+ * 받을 수 있는 혜택(정부24 공공서비스 API, 블록 ④b). 활용신청 전이면
+ * 서버가 not_registered를 돌려주고 카드는 조용히 숨는다.
+ */
+function GovBenefitsCard() {
+  const [items, setItems] = useState<
+    Array<{
+      name: string;
+      summary: string;
+      agency: string;
+      deadline: string;
+      url: string | null;
+    }>
+  >([]);
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/gov-benefits", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        if (alive && data?.status === "ok" && Array.isArray(data.items)) {
+          setItems(data.items);
+        }
+      })
+      .catch(() => {
+        // 숨김 유지
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (items.length === 0) return null;
+  return (
+    <section className="card policy-news-card" aria-label="받을 수 있는 혜택">
+      <h3 className="section-title">받을 수 있는 혜택</h3>
+      <p className="card-meta">정부24 공공서비스 · 신혼·주거 관련</p>
+      <div className="closing-notice-list">
+        {items.map((item) => (
+          <div key={item.name} className="closing-notice">
+            <div className="closing-notice-main">
+              <p className="closing-notice-name">{item.name}</p>
+              {item.summary && (
+                <p className="news-summary-line">{item.summary}</p>
+              )}
+              <p className="card-meta">
+                {item.agency}
+                {item.deadline ? ` · 신청기한 ${item.deadline}` : ""}
+              </p>
+            </div>
+            {item.url && (
+              <a
+                className="closing-notice-link"
+                href={item.url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                자세히 보기 ›
+              </a>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/**
  * 출처 안내 푸터 토글 (Kim 지시 2026-12-24: "저 푸터도 좀 토글형식으로").
  * 기본은 접힌 상태로 제목 줄만 보이고, 누르면 설명문이 펼쳐진다.
  * 문구 내용은 푸터 시절 그대로다.
@@ -1200,6 +1269,7 @@ export function PolicyNewsScreen(p: {
       )}
 
       <ClosingNotices />
+      <GovBenefitsCard />
 
       {groups.map((group) => (
         <div key={group.label} className="news-date-group">
