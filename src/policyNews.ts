@@ -42,6 +42,12 @@ export interface PolicyNewsItem {
   direction: PolicyNewsDirection | null;
   /** 같은 발표를 전한 B등급 출처명 병기 */
   alsoFrom?: string[];
+  /**
+   * 정책브리핑 상세에서 건별로 확인한 공공누리 제1유형(텍스트 한정)
+   * 표시 여부. true일 때만 자체 요약 표시 후보가 된다. false는 표시
+   * 없음을 확인한 것, undefined는 판별 실패·대상 아님 — 둘 다 요약 없음.
+   */
+  koglType1?: boolean;
 }
 
 export interface PolicyNewsResult {
@@ -156,6 +162,26 @@ export function decodeEntities(text: string): string {
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&amp;/g, "&");
+}
+
+/**
+ * 공공누리 제1유형(텍스트 한정) 표시 판별 — 정책브리핑 상세 HTML 전용.
+ * 실측 구조(2026-12-24, newsId=156795349): kogl 블록 안에
+ * open_type_01.png(alt "공공누리 공공저작물 자유이용허락 1유형 출처표시")와
+ * "텍스트에 한하여 공공누리 제1유형(출처표시)의 조건" 문구가 함께 온다.
+ * 오판 방지를 위해 마크와 문구가 둘 다 있어야 true다. HTML 주석 속
+ * 문구(미부착 자료 협의 안내가 주석으로 남아 있는 실례 확인)는 세지
+ * 않는다. 제2~4유형·미부착·판별 불가면 false — 요약 없이 제목+링크만.
+ */
+export function detectKoglType1(html: string): boolean {
+  const visible = html.replace(/<!--[\s\S]*?-->/g, " ");
+  const hasMark =
+    visible.includes("open_type_01.png") ||
+    visible.includes("공공저작물 자유이용허락 1유형");
+  const hasText = /텍스트에 한하여\s*공공누리\s*제1유형/.test(
+    visible.replace(/<[^>]+>/g, " "),
+  );
+  return hasMark && hasText;
 }
 
 export function cleanTitle(raw: string): string {

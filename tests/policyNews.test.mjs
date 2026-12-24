@@ -11,6 +11,7 @@ import {
   audiencesForTitle,
   classifyTitle,
   dedupePolicyNews,
+  detectKoglType1,
   directionForTitle,
   fieldsForTitle,
   filterPolicyNews,
@@ -549,4 +550,36 @@ test("숏텐츠 자동 넘김: 진행 막대 없음, 4초 순환·12초 재개 �
   // 홈 배너는 겹친 스택 크로스페이드(높이 점프 방지)로 넘어간다.
   assert.ok(panel.includes("hb-stack"), "홈 배너 스택이 없다");
   assert.ok(styles.includes(".hb-body.on"), "홈 배너 활성 전환 CSS가 없다");
+});
+
+test("공공누리 1유형 판별: 마크+문구 둘 다일 때만 true", () => {
+  const type1 =
+    '<div class="kogl"><img src="/images/common/open_type_01.png" ' +
+    'alt="공공누리 공공저작물 자유이용허락 1유형 출처표시">' +
+    "<span>이 자료는 <strong>텍스트에 한하여 공공누리 제1유형(출처표시)의 조건</strong>에 따라 이용할 수 있습니다.</span></div>";
+  assert.equal(detectKoglType1(type1), true);
+  // 제2유형(상업 이용 불가)은 요약 후보가 아니다.
+  assert.equal(
+    detectKoglType1(
+      type1
+        .replace("open_type_01", "open_type_02")
+        .replace("1유형", "2유형")
+        .replace("제1유형", "제2유형"),
+    ),
+    false,
+  );
+  // 문구만 있고 마크가 없으면 판별 불가로 본다.
+  assert.equal(
+    detectKoglType1("<p>텍스트에 한하여 공공누리 제1유형의 조건</p>"),
+    false,
+  );
+  // 마크만 있고 텍스트 한정 문구가 없어도 false.
+  assert.equal(
+    detectKoglType1('<img src="/images/common/open_type_01.png">'),
+    false,
+  );
+  // 주석 속 문구는 세지 않는다(미부착 안내 주석 실례).
+  assert.equal(detectKoglType1(`<!-- ${type1} -->`), false);
+  // 표시 없는 일반 상세.
+  assert.equal(detectKoglType1("<div>보도자료 본문</div>"), false);
 });

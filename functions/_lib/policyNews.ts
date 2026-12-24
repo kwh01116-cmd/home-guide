@@ -16,6 +16,7 @@ import {
   classifyTitle,
   cleanTitle,
   dedupePolicyNews,
+  detectKoglType1,
   isPolicyNewsTitle,
   parsePolicyDate,
   sortPolicyNews,
@@ -409,6 +410,48 @@ async function fetchSource(
   };
 }
 
+/**
+ * 정책브리핑 건별 공공누리 제1유형 표시 판별(블록 ①, 2026-12-24).
+ * 최종 목록에 오른 정책브리핑 건만 상세(m.korea.kr — 본문 텍스트와
+ * 공공누리 블록이 함께 있는 공식 모바일 상세)를 읽어 표시 유무를
+ * 붙인다. 판별 실패·시간 초과는 undefined로 남겨 요약 후보에서 뺀다.
+ * 목록 조회 자체를 막지 않는다(실패해도 제목+링크는 그대로).
+ */
+async function markKoglType1(items: PolicyNewsItem[]): Promise<void> {
+  const targets = items.filter((item) =>
+    /^https:\/\/www\.korea\.kr\/briefing\/pressReleaseView\.do\?newsId=\d+$/.test(
+      item.url,
+    ),
+  );
+  await Promise.allSettled(
+    targets.map(async (item) => {
+      const newsId = item.url.match(/newsId=(\d+)/)?.[1];
+      if (!newsId) return;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+      try {
+        const res = await fetch(
+          `https://m.korea.kr/briefing/pressReleaseView.do?newsId=${newsId}`,
+          {
+            signal: controller.signal,
+            headers: {
+              accept: "text/html",
+              "user-agent":
+                "home-guide-policy-news/1.0 (+https://home-guide-b6q.pages.dev)",
+            },
+          },
+        );
+        if (!res.ok) return;
+        item.koglType1 = detectKoglType1(await res.text());
+      } catch {
+        // 판별 불가 — undefined 유지(요약 없음이 기본값이다).
+      } finally {
+        clearTimeout(timer);
+      }
+    }),
+  );
+}
+
 function addDays(isoDate: string, days: number): string {
   return new Date(Date.parse(`${isoDate}T00:00:00Z`) + days * 86400000)
     .toISOString()
@@ -429,7 +472,7 @@ async function readEdgeCache(): Promise<PolicyNewsResult | null> {
   try {
     const cache = (globalThis as { caches?: CacheStorage }).caches?.default;
     if (!cache) return null;
-    const hit = await cache.match("https://policy-news-cache.internal/v2");
+    const hit = await cache.match("https://policy-news-cache.internal/v3");
     if (!hit) return null;
     return (await hit.json()) as PolicyNewsResult;
   } catch {
@@ -442,7 +485,7 @@ async function writeEdgeCache(payload: PolicyNewsResult): Promise<void> {
     const cache = (globalThis as { caches?: CacheStorage }).caches?.default;
     if (!cache) return;
     await cache.put(
-      "https://policy-news-cache.internal/v2",
+      "https://policy-news-cache.internal/v3",
       new Response(JSON.stringify(payload), {
         headers: {
           "content-type": "application/json",
@@ -499,6 +542,7 @@ export async function handlePolicyNews(): Promise<Response> {
     ),
     today,
   ).slice(0, MAX_ITEMS);
+  await markKoglType1(items);
 
   if (okSources === 0) {
     // 전부 실패: 캐시하지 않고, 24시간 이내 이전 결과가 있으면 stale로.
