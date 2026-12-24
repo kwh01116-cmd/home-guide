@@ -68,7 +68,8 @@ const INDICATORS: IndicatorSpec[] = [
 const ORG_ID = "408";
 const ORG_NAME = "한국부동산원";
 const SURVEY_NAME = "전국주택가격동향조사";
-const FETCH_TIMEOUT_MS = 20000;
+// KOSIS 응답이 실측 13~15초라 20초 제한은 여유가 작다(2026-12-24 라이브).
+const FETCH_TIMEOUT_MS = 30000;
 const CACHE_MS = 12 * 60 * 60 * 1000;
 const FAIL_CACHE_MS = 5 * 60 * 1000;
 let memoryCache: { at: number; payload: KosisResult } | null = null;
