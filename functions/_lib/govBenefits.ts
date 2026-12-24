@@ -26,10 +26,52 @@ export interface GovBenefitsResult {
 const ENDPOINT = "https://api.odcloud.kr/api/gov24/v3/serviceList";
 const APPLY_URL = "https://www.data.go.kr/data/15113968/openapi.do";
 const FETCH_TIMEOUT_MS = 10000;
-/** 신혼·주거 관련 혜택만 좁힌다. */
-const BENEFIT_KEYWORDS = [
-  "신혼", "주택", "주거", "전세", "월세", "임대", "청약", "출산",
-  "양육", "아동수당", "부모급여", "육아휴직",
+const PAGE_SIZE = 1000;
+/** 전체 약 1만 건이라 20쪽이면 충분하다. 그 이상은 받지 않는다. */
+const MAX_PAGES = 20;
+
+/**
+ * 신혼·무주택·주거 관련만 남긴다 (2026-12-24 실측 수정).
+ * 기존 필터는 요약문까지 키워드를 봐서 "수산장비 임대"(임대),
+ * "유해생물 구제"(요약의 장비 임대), "귀어 창업 및 주택구입"(주택)이
+ * 섞였다. 그래서 ① 소관기관 화이트리스트(전국 단위 주거·신혼 기관만,
+ * 지자체 지역 혜택은 제외) ② 혜택 이름에 키워드가 있을 때만
+ * ③ 제외어가 이름·요약에 있으면 탈락, 세 겹으로 거른다.
+ * 점수는 표시 순서용이다 — 신혼·전월세가 출산·양육보다 앞선다.
+ */
+const AGENCY_WHITELIST = [
+  "국토교통부",
+  "보건복지부",
+  "한국주택금융공사",
+  "금융위원회",
+  "성평등가족부",
+  "고용노동부",
+  "한국토지주택공사",
+  "주택도시보증공사",
+];
+const NAME_KEYWORD_SCORES: Array<[string, number]> = [
+  ["신혼", 100],
+  ["무주택", 90],
+  ["전세", 80],
+  ["월세", 80],
+  ["청약", 70],
+  ["주택", 60],
+  ["주거", 60],
+  ["디딤돌", 60],
+  ["버팀목", 60],
+  ["보금자리", 60],
+  ["임대주택", 50],
+  ["출산", 40],
+  ["첫만남", 40],
+  ["부모급여", 40],
+  ["아동수당", 40],
+  ["양육", 30],
+  ["육아휴직", 30],
+  ["아이돌봄", 30],
+];
+const EXCLUDE_WORDS = [
+  "귀어", "귀농", "어업", "수산", "농업", "농어촌", "영농",
+  "축산", "산림", "임업",
 ];
 
 function normalizeServiceKey(key: string): string {
@@ -50,31 +92,73 @@ function text(row: Record<string, unknown>, keys: string[]): string {
   return "";
 }
 
+/**
+ * 상세조회URL은 실제로 "http://www.gov.kr/portal/rcvfvrSvc/dtlEx/…"로
+ * 온다(2026-12-24 실측: https만 허용하던 검사가 전부 버려 url이
+ * 전부 null이었다). gov.kr 주소만 받되 http는 https로 올려 쓴다 —
+ * 같은 주소가 https로 열리는 것을 확인했다. 그 밖의 주소는 버린다.
+ */
+function detailUrl(raw: string): string | null {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return null;
+    }
+    if (parsed.hostname !== "gov.kr" && parsed.hostname !== "www.gov.kr") {
+      return null;
+    }
+    parsed.protocol = "https:";
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
 /** 정부24 목록 행 → 혜택 카드. 이름 없는 행은 버린다(지어내지 않음). */
 export function parseGovBenefitRow(
   row: Record<string, unknown>,
 ): GovBenefit | null {
   const name = text(row, ["서비스명", "serviceName"]);
   if (!name) return null;
-  const url = text(row, ["상세조회URL", "detailUrl", "url"]);
   return {
     name: name.slice(0, 120),
     summary: text(row, ["서비스목적요약", "summary"]).slice(0, 200),
     target: text(row, ["지원대상", "target"]).slice(0, 160),
     agency: text(row, ["소관기관명", "agency"]).slice(0, 60),
     deadline: text(row, ["신청기한", "deadline"]).slice(0, 60),
-    url: /^https:\/\/(www\.)?gov\.kr\//.test(url) ? url : null,
+    url: detailUrl(text(row, ["상세조회URL", "detailUrl", "url"])),
   };
 }
 
+function benefitScore(item: GovBenefit): number | null {
+  if (!AGENCY_WHITELIST.some((agency) => item.agency.includes(agency))) {
+    return null;
+  }
+  const haystack = `${item.name} ${item.summary}`;
+  if (EXCLUDE_WORDS.some((word) => haystack.includes(word))) return null;
+  let score = 0;
+  for (const [keyword, points] of NAME_KEYWORD_SCORES) {
+    if (item.name.includes(keyword)) score += points;
+  }
+  return score > 0 ? score : null;
+}
+
 export function filterGovBenefits(items: GovBenefit[], limit = 4): GovBenefit[] {
+  const seen = new Set<string>();
   return items
-    .filter((item) =>
-      BENEFIT_KEYWORDS.some(
-        (k) => item.name.includes(k) || item.summary.includes(k),
-      ),
+    .map((item, index) => ({ item, index, score: benefitScore(item) }))
+    .filter(
+      (entry): entry is { item: GovBenefit; index: number; score: number } =>
+        entry.score !== null,
     )
-    .slice(0, limit);
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .filter(({ item }) => {
+      if (seen.has(item.name)) return false;
+      seen.add(item.name);
+      return true;
+    })
+    .slice(0, limit)
+    .map(({ item }) => item);
 }
 
 function json(payload: GovBenefitsResult): Response {
@@ -108,23 +192,29 @@ export async function handleGovBenefits(
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  try {
+  const fetchPage = async (page: number) => {
     const url =
-      `${ENDPOINT}?page=1&perPage=1000` +
+      `${ENDPOINT}?page=${page}&perPage=${PAGE_SIZE}` +
       `&serviceKey=${encodeURIComponent(normalizeServiceKey(key))}`;
     const res = await fetch(url, { signal: controller.signal });
     const body = (await res.json().catch(() => null)) as {
       data?: Array<Record<string, unknown>>;
+      totalCount?: number;
+      matchCount?: number;
       code?: number | string;
       msg?: string;
     } | null;
-    if (!res.ok || !body || !Array.isArray(body.data)) {
+    return { res, body };
+  };
+  try {
+    const first = await fetchPage(1);
+    if (!first.res.ok || !first.body || !Array.isArray(first.body.data)) {
       // 미신청·키 거부는 일반 오류와 구분한다(진단 코드는 노출하지 않음).
       const denied =
-        res.status === 401 ||
-        res.status === 403 ||
-        String(body?.code ?? "") === "-4" ||
-        /등록|권한|인증|SERVICE_KEY|PERMISSION/i.test(body?.msg ?? "");
+        first.res.status === 401 ||
+        first.res.status === 403 ||
+        String(first.body?.code ?? "") === "-4" ||
+        /등록|권한|인증|SERVICE_KEY|PERMISSION/i.test(first.body?.msg ?? "");
       return json({
         ok: false,
         status: denied ? "not_registered" : "error",
@@ -133,8 +223,31 @@ export async function handleGovBenefits(
         applyUrl: APPLY_URL,
       });
     }
+    // 전체가 약 1만 건이라 첫 1,000건만 보면 API 순서에 끌려다닌다
+    // (실측: 해양수산부 3건이 앞자리를 차지). 나머지 쪽을 병렬로 받아
+    // 전체에서 거른다. 일부 쪽이 실패하면 받은 만큼으로 거른다.
+    const total =
+      first.body.totalCount ?? first.body.matchCount ?? first.body.data.length;
+    const pageCount = Math.min(
+      MAX_PAGES,
+      Math.max(1, Math.ceil(total / PAGE_SIZE)),
+    );
+    const rest =
+      pageCount > 1
+        ? await Promise.all(
+            Array.from({ length: pageCount - 1 }, (_, i) =>
+              fetchPage(i + 2).catch(() => null),
+            ),
+          )
+        : [];
+    const rows = [
+      ...first.body.data,
+      ...rest.flatMap((page) =>
+        page?.res.ok && Array.isArray(page.body?.data) ? page.body.data : [],
+      ),
+    ];
     const items = filterGovBenefits(
-      body.data
+      rows
         .map(parseGovBenefitRow)
         .filter((item): item is GovBenefit => item !== null),
     );
