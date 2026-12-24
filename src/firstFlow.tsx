@@ -8,6 +8,8 @@ import { districtLabel } from "./find";
 import { entriesForSido, SIDO_GROUPS, SIDO_LABEL } from "./regions";
 import { SITUATION_OPTIONS, type FirstFlowStep } from "./firstFlow";
 import { Fold } from "./ui";
+import { AmountField } from "./amountField";
+import { MAX_MONEY_MAN, MAX_MONEY_MESSAGE } from "./inputFx";
 
 export interface FirstFlowResult {
   situation: UserType | "undecided";
@@ -40,16 +42,28 @@ export function FirstFlow(p: FirstFlowProps) {
     p.initialSituation ?? null,
   );
   const [prefs, setPrefs] = useState<SearchPrefs>(p.initialPrefs);
-  const [cashText, setCashText] = useState(String(p.initialCashMan));
-  const [incomeText, setIncomeText] = useState(String(p.initialIncomeMan));
+  // 빈 값(미입력)과 0을 구분한다. 비우면 결론 보기 버튼이 비활성이 된다.
+  const [cashMan, setCashMan] = useState<number | undefined>(p.initialCashMan);
+  const [incomeMan, setIncomeMan] = useState<number | undefined>(
+    p.initialIncomeMan,
+  );
+  const [moneyValid, setMoneyValid] = useState({ cash: true, income: true });
   const [moneyTouched, setMoneyTouched] = useState(false);
   const [districtQuery, setDistrictQuery] = useState("");
 
+  const moneyReady =
+    cashMan !== undefined &&
+    incomeMan !== undefined &&
+    moneyValid.cash &&
+    moneyValid.income;
   const result = (touched: boolean): FirstFlowResult => ({
     situation: situation ?? "undecided",
     prefs,
-    cashMan: Math.max(0, Number(cashText) || 0),
-    incomeMan: Math.max(0, Number(incomeText) || 0),
+    // 오류·빈 값인 채로 예시 보기를 눌러도 그 값이 적용되지 않게
+    // 처음 숫자로 되돌린다.
+    cashMan: touched && cashMan !== undefined ? cashMan : p.initialCashMan,
+    incomeMan:
+      touched && incomeMan !== undefined ? incomeMan : p.initialIncomeMan,
     moneyTouched: touched,
   });
 
@@ -71,35 +85,43 @@ export function FirstFlow(p: FirstFlowProps) {
     }));
 
   const moneyField = (
+    fieldId: "cash" | "income",
     label: string,
     hint: string,
-    value: string,
-    setValue: (v: string) => void,
+    value: number | undefined,
+    setValue: (v: number | undefined) => void,
   ) => (
-    <label className="flow-money-field">
-      <span className="flow-money-label">
-        {label}
-        {p.isExample && !moneyTouched && (
+    <AmountField
+      fieldId={fieldId}
+      label={label}
+      hint={hint}
+      unit="만원"
+      value={value}
+      decimal
+      max={MAX_MONEY_MAN}
+      maxMessage={MAX_MONEY_MESSAGE}
+      ariaLabel={`${label} 만원`}
+      labelExtra={
+        p.isExample && !moneyTouched ? (
           <span className="flow-example-tag">예시</span>
-        )}
-      </span>
-      <span className="field-input">
-        <input
-          type="number"
-          inputMode="numeric"
-          min={0}
-          value={value}
-          aria-label={`${label} 만원`}
-          onChange={(e) => {
-            setValue(e.target.value);
-            setMoneyTouched(true);
-          }}
-        />
-        <span className="field-unit">만원</span>
-        <span className="field-eok">{formatMan(Number(value) || 0)}</span>
-      </span>
-      <span className="flow-money-hint">{hint}</span>
-    </label>
+        ) : undefined
+      }
+      eokText={
+        value !== undefined && value >= 10_000 ? formatMan(value) : undefined
+      }
+      onChange={(v) => {
+        setValue(v);
+        setMoneyTouched(true);
+      }}
+      onValidityChange={(id, valid) =>
+        setMoneyValid((prev) =>
+          prev[id as "cash" | "income"] === valid
+            ? prev
+            : { ...prev, [id]: valid },
+        )
+      }
+      className="flow-money-field"
+    />
   );
 
   return (
@@ -236,17 +258,49 @@ export function FirstFlow(p: FirstFlowProps) {
               ? `미입력 시 예시 숫자(현금 ${formatMan(p.initialCashMan)} · 연소득 ${formatMan(p.initialIncomeMan)})로 계산합니다.`
               : "미변경 시 지금 숫자로 계산합니다."}
           </p>
+          <div className="flow-summary-rows">
+            <button
+              type="button"
+              className="flow-summary-row"
+              aria-label={`상황 ${
+                SITUATION_OPTIONS.find((o) => o.id === situation)?.label ??
+                "비어 있음"
+              }, 눌러서 수정`}
+              onClick={() => setStep(1)}
+            >
+              <span className="flow-summary-label">상황</span>
+              <span className="flow-summary-value">
+                {SITUATION_OPTIONS.find((o) => o.id === situation)?.label ??
+                  "비어 있음"}
+              </span>
+              <span className="flow-summary-edit">수정</span>
+            </button>
+            <button
+              type="button"
+              className="flow-summary-row"
+              aria-label={`지역 ${districtLabel(prefs.districts, sido)}, 눌러서 수정`}
+              onClick={() => setStep(2)}
+            >
+              <span className="flow-summary-label">지역</span>
+              <span className="flow-summary-value">
+                {districtLabel(prefs.districts, sido)}
+              </span>
+              <span className="flow-summary-edit">수정</span>
+            </button>
+          </div>
           {moneyField(
+            "cash",
             "모아둔 현금",
             "계약금·세금까지 이 돈에서 나가요",
-            cashText,
-            setCashText,
+            cashMan,
+            setCashMan,
           )}
           {moneyField(
+            "income",
             "본인 한 해 소득",
             "매수 상한은 본인 소득 기준. 정책·전세대출 부부합산 소득은 뒤에서 따로 입력",
-            incomeText,
-            setIncomeText,
+            incomeMan,
+            setIncomeMan,
           )}
         </>
       )}
@@ -255,7 +309,9 @@ export function FirstFlow(p: FirstFlowProps) {
         <button
           type="button"
           className="btn primary flow-next"
-          disabled={step === 1 && situation === null}
+          disabled={
+            (step === 1 && situation === null) || (step === 3 && !moneyReady)
+          }
           onClick={() => {
             if (step < 3) {
               setStep((step + 1) as FirstFlowStep);
@@ -268,7 +324,9 @@ export function FirstFlow(p: FirstFlowProps) {
           {step === 1 && situation === null
             ? "상황 선택 필요"
             : step === 3
-              ? "결론 보기"
+              ? moneyReady
+                ? "결론 보기"
+                : "현금·소득 입력 필요"
               : "다음으로"}
         </button>
         <div className="flow-bottom-row">

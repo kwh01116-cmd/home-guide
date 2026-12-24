@@ -122,6 +122,8 @@ import { focusInputField, Fold, OpenCardContext, Sheet, type OpenCardOptions } f
 import { useMediaQuery } from "./useMediaQuery";
 import { ListGroup, ListRow, SheetHead, StatusChip } from "./listUi";
 import { JeonseLoanSection } from "./jeonsePanel";
+import { AmountField } from "./amountField";
+import { MAX_MONEY_MAN, MAX_MONEY_MESSAGE } from "./inputFx";
 const LoanDashboard = lazy(() =>
   import("./loan").then((m) => ({ default: m.LoanDashboard })),
 );
@@ -3955,12 +3957,20 @@ function ConditionsTab(p: ConditionsProps) {
     JSON.stringify(c) !== JSON.stringify(resolveConditions(p.conditions)) ||
     JSON.stringify(draftPrefs) !== JSON.stringify(p.prefs);
   const draftDiagnosis = diagnose(c);
-
-  const set = (key: "cashMan" | "incomeMan" | "existingDebtMan" | "monthlySavingMan") =>
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      const value = Number(e.target.value.replace(/[^0-9]/g, ""));
-      setDraft({ ...c, [key]: Number.isFinite(value) ? value : 0 });
-    };
+  // 입력 오류가 있는 칸들 — 적용 바(④)를 비활성으로 막는다.
+  const [fieldErrors, setFieldErrors] = useState<ReadonlySet<string>>(
+    new Set(),
+  );
+  const [fieldResetKey, setFieldResetKey] = useState(0);
+  const onFieldValidity = (fieldId: string, valid: boolean) =>
+    setFieldErrors((prev) => {
+      if (valid === !prev.has(fieldId)) return prev;
+      const next = new Set(prev);
+      if (valid) next.delete(fieldId);
+      else next.add(fieldId);
+      return next;
+    });
+  const hasFieldError = fieldErrors.size > 0;
 
   type OptNumKey =
     | "spouseIncomeMan"
@@ -3972,14 +3982,19 @@ function ConditionsTab(p: ConditionsProps) {
     | "netAssetsMan"
     | "homeCount"
     | "childCount";
-  const setOpt = (key: OptNumKey) => (e: React.ChangeEvent<HTMLInputElement>) => {
-    const raw = e.target.value.replace(/[^0-9.]/g, "");
-    const value = raw === "" ? undefined : Number(raw);
-    setDraft({
-      ...c,
-      [key]: value !== undefined && Number.isFinite(value) ? value : undefined,
-    });
-  };
+  // 비금액 칸 상한: 정상 범위를 막지 않는 선에서만 오류로 알린다.
+  const optCap = (
+    key: OptNumKey,
+    unit: string,
+    money: boolean,
+  ): { max: number; maxMessage: string } =>
+    money
+      ? { max: MAX_MONEY_MAN, maxMessage: MAX_MONEY_MESSAGE }
+      : key === "ageYears"
+        ? { max: 150, maxMessage: "150세를 넘게 입력할 수 없어요." }
+        : key === "marriageYears"
+          ? { max: 100, maxMessage: "100년을 넘게 입력할 수 없어요." }
+          : { max: 100, maxMessage: `100${unit}를 넘게 입력할 수 없어요.` };
   const optField = (
     key: OptNumKey,
     label: string,
@@ -3987,54 +4002,48 @@ function ConditionsTab(p: ConditionsProps) {
     unit = "만원",
     money = true,
   ) => (
-    <label key={key} className="field" data-input-field={key}>
-      <span className="field-label">
-        {label}
-        <span className="field-hint">{hint}</span>
-      </span>
-      <span className="field-input">
-        <input
-          type="number"
-          inputMode="decimal"
-          min={0}
-          value={c[key] ?? ""}
-          placeholder="미입력"
-          onChange={setOpt(key)}
-          aria-label={`${label} (${unit})`}
-        />
-        <span className="field-unit">{unit}</span>
-        {money && (
-          <span className="field-eok">
-            {c[key] !== undefined ? formatMan(c[key]) : "-"}
-          </span>
-        )}
-      </span>
-    </label>
+    <AmountField
+      key={`${key}-${fieldResetKey}`}
+      fieldId={key}
+      dataField={key}
+      label={label}
+      hint={hint}
+      unit={unit}
+      value={c[key]}
+      decimal
+      {...optCap(key, unit, money)}
+      eokText={
+        money && c[key] !== undefined && c[key] >= 10_000
+          ? formatMan(c[key])
+          : undefined
+      }
+      onChange={(value) => setDraft({ ...c, [key]: value })}
+      onValidityChange={onFieldValidity}
+      className="fx-row"
+    />
   );
   const reqField = (
     key: "cashMan" | "incomeMan" | "existingDebtMan" | "monthlySavingMan",
     label: string,
     hint: string,
   ) => (
-    <label key={key} className="field" data-input-field={key}>
-      <span className="field-label">
-        {label}
-        <span className="field-hint">{hint}</span>
-      </span>
-      <span className="field-input">
-        <input
-          type="number"
-          inputMode="numeric"
-          min={0}
-          value={c[key] || ""}
-          placeholder="0"
-          onChange={set(key)}
-          aria-label={`${label} (만원)`}
-        />
-        <span className="field-unit">만원</span>
-        <span className="field-eok">{formatMan(c[key])}</span>
-      </span>
-    </label>
+    <AmountField
+      key={`${key}-${fieldResetKey}`}
+      fieldId={key}
+      dataField={key}
+      label={label}
+      hint={hint}
+      unit="만원"
+      value={c[key]}
+      emptyValue={0}
+      max={MAX_MONEY_MAN}
+      maxMessage={MAX_MONEY_MESSAGE}
+      integerMessage="만원 단위 정수만 입력할 수 있어요."
+      eokText={c[key] >= 10_000 ? formatMan(c[key]) : undefined}
+      onChange={(value) => setDraft({ ...c, [key]: value ?? 0 })}
+      onValidityChange={onFieldValidity}
+      className="fx-row"
+    />
   );
 
   const cash = cashBreakdown(c);
@@ -4091,28 +4100,39 @@ function ConditionsTab(p: ConditionsProps) {
     c.temporaryTwoHome,
     c.dualIncome,
   ].filter((v) => v === undefined).length;
-  const applyBar = dirty ? (
-    <div className="apply-cta" role="status">
-      <button
-        type="button"
-        className="btn primary"
-        onClick={() => {
-          p.onApply(c, draftPrefs);
-          setMeSheet(null);
-        }}
-      >
-        바꾼 값 적용하기 · 상한 {formatMan(p.ceiling)} →{" "}
-        {formatMan(draftDiagnosis.ceilingMan)}
-      </button>
-      <button
-        type="button"
-        className="apply-cta-undo"
-        onClick={() => p.onDraftChange(null)}
-      >
-        되돌리기
-      </button>
-    </div>
-  ) : null;
+  const applyBar =
+    dirty || hasFieldError ? (
+      <div className="apply-cta" role="status">
+        {hasFieldError && (
+          <p className="apply-cta-note">
+            입력 오류를 고치면 적용할 수 있어요.
+          </p>
+        )}
+        <button
+          type="button"
+          className="btn primary"
+          disabled={hasFieldError}
+          onClick={() => {
+            p.onApply(c, draftPrefs);
+            setMeSheet(null);
+          }}
+        >
+          바꾼 값 적용하기 · 상한 {formatMan(p.ceiling)} →{" "}
+          {formatMan(draftDiagnosis.ceilingMan)}
+        </button>
+        <button
+          type="button"
+          className="apply-cta-undo"
+          onClick={() => {
+            p.onDraftChange(null);
+            setFieldErrors(new Set());
+            setFieldResetKey((v) => v + 1);
+          }}
+        >
+          되돌리기
+        </button>
+      </div>
+    ) : null;
 
   // 줄 목록 표시값은 초안 기준이다. 적용 전 바뀐 줄만 표시한다.
   const applied = resolveConditions(p.conditions);
@@ -4517,31 +4537,32 @@ function ConditionsTab(p: ConditionsProps) {
         </div>
         {(c.existingDebtType === "credit" || (c.existingDebtLimitMan ?? 0) > 0 ||
           p.field === "existingDebtLimitMan") && (
-          <label className="field" data-input-field="existingDebtLimitMan">
-            <span className="field-label">
-              마이너스통장 약정한도
-              <span className="field-hint">잔액이 아닌 약정한도 기준 차감</span>
-            </span>
-            <span className="field-input">
-              <input
-                type="number"
-                inputMode="numeric"
-                min={0}
-                value={c.existingDebtLimitMan || ""}
-                placeholder="0"
-                onChange={(e) => {
-                  const value = Number(e.target.value.replace(/[^0-9]/g, ""));
-                  setDraft({
-                    ...c,
-                    existingDebtLimitMan: Number.isFinite(value) && value > 0 ? value : undefined,
-                  });
-                }}
-                aria-label="마이너스통장 약정한도 (만원)"
-              />
-              <span className="field-unit">만원</span>
-              <span className="field-eok">{formatMan(c.existingDebtLimitMan ?? 0)}</span>
-            </span>
-          </label>
+          <AmountField
+            key={`existingDebtLimitMan-${fieldResetKey}`}
+            fieldId="existingDebtLimitMan"
+            dataField="existingDebtLimitMan"
+            label="마이너스통장 약정한도"
+            hint="잔액이 아닌 약정한도 기준 차감"
+            unit="만원"
+            value={c.existingDebtLimitMan}
+            max={MAX_MONEY_MAN}
+            maxMessage={MAX_MONEY_MESSAGE}
+            integerMessage="만원 단위 정수만 입력할 수 있어요."
+            eokText={
+              (c.existingDebtLimitMan ?? 0) >= 10_000
+                ? formatMan(c.existingDebtLimitMan ?? 0)
+                : undefined
+            }
+            onChange={(value) =>
+              setDraft({
+                ...c,
+                existingDebtLimitMan:
+                  value !== undefined && value > 0 ? value : undefined,
+              })
+            }
+            onValidityChange={onFieldValidity}
+            className="fx-row"
+          />
         )}
         <p className="field-label" style={{ marginTop: 12 }}>
           방공제 면제
@@ -4769,7 +4790,12 @@ function ConditionsTab(p: ConditionsProps) {
             : "상품 5개 판정 · 자격 정보는 위에서 입력"
         }
       >
-        <JeonseLoanSection conditions={c} onChange={(next) => setDraft(next)} />
+        <JeonseLoanSection
+          conditions={c}
+          onChange={(next) => setDraft(next)}
+          onValidityChange={onFieldValidity}
+          fieldResetKey={fieldResetKey}
+        />
       </Fold>
           {applyBar}
         </Sheet>

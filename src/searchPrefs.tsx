@@ -10,6 +10,8 @@ import {
   SIDO_GROUPS,
   SIDO_LABEL,
 } from "./regions";
+import { AmountField } from "./amountField";
+import { MAX_MONEY_MAN, MAX_MONEY_MESSAGE } from "./inputFx";
 import {
   HOUSING_TYPE_LABELS,
   SELECTABLE_HOUSING_TYPES,
@@ -119,23 +121,22 @@ export function SearchPrefsEditor({ prefs, onChange, ceilingMan, regionOnly }: S
       {regionOnly ? null : (
       <>
       <div className="find-grid">
-        <label className="find-field">
-          <span>찾기 예산 상한</span>
-          <span className="field-input">
-            <input
-              type="number"
-              inputMode="numeric"
-              min={0}
-              value={prefs.budgetMan || ""}
-              placeholder="무관"
-              aria-label="찾기 예산 상한 만원"
-              onChange={(e) =>
-                onChange({ ...prefs, budgetMan: Number(e.target.value) || 0 })
-              }
-            />
-            <span className="field-unit">만원</span>
-          </span>
-        </label>
+        <AmountField
+          variant="fixed"
+          label="찾기 예산 상한"
+          unit="만원"
+          value={prefs.budgetMan > 0 ? prefs.budgetMan : undefined}
+          emptyValue={0}
+          max={MAX_MONEY_MAN}
+          maxMessage={MAX_MONEY_MESSAGE}
+          integerMessage="만원 단위 정수만 입력할 수 있어요."
+          placeholder="무관"
+          ariaLabel="찾기 예산 상한 만원"
+          onChange={(value) =>
+            onChange({ ...prefs, budgetMan: value ?? 0 })
+          }
+          className="find-field"
+        />
       </div>
       {ceilingMan !== undefined && (
         <p className="section-note" role={budgetOverCeiling ? "alert" : undefined}>

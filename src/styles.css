@@ -3042,3 +3042,160 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 @media (prefers-reduced-motion: reduce) {
   .logo-motion .logo-part { animation: none !important; }
 }
+
+/* ---------- 입력 효과 (표시본 2026-12-24, 1+2단계) ----------
+   ① floating label ② 밑줄 차오름 ③ 지우기 X ④ 버튼 활성 전환
+   ⑤ 요약 행 ⑦ 오류. 움직이는 건 transform·opacity·색뿐이다.
+   적용 부위만 .fx-* 를 쓰고 유지 부위(검색·후보 추가·계정·칩)는 그대로다. */
+.fx-field { display: block; }
+.fx-field.fx-row { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.fx-field.fx-row:last-child { border-bottom: none; }
+.fx-control {
+  position: relative; display: flex; align-items: center; gap: 4px;
+  min-width: 0;
+}
+.fx-float .fx-control { padding-top: 24px; }
+.fx-input {
+  flex: 1; min-width: 0; width: 100%; height: 44px;
+  border: none; background: transparent; color: var(--ink);
+  font-size: var(--text-l); font-weight: 700; letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums; caret-color: var(--blue);
+  padding: 8px 0; border-radius: 0;
+}
+.fx-input:focus, .fx-input:focus-visible { outline: none; }
+.fx-input::placeholder { font-size: var(--text-m); font-weight: 600; color: var(--faint); }
+
+/* ① 라벨: 입력 자리에 있다가 포커스·값이 생기면 작게 떠오른다 */
+.fx-label {
+  position: absolute; left: 0; top: 36px; z-index: 1;
+  display: flex; align-items: center; gap: 8px;
+  font-size: var(--text-l); font-weight: 600; letter-spacing: -0.01em;
+  color: var(--faint); white-space: nowrap; pointer-events: none;
+  transform-origin: left center;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), color 160ms ease;
+}
+.fx-float:focus-within .fx-label,
+.fx-float.fx-filled .fx-label { transform: translateY(-30px) scale(0.72); }
+.fx-float:focus-within .fx-label { color: var(--blue); }
+.fx-float.fx-filled:not(:focus-within) .fx-label { color: var(--muted); }
+.fx-field.fx-error .fx-label { color: var(--red); }
+.fx-fixed-label {
+  display: flex; align-items: center; gap: 8px;
+  font-size: var(--text-s2); font-weight: 700; margin-bottom: 4px;
+}
+.fx-field.fx-error .fx-fixed-label { color: var(--red); }
+
+/* ② 밑줄: 딥그린이 왼쪽부터 차오른다 */
+.fx-underline {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 2px;
+  background: var(--line); border-radius: 1px; overflow: hidden;
+  pointer-events: none;
+}
+.fx-underline::after {
+  content: ""; position: absolute; inset: 0; background: var(--blue);
+  transform: scaleX(0); transform-origin: left;
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms ease;
+}
+.fx-field:focus-within .fx-underline::after { transform: scaleX(1); }
+.fx-field.fx-error .fx-underline::after { background: var(--red); transform: scaleX(1); }
+
+.fx-trailing { flex: none; display: flex; align-items: center; gap: 4px; }
+.fx-unit {
+  font-size: var(--text-m); font-weight: 600; color: var(--muted);
+  white-space: nowrap; pointer-events: none; transition: color 160ms ease;
+}
+.fx-field:focus-within .fx-unit, .fx-field.fx-filled .fx-unit { color: var(--ink); }
+.fx-field.fx-error .fx-unit { color: var(--red); }
+.fx-eok {
+  font-size: var(--text-s2); font-weight: 700; color: var(--muted);
+  white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+
+/* ③ 지우기 X: 값이 있을 때만 나타난다 */
+.fx-clear {
+  flex: none; width: 32px; height: 32px; padding: 0;
+  display: grid; place-items: center;
+  background: none; border: none; color: var(--muted);
+  animation: fx-clear-in 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.fx-clear-dot {
+  width: 24px; height: 24px; border-radius: 50%;
+  background: var(--surface-3); display: grid; place-items: center;
+  transition: transform 120ms ease;
+}
+.fx-clear:active .fx-clear-dot { transform: scale(0.92); }
+@keyframes fx-clear-in {
+  from { opacity: 0; transform: scale(0.7); }
+  to { opacity: 1; transform: none; }
+}
+
+/* 보조·오류 문구 자리: 높이 고정으로 화면이 밀리지 않게 */
+.fx-helper {
+  display: flex; align-items: baseline; gap: 8px;
+  min-height: 20px; margin: 8px 0 0;
+  font-size: var(--text-s); line-height: 1.5; color: var(--muted);
+  font-variant-numeric: tabular-nums; word-break: keep-all;
+}
+.fx-helper-text { min-width: 0; }
+.fx-helper-error { color: var(--red); font-weight: 600; }
+.fx-helper-eok {
+  margin-left: auto; flex: none; font-weight: 700; color: var(--blue);
+  white-space: nowrap;
+}
+
+/* ④ 버튼 활성 전환: 빈 값·오류면 연한 비활성, 유효하면 딥그린 */
+.flow-next, .apply-cta .btn.primary {
+  transition: background-color 200ms ease, color 200ms ease,
+    box-shadow 200ms ease, transform 120ms ease;
+}
+.flow-next:disabled, .apply-cta .btn.primary:disabled {
+  background: var(--surface-3); border-color: var(--surface-3);
+  color: var(--faint); opacity: 1; box-shadow: none; cursor: not-allowed;
+}
+.flow-next:not(:disabled) { box-shadow: 0 8px 20px rgb(20 83 45 / 0.22); }
+.flow-next:not(:disabled):active,
+.apply-cta .btn.primary:not(:disabled):active { transform: scale(0.985); }
+.apply-cta-note {
+  margin: 0 0 8px; padding: 8px 12px; text-align: center;
+  font-size: var(--text-s); font-weight: 700; color: var(--red);
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: 12px; box-shadow: 0 4px 16px rgb(0 0 0 / 0.18);
+  word-break: keep-all;
+}
+
+/* ⑤ 이전 단계 요약 행 (첫 진입 돈 입력 위) */
+.flow-summary-rows { margin: 0 0 8px; }
+.flow-summary-row {
+  width: 100%; display: flex; align-items: baseline; gap: 8px;
+  padding: 12px 0; text-align: left;
+  background: none; border: none; border-bottom: 1px solid var(--line);
+  animation: fx-summary-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.flow-summary-row:active { background: var(--blue-soft); }
+.flow-summary-label { flex: none; font-size: var(--text-s); color: var(--muted); }
+.flow-summary-value {
+  margin-left: auto; min-width: 0; text-align: right;
+  font-size: var(--text-m); font-weight: 700; letter-spacing: -0.01em;
+  word-break: keep-all;
+}
+.flow-summary-edit { flex: none; font-size: var(--text-xs); font-weight: 700; color: var(--blue); }
+@keyframes fx-summary-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-label, .fx-underline::after, .fx-unit, .fx-clear-dot,
+  .flow-next, .apply-cta .btn.primary { transition: none !important; }
+  .fx-clear, .flow-summary-row { animation: none !important; }
+}
+
+/* 고정형 칸이 .find-field 안에 있어도 옛 박스형 입력 스타일이
+   밑줄형을 덮지 않게 한다 (찾기 예산·보증금 예산). */
+.fx-field input.fx-input[type="text"] {
+  border: none; background: transparent; min-height: 0;
+  padding: 8px 0; border-radius: 0; font-size: var(--text-l);
+}
+/* 도움말이 없는 고정형 칸은 빈 줄을 예약하지 않는다(슬라이더 간격 유지).
+   오류가 뜨면 그때만 줄이 생긴다. */
+.fx-helper-empty { min-height: 0; margin-top: 0; }
