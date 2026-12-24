@@ -34,6 +34,8 @@ export interface KosisResult {
   status: "ok" | "key_not_set" | "key_invalid" | "table_not_found" | "error";
   items: KosisIndicator[];
   fetchedAt: string | null;
+  /** 운영 진단용(화면 미표시): 지표별 확정 표와 실패 단계. 키는 담지 않는다. */
+  detail?: Array<{ name: string; stage: string; tableName?: string }>;
 }
 
 interface IndicatorSpec {
@@ -66,7 +68,7 @@ const INDICATORS: IndicatorSpec[] = [
 const ORG_ID = "408";
 const ORG_NAME = "한국부동산원";
 const SURVEY_NAME = "전국주택가격동향조사";
-const FETCH_TIMEOUT_MS = 12000;
+const FETCH_TIMEOUT_MS = 20000;
 const CACHE_MS = 12 * 60 * 60 * 1000;
 const FAIL_CACHE_MS = 5 * 60 * 1000;
 let memoryCache: { at: number; payload: KosisResult } | null = null;
@@ -333,10 +335,8 @@ async function kosisGet(
 }
 
 type FetchOutcome =
-  | { kind: "ok"; indicator: KosisIndicator }
-  | { kind: "key_invalid" }
-  | { kind: "table_not_found" }
-  | { kind: "error" };
+  | { kind: "ok"; indicator: KosisIndicator; stage: string }
+  | { kind: "key_invalid" | "table_not_found" | "error"; stage: string };
 
 async function fetchIndicator(
   spec: IndicatorSpec,
@@ -344,6 +344,7 @@ async function fetchIndicator(
   signal: AbortSignal,
 ): Promise<FetchOutcome> {
   let sawTable = false;
+  let stage = "search_empty";
   for (const term of spec.searchTerms) {
     // 기관코드로 좁혀 찾고, 비면 기관 제한 없이 다시 찾는다.
     for (const orgFilter of [ORG_ID, ""]) {
@@ -360,21 +361,27 @@ async function fetchIndicator(
       );
       const error = kosisError(body);
       if (error) {
-        if (isKeyError(error)) return { kind: "key_invalid" };
+        if (isKeyError(error)) return { kind: "key_invalid", stage: "search_key" };
+        stage = `search_err_${error.code}`;
         continue;
       }
       if (!Array.isArray(body) || body.length === 0) continue;
       const candidates = rankKosisTables(body as Row[], spec).slice(0, 3);
       for (const table of candidates) {
         sawTable = true;
-        const indicator = await fetchTableData(spec, table, key, signal);
-        if (indicator === "key_invalid") return { kind: "key_invalid" };
-        if (indicator) return { kind: "ok", indicator };
+        const result = await fetchTableData(spec, table, key, signal);
+        if (result === "key_invalid") {
+          return { kind: "key_invalid", stage: "data_key" };
+        }
+        if (result.indicator) {
+          return { kind: "ok", indicator: result.indicator, stage: result.stage };
+        }
+        stage = result.stage;
       }
       if (candidates.length > 0) break;
     }
   }
-  return { kind: sawTable ? "error" : "table_not_found" };
+  return { kind: sawTable ? "error" : "table_not_found", stage };
 }
 
 async function fetchTableData(
@@ -382,11 +389,18 @@ async function fetchTableData(
   table: KosisTableCandidate,
   key: string,
   signal: AbortSignal,
-): Promise<KosisIndicator | "key_invalid" | null> {
-  // 분류축 개수는 표마다 다르다. 축을 하나씩 늘려 가며 맞는 조합을 찾는다.
-  for (let axes = 1; axes <= 4; axes += 1) {
+): Promise<
+  | { indicator: KosisIndicator; stage: string }
+  | { indicator: null; stage: string }
+  | "key_invalid"
+> {
+  // 분류축 개수는 표마다 다르다. 유형별 표는 보통 2축이라 2부터 시도한다.
+  let stage = "data_empty";
+  for (const axes of [2, 1, 3, 4]) {
     const objParams: Record<string, string> = {};
-    for (let i = 1; i <= axes; i += 1) objParams[`objL${i}`] = "ALL";
+    for (let i = 1; i <= 8; i += 1) {
+      objParams[`objL${i}`] = i <= axes ? "ALL" : "";
+    }
     const body = await kosisGet(
       "Param/statisticsParameterData.do",
       {
@@ -403,15 +417,20 @@ async function fetchTableData(
     const error = kosisError(body);
     if (error) {
       if (isKeyError(error)) return "key_invalid";
+      stage = `data_err_${error.code}_axes${axes}`;
       continue;
     }
     if (!Array.isArray(body) || body.length === 0) continue;
     const indicator = pickKosisIndicator(body as Row[], spec, table);
-    if (indicator) return indicator;
-    // 행은 왔는데 전국·종합을 못 골랐으면 축을 더 늘려도 같으므로 다음 표로.
-    return null;
+    if (indicator) return { indicator, stage: `ok_axes${axes}` };
+    // 행은 왔는데 전국·종합을 못 골랐으면 분류명 표본을 진단에 남긴다.
+    const sample = (body as Row[])
+      .slice(0, 3)
+      .map((row) => classNames(row).join("/"))
+      .join(";");
+    return { indicator: null, stage: `pick_fail_axes${axes}:${sample}` };
   }
-  return null;
+  return { indicator: null, stage };
 }
 
 export async function handleKosisIndicators(
@@ -433,7 +452,7 @@ export async function handleKosisIndicators(
     const outcomes = await Promise.all(
       INDICATORS.map((spec) =>
         fetchIndicator(spec, key, controller.signal).catch(
-          (): FetchOutcome => ({ kind: "error" }),
+          (): FetchOutcome => ({ kind: "error", stage: "exception" }),
         ),
       ),
     );
@@ -453,6 +472,13 @@ export async function handleKosisIndicators(
       status,
       items,
       fetchedAt: items.length > 0 ? new Date().toISOString() : null,
+      detail: outcomes.map((outcome, i) => ({
+        name: INDICATORS[i].name,
+        stage: outcome.stage,
+        ...(outcome.kind === "ok"
+          ? { tableName: outcome.indicator.tableName }
+          : {}),
+      })),
     };
     memoryCache = { at: Date.now(), payload };
     return json(payload);
