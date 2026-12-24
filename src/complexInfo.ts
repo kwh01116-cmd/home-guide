@@ -10,6 +10,12 @@ export type ComplexSourceStatus =
   | "error"
   | "skipped";
 
+export interface ComplexDong {
+  name: string;
+  floors: number | null;
+  heightM: number | null;
+}
+
 export interface ComplexInfo {
   households: number | null;
   buildings: number | null;
@@ -28,6 +34,8 @@ export interface ComplexInfo {
   landAreaSqm: number | null;
   totalFloorAreaSqm: number | null;
   mainPurpose: string | null;
+  /** 동별 층수·높이 (건축물대장 표제부). 구버전 응답이면 없을 수 있다. */
+  dongs?: ComplexDong[];
 }
 
 export interface ComplexInfoResult {
