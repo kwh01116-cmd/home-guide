@@ -17,7 +17,9 @@ import {
   cleanTitle,
   dedupePolicyNews,
   detectKoglType1,
+  extractHwpxParagraphs,
   extractPressParagraphs,
+  findHwpxAttachmentUrl,
   summarizePressBody,
   isPolicyNewsTitle,
   parsePolicyDate,
@@ -430,7 +432,9 @@ async function markKoglType1(items: PolicyNewsItem[]): Promise<void> {
       const newsId = item.url.match(/newsId=(\d+)/)?.[1];
       if (!newsId) return;
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+      // 상세+첨부까지 읽으므로 목록보다 길게 잡는다. 60분 캐시 뒤라
+      // 조회 1회에만 비용이 들고, 실패해도 제목+링크는 그대로다.
+      const timer = setTimeout(() => controller.abort(), 20000);
       try {
         const res = await fetch(
           `https://m.korea.kr/briefing/pressReleaseView.do?newsId=${newsId}`,
@@ -446,12 +450,35 @@ async function markKoglType1(items: PolicyNewsItem[]): Promise<void> {
         if (!res.ok) return;
         const html = await res.text();
         item.koglType1 = detectKoglType1(html);
-        // 요약은 공공누리 1유형 확인 건만, 본문 텍스트가 있을 때만.
+        // 요약은 공공누리 1유형 확인 건만. 본문 텍스트가 있으면 그걸,
+        // 없으면(대부분의 부처) 첨부 HWPX 본문 XML을 읽는다. 둘 다
+        // 실패하면 요약 없이 제목+링크만 남는다.
         if (item.koglType1) {
-          const made = summarizePressBody(
+          let made = summarizePressBody(
             extractPressParagraphs(html),
             item.title,
           );
+          if (!made) {
+            const hwpxUrl = findHwpxAttachmentUrl(html);
+            if (hwpxUrl) {
+              const fileRes = await fetch(hwpxUrl, {
+                signal: controller.signal,
+                headers: {
+                  "user-agent":
+                    "home-guide-policy-news/1.0 (+https://home-guide-b6q.pages.dev)",
+                },
+              });
+              if (fileRes.ok) {
+                const buffer = await fileRes.arrayBuffer();
+                if (buffer.byteLength <= 4_000_000) {
+                  made = summarizePressBody(
+                    await extractHwpxParagraphs(buffer),
+                    item.title,
+                  );
+                }
+              }
+            }
+          }
           if (made) {
             item.summary = made.summary;
             if (made.keyNumbers.length > 0) {
@@ -488,7 +515,7 @@ async function readEdgeCache(): Promise<PolicyNewsResult | null> {
   try {
     const cache = (globalThis as { caches?: CacheStorage }).caches?.default;
     if (!cache) return null;
-    const hit = await cache.match("https://policy-news-cache.internal/v4");
+    const hit = await cache.match("https://policy-news-cache.internal/v5");
     if (!hit) return null;
     return (await hit.json()) as PolicyNewsResult;
   } catch {
@@ -501,7 +528,7 @@ async function writeEdgeCache(payload: PolicyNewsResult): Promise<void> {
     const cache = (globalThis as { caches?: CacheStorage }).caches?.default;
     if (!cache) return;
     await cache.put(
-      "https://policy-news-cache.internal/v4",
+      "https://policy-news-cache.internal/v5",
       new Response(JSON.stringify(payload), {
         headers: {
           "content-type": "application/json",

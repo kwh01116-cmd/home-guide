@@ -615,3 +615,51 @@ test("자체 요약: 본문 없거나 신호 없으면 요약 없음", () => {
   );
   assert.equal(summarizePressBody([], "제목"), null);
 });
+
+test("HWPX 첨부: 본문 문단 추출·첨부 주소 판별, 깨진 파일은 빈 배열", async () => {
+  const { extractHwpxParagraphs, findHwpxAttachmentUrl } = await import(
+    "../src/policyNews.ts"
+  );
+  // 최소 ZIP(store 방식)으로 section0.xml 하나를 만든다.
+  const xml =
+    "<hs:sec><hp:p><hp:run><hp:t>정부는 신혼부부 대출 한도를 3억원으로 확대한다.</hp:t></hp:run></hp:p>" +
+    "<hp:p><hp:run><hp:t>짧음</hp:t></hp:run></hp:p></hs:sec>";
+  const name = new TextEncoder().encode("Contents/section0.xml");
+  const data = new TextEncoder().encode(xml);
+  const local = new DataView(new ArrayBuffer(30));
+  local.setUint32(0, 0x04034b50, true);
+  local.setUint32(18, data.length, true);
+  local.setUint32(22, data.length, true);
+  local.setUint16(26, name.length, true);
+  const central = new DataView(new ArrayBuffer(46));
+  central.setUint32(0, 0x02014b50, true);
+  central.setUint32(20, data.length, true);
+  central.setUint32(24, data.length, true);
+  central.setUint16(28, name.length, true);
+  const centralOffset = 30 + name.length + data.length;
+  const eocd = new DataView(new ArrayBuffer(22));
+  eocd.setUint32(0, 0x06054b50, true);
+  eocd.setUint16(10, 1, true);
+  eocd.setUint32(12, 46 + name.length, true);
+  eocd.setUint32(16, centralOffset, true);
+  const zip = new Blob([
+    local.buffer, name, data, central.buffer, name, eocd.buffer,
+  ]);
+  const paragraphs = await extractHwpxParagraphs(await zip.arrayBuffer());
+  assert.deepEqual(paragraphs, [
+    "정부는 신혼부부 대출 한도를 3억원으로 확대한다.",
+  ]);
+  assert.deepEqual(
+    await extractHwpxParagraphs(new ArrayBuffer(10)),
+    [],
+  );
+  const html =
+    '<a href="https://www.korea.kr/common/download.do?fileId=123&amp;tblKey=GMN">' +
+    '<img alt="한글파일">보도자료.hwpx</a>' +
+    '<a href="https://www.korea.kr/common/download.do?fileId=124&amp;tblKey=GMN">보도자료.pdf</a>';
+  assert.equal(
+    findHwpxAttachmentUrl(html),
+    "https://www.korea.kr/common/download.do?fileId=123&tblKey=GMN",
+  );
+  assert.equal(findHwpxAttachmentUrl("<div>첨부 없음</div>"), null);
+});

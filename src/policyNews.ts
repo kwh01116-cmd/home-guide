@@ -673,7 +673,9 @@ export function compressSentence(sentence: string): string {
       if (acc && acc.length + clause.length > 115) break;
       acc = acc ? `${acc}, ${clause}` : clause;
     }
-    if (acc.length >= 30) s = acc;
+    // 절 경계에서 끊긴 조각("…검토 중이며.")은 문장이 아니다.
+    // 서술 어미로 끝날 때만 압축본을 쓰고, 아니면 원문을 유지한다.
+    if (acc.length >= 30 && /(?:다|요|음|함|됨)\.?$/.test(acc)) s = acc;
   }
   const endings: Array<[RegExp, string]> = [
     [/예정이다\.?$/, "예정이에요."],
@@ -749,9 +751,106 @@ export function summarizePressBody(
     for (const m of line.matchAll(NUMBER_UNIT_PATTERN)) {
       const value = m[0].replace(/\s+/g, "");
       // 연도·날짜 단독(2026년·24일)은 핵심 숫자로 치지 않는다.
-      if (/^\d{4}년$/.test(value) || /^\d{1,2}일$/.test(value)) continue;
+      if (
+        /^\d{2,4}년$/.test(value) ||
+        /^\d{1,2}일$/.test(value) ||
+        /^\d{1,2}\.\d{1,2}일$/.test(value)
+      ) {
+        continue;
+      }
       if (!keyNumbers.includes(value)) keyNumbers.push(value);
     }
   }
   return { summary: own.slice(0, 3), keyNumbers: keyNumbers.slice(0, 4) };
+}
+
+/**
+ * HWPX 첨부파일에서 본문 문단을 뽑는다(블록 ②b, 2026-12-24).
+ * 정책브리핑 보도자료 상당수는 본문이 첨부파일에만 있고, 공공누리
+ * 제1유형은 텍스트 이용을 허락하므로 첨부 HWPX의 본문 XML
+ * (Contents/section*.xml) 텍스트만 읽어 요약 재료로 쓴다.
+ * 이미지(BinData)는 열지 않는다. 크기 상한을 넘거나 구조가 다르면
+ * 빈 배열 — 요약 없이 제목+링크로 돌아간다.
+ */
+export async function extractHwpxParagraphs(
+  data: ArrayBuffer,
+): Promise<string[]> {
+  const MAX_SECTION_BYTES = 2_000_000;
+  try {
+    const bytes = new Uint8Array(data);
+    const view = new DataView(data);
+    // EOCD(End of Central Directory) 찾기
+    let eocd = -1;
+    for (let i = bytes.length - 22; i >= 0 && i > bytes.length - 66000; i--) {
+      if (view.getUint32(i, true) === 0x06054b50) {
+        eocd = i;
+        break;
+      }
+    }
+    if (eocd < 0) return [];
+    const count = view.getUint16(eocd + 10, true);
+    let offset = view.getUint32(eocd + 16, true);
+    const decoder = new TextDecoder();
+    const paragraphs: string[] = [];
+    for (let n = 0; n < count; n++) {
+      if (view.getUint32(offset, true) !== 0x02014b50) break;
+      const method = view.getUint16(offset + 10, true);
+      const compressedSize = view.getUint32(offset + 20, true);
+      const uncompressedSize = view.getUint32(offset + 24, true);
+      const nameLen = view.getUint16(offset + 28, true);
+      const extraLen = view.getUint16(offset + 30, true);
+      const commentLen = view.getUint16(offset + 32, true);
+      const localOffset = view.getUint32(offset + 42, true);
+      const name = decoder.decode(
+        bytes.slice(offset + 46, offset + 46 + nameLen),
+      );
+      offset += 46 + nameLen + extraLen + commentLen;
+      if (!/^Contents\/section\d+\.xml$/.test(name)) continue;
+      if (uncompressedSize > MAX_SECTION_BYTES) continue;
+      if (view.getUint32(localOffset, true) !== 0x04034b50) continue;
+      const localNameLen = view.getUint16(localOffset + 26, true);
+      const localExtraLen = view.getUint16(localOffset + 28, true);
+      const dataStart = localOffset + 30 + localNameLen + localExtraLen;
+      const compressed = bytes.slice(dataStart, dataStart + compressedSize);
+      let xmlBytes: Uint8Array;
+      if (method === 0) {
+        xmlBytes = compressed;
+      } else if (method === 8) {
+        const stream = new Blob([compressed as BlobPart])
+          .stream()
+          .pipeThrough(new DecompressionStream("deflate-raw"));
+        xmlBytes = new Uint8Array(await new Response(stream).arrayBuffer());
+      } else {
+        continue;
+      }
+      const xml = decoder.decode(xmlBytes);
+      for (const p of xml.matchAll(/<hp:p[ >][\s\S]*?<\/hp:p>/g)) {
+        const text = decodeEntities(
+          [...p[0].matchAll(/<hp:t[^>]*>([\s\S]*?)<\/hp:t>/g)]
+            .map((t) => t[1].replace(/<[^>]+>/g, ""))
+            .join(""),
+        )
+          .replace(/\s+/g, " ")
+          .replace(/^[□○●■▶▷ㅇ·\-–—※*\s]+/, "")
+          .trim();
+        if (text.length < 20) continue;
+        if (PRESS_BOILERPLATE.some((w) => text.includes(w))) continue;
+        if (PHONE_PATTERN.test(text)) continue;
+        paragraphs.push(text);
+      }
+    }
+    return paragraphs;
+  } catch {
+    return [];
+  }
+}
+
+/** 상세 HTML에서 HWPX 첨부 다운로드 주소만 뽑는다(공식 호스트 한정). */
+export function findHwpxAttachmentUrl(html: string): string | null {
+  for (const m of html.matchAll(
+    /href="(https:\/\/www\.korea\.kr\/common\/download\.do\?fileId=\d+&(?:amp;)?tblKey=[A-Za-z0-9]+)"[^>]*>([\s\S]{0,1200}?)<\/a>/g,
+  )) {
+    if (/\.hwpx/i.test(m[2])) return m[1].replace(/&amp;/g, "&");
+  }
+  return null;
 }
