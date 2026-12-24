@@ -858,3 +858,29 @@ export function findHwpxAttachmentUrl(html: string): string | null {
   }
   return null;
 }
+
+/** 소식 화면 마감 임박 공고 선별용 최소 모양(청약홈 API 응답). */
+export interface ClosingNoticeLike {
+  status: string;
+  receiptEnd: string | null;
+  name: string;
+}
+
+/**
+ * 마감 임박 공고 선별: 접수 중 마감 임박(closing) 먼저, 다음 접수 중
+ * (open), 마감일 빠른 순. 소식은 선별만 하고 상세는 청약 탭·원문이 맡는다.
+ */
+export function selectClosingNotices<T extends ClosingNoticeLike>(
+  notices: T[],
+  limit = 3,
+): T[] {
+  const rank = (n: T) => (n.status === "closing" ? 0 : n.status === "open" ? 1 : 2);
+  return notices
+    .filter((n) => n.status === "closing" || n.status === "open")
+    .sort((a, b) => {
+      const r = rank(a) - rank(b);
+      if (r !== 0) return r;
+      return (a.receiptEnd ?? "9999").localeCompare(b.receiptEnd ?? "9999");
+    })
+    .slice(0, limit);
+}

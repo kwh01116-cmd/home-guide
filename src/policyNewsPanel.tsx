@@ -32,12 +32,14 @@ import {
   filterPolicyNews,
   groupPolicyNewsByDate,
   newCoreItems,
+  selectClosingNotices,
   type PolicyNewsField,
   type PolicyNewsGrade,
   type PolicyNewsItem,
   type PolicyNewsResult,
 } from "./policyNews";
 import { selectShorttentsPool } from "./policyNewsPool";
+import { fetchApplyhome, type ApplyhomeNotice } from "./rents";
 import { safeSetItem } from "./storage";
 
 const FIELDS: Array<PolicyNewsField | "전체"> = [
@@ -922,6 +924,68 @@ export function NewsBanner(p: {
 }
 
 /**
+ * 마감 임박 공고(청약홈 분양정보 API, 블록 ④). 소식은 선별만 보여주고
+ * 상세는 청약 탭과 공고 원문이 맡는다. 조회 실패·해당 없음이면 조용히
+ * 숨는다 — 소식 본문을 막지 않는다.
+ */
+function ClosingNotices() {
+  const [notices, setNotices] = useState<ApplyhomeNotice[]>([]);
+  useEffect(() => {
+    let alive = true;
+    fetchApplyhome("nationwide")
+      .then((result) => {
+        if (alive && result.status === "ok") {
+          setNotices(selectClosingNotices(result.notices));
+        }
+      })
+      .catch(() => {
+        // 숨김 유지
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (notices.length === 0) return null;
+  return (
+    <section className="card policy-news-card" aria-label="마감 임박 공고">
+      <h3 className="section-title">마감 임박 공고</h3>
+      <p className="card-meta">청약홈 분양정보 · 접수 마감 빠른 순</p>
+      <div className="closing-notice-list">
+        {notices.map((notice) => (
+          <div
+            key={`${notice.houseManageNo}-${notice.pblancNo}`}
+            className="closing-notice"
+          >
+            <div className="closing-notice-main">
+              <p className="closing-notice-name">{notice.name}</p>
+              <p className="card-meta">
+                {notice.areaName} · {notice.categoryLabel}
+                {notice.receiptEnd
+                  ? ` · 접수 마감 ${dateLabel(notice.receiptEnd)}`
+                  : ""}
+              </p>
+            </div>
+            <span className="signal-chip news-grade-core">
+              {notice.statusLabel}
+            </span>
+            {notice.url && (
+              <a
+                className="closing-notice-link"
+                href={notice.url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                공고 보기 ›
+              </a>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/**
  * 출처 안내 푸터 토글 (Kim 지시 2026-12-24: "저 푸터도 좀 토글형식으로").
  * 기본은 접힌 상태로 제목 줄만 보이고, 누르면 설명문이 펼쳐진다.
  * 문구 내용은 푸터 시절 그대로다.
@@ -1134,6 +1198,8 @@ export function PolicyNewsScreen(p: {
       {result?.ok && shorttentsPool.length > 0 && (
         <ShorttentsCard pool={shorttentsPool} />
       )}
+
+      <ClosingNotices />
 
       {groups.map((group) => (
         <div key={group.label} className="news-date-group">
