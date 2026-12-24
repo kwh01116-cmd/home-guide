@@ -308,6 +308,45 @@ export const POLICY_NEWS_SOURCES: SourceDef[] = [
     ],
   },
   {
+    // 고용노동부: 육아휴직·출산휴가 등 신혼 가구 소득 축만 좁게.
+    // 공공누리 표시는 표본 5건 모두 미부착(2026-12-24)이라 요약은
+    // 붙지 않고 제목+링크만 나간다 — 판별이 자동으로 막는다.
+    id: "korea-moel",
+    source: "정책브리핑 · 고용노동부",
+    listUrls: [
+      "https://www.korea.kr/briefing/pressReleaseList.do?pageIndex=1&repCode=A00001&period=month",
+      "https://www.korea.kr/briefing/pressReleaseList.do?pageIndex=2&repCode=A00001&period=month",
+    ],
+    allowedHosts: ["www.korea.kr", "korea.kr"],
+    parse: parseKorea,
+    requiredKeywords: ["육아휴직", "출산휴가", "육아기 근로시간"],
+  },
+  {
+    // 성평등가족부: 신혼·양육 지원만 좁게(가족센터 행사류 제외).
+    id: "korea-mogef",
+    source: "정책브리핑 · 성평등가족부",
+    listUrls: [
+      "https://www.korea.kr/briefing/pressReleaseList.do?pageIndex=1&repCode=A00013&period=month",
+      "https://www.korea.kr/briefing/pressReleaseList.do?pageIndex=2&repCode=A00013&period=month",
+    ],
+    allowedHosts: ["www.korea.kr", "korea.kr"],
+    parse: parseKorea,
+    requiredKeywords: ["신혼", "양육수당", "부모급여", "혼인", "아이돌봄"],
+  },
+  {
+    // 국무조정실: 범부처 부동산·전세사기 대응만. 빈도는 낮지만
+    // 본문 텍스트 등록률이 높아 요약이 붙는 출처다(2026-12-24 실측).
+    id: "korea-opm",
+    source: "정책브리핑 · 국무조정실",
+    listUrls: [
+      "https://www.korea.kr/briefing/pressReleaseList.do?pageIndex=1&repCode=A00004&period=month",
+      "https://www.korea.kr/briefing/pressReleaseList.do?pageIndex=2&repCode=A00004&period=month",
+    ],
+    allowedHosts: ["www.korea.kr", "korea.kr"],
+    parse: parseKorea,
+    requiredKeywords: ["부동산", "전세사기", "주택시장"],
+  },
+  {
     // SH공사 공고 RSS: 미리내집·장기전세 등 서울 모집공고 직결.
     // 입찰·개찰·당첨/입주대상자 발표·경쟁률·선정 결과류는 뺀다.
     id: "sh",
@@ -515,7 +554,7 @@ async function readEdgeCache(): Promise<PolicyNewsResult | null> {
   try {
     const cache = (globalThis as { caches?: CacheStorage }).caches?.default;
     if (!cache) return null;
-    const hit = await cache.match("https://policy-news-cache.internal/v5");
+    const hit = await cache.match("https://policy-news-cache.internal/v6");
     if (!hit) return null;
     return (await hit.json()) as PolicyNewsResult;
   } catch {
@@ -528,7 +567,7 @@ async function writeEdgeCache(payload: PolicyNewsResult): Promise<void> {
     const cache = (globalThis as { caches?: CacheStorage }).caches?.default;
     if (!cache) return;
     await cache.put(
-      "https://policy-news-cache.internal/v5",
+      "https://policy-news-cache.internal/v6",
       new Response(JSON.stringify(payload), {
         headers: {
           "content-type": "application/json",
