@@ -389,14 +389,19 @@ async function fetchIndicator(
       // 2026.1=100, 2026.6=100)이라 후보를 모두 보고 가장 최근
       // 시점의 값을 쓴다. 찾으면 다음 검색어로 넘어가지 않는다
       // (호출 수를 줄여 20초 제한 안에 끝내기 위함).
+      // 후보 표 조회는 병렬로 한다. 순차 조회는 실측 20초 제한에
+      // 닿아(2026-12-24 라이브 20.4초) 간헐적으로 타임아웃났다.
+      if (candidates.length > 0) sawTable = true;
+      const results = await Promise.all(
+        candidates.map((table) => fetchTableData(spec, table, key, signal)),
+      );
+      if (results.some((result) => result === "key_invalid")) {
+        return { kind: "key_invalid", stage: "data_key" };
+      }
       const found: KosisIndicator[] = [];
       let foundStage = "";
-      for (const table of candidates) {
-        sawTable = true;
-        const result = await fetchTableData(spec, table, key, signal);
-        if (result === "key_invalid") {
-          return { kind: "key_invalid", stage: "data_key" };
-        }
+      for (const result of results) {
+        if (result === "key_invalid") continue;
         if (result.indicator) {
           found.push(result.indicator);
           foundStage = result.stage;
