@@ -118,6 +118,7 @@ import {
   PolicyNewsScreen,
   usePolicyNewsFeed,
 } from "./policyNewsPanel";
+import { PrivacySheet } from "./privacy";
 import { focusInputField, Fold, OpenCardContext, Sheet, type OpenCardOptions } from "./ui";
 import { useMediaQuery } from "./useMediaQuery";
 import { ListGroup, ListRow, SheetHead, StatusChip } from "./listUi";
@@ -649,6 +650,7 @@ export default function App() {
     "loan" | "simulator" | "consult" | "factors" | "account" | null
   >(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
   /** 조건 적용 직후 무엇이 달라졌는지 보여주는 요약. 닫을 때까지 남는다. */
   const [appliedNotice, setAppliedNotice] = useState<string[] | null>(null);
   const [discover, setDiscover] = useState<{
@@ -2865,6 +2867,13 @@ export default function App() {
             </ListGroup>
             <ListGroup label="데이터">
               <ListRow
+                name="개인정보처리방침"
+                onClick={() => {
+                  setSettingsOpen(false);
+                  setPrivacyOpen(true);
+                }}
+              />
+              <ListRow
                 name="처음부터 다시 하기"
                 onClick={() => {
                   setSettingsOpen(false);
@@ -2874,6 +2883,7 @@ export default function App() {
             </ListGroup>
           </Sheet>
         )}
+        {privacyOpen && <PrivacySheet onClose={() => setPrivacyOpen(false)} />}
         {meToolSheet === "account" && (
           <Sheet label="계정 · 동기화" onClose={() => setMeToolSheet(null)}>
             <SheetHead title="계정 · 동기화" onClose={() => setMeToolSheet(null)} />

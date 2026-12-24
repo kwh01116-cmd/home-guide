@@ -2451,6 +2451,23 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
     transition: none;
   }
 }
+/* 개인정보처리방침 시트·푸터 링크 (2026-12-24) */
+.privacy-body { color: var(--muted); font-size: var(--text-s); line-height: 1.65; word-break: keep-all; }
+.privacy-body p { margin: 0 0 var(--space-3); }
+.privacy-body h3 { margin: var(--space-5) 0 var(--space-2); color: var(--ink); font-size: var(--text-m); }
+.privacy-body a { color: var(--blue); }
+.privacy-date { color: var(--faint); font-size: var(--text-xs); }
+.news-source-footer-privacy {
+  min-height: 44px;
+  padding: var(--space-2) 0;
+  background: none;
+  border: none;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
 .policy-news-card { padding: 16px; }
 .policy-news-heading { margin: 0 0 8px; font-size: 18px; }
 .policy-news > .card > .card-meta { margin-bottom: var(--box-gap); }

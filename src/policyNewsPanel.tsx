@@ -41,6 +41,7 @@ import {
 import { selectShorttentsPool } from "./policyNewsPool";
 import { fetchApplyhome, type ApplyhomeNotice } from "./rents";
 import { safeSetItem } from "./storage";
+import { PrivacySheet } from "./privacy";
 
 const FIELDS: Array<PolicyNewsField | "전체"> = [
   "전체", "정책", "청약·공급", "대출·금리", "세금", "규제지역", "전월세",
@@ -1086,21 +1087,25 @@ function YoutubeBlock() {
   return (
     <section className="card policy-news-card" aria-label="공식 채널 주거 영상">
       <h3 className="section-title">공식 채널 주거 영상</h3>
-      <p className="card-meta">유튜브 공식 채널 최신 영상 · 제목을 누르면 유튜브로 이동해요</p>
+      <p className="card-meta">유튜브 공식 채널 최신 영상 · 영상 보기를 누르면 유튜브로 이동해요</p>
       <div className="closing-notice-list">
         {items.map((item) => (
           <div key={item.url} className="closing-notice">
             <div className="closing-notice-main">
-              <p className="closing-notice-name">
-                <a href={item.url} target="_blank" rel="noreferrer">
-                  {item.title}
-                </a>
-              </p>
+              <p className="closing-notice-name">{item.title}</p>
               <p className="card-meta">
                 {item.channel}
                 {item.publishedAt ? ` · ${dateLabel(item.publishedAt)}` : ""}
               </p>
             </div>
+            <a
+              className="closing-notice-link"
+              href={item.url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              영상 보기 ›
+            </a>
           </div>
         ))}
       </div>
@@ -1115,6 +1120,7 @@ function YoutubeBlock() {
  */
 function NewsSourceFooter() {
   const [open, setOpen] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
   const bodyId = useId();
   return (
     <footer className="news-source-footer">
@@ -1163,6 +1169,14 @@ function NewsSourceFooter() {
           </p>
         </div>
       </div>
+      <button
+        type="button"
+        className="news-source-footer-privacy"
+        onClick={() => setPrivacyOpen(true)}
+      >
+        개인정보처리방침
+      </button>
+      {privacyOpen && <PrivacySheet onClose={() => setPrivacyOpen(false)} />}
     </footer>
   );
 }
