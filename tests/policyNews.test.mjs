@@ -865,3 +865,93 @@ test("유튜브 블록: 행 파싱·주거 필터·키 없으면 숨김 상태",
   const res = await handleYoutubeNews(new Request("https://x/api"), {});
   assert.equal((await res.json()).status, "key_not_set");
 });
+
+test("KOSIS 지표: 통합검색 순위·전국종합 선별·키 없으면 숨김 상태", async () => {
+  const { rankKosisTables, pickKosisIndicator, kosisUrl, handleKosisIndicators } =
+    await import("../functions/_lib/kosisNews.ts");
+  const spec = {
+    name: "매매가격지수",
+    searchTerms: ["유형별 매매가격지수"],
+    tableKeywords: ["매매가격지수"],
+  };
+  const ranked = rankKosisTables(
+    [
+      {
+        ORG_ID: "408",
+        ORG_NM: "한국부동산원",
+        TBL_ID: "DT_X1",
+        TBL_NM: "규모별 매매가격지수",
+        STAT_NM: "전국주택가격동향조사",
+        LINK_URL: "http://kosis.kr/statHtml/statHtml.do?orgId=408",
+      },
+      {
+        ORG_ID: "408",
+        ORG_NM: "한국부동산원",
+        TBL_ID: "DT_X2",
+        TBL_NM: "유형별 매매가격지수",
+        STAT_NM: "전국주택가격동향조사",
+        LINK_URL: "http://kosis.kr/statHtml/statHtml.do?orgId=408&tblId=DT_X2",
+      },
+      {
+        ORG_ID: "999",
+        ORG_NM: "다른기관",
+        TBL_ID: "DT_X3",
+        TBL_NM: "유형별 매매가격지수",
+        STAT_NM: "전국주택가격동향조사",
+      },
+      {
+        ORG_ID: "408",
+        ORG_NM: "한국부동산원",
+        TBL_ID: "DT_X4",
+        TBL_NM: "유형별 전세가격지수",
+        STAT_NM: "전국주택가격동향조사",
+      },
+    ],
+    spec,
+  );
+  assert.equal(ranked[0].tblId, "DT_X2");
+  assert.equal(ranked.length, 2);
+  assert.equal(
+    ranked[0].url,
+    "https://kosis.kr/statHtml/statHtml.do?orgId=408&tblId=DT_X2",
+  );
+  assert.equal(kosisUrl("https://example.com/x"), null);
+
+  const table = ranked[0];
+  const picked = pickKosisIndicator(
+    [
+      { C1_NM: "전국", C2_NM: "종합", ITM_NM: "매매가격지수", UNIT_NM: "2026.6=100", PRD_DE: "202610", DT: "101.0" },
+      { C1_NM: "전국", C2_NM: "종합", ITM_NM: "매매가격지수", UNIT_NM: "2026.6=100", PRD_DE: "202611", DT: "101.2" },
+      { C1_NM: "서울", C2_NM: "종합", ITM_NM: "매매가격지수", PRD_DE: "202611", DT: "110.0" },
+      { C1_NM: "전국", C2_NM: "아파트", ITM_NM: "매매가격지수", PRD_DE: "202611", DT: "102.0" },
+      { C1_NM: "전국", C2_NM: "종합", ITM_NM: "전월대비 변동률", PRD_DE: "202611", DT: "0.23" },
+    ],
+    spec,
+    table,
+  );
+  assert.equal(picked.value, 101.2);
+  assert.equal(picked.period, "2026-11");
+  assert.equal(picked.changePct, 0.23);
+  assert.equal(picked.unit, "2026.6=100");
+  // 공식 변동률 행이 없으면 지수 두 달로 계산한다.
+  const computed = pickKosisIndicator(
+    [
+      { C1_NM: "전국", C2_NM: "주택종합", ITM_NM: "지수", PRD_DE: "202610", DT: "100" },
+      { C1_NM: "전국", C2_NM: "주택종합", ITM_NM: "지수", PRD_DE: "202611", DT: "100.5" },
+    ],
+    spec,
+    table,
+  );
+  assert.equal(computed.changePct, 0.5);
+  // 전국·종합을 특정할 수 없으면 지어내지 않는다.
+  assert.equal(
+    pickKosisIndicator(
+      [{ C1_NM: "서울", C2_NM: "아파트", ITM_NM: "지수", PRD_DE: "202611", DT: "1" }],
+      spec,
+      table,
+    ),
+    null,
+  );
+  const res = await handleKosisIndicators(new Request("https://x/api"), {});
+  assert.equal((await res.json()).status, "key_not_set");
+});

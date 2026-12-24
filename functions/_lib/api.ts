@@ -66,6 +66,7 @@ import {
 import { handlePolicyNews } from "./policyNews.ts";
 import { handleGovBenefits } from "./govBenefits.ts";
 import { handleYoutubeNews } from "./youtubeNews.ts";
+import { handleKosisIndicators } from "./kosisNews.ts";
 
 // ── D1 최소 인터페이스 (@cloudflare/workers-types 의존성 없이) ──────────────
 
@@ -85,6 +86,8 @@ export interface Env {
   MOLIT_SERVICE_KEY?: string;
   /** YouTube Data API 키 (secret). 없으면 유튜브 블록만 숨는다. */
   YOUTUBE_API_KEY?: string;
+  /** KOSIS OpenAPI 인증키 (secret). 없으면 주택가격지수 카드만 숨는다. */
+  KOSIS_API_KEY?: string;
 }
 
 // ── 상수 ────────────────────────────────────────────────────────────────────
@@ -6084,6 +6087,7 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   "/api/policy-news": { POST: handlePolicyNews },
   "/api/gov-benefits": { POST: handleGovBenefits },
   "/api/youtube-news": { POST: handleYoutubeNews },
+  "/api/kosis-indicators": { POST: handleKosisIndicators },
   "/api/commerce": { POST: handleCommerce },
 };
 
