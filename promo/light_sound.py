@@ -2,16 +2,17 @@
    효과음은 light.html이 적어 둔 시각(cue)을 그대로 읽어 놓는다.
    apt install fluidsynth fluid-soundfont-gm   (FluidR3 음색, MIT)
    node promo/render.mjs light --cues && SFX=<효과음 폴더> python3 promo/light_sound.py  → promo/out/light-sound.wav
-   릴스(96BPM): render.mjs reel --cues, light_sound.py reel → promo/out/reel-sound.wav"""
+   릴스(96BPM): render.mjs reel --cues, light_sound.py reel → promo/out/reel-sound.wav
+   MoneyPrinterTurbo 판: mpt.sh가 부른다"""
 import json, struct, tempfile
 from functools import partial
 import synth
 from synth import *
 
 SF2 = os.environ.get("SF2", "/usr/share/sounds/sf2/FluidR3_GM.sf2")
-NAME = "reel" if sys.argv[1:] == ["reel"] else "light"
+NAME = sys.argv[1] if sys.argv[1:] in (["reel"], ["mpt"]) else "light"
 cues = json.loads((OUT / f"{NAME}-cues.json").read_text())
-B = .625 if NAME == "reel" else .75; N = int(SR * cues["end"])
+B = {"reel": .625, "mpt": .8825}.get(NAME, .75); N = int(SR * cues["end"])
 music, fx = np.zeros((N, 2)), np.zeros((N, 2))
 hit, sweep_by = partial(synth.hit, fx), partial(synth.sweep_by, fx)
 
@@ -114,9 +115,9 @@ def reel_score():
     play_midi(33, [n for b0, ch, n in day for n in ((b0, .7, ch[0], 108), (b0+.75, .4, ch[0], 92), (b0+1.5, .45, ch[0], 98))] + [(4, 1.4, 40, 100), (5.5, 1.4, 43, 100), (7, .9, 45, 104), (12, .45, 43, 100), (12.5, 1.4, 45, 100), (14, 2.4, 38, 92)], .85)
     play_midi(25, [(b0 + i/4, .3, ch[1 + (i*3) % 4] + 12, human(66 + (14 if i % 4 == 0 else 0))) for b0, ch, n in day for i in range(n*4)], .62)
     play_midi(0, dr, .85, True); play_midi(9, [(b, 1, m+12, 72) for b, d, m in song if d > .6] + [(14 + i/4, 2, m, 74 - i*5) for i, m in enumerate((86, 90, 93, 98))], .42)
-    put(music, 5 - .62, noise(.6, 600, 9000) * (T(.6)/.6)**2.2, .16); put(music, 5, noise(1.8, 3500, 14000) * np.exp(-T(1.8)*2.4), .1)
+    put(music, 8*B - .62, noise(.6, 600, 9000) * (T(.6)/.6)**2.2, .16); put(music, 8*B, noise(1.8, 3500, 14000) * np.exp(-T(1.8)*2.4), .1)
 
-reel_score() if NAME == "reel" else long_score()
+long_score() if NAME == "light" else reel_score()
 
 # ── 효과음
 def tone(m, d, k, g=1, h=((1, 1), (2.76, .3), (5.4, .12))): return sum(a*np.sin(2*np.pi*hz(m)*r*T(d))*np.exp(-T(d)*k*(1+.5*(r-1))) for r, a in h) * g
@@ -168,4 +169,4 @@ if NAME == "light":
     # 불이 꺼지는 순간 음악도 뚝 끊긴다
     gate = np.ones(N); a, z = int(22.5*SR), int(23.0*SR); gate[a:z] = np.maximum(0, 1 - np.arange(z-a)/(SR*.09)); music *= gate[:, None]
 else: music *= np.interp(np.arange(N)/SR, [0, 2.3, 2.5], [2.2, 2.2, 1])[:, None]
-finish(music + fx * (1.05 if NAME == "reel" else .85), f"{NAME}-sound.wav")
+finish(music + fx * (.85 if NAME == "light" else 1.05), f"{NAME}-sound.wav")
