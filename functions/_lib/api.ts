@@ -3321,6 +3321,13 @@ async function fetchMonthRows<T>(
         rows.push(...rowsOf(monthCached));
         continue;
       }
+      if (!normalizedKey) {
+        // 키가 없는 환경(프리뷰 등)에서는 캐시에 있는 달만으로 답한다.
+        failures.push(
+          upstreamDiagnostic({ lawdCd, dealYmd, pageNo: 1 }, { stage: "auth" }, ""),
+        );
+        continue;
+      }
       try {
         const fetched = await fetchMolitMonth(
           normalizedKey,
@@ -3407,15 +3414,10 @@ async function handleRemndrCompare(
   const cached = await readPayloadCache(env, cacheKey, isRemndrComparePayload);
   if (cached) return jsonResponse(200, cached);
 
-  const serviceKey = env.MOLIT_SERVICE_KEY?.trim();
-  if (!serviceKey) {
-    return errorResponse(
-      503,
-      "TRADE_KEY_NOT_SET",
-      "실거래 자동 조회 키가 아직 등록되지 않았어요.",
-    );
-  }
-  const normalizedKey = normalizeServiceKey(serviceKey);
+  // 키가 없어도 월 캐시에 원본이 있으면 그 범위에서 비교한다.
+  // 캐시까지 비어 있으면 아래에서 503으로 드러낸다.
+  const serviceKey = env.MOLIT_SERVICE_KEY?.trim() ?? "";
+  const normalizedKey = serviceKey ? normalizeServiceKey(serviceKey) : "";
 
   const tradeResult = await fetchMonthRows<MolitTrade>(
     env,
@@ -3432,6 +3434,13 @@ async function handleRemndrCompare(
     (trades) => ({ fetchedAt: new Date().toISOString(), trades }),
   );
   if (tradeResult.rows.length === 0 && tradeResult.failures.length > 0) {
+    if (!normalizedKey) {
+      return errorResponse(
+        503,
+        "TRADE_KEY_NOT_SET",
+        "실거래 자동 조회 키가 아직 등록되지 않았어요.",
+      );
+    }
     const diagnostic = tradeResult.failures[0] as TradeUpstreamDiagnostic;
     console.error("remndr compare upstream failed", diagnostic);
     return errorResponse(

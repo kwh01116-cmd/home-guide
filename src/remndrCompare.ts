@@ -35,6 +35,8 @@ export interface RemndrCompareResult {
   source: string;
   fetchedAt: string;
   district: string;
+  /** 일부 달 조회 실패 시 빠진 달 수 */
+  failedMonths: number;
 }
 
 /** 분양가와 기준 중앙값의 차이. 범위 분양가면 차이도 범위로 낸다. */
@@ -229,6 +231,13 @@ export function fetchRemndrCompare(
       source: typeof record.source === "string" ? record.source : "",
       fetchedAt: typeof record.fetchedAt === "string" ? record.fetchedAt : "",
       district: typeof record.district === "string" ? record.district : "",
+      failedMonths:
+        record.warnings !== null &&
+        typeof record.warnings === "object" &&
+        typeof (record.warnings as { failedMonths?: unknown }).failedMonths ===
+          "number"
+          ? ((record.warnings as { failedMonths: number }).failedMonths)
+          : 0,
     };
   })();
   cache.set(key, promise);
