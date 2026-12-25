@@ -23,6 +23,6 @@ script='집 보기 전에 상한선부터!
   --video-aspect 9:16 --voice-name no-voice --bgm-type custom --bgm-file woorisaljip.mp3 --bgm-volume 1.0 \
   --subtitle-enabled --font-name NanumSquareRoundEB.ttf --font-size 66 --text-fore-color "#FFFFFF" --stroke-width 0 \
   --subtitle-background-enabled --subtitle-background-color "#165233" --rounded-subtitle-background \
-  --subtitle-position custom --custom-position 11 --subtitle-animation pop_spring > "$here/out/mpt.log" 2>&1) || { tail -20 "$here/out/mpt.log"; exit 1; }
+  --subtitle-position custom --custom-position 11 --subtitle-animation none > "$here/out/mpt.log" 2>&1) || { tail -20 "$here/out/mpt.log"; exit 1; }
 cp "$MPT/storage/tasks/$id/final-1.mp4" "$here/out/woorisaljip-mpt.mp4"
 echo "$here/out/woorisaljip-mpt.mp4"
