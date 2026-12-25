@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ko" data-resolution="portrait">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1080, height=1920" />
+<script src="assets/gsap.min.js"></script>
+<style>
+@font-face{font-family:NSR;font-weight:700;src:url(assets/NanumSquareRoundB.woff2)}
+@font-face{font-family:NSR;font-weight:800;src:url(assets/NanumSquareRoundEB.woff2)}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:1080px;height:1920px;overflow:hidden;background:#14532d}
+#root{position:relative;width:1080px;height:1920px;overflow:hidden;font-family:NSR;font-weight:700;word-break:keep-all;color:#fdfaf3}
+.bg{position:absolute;inset:0}
+.cap{position:absolute;left:70px;top:235px;width:950px}
+.cap b{display:block;font-size:98px;line-height:1.22;font-weight:800;letter-spacing:-.02em}
+.cap .ln{display:block;overflow:hidden;padding-bottom:6px}
+.cap .ln>span{display:block}
+.cap i{display:block;margin-top:14px;font-style:normal;font-size:32px;opacity:.82}
+.ink{color:#1c1a16}
+.stage{position:absolute;left:50px;top:570px;width:980px;height:1450px;border-radius:56px;overflow:hidden;background:#f6f1e7;box-shadow:0 24px 70px rgb(4 24 12/.38)}
+.stage video{position:absolute;left:0;top:0;width:980px;height:2121px;transform-origin:50% 0}
+.card{position:absolute;left:60px;width:960px;border-radius:62px;box-shadow:0 26px 60px rgb(4 24 12/.35);overflow:hidden}
+.card img{display:block;width:100%}
+#end{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:44px;padding-bottom:190px}
+#end svg{width:680px}
+#end p{font-size:52px;font-weight:800}#end small{font-size:38px;color:#cfe0d4}
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="17.4" data-width="1080" data-height="1920">
+  <div class="bg" style="background:#f0b45c"></div>
+  <div class="bg" id="bgB" style="background:#14532d"></div>
+  <div class="bg" id="bgD" style="background:#a9cdb3"></div>
+  <div class="bg" id="bgE" style="background:#f0b45c"></div>
+
+  <div id="sA" data-start="0" data-duration="2.3">
+    <div class="cap ink" id="cA"><b>집 사도 되는지<br>결론부터 알려줘요</b><i>앱 화면 그대로예요 · 숫자는 예시</i></div>
+    <div class="card" id="k1" style="top:640px"><img src="assets/hero-buy.png" alt=""></div>
+    <div class="card" id="k2" style="top:950px"><img src="assets/hero-yet.png" alt=""></div>
+  </div>
+
+  <div class="stage" id="stB"><video id="vB" src="assets/input.mp4" muted playsinline data-start="2.1" data-duration="5.4" data-media-start="0"></video></div>
+  <div class="cap" id="cB"><b><span class="ln"><span>현금이랑 소득만</span></span><span class="ln"><span>넣으면</span></span></b><i>예시 · 현금 2.5억, 연소득 1억</i></div>
+  <div class="cap" id="cC"><b><span class="ln"><span>얼마까지 되는지</span></span><span class="ln"><span>바로 나와요</span></span></b><i>예시 · 현금 2.5억, 연소득 1억</i></div>
+
+  <div class="stage" id="stD"><video id="vD" src="assets/yet.mp4" muted playsinline data-start="7.3" data-duration="3.1" data-media-start="0.2"></video></div>
+  <div class="cap ink" id="cD"><b><span class="ln"><span>아직이면</span></span><span class="ln"><span>아직이라고 해요</span></span></b><i>예시 · 현금 8,000만, 연소득 7,000만</i></div>
+
+  <div class="stage" id="stE"><video id="vE" src="assets/receipt.mp4" muted playsinline data-start="10.1" data-duration="4.6" data-media-start="0"></video></div>
+  <div class="cap ink" id="cE"><b><span class="ln"><span>집값을 고르면</span></span><span class="ln"><span>영수증이 나와요</span></span></b><i>예시 · 6억 집, 현금 2.5억, 연소득 1억</i></div>
+
+  <div class="bg" id="bgF" style="background:#14532d"></div>
+  <div id="end">
+    <svg viewBox="8 14 245.74 64" role="img" aria-label="우리살집"><!--LOGO--></svg>
+    <p>둘이 같이 보는 내 집 가이드</p>
+    <small>로그인 없이, 프로필 링크에서</small>
+  </div>
+  <audio id="snd" src="assets/sound.wav" data-start="0" data-duration="17.4" data-volume="1"></audio>
+</div>
+<script>
+const tl = gsap.timeline({ paused: true });
+const K = 980 / 390; // 앱 1px = 영상 K px
+const pan = (y) => -y * K;
+const wipe = (id, x, y, t) => tl.fromTo(id, { clipPath: `circle(0px at ${x}px ${y}px)` }, { clipPath: `circle(2250px at ${x}px ${y}px)`, duration: .55, ease: "power2.in" }, t);
+const capIn = (id, t) => tl.set(id, { opacity: 1 }, t).fromTo(id + " .ln>span", { yPercent: 105 }, { yPercent: 0, duration: .42, ease: "power4.out", stagger: .07 }, t).fromTo(id + " i", { opacity: 0 }, { opacity: .82, duration: .3 }, t + .25);
+const capOut = (id, t) => tl.set(id, { opacity: 0 }, t);
+const up = (id, t) => tl.fromTo(id, { y: 1450 }, { y: 0, duration: .55, ease: "power3.out" }, t);
+gsap.set(["#cB", "#cC", "#cD", "#cE", "#end"], { opacity: 0 });
+
+// 0–2.1 결론 두 장이 떨어진다. 첫 프레임부터 글과 카드가 보인다
+tl.fromTo("#k1", { y: 150, rotation: 9, scale: 1.08 }, { y: 0, rotation: -3, scale: 1, duration: .32, ease: "power1.in" }, 0)
+  .to("#k1", { scale: .97, duration: .07, yoyo: true, repeat: 1 }, .32)
+  .fromTo("#k2", { y: 1100, rotation: 14 }, { y: 0, rotation: 3, duration: .42, ease: "back.out(1.3)" }, .95)
+  .to("#k1", { y: -26, rotation: -5, duration: .3 }, 1.05);
+
+// 2.1–7.3 입력하고 결론이 나온다
+wipe("#bgB", 540, 1300, 1.8); tl.set("#sA", { opacity: 0 }, 2.35);
+up("#stB", 2.05); capIn("#cB", 2.3);
+tl.set("#vB", { y: pan(267) }, 0)
+  .to("#vB", { y: pan(66), duration: .35, ease: "power3.out" }, 4.52);
+capOut("#cB", 4.5); capIn("#cC", 4.5);
+tl.to("#vB", { scale: 1.1, y: pan(66) * 1.1 - 40, duration: 1.9, ease: "sine.inOut" }, 5.2);
+
+// 7.3–10.1 아직이면 아직
+wipe("#bgD", 900, 400, 7.05); capOut("#cC", 7.3); tl.to("#stB", { y: 1450, duration: .3, ease: "power2.in" }, 7.05);
+up("#stD", 7.3); capIn("#cD", 7.45);
+tl.set("#vD", { y: pan(66) }, 0).to("#vD", { scale: 1.06, duration: 2.2, ease: "sine.inOut" }, 7.9);
+
+// 10.1–14.4 영수증
+wipe("#bgE", 180, 400, 9.85); capOut("#cD", 10.1); tl.to("#stD", { y: 1450, duration: .3, ease: "power2.in" }, 9.85);
+up("#stE", 10.05); capIn("#cE", 10.25);
+tl.set("#vE", { y: pan(58) }, 0).to("#vE", { y: pan(245), duration: 1.3, ease: "power2.inOut" }, 11.8);
+
+// 14.4–17.4 끝
+wipe("#bgF", 540, 1500, 14.25); capOut("#cE", 14.8); tl.set("#end", { opacity: 1 }, 14.6)
+  .fromTo("#end svg", { scale: .8, opacity: 0 }, { scale: 1, opacity: 1, duration: .5, ease: "back.out(1.6)" }, 14.65)
+  .fromTo(["#end p", "#end small"], { y: 30, opacity: 0 }, { y: 0, opacity: 1, duration: .4, stagger: .1 }, 14.8);
+window.__timelines = window.__timelines || {};
+window.__timelines["main"] = tl;
+tl.seek(0);
+</script>
+</body>
+</html>
