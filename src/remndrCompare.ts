@@ -1,0 +1,248 @@
+// 무순위 분양가 비교 — 클라이언트 순수 로직 + 조회.
+// 서버(POST /api/remndr-compare)가 같은 단지·인근 단지·전세 기준을
+// 계산해 주고, 여기서는 배지 문구와 인근 신축 분양가(청약 목록에서
+// 바로 계산, 추가 조회 없음)를 맡는다.
+// 목록 일괄 조회는 하지 않는다: 카드가 보일 때·상세를 열 때 1건씩 부르고
+// 같은 공고는 세션 안에서 재사용한다.
+
+import { formatMan } from "./calc.ts";
+import type { ApplyhomeNotice } from "./rents";
+
+export interface RemndrCompareBasis {
+  name: string;
+  dong: string;
+  buildYear: number | null;
+  count: number;
+  medianMan: number;
+  minMan: number;
+  maxMan: number;
+  latestDate: string;
+  months: number;
+}
+
+export interface RemndrCompare {
+  areaSqm: number;
+  priceMinMan: number;
+  priceMaxMan: number;
+  dong: string;
+  same: RemndrCompareBasis | null;
+  nearby: RemndrCompareBasis[];
+  jeonse: (RemndrCompareBasis & { kind: "same" | "nearby" }) | null;
+}
+
+export interface RemndrCompareResult {
+  compare: RemndrCompare | null;
+  source: string;
+  fetchedAt: string;
+  district: string;
+}
+
+/** 분양가와 기준 중앙값의 차이. 범위 분양가면 차이도 범위로 낸다. */
+export interface PriceDiff {
+  /** 분양가 - 기준 (만원). 음수면 분양가가 낮다 */
+  diffMinMan: number;
+  diffMaxMan: number;
+  pctMin: number;
+  pctMax: number;
+}
+
+export function priceDiff(
+  priceMinMan: number,
+  priceMaxMan: number,
+  basisMan: number,
+): PriceDiff {
+  const pct = (price: number) =>
+    Math.round(((price - basisMan) / basisMan) * 100);
+  return {
+    diffMinMan: priceMinMan - basisMan,
+    diffMaxMan: priceMaxMan - basisMan,
+    pctMin: pct(priceMinMan),
+    pctMax: pct(priceMaxMan),
+  };
+}
+
+/** "-37%" 또는 "+22~26%" 형태. 부호는 항상 붙인다. */
+export function formatDiffPct(diff: PriceDiff): string {
+  const signed = (pct: number) => `${pct > 0 ? "+" : ""}${pct}%`;
+  if (diff.pctMin === diff.pctMax) return signed(diff.pctMin);
+  // 범위면 부호를 앞에 한 번만: +22~26%, -37~-30%
+  const sign = diff.pctMin > 0 ? "+" : diff.pctMax < 0 ? "-" : "";
+  const lo = sign ? Math.abs(diff.pctMin) : diff.pctMin;
+  const hi = sign ? Math.abs(diff.pctMax) : diff.pctMax;
+  return `${sign}${lo}~${hi}%`;
+}
+
+/** "2.88억 낮아요" / "3.2억~3.72억 높아요" 형태의 쉬운 말 차이. */
+export function formatDiffWords(diff: PriceDiff): string {
+  const lo = Math.abs(diff.diffMinMan);
+  const hi = Math.abs(diff.diffMaxMan);
+  const amount =
+    lo === hi ? formatMan(lo) : `${formatMan(Math.min(lo, hi))}~${formatMan(Math.max(lo, hi))}`;
+  if (diff.diffMaxMan < 0) return `${amount} 낮아요`;
+  if (diff.diffMinMan > 0) return `${amount} 높아요`;
+  return "기준과 비슷한 수준이에요";
+}
+
+/** 카드 한 줄 배지. 기준이 없으면 비교 불가와 이유를 짧게. */
+export interface CompareBadge {
+  tone: "down" | "up" | "flat" | "none";
+  text: string;
+}
+
+export function compareBadge(compare: RemndrCompare | null): CompareBadge {
+  if (!compare) {
+    return { tone: "none", text: "실거래 비교 불가 · 분양가 정보 부족" };
+  }
+  const basis = compare.same ?? compare.nearby[0] ?? null;
+  if (!basis) {
+    return {
+      tone: "none",
+      text: compare.dong
+        ? "실거래 비교 불가 · 비슷한 면적 거래 없음"
+        : "실거래 비교 불가 · 동네 특정 어려움",
+    };
+  }
+  const diff = priceDiff(compare.priceMinMan, compare.priceMaxMan, basis.medianMan);
+  const where = compare.same ? "같은 단지 실거래" : "인근 단지 실거래";
+  const tone = diff.pctMax < 0 ? "down" : diff.pctMin > 0 ? "up" : "flat";
+  return {
+    tone,
+    text: `분양가, ${where}보다 ${formatDiffPct(diff)}`,
+  };
+}
+
+/** 기준 한 줄 근거: 어느 단지·언제 준공·몇 건·언제까지. */
+export function basisLine(basis: RemndrCompareBasis, areaSqm: number): string {
+  const parts = [
+    `${basis.name}${basis.dong ? `(${basis.dong})` : ""}`,
+    basis.buildYear ? `${basis.buildYear}년 준공` : "준공연도 미확인",
+    `전용 ${Math.round(areaSqm)}㎡ 안팎`,
+    `최근 ${basis.months}개월 거래 ${basis.count}건의 가운데값 ${formatMan(basis.medianMan)}`,
+  ];
+  return parts.join(" · ");
+}
+
+// ── 인근 신축 분양가 ─────────────────────────────────────────────────────
+// 이미 불러온 청약 목록에서 같은 시군구·비슷한 면적의 다른 분양 공고를
+// 찾는다. 추가 조회가 없고, 같은 청약홈 자료라 출처도 같다.
+
+export interface NearbyNewPrice {
+  name: string;
+  address: string;
+  recruitDate: string | null;
+  areaSqm: number;
+  priceMan: number;
+}
+
+/** 주소에서 시군구 토큰(영등포구·평택시·성남시 분당구 등)을 읽는다. */
+export function districtTokenFromAddress(address: string): string {
+  const tokens = address.split(/\s+/).filter(Boolean);
+  const gu = tokens.find((t) => /^[가-힣]{1,6}구$/.test(t));
+  if (gu) return gu;
+  const si = tokens.find((t) => /^[가-힣]{1,6}시$/.test(t));
+  if (si) return si;
+  const gun = tokens.find((t) => /^[가-힣]{1,6}군$/.test(t));
+  return gun ?? "";
+}
+
+function areaFromType(type: string): number {
+  const match = type.trim().match(/^(\d+(?:\.\d+)?)/);
+  const area = match ? Number.parseFloat(match[1] as string) : 0;
+  return Number.isFinite(area) && area > 0 ? area : 0;
+}
+
+export function nearbyNewPrices(
+  notice: ApplyhomeNotice,
+  all: ApplyhomeNotice[],
+  areaSqm: number,
+  limit = 3,
+): NearbyNewPrice[] {
+  const district = districtTokenFromAddress(notice.address);
+  if (!district || areaSqm <= 0) return [];
+  const found: NearbyNewPrice[] = [];
+  for (const other of all) {
+    if (other.houseManageNo === notice.houseManageNo) continue;
+    if (other.areaName !== notice.areaName) continue;
+    if (districtTokenFromAddress(other.address) !== district) continue;
+    for (const detail of other.houseTypeDetails ?? []) {
+      const area = areaFromType(detail.type);
+      if (
+        area > 0 &&
+        Math.abs(area - areaSqm) <= 3 &&
+        detail.topAmountMan !== null &&
+        detail.topAmountMan > 0
+      ) {
+        found.push({
+          name: other.name,
+          address: other.address,
+          recruitDate: other.recruitDate,
+          areaSqm: area,
+          priceMan: detail.topAmountMan,
+        });
+        break; // 공고당 한 줄
+      }
+    }
+  }
+  return found
+    .sort((a, b) => (b.recruitDate ?? "").localeCompare(a.recruitDate ?? ""))
+    .slice(0, limit);
+}
+
+// ── 조회 (lazy + 세션 캐시) ──────────────────────────────────────────────
+
+const cache = new Map<string, Promise<RemndrCompareResult>>();
+
+export function fetchRemndrCompare(
+  notice: ApplyhomeNotice,
+  fetchFn: typeof fetch = fetch,
+): Promise<RemndrCompareResult> {
+  const key = `${notice.houseManageNo}:${notice.pblancNo}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const promise = (async (): Promise<RemndrCompareResult> => {
+    const res = await fetchFn("/api/remndr-compare", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: notice.name,
+        address: notice.address,
+        houseTypes: (notice.houseTypeDetails ?? []).map((d) => ({
+          type: d.type,
+          households: d.households,
+          topAmountMan: d.topAmountMan,
+        })),
+      }),
+    });
+    const record = (await res.json().catch(() => null)) as Record<
+      string,
+      unknown
+    > | null;
+    if (!res.ok || !record || record.ok !== true) {
+      throw new Error(
+        typeof record?.message === "string"
+          ? record.message
+          : "실거래 비교를 불러오지 못했습니다.",
+      );
+    }
+    return {
+      compare: (record.compare as RemndrCompare | null) ?? null,
+      source: typeof record.source === "string" ? record.source : "",
+      fetchedAt: typeof record.fetchedAt === "string" ? record.fetchedAt : "",
+      district: typeof record.district === "string" ? record.district : "",
+    };
+  })();
+  cache.set(key, promise);
+  // 실패는 캐시에 남기지 않는다. 다시 보이면 다시 시도한다.
+  promise.catch(() => cache.delete(key));
+  return promise;
+}
+
+/** 무순위 공고에만 비교를 붙인다. 주택형별 분양가가 있어야 한다. */
+export function canCompareRemndr(notice: ApplyhomeNotice): boolean {
+  return (
+    notice.category === "remndr" &&
+    (notice.houseTypeDetails ?? []).some(
+      (d) => d.topAmountMan !== null && d.topAmountMan > 0,
+    )
+  );
+}

@@ -27,6 +27,7 @@ import {
   type YouthNotice,
 } from "./youthHousing";
 import { ReturnGuaranteeBadge } from "./jeonsePanel";
+import { RemndrCompareBadge, RemndrCompareDetail } from "./remndrComparePanel";
 import { evaluateReturnGuarantee, JEONSE_EXAMPLE_DEPOSIT_MAN } from "./jeonse";
 import { JeonseDetailSheet, jeonseVariantKey } from "./jeonseDetail";
 import { Fold, Sheet } from "./ui";
@@ -838,6 +839,7 @@ function ApplyhomeNoticeDetail({
   sourceLabel,
   star,
   onClose,
+  allNotices,
 }: {
   notice: ApplyhomeNotice;
   today: string;
@@ -845,6 +847,7 @@ function ApplyhomeNoticeDetail({
   sourceLabel: string;
   star: ReactNode;
   onClose?: () => void;
+  allNotices: ApplyhomeNotice[];
 }) {
   return (
     <>
@@ -993,6 +996,7 @@ function ApplyhomeNoticeDetail({
           </dd>
         </div>
       </dl>
+      <RemndrCompareDetail notice={notice} allNotices={allNotices} />
       {notice.url ? (
         <a
           className="btn primary link-btn"
@@ -1357,6 +1361,7 @@ export function ApplyhomePanel({
               {" · 분양가 "}
               {noticePriceLabel(n)}
             </span>
+            <RemndrCompareBadge notice={n} />
           </button>
           {starButton(n)}
         </div>
@@ -1463,6 +1468,7 @@ export function ApplyhomePanel({
             </span>
           </span>
         )}
+        <RemndrCompareBadge notice={n} />
         <div className="card-actions">
           <button
             type="button"
@@ -2132,6 +2138,7 @@ export function ApplyhomePanel({
                 : "청약홈"
             }
             star={starButton(desktopNotice)}
+            allNotices={allNotices}
           />
         </aside>
       )}
@@ -2150,6 +2157,7 @@ export function ApplyhomePanel({
                 : "청약홈"
             }
             star={starButton(selected)}
+            allNotices={allNotices}
             onClose={() => setSheetOpen(false)}
           />
         </Sheet>
