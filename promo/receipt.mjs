@@ -3,21 +3,14 @@
 // 색·글꼴·로고·말투는 앱을 따른다. 먼저 npm ci
 import fs from "node:fs"; import os from "node:os"; import path from "node:path"; import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process"; import { randomUUID } from "node:crypto";
-import { DEFAULT_CONDITIONS, evaluateCandidate, applyUserTypeDefaults, monthlyRepaymentMan } from "../src/calc.ts";
+import { receiptData } from "./receipt-data.mjs";
 
 const { chromium } = createRequire(path.join(process.env.NODE_PATH, "x"))("playwright");
 const here = import.meta.dirname, out = path.join(here, "out"), MPT = process.env.MPT, tmp = fs.mkdtempSync(path.join(os.tmpdir(), "rc-"));
 const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 26 });
 fs.mkdirSync(out, { recursive: true });
 
-const price = 60000, e = evaluateCandidate(price, applyUserTypeDefaults({ ...DEFAULT_CONDITIONS, cashMan: 25000, incomeMan: 10000 }, "newlywed-buy"));
-const x = e.closingCostBreakdown, d = { price, loan: e.loanMan, cash: e.requiredCashMan, costs: e.closingCostsMan, acq: x.acquisitionTaxMan, edu: x.localEducationTaxMan, broker: x.brokerageMan,
-  monthly: Math.round(monthlyRepaymentMan(e.loanMan)), regLo: e.registrationCostsRangeMan.lowMan, regHi: e.registrationCostsRangeMan.highMan, bang: e.bangGongjeMan };
-// 앱의 결론 셋(전세 먼저·저축 후·지금)과 상한: light-data.mjs가 앱 함수로 계산한 값
-run("node", [path.join(here, "light-data.mjs")]);
-d.cases = JSON.parse(fs.readFileSync(path.join(out, "light.js"), "utf8").replace(/^window\.DATA=|;$/g, "")).cases;
-if (d.cases.map((k) => k.path).join() !== "jeonse,save,buy-now" && new Set(d.cases.map((k) => k.headline)).size !== 3) throw new Error("결론 셋이 서로 다르지 않다");
-if (!e.affordable || d.price + d.costs - d.loan !== d.cash) throw new Error("숫자가 맞지 않는다");
+const { d, logo } = receiptData();
 const eok = (m) => `${Math.floor(m / 10000)}억${m % 10000 || ""}`;
 // 말투는 앱처럼 해요체. 쉼표·가운뎃점을 넣으면 자막이 쪼개진다
 const script = [`6억 집이면 매달 ${d.monthly}만 원이에요.`, `현금은 ${eok(d.cash)}만 원부터예요.`, "우리살집은 결론 하나로 알려줘요.", "아직이면 아직이라고 말해줘요."].join("\n");
@@ -30,9 +23,6 @@ const cues = [...fs.readFileSync(task(id, "subtitle.srt"), "utf8").matchAll(/([\
 if (cues.length !== 4) throw new Error(`자막 ${cues.length}줄`);
 const dur = cues[3][1] + .3;
 
-// 로고는 앱의 것을 그대로 읽어 온다
-const tsx = fs.readFileSync(path.join(here, "../src/brand/BrandLogo.tsx"), "utf8"), P = (n) => tsx.match(new RegExp(`const ${n} = "([^"]+)"`))[1];
-const logo = `<svg viewBox="8 14 245.74 64"><path d="${P("ROOF")}" fill="none" stroke="#14532d" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/><path d="${P("RING_LEFT")}" fill="#14532d"/><path d="${P("RING_RIGHT")}" fill="#6f9f7d"/><path d="${P("WORDMARK")}" transform="translate(109.85 62.91) scale(0.04203)" fill="#14532d"/></svg>`;
 const browser = await chromium.launch({ args: ["--allow-file-access-from-files"] }), page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
 await page.goto(`file://${here}/receipt.html`);
 const times = await page.evaluate(([v, c, logo]) => window.setup(v, c, logo), [d, cues.map((c) => c[0]), logo]);
