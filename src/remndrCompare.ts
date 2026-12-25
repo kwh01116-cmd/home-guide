@@ -5,8 +5,9 @@
 // 목록 일괄 조회는 하지 않는다: 카드가 보일 때·상세를 열 때 1건씩 부르고
 // 같은 공고는 세션 안에서 재사용한다.
 
-import { formatMan } from "./calc.ts";
+import { evaluateCandidate, formatMan, type Conditions } from "./calc.ts";
 import type { ApplyhomeNotice } from "./rents";
+import { entryFromAddress, premiseRegionForSido } from "./regions.ts";
 
 export interface RemndrCompareBasis {
   name: string;
@@ -72,43 +73,125 @@ export function formatDiffPct(diff: PriceDiff): string {
   return `${diff.pctMin}~${signed(diff.pctMax)}`;
 }
 
-/** "2.88억 낮아요" / "3.2억~3.72억 높아요" 형태의 쉬운 말 차이. */
+/** "2.9억 싸요" / "3.2억~3.72억 비싸요" 형태의 쉬운 말 차이. */
 export function formatDiffWords(diff: PriceDiff): string {
   const lo = Math.abs(diff.diffMinMan);
   const hi = Math.abs(diff.diffMaxMan);
   const amount =
     lo === hi ? formatMan(lo) : `${formatMan(Math.min(lo, hi))}~${formatMan(Math.max(lo, hi))}`;
-  if (diff.diffMaxMan < 0) return `${amount} 낮아요`;
-  if (diff.diffMinMan > 0) return `${amount} 높아요`;
-  return "기준과 비슷한 수준이에요";
+  if (diff.diffMaxMan < 0) return `${amount} 싸요`;
+  if (diff.diffMinMan > 0) return `${amount} 비싸요`;
+  if (diff.diffMinMan === 0 && diff.diffMaxMan === 0) return "시세와 같아요";
+  // 범위가 0에 걸치면(-20%~+20% 등) "비슷한 수준"이 아니다.
+  // 낮은 값은 싸고 높은 값은 비싸다고 그대로 말한다.
+  return `낮은 값은 ${formatMan(lo)} 싸고, 높은 값은 ${formatMan(hi)} 비싸요`;
 }
 
-/** 카드 한 줄 배지. 기준이 없으면 비교 불가와 이유를 짧게. */
+/** 시세 판정. 차이%는 분양가 최저값 기준, ±5% 이내는 비슷해요. */
+export type CompareVerdictKind = "expensive" | "cheap" | "similar" | "unknown";
+
+export interface CompareVerdict {
+  kind: CompareVerdictKind;
+  /** (분양가 최저값-시세)/시세 %. unknown이면 null */
+  pct: number | null;
+  /** 분양가 최저값-시세(만원). unknown이면 null */
+  diffMan: number | null;
+  basis: RemndrCompareBasis | null;
+  basisKind: "same" | "nearby" | null;
+}
+
+/** 거래 3건 미만 기준은 시세로 쓰지 않는다(서버도 거르지만 여기서도 막는다). */
+export const REMNDR_MIN_TRADES = 3;
+
+export function compareVerdict(compare: RemndrCompare | null): CompareVerdict {
+  const unknown: CompareVerdict = {
+    kind: "unknown", pct: null, diffMan: null, basis: null, basisKind: null,
+  };
+  if (!compare) return unknown;
+  const same =
+    compare.same && compare.same.count >= REMNDR_MIN_TRADES ? compare.same : null;
+  const nearby =
+    compare.nearby.find((b) => b.count >= REMNDR_MIN_TRADES) ?? null;
+  const basis = same ?? nearby;
+  if (!basis || basis.medianMan <= 0) return unknown;
+  const diffMan = compare.priceMinMan - basis.medianMan;
+  const pct = Math.round((diffMan / basis.medianMan) * 100);
+  const kind: CompareVerdictKind =
+    pct > 5 ? "expensive" : pct < -5 ? "cheap" : "similar";
+  return { kind, pct, diffMan, basis, basisKind: same ? "same" : "nearby" };
+}
+
+/** 목록 카드 오른쪽 위 알약 문구. 색만으로 구분하지 않게 ▲▼·글자를 함께 쓴다. */
+export function verdictPillText(verdict: CompareVerdict): string {
+  switch (verdict.kind) {
+    case "expensive": return `▲ 비싸요 ${verdict.pct}%`;
+    case "cheap": return `▼ 싸요 ${Math.abs(verdict.pct ?? 0)}%`;
+    case "similar": return "비슷해요";
+    default: return "? 아직 몰라요";
+  }
+}
+
+/**
+ * 가로 막대 채움. 가운데가 시세(0%), 양끝이 -50%/+50%라
+ * 1%포인트가 막대 너비 1%다. 범위를 넘으면 끝까지 채운다.
+ */
+export function verdictBar(pct: number): { leftPct: number; widthPct: number } {
+  const clamped = Math.max(-50, Math.min(50, pct));
+  return {
+    leftPct: clamped < 0 ? 50 + clamped : 50,
+    widthPct: Math.abs(clamped),
+  };
+}
+
+/**
+ * 필요한 현금(만원). calc.ts evaluateCandidate 기준(대출 상한·취득세 등
+ * 포함)이되 분양이라 중개보수는 뺀다. 은행 승인 한도가 아니라 앱 계산
+ * 기준이다. 분양가 최저값으로 계산한 "부터" 값으로 쓴다.
+ */
+/**
+ * 필요한 현금 계산용 조건: 소득·현금 등은 내 조건 그대로, 지역 전제
+ * (규제 여부·방공제 지역)만 공고 주소 기준으로 바꾼다. 평택 공고에
+ * 서울 규제 전제를 씌우면 대출 상한이 잘못 줄어든다.
+ */
+export function conditionsForNoticeAddress(
+  address: string,
+  conditions: Conditions,
+): Conditions {
+  const entry = entryFromAddress(address);
+  if (!entry) return conditions;
+  return {
+    ...conditions,
+    region: premiseRegionForSido(entry.sido),
+    regulated: entry.regulated,
+    districtName: entry.name,
+  };
+}
+
+export function neededCashMan(
+  priceMan: number,
+  conditions: Conditions,
+  areaSqm?: number,
+): number {
+  if (!Number.isFinite(priceMan) || priceMan <= 0) return 0;
+  const ev = evaluateCandidate(priceMan, conditions, {
+    exclusiveAreaSqm: areaSqm && areaSqm > 0 ? areaSqm : undefined,
+  });
+  return Math.max(0, ev.requiredCashMan - ev.closingCostBreakdown.brokerageMan);
+}
+
+/** 카드 한 줄 배지(호환용). 기준이 없으면 아직 몰라요. */
 export interface CompareBadge {
   tone: "down" | "up" | "flat" | "none";
   text: string;
 }
 
 export function compareBadge(compare: RemndrCompare | null): CompareBadge {
-  if (!compare) {
-    return { tone: "none", text: "실거래 비교 불가 · 분양가 정보 부족" };
-  }
-  const basis = compare.same ?? compare.nearby[0] ?? null;
-  if (!basis) {
-    return {
-      tone: "none",
-      text: compare.dong
-        ? "실거래 비교 불가 · 비슷한 면적 거래 없음"
-        : "실거래 비교 불가 · 동네 특정 어려움",
-    };
-  }
-  const diff = priceDiff(compare.priceMinMan, compare.priceMaxMan, basis.medianMan);
-  const where = compare.same ? "같은 단지 실거래" : "인근 단지 실거래";
-  const tone = diff.pctMax < 0 ? "down" : diff.pctMin > 0 ? "up" : "flat";
-  return {
-    tone,
-    text: `분양가, ${where}보다 ${formatDiffPct(diff)}`,
-  };
+  const verdict = compareVerdict(compare);
+  const tone =
+    verdict.kind === "cheap" ? "down"
+    : verdict.kind === "expensive" ? "up"
+    : verdict.kind === "similar" ? "flat" : "none";
+  return { tone, text: verdictPillText(verdict) };
 }
 
 /** 기준 한 줄 근거: 어느 단지·언제 준공·몇 건·언제까지. */

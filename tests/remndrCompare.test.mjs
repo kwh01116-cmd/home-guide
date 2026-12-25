@@ -11,6 +11,7 @@ import {
   buildRemndrCompare,
   dongForCompare,
   handleApiRequest,
+  parseMolitTradesXml,
   recentDealYmds,
 } from "../functions/_lib/api.ts";
 
@@ -106,7 +107,8 @@ test("같은 단지: 면적 ±3㎡·12개월 안 거래만 중앙값 (평택 형
   assert.equal(result.same?.months, 12);
   // 도로명 주소라 동을 못 읽어도 같은 단지 거래의 동으로 채운다.
   assert.equal(result.dong, "지제동");
-  assert.equal(result.nearby[0]?.name, "다른단지");
+  // 다른단지는 거래 1건뿐이라 인근 기준으로 쓰지 않는다(3건 미만 제외).
+  assert.equal(result.nearby.length, 0);
 });
 
 test("인근 단지: 같은 동·6개월·단지별 중앙값, 준공연도 병기 (문래 형태)", () => {
@@ -190,13 +192,14 @@ test("전세: 같은 단지 신규 계약 우선, 갱신은 신규 없을 때만
     rents: [
       rent({ depositMan: 42000 }),
       rent({ depositMan: 40000, date: "2026-10-01" }),
+      rent({ depositMan: 41000, date: "2026-09-01" }),
       rent({ depositMan: 30000, contractType: "갱신" }),
       rent({ depositMan: 1000, monthlyRentMan: 80 }), // 월세 제외
     ],
     now: NOW,
   });
   assert.equal(result?.jeonse?.kind, "same");
-  assert.equal(result?.jeonse?.count, 2);
+  assert.equal(result?.jeonse?.count, 3);
   assert.equal(result?.jeonse?.medianMan, 41000);
 });
 
@@ -219,6 +222,13 @@ test("전세: 같은 단지 없으면 같은 동 인근 단지", () => {
         buildYear: 2017,
         depositMan: 92000,
         date: "2026-10-01",
+      }),
+      rent({
+        aptNm: "문래어딘가",
+        dong: "문래동3가",
+        buildYear: 2017,
+        depositMan: 91000,
+        date: "2026-09-01",
       }),
     ],
     now: NOW,
@@ -382,23 +392,29 @@ test("핸들러: 키 없으면 503, 주택형 없으면 400", async () => {
 
 import {
   compareBadge,
+  compareVerdict,
+  conditionsForNoticeAddress,
   districtTokenFromAddress,
   formatDiffPct,
   formatDiffWords,
   nearbyNewPrices,
+  neededCashMan,
   priceDiff,
+  verdictBar,
+  verdictPillText,
 } from "../src/remndrCompare.ts";
+import { evaluateCandidate } from "../src/calc.ts";
 
 test("차이 표기: 평택 -37%, 해링턴 +22~26%", () => {
   const pyeongtaek = priceDiff(48680, 48680, 77500);
   assert.equal(formatDiffPct(pyeongtaek), "-37%");
-  assert.equal(formatDiffWords(pyeongtaek), "2.88억 낮아요");
+  assert.equal(formatDiffWords(pyeongtaek), "2.88억 싸요");
   const mullae = priceDiff(177500, 182700, 145500);
   assert.equal(formatDiffPct(mullae), "+22~26%");
-  assert.equal(formatDiffWords(mullae), "3.2억~3.72억 높아요");
+  assert.equal(formatDiffWords(mullae), "3.2억~3.72억 비싸요");
 });
 
-test("배지: 같은 단지 우선, 없으면 인근, 없으면 비교 불가 이유", () => {
+test("배지: ▲비싸요/▼싸요/비슷해요/?아직 몰라요 알약", () => {
   const basis = {
     name: "평택지제역자이", dong: "지제동", buildYear: 2023, count: 12,
     medianMan: 77500, minMan: 47000, maxMan: 80000,
@@ -408,15 +424,24 @@ test("배지: 같은 단지 우선, 없으면 인근, 없으면 비교 불가 �
     areaSqm: 84.98, priceMinMan: 48680, priceMaxMan: 48680,
     dong: "지제동", same: basis, nearby: [], jeonse: null,
   };
-  assert.equal(compareBadge(base).text, "분양가, 같은 단지 실거래보다 -37%");
+  assert.equal(compareBadge(base).text, "▼ 싸요 37%");
   assert.equal(compareBadge(base).tone, "down");
   assert.equal(
     compareBadge({ ...base, same: null, nearby: [basis] }).text,
-    "분양가, 인근 단지 실거래보다 -37%",
+    "▼ 싸요 37%",
   );
-  assert.match(compareBadge({ ...base, same: null }).text, /비교 불가/);
-  assert.match(compareBadge({ ...base, same: null, dong: "" }).text, /동네 특정/);
-  assert.match(compareBadge(null).text, /비교 불가/);
+  assert.equal(
+    compareBadge({ ...base, priceMinMan: 177500, priceMaxMan: 182700,
+      same: null, nearby: [{ ...basis, medianMan: 145500 }] }).text,
+    "▲ 비싸요 22%",
+  );
+  assert.equal(compareBadge({ ...base, same: null }).text, "? 아직 몰라요");
+  assert.equal(compareBadge(null).text, "? 아직 몰라요");
+  // 거래 2건 기준은 클라이언트에서도 시세로 쓰지 않는다.
+  assert.equal(
+    compareBadge({ ...base, same: { ...basis, count: 2 } }).text,
+    "? 아직 몰라요",
+  );
 });
 
 test("인근 신축 분양가: 같은 시군구·비슷한 면적만, 자기 공고 제외", () => {
@@ -449,4 +474,170 @@ test("인근 신축 분양가: 같은 시군구·비슷한 면적만, 자기 공
 test("차이 표기: 음수 범위와 0을 걸친 범위", () => {
   assert.equal(formatDiffPct(priceDiff(177500, 182700, 190000)), "-7~-4%");
   assert.equal(formatDiffPct(priceDiff(98000, 103000, 100000)), "-2~+3%");
+});
+
+// ── 2026-12-25 개편: 버그 4개 회귀 + 판정 경계 ──────────────────────────
+
+test("버그① 거래 1~2건이면 같은 단지·인근 모두 기준 없음", () => {
+  for (const count of [1, 2]) {
+    const result = buildRemndrCompare({
+      name: "평택지제역자이",
+      address: "경기도 평택시 지제동 11",
+      houseTypes: [{ type: "084.9807B", households: 1, topAmountMan: 48680 }],
+      trades: [
+        ...Array.from({ length: count }, () => trade()),
+        ...Array.from({ length: count }, () =>
+          trade({ aptNm: "지제어딘가", priceMan: 70000 }),
+        ),
+      ],
+      rents: [],
+      now: NOW,
+    });
+    assert.equal(result?.same, null, `${count}건 same`);
+    assert.equal(result?.nearby.length, 0, `${count}건 nearby`);
+  }
+  // 3건부터 기준이 된다.
+  const three = buildRemndrCompare({
+    name: "평택지제역자이",
+    address: "경기도 평택시 지제동 11",
+    houseTypes: [{ type: "084.9807B", households: 1, topAmountMan: 48680 }],
+    trades: [trade(), trade(), trade()],
+    rents: [],
+    now: NOW,
+  });
+  assert.equal(three?.same?.count, 3);
+});
+
+test("버그④ 직거래는 빼고, 해제 거래는 파싱에서 뺀다", () => {
+  const result = buildRemndrCompare({
+    name: "평택지제역자이",
+    address: "경기도 평택시 지제동 11",
+    houseTypes: [{ type: "084.9807B", households: 1, topAmountMan: 48680 }],
+    trades: [
+      trade({ priceMan: 77000, dealingGbn: "중개거래" }),
+      trade({ priceMan: 77500, dealingGbn: "중개거래" }),
+      trade({ priceMan: 78000, dealingGbn: "중개거래" }),
+      // 직거래 저가 3건이 섞이면 가운데값이 무너진다 — 빠져야 한다.
+      trade({ priceMan: 30000, dealingGbn: "직거래" }),
+      trade({ priceMan: 31000, dealingGbn: "직거래" }),
+      trade({ priceMan: 32000, dealingGbn: "직거래" }),
+    ],
+    rents: [],
+    now: NOW,
+  });
+  assert.equal(result?.same?.count, 3);
+  assert.equal(result?.same?.medianMan, 77500);
+
+  const item = (extra) =>
+    `<item><aptNm>평택지제역자이</aptNm><dealAmount>77,500</dealAmount>` +
+    `<dealYear>2026</dealYear><dealMonth>11</dealMonth><dealDay>10</dealDay>` +
+    `<excluUseAr>84.98</excluUseAr><umdNm>지제동</umdNm>${extra}</item>`;
+  const parsed = parseMolitTradesXml(
+    `<response><body><items>${item("<dealingGbn>직거래</dealingGbn>")}` +
+      `${item("<cdealType>O</cdealType><dealingGbn>중개거래</dealingGbn>")}` +
+      `</items></body></response>`,
+  );
+  assert.equal(parsed.trades.length, 1);
+  assert.equal(parsed.trades[0].dealingGbn, "직거래");
+});
+
+test("버그③ 인근 대표는 거래 많은 구축보다 준공 5년 이내 먼저", () => {
+  const oldMany = Array.from({ length: 10 }, (_, i) =>
+    trade({
+      aptNm: "문래구축",
+      dong: "문래동5가",
+      buildYear: 2005,
+      areaSqm: 84.8,
+      priceMan: 120000 + i * 100,
+      date: "2026-11-10",
+    }),
+  );
+  const newFew = Array.from({ length: 3 }, (_, i) =>
+    trade({
+      aptNm: "문래신축",
+      dong: "문래동5가",
+      buildYear: 2024,
+      areaSqm: 84.8,
+      priceMan: 160000 + i * 100,
+      date: "2026-11-10",
+    }),
+  );
+  const result = buildRemndrCompare({
+    name: "해링턴 플레이스 문래",
+    address: "서울특별시 영등포구 문래동3가 27-1번지 일원",
+    houseTypes: [{ type: "084.9409A", households: 56, topAmountMan: 177500 }],
+    trades: [...oldMany, ...newFew],
+    rents: [],
+    now: NOW,
+  });
+  assert.equal(result?.nearby[0]?.name, "문래신축");
+  assert.equal(result?.nearby[1]?.name, "문래구축");
+});
+
+test("버그② 0에 걸치는 범위는 비슷한 수준이라고 말하지 않는다", () => {
+  // 분양가 8억~12억 vs 시세 10억 = -20%~+20%
+  const words = formatDiffWords(priceDiff(80000, 120000, 100000));
+  assert.ok(!words.includes("비슷한"), words);
+  assert.match(words, /싸고/);
+  assert.match(words, /비싸요/);
+  assert.equal(formatDiffPct(priceDiff(80000, 120000, 100000)), "-20~+20%");
+});
+
+test("판정 경계: ±5% 이내는 비슷해요, 넘으면 비싸요·싸요 (최저 분양가 기준)", () => {
+  const basis = {
+    name: "기준단지", dong: "지제동", buildYear: 2023, count: 5,
+    medianMan: 100000, minMan: 98000, maxMan: 102000,
+    latestDate: "2026-11-18", months: 12,
+  };
+  const at = (priceMinMan, priceMaxMan = priceMinMan) =>
+    compareVerdict({
+      areaSqm: 84.98, priceMinMan, priceMaxMan,
+      dong: "지제동", same: basis, nearby: [], jeonse: null,
+    });
+  assert.equal(at(105000).kind, "similar");
+  assert.equal(at(105000).pct, 5);
+  assert.equal(at(106000).kind, "expensive");
+  assert.equal(verdictPillText(at(106000)), "▲ 비싸요 6%");
+  assert.equal(at(95000).kind, "similar");
+  assert.equal(at(95000).pct, -5);
+  assert.equal(at(94000).kind, "cheap");
+  assert.equal(verdictPillText(at(94000)), "▼ 싸요 6%");
+  assert.equal(at(100000).kind, "similar");
+  // 범위 분양가는 낮은 값으로 견준다: 10.4억~12억이면 비슷해요 쪽.
+  assert.equal(at(104000, 120000).kind, "similar");
+  assert.equal(at(104000, 120000).diffMan, 4000);
+});
+
+test("가로 막대: 가운데 시세, -50%~+50%에서 끝까지", () => {
+  assert.deepEqual(verdictBar(22), { leftPct: 50, widthPct: 22 });
+  assert.deepEqual(verdictBar(-37), { leftPct: 13, widthPct: 37 });
+  assert.deepEqual(verdictBar(80), { leftPct: 50, widthPct: 50 });
+  assert.deepEqual(verdictBar(-80), { leftPct: 0, widthPct: 50 });
+  assert.deepEqual(verdictBar(0), { leftPct: 50, widthPct: 0 });
+});
+
+test("필요한 현금: evaluateCandidate 기준에서 중개보수만 뺀다", () => {
+  const conditions = {
+    cashMan: 5000, incomeMan: 6000, existingDebtMan: 0,
+    region: "seoul", regulated: true, firstHome: true,
+  };
+  const ev = evaluateCandidate(48680, conditions, { exclusiveAreaSqm: 84.98 });
+  assert.ok(ev.closingCostBreakdown.brokerageMan > 0);
+  assert.equal(
+    neededCashMan(48680, conditions, 84.98),
+    ev.requiredCashMan - ev.closingCostBreakdown.brokerageMan,
+  );
+  assert.equal(neededCashMan(0, conditions), 0);
+  // 지역 전제는 공고 주소 기준: 평택은 수도권 비규제, 영등포는 서울 규제.
+  const pyeongtaek = conditionsForNoticeAddress(
+    "경기도 평택시 지제동삭3로 11", conditions,
+  );
+  assert.equal(pyeongtaek.region, "capital");
+  assert.equal(pyeongtaek.regulated, false);
+  assert.equal(pyeongtaek.incomeMan, 6000);
+  const mullae = conditionsForNoticeAddress(
+    "서울특별시 영등포구 문래동3가 27-1", conditions,
+  );
+  assert.equal(mullae.region, "seoul");
+  assert.equal(mullae.regulated, true);
 });

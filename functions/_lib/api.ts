@@ -1038,6 +1038,8 @@ export interface MolitTrade {
   dong: string; // 법정동명
   buildYear: number | null;
   jibun: string; // 지번 (예: "123-4"). 응답에 없으면 ""
+  /** 거래유형(dealingGbn: "중개거래"|"직거래"). 구버전 캐시에는 없을 수 있다. */
+  dealingGbn?: string;
   // 아래 코드는 건축물대장·공동주택 조회에 필요하다. 원본에 없으면 생략한다.
   sggCd?: string; // 시군구 코드 5자리
   umdCd?: string; // 법정동 코드 뒤 5자리 (sggCd+umdCd = 법정동코드 10자리)
@@ -1120,6 +1122,8 @@ export function parseMolitTradesXml(xml: string): MolitXmlResult {
       buildYear: parseIntOrNull(xmlField(item, "buildYear")),
       jibun: xmlField(item, "jibun"),
     };
+    const dealingGbn = xmlField(item, "dealingGbn");
+    if (dealingGbn) trade.dealingGbn = dealingGbn;
     // 단지 정보 조회용 코드는 있을 때만 실어 구버전 캐시와 형태를 맞춘다.
     for (const field of ["sggCd", "umdCd", "bonbun", "bubun", "landCd"] as const) {
       const value = xmlField(item, field);
@@ -3081,7 +3085,7 @@ export interface RemndrCompareResult {
   dong: string;
   /** 같은 단지 매매 기준. 없으면 null */
   same: RemndrCompareBasis | null;
-  /** 같은 동 인근 단지 매매 기준(거래 많은 순 최대 3곳) */
+  /** 같은 동 인근 단지 매매 기준(준공 5년 이내 먼저, 최대 3곳) */
   nearby: RemndrCompareBasis[];
   /** 전세 보증금 기준. kind로 같은 단지/인근 단지를 구분한다 */
   jeonse: (RemndrCompareBasis & { kind: "same" | "nearby" }) | null;
@@ -3091,6 +3095,10 @@ const REMNDR_AREA_TOLERANCE_SQM = 3;
 const REMNDR_SAME_MONTHS = 12;
 const REMNDR_NEARBY_MONTHS = 6;
 const REMNDR_JEONSE_MONTHS = 6;
+/** 거래가 이 건수보다 적으면 시세로 말하지 않는다("아직 몰라요"). */
+export const REMNDR_MIN_TRADES = 3;
+/** 인근 대표 단지는 준공 이 연수 이내를 먼저 고른다. */
+const REMNDR_NEARBY_NEW_YEARS = 5;
 
 /** 주택형 코드("084.9807B") 앞 숫자가 전용면적이다. 못 읽으면 0. */
 export function areaSqmFromHouseType(type: string): number {
@@ -3104,7 +3112,8 @@ function basisFromTrades(
   trades: MolitTrade[],
   months: number,
 ): RemndrCompareBasis | null {
-  if (trades.length === 0) return null;
+  // 1~2건은 가운데값이 크게 흔들려 시세라고 말하지 않는다.
+  if (trades.length < REMNDR_MIN_TRADES) return null;
   const sorted = [...trades].sort((a, b) => b.date.localeCompare(a.date));
   const latest = sorted[0] as MolitTrade;
   const prices = trades.map((t) => t.priceMan);
@@ -3165,10 +3174,14 @@ export function buildRemndrCompare(input: {
   const areaOk = (area: number) =>
     area > 0 && Math.abs(area - areaSqm) <= REMNDR_AREA_TOLERANCE_SQM;
 
+  // 직거래는 가족·특수관계 거래가 섞일 수 있어 시세에서 뺀다.
+  // 해제 거래는 파싱 단계에서 이미 빠진다(cdealType=O).
+  const usableTrades = input.trades.filter((t) => t.dealingGbn !== "직거래");
+
   // 1) 같은 단지: 단지명 정확 일치만 같은 단지라고 말한다. 부분 일치는
   // 다른 단지일 수 있어 인근 비교에도 넣지 않는다(같은 동이면 아래
   // 인근 목록에 자기 이름으로 드러나는 편이 정직하다).
-  const sameTrades = input.trades.filter(
+  const sameTrades = usableTrades.filter(
     (t) =>
       normalizeAptName(t.aptNm) === query &&
       areaOk(t.areaSqm) &&
@@ -3181,7 +3194,7 @@ export function buildRemndrCompare(input: {
   const dong =
     dongForCompare(input.address) ||
     same?.dong ||
-    input.trades.find((t) => normalizeAptName(t.aptNm) === query)?.dong ||
+    usableTrades.find((t) => normalizeAptName(t.aptNm) === query)?.dong ||
     "";
 
   // 2) 인근 단지: 같은 동네, 최근 6개월, 단지별 중앙값.
@@ -3190,7 +3203,7 @@ export function buildRemndrCompare(input: {
   const dongGroup = (value: string) => value.replace(/\d+가$/, "");
   const nearbyGroups = new Map<string, MolitTrade[]>();
   if (dong) {
-    for (const trade of input.trades) {
+    for (const trade of usableTrades) {
       if (dongGroup(trade.dong) !== dongGroup(dong)) continue;
       if (normalizeAptName(trade.aptNm) === query) continue;
       if (!areaOk(trade.areaSqm)) continue;
@@ -3201,12 +3214,21 @@ export function buildRemndrCompare(input: {
       nearbyGroups.set(key, group);
     }
   }
+  // 대표 단지는 준공 5년 이내를 먼저 고른다. 신축 분양가와 견줄 때
+  // 거래가 많은 구축 단지가 대표로 잡히면 연식 차이만큼 왜곡된다.
+  // 같은 그룹 안에서는 최근 준공 → 거래 많은 순 → 최근 거래 순.
+  const nowYear = new Date(now.getTime() + 9 * 60 * 60 * 1000).getUTCFullYear();
+  const isNewer = (b: RemndrCompareBasis) =>
+    b.buildYear !== null && nowYear - b.buildYear <= REMNDR_NEARBY_NEW_YEARS;
   const nearby = [...nearbyGroups.values()]
     .map((group) => basisFromTrades(group, REMNDR_NEARBY_MONTHS))
     .filter((b): b is RemndrCompareBasis => b !== null)
     .sort(
       (a, b) =>
-        b.count - a.count || b.latestDate.localeCompare(a.latestDate),
+        Number(isNewer(b)) - Number(isNewer(a)) ||
+        (b.buildYear ?? 0) - (a.buildYear ?? 0) ||
+        b.count - a.count ||
+        b.latestDate.localeCompare(a.latestDate),
     )
     .slice(0, 3);
 
@@ -3218,7 +3240,7 @@ export function buildRemndrCompare(input: {
   ): RemndrCompareResult["jeonse"] => {
     const fresh = rents.filter((r) => r.contractType !== "갱신");
     const used = fresh.length > 0 ? fresh : rents;
-    if (used.length === 0) return null;
+    if (used.length < REMNDR_MIN_TRADES) return null;
     const sorted = [...used].sort((a, b) => b.date.localeCompare(a.date));
     const latest = sorted[0] as MolitRent;
     const deposits = used.map((r) => r.depositMan);
@@ -3255,8 +3277,12 @@ export function buildRemndrCompare(input: {
       group.push(rent);
       groups.set(key, group);
     }
-    const best = [...groups.values()].sort((a, b) => b.length - a.length)[0];
-    if (best) jeonse = jeonseBasis(best, "nearby");
+    for (const group of [...groups.values()].sort(
+      (a, b) => b.length - a.length,
+    )) {
+      jeonse = jeonseBasis(group, "nearby");
+      if (jeonse) break;
+    }
   }
 
   return {
@@ -3410,7 +3436,7 @@ async function handleRemndrCompare(
     .map((h) => `${h.type}:${h.topAmountMan}`)
     .join(",");
   const cacheKey =
-    `remndr-compare:v1:${resolved.lawdCd}:${normalizeAptName(name)}:${typeKey}`;
+    `remndr-compare:v2:${resolved.lawdCd}:${normalizeAptName(name)}:${typeKey}`;
   const cached = await readPayloadCache(env, cacheKey, isRemndrComparePayload);
   if (cached) return jsonResponse(200, cached);
 
