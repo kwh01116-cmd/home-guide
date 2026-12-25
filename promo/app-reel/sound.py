@@ -40,5 +40,5 @@ for i,m in enumerate((65,69,72,77,81)): put(pluck(m,2),14.65+i*.05,.22)
 for t in (1.8,7.05,9.85,14.25):
     n=noise(.5,0,14)*np.sin(np.pi*T(.5)/.5)**2; put(n,t,.5)
 f=int(.7*R); o[-f:]*=np.linspace(1,0,f)[:,None]
-o=np.tanh(o*2.6); o*=.66/np.abs(o).max()
+o=np.tanh(o*1.7); o*=.68/np.abs(o).max()
 w=wave.open(sys.argv[1],'wb'); w.setnchannels(2); w.setsampwidth(2); w.setframerate(R); w.writeframes((o*32767).astype('<i2').tobytes()); w.close()
