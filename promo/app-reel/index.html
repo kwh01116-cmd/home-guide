@@ -23,37 +23,38 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#14532d}
 .card img{display:block;width:100%}
 #end{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:44px;padding-bottom:190px}
 #end svg{width:680px}
-#end p{font-size:52px;font-weight:800}#end small{font-size:38px;color:#cfe0d4}
+#end p{font-size:52px;font-weight:800;color:#1c1a16}#end small{font-size:38px;color:#5c5546}#end .note{font-size:30px}
 </style>
 </head>
 <body>
 <div id="root" data-composition-id="main" data-start="0" data-duration="17.4" data-width="1080" data-height="1920">
-  <div class="bg" style="background:#f0b45c"></div>
+  <div class="bg" style="background:#f6f1e7"></div>
   <div class="bg" id="bgB" style="background:#14532d"></div>
-  <div class="bg" id="bgD" style="background:#a9cdb3"></div>
-  <div class="bg" id="bgE" style="background:#f0b45c"></div>
+  <div class="bg" id="bgD" style="background:#e3d8c3"></div>
+  <div class="bg" id="bgE" style="background:#14532d"></div>
 
   <div id="sA" data-start="0" data-duration="2.3">
-    <div class="cap ink" id="cA"><b>집 사도 되는지<br>결론부터 알려줘요</b><i>앱 화면 그대로예요 · 숫자는 예시</i></div>
+    <div class="cap ink" id="cA"><b>집 사도 되는지<br>결론부터 알려줘요</b><i>앱 화면 그대로예요 · 숫자는 예시, 조건 따라 달라요</i></div>
     <div class="card" id="k1" style="top:640px"><img src="assets/hero-buy.png" alt=""></div>
     <div class="card" id="k2" style="top:950px"><img src="assets/hero-yet.png" alt=""></div>
   </div>
 
   <div class="stage" id="stB"><video id="vB" src="assets/input.mp4" muted playsinline data-start="2.1" data-duration="5.4" data-media-start="0"></video></div>
-  <div class="cap" id="cB"><b><span class="ln"><span>현금이랑 소득만</span></span><span class="ln"><span>넣으면</span></span></b><i>예시 · 현금 2.5억, 연소득 1억</i></div>
-  <div class="cap" id="cC"><b><span class="ln"><span>얼마까지 되는지</span></span><span class="ln"><span>바로 나와요</span></span></b><i>예시 · 현금 2.5억, 연소득 1억</i></div>
+  <div class="cap" id="cB"><b><span class="ln"><span>현금이랑 소득만</span></span><span class="ln"><span>넣으면</span></span></b><i>예시 · 현금 2.5억, 연소득 1억 · 조건 따라 달라요</i></div>
+  <div class="cap" id="cC"><b><span class="ln"><span>얼마까지 되는지</span></span><span class="ln"><span>바로 나와요</span></span></b><i>예시 · 현금 2.5억, 연소득 1억 · 조건 따라 달라요</i></div>
 
   <div class="stage" id="stD"><video id="vD" src="assets/yet.mp4" muted playsinline data-start="7.3" data-duration="3.1" data-media-start="0.2"></video></div>
-  <div class="cap ink" id="cD"><b><span class="ln"><span>아직이면</span></span><span class="ln"><span>아직이라고 해요</span></span></b><i>예시 · 현금 8,000만, 연소득 7,000만</i></div>
+  <div class="cap ink" id="cD"><b><span class="ln"><span>아직이면</span></span><span class="ln"><span>아직이라고 해요</span></span></b><i>예시 · 현금 8,000만, 연소득 7,000만 · 조건 따라 달라요</i></div>
 
   <div class="stage" id="stE"><video id="vE" src="assets/receipt.mp4" muted playsinline data-start="10.1" data-duration="4.6" data-media-start="0"></video></div>
-  <div class="cap ink" id="cE"><b><span class="ln"><span>집값을 고르면</span></span><span class="ln"><span>영수증이 나와요</span></span></b><i>예시 · 6억 집, 현금 2.5억, 연소득 1억</i></div>
+  <div class="cap" id="cE"><b><span class="ln"><span>집값을 고르면</span></span><span class="ln"><span>영수증이 나와요</span></span></b><i>예시 · 6억 집, 현금 2.5억, 연소득 1억 · 조건 따라 달라요</i></div>
 
-  <div class="bg" id="bgF" style="background:#14532d"></div>
+  <div class="bg" id="bgF" style="background:#f6f1e7"></div>
   <div id="end">
     <svg viewBox="8 14 245.74 64" role="img" aria-label="우리살집"><!--LOGO--></svg>
     <p>둘이 같이 보는 내 집 가이드</p>
     <small>로그인 없이, 프로필 링크에서</small>
+    <small class="note">결과는 개인 상황·지역·대출 조건에 따라 달라요</small>
   </div>
   <audio id="snd" src="assets/sound.wav" data-start="0" data-duration="17.4" data-volume="1"></audio>
 </div>

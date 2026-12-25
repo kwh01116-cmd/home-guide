@@ -12,7 +12,7 @@ ffmpeg -v error -y -ss 3 -i "$A/yet.mp4" -frames:v 1 -vf crop=1050:640:60:288 "$
 python3 "$here/app-reel/sound.py" "$A/sound.wav" ${STAMP:-13.25}
 node -e '
 const fs=require("fs"),[,h,w]=process.argv,src=fs.readFileSync(h+"/../src/brand/BrandLogo.tsx","utf8"),g=k=>src.match(new RegExp(`const ${k} = "([^"]+)"`))[1];
-const logo=`<path d="${g("ROOF")}" fill="none" stroke="#f3ecdd" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/><path fill="#f3ecdd" d="${g("RING_LEFT")}"/><path fill="#a9cdb3" d="${g("RING_RIGHT")}"/><path fill="#f3ecdd" transform="translate(109.85 62.91) scale(0.04203)" d="${g("WORDMARK")}"/>`;
+const logo=`<path d="${g("ROOF")}" fill="none" stroke="#14532d" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/><path fill="#14532d" d="${g("RING_LEFT")}"/><path fill="#6f9f7d" d="${g("RING_RIGHT")}"/><path fill="#14532d" transform="translate(109.85 62.91) scale(0.04203)" d="${g("WORDMARK")}"/>`;
 fs.writeFileSync(w+"/index.html",fs.readFileSync(h+"/app-reel/index.html","utf8").replace("<!--LOGO-->",logo));' "$here" "$WORK"
 [ "${1:-}" = prep ] && exit
 cd "$WORK" && "$HF/node_modules/.bin/hyperframes" render -f 30 -q delivery --video-frame-format png -o "$here/out/woorisaljip-app.mp4"
