@@ -3388,3 +3388,90 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 .news-list-filters .chip-scroll { margin-bottom: var(--space-2); }
 .news-sec .news-date-label { margin-top: var(--space-2); }
 
+
+/* 무순위 분양가 비교 — 목록 카드 알약·가로 막대 + 상세 맨 위 판정 (2026-12-25 개편)
+   싸요 파랑 #1d4ed8 / 비싸요 빨강 #b3261e / 버튼 #14532d (라이트 기준).
+   다크에서는 배경 대비를 위해 글자·막대 색을 밝게 올린다.
+   앱 --blue 토큰은 실제로 초록이라 여기서 쓰지 않는다. */
+:root {
+  --remndr-cheap: #7aa5ff;
+  --remndr-cheap-fill: #2f6bff;
+  --remndr-cheap-soft: rgb(122 165 255 / 0.16);
+  --remndr-exp: #ff8a7a;
+  --remndr-exp-fill: #e0524a;
+  --remndr-exp-soft: rgb(255 138 122 / 0.14);
+  --remndr-cta: #14532d;
+  --remndr-basis-bar: #453d2f;
+  --remndr-price-bar: #6e6350;
+}
+:root[data-theme="light"] {
+  --remndr-cheap: #1d4ed8;
+  --remndr-cheap-fill: #1d4ed8;
+  --remndr-cheap-soft: rgb(29 78 216 / 0.1);
+  --remndr-exp: #b3261e;
+  --remndr-exp-fill: #b3261e;
+  --remndr-exp-soft: rgb(179 38 30 / 0.1);
+  --remndr-cta: #14532d;
+  --remndr-basis-bar: #e3d8c3;
+  --remndr-price-bar: #6b6353;
+}
+/* 목록 카드 */
+.remndr-card { display: block; margin: 12px 0 0; }
+.cheongyak-row .remndr-card { margin: 8px 0 2px; align-self: stretch; }
+.remndr-pill-row { display: flex; justify-content: flex-end; }
+.remndr-pill { display: inline-block; padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 800; line-height: 1.4; white-space: nowrap; }
+.remndr-pill.expensive { color: var(--remndr-exp); background: var(--remndr-exp-soft); }
+.remndr-pill.cheap { color: var(--remndr-cheap); background: var(--remndr-cheap-soft); }
+.remndr-pill.similar, .remndr-pill.unknown { color: var(--muted); background: var(--surface-2); }
+.remndr-hbar { position: relative; display: block; height: 10px; margin-top: 8px; border-radius: 999px; background: var(--surface-2); }
+.remndr-hbar-fill { position: absolute; top: 0; height: 100%; border-radius: 999px; min-width: 4px; }
+.remndr-hbar-fill.expensive { background: var(--remndr-exp-fill); }
+.remndr-hbar-fill.cheap { background: var(--remndr-cheap-fill); }
+.remndr-hbar-fill.similar { background: var(--faint); }
+.remndr-hbar-center { position: absolute; left: 50%; top: -3px; width: 2px; height: 16px; margin-left: -1px; border-radius: 2px; background: var(--ink); }
+.remndr-hbar-labels { display: flex; justify-content: space-between; margin-top: 5px; font-size: 11px; font-weight: 600; color: var(--muted); }
+.remndr-hbar-labels span:nth-child(2) { position: relative; left: 2px; }
+.remndr-card-line { display: block; margin-top: 8px; font-size: 12px; font-weight: 600; line-height: 1.5; color: var(--ink-soft); word-break: keep-all; }
+/* 상세 맨 위 */
+.remndr-compare { margin-top: 16px; }
+.remndr-hero { padding: 16px; border: 1.5px solid var(--line); border-radius: 16px; background: var(--surface); }
+.remndr-hero.expensive { border-color: var(--remndr-exp); }
+.remndr-hero.cheap { border-color: var(--remndr-cheap); }
+.remndr-hero-eyebrow { margin: 0; font-size: 13px; font-weight: 700; color: var(--muted); }
+.remndr-hero-big { margin: 4px 0 0; font-size: 32px; font-weight: 900; letter-spacing: -0.02em; line-height: 1.2; word-break: keep-all; }
+.remndr-hero.expensive .remndr-hero-big { color: var(--remndr-exp); }
+.remndr-hero.cheap .remndr-hero-big { color: var(--remndr-cheap); }
+.remndr-hero.unknown .remndr-hero-big, .remndr-hero.similar .remndr-hero-big { color: var(--ink); }
+.remndr-hero-sub { margin: 8px 0 0; font-size: 14px; font-weight: 600; color: var(--muted); }
+.remndr-vbars { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 16px; padding: 0 12px; }
+.remndr-vcol { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; }
+.remndr-vvalue { font-size: 14px; font-weight: 800; white-space: nowrap; }
+.remndr-vtrack { position: relative; width: 100%; max-width: 110px; height: 170px; }
+.remndr-vbar { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 8px 8px 0 0; display: flex; align-items: flex-start; justify-content: center; padding-top: 8px; font-size: 13px; font-weight: 800; }
+.remndr-vbar.basis { background: var(--remndr-basis-bar); }
+.remndr-vbar.price-base { background: var(--remndr-price-bar); border-radius: 0; }
+.remndr-vbar.over { background: var(--remndr-exp-fill); color: #fff; }
+.remndr-vbar.cheap { background: var(--remndr-cheap-fill); }
+.remndr-vbar.empty { background: var(--remndr-cheap-soft); border: 1.5px dashed var(--remndr-cheap); border-bottom: none; color: var(--remndr-cheap); }
+.remndr-vbar.similar { background: var(--faint); }
+.remndr-vdash { position: absolute; left: -44px; right: -44px; z-index: 2; border-top: 1.5px dashed var(--muted); }
+.remndr-vlabel { font-size: 13px; font-weight: 700; color: var(--muted); }
+.remndr-hero-note { margin: 12px 0 0; font-size: 13px; line-height: 1.6; color: var(--muted); word-break: keep-all; }
+.remndr-hero-source { margin: 8px 0 0; font-size: 12px; line-height: 1.55; color: var(--faint); word-break: keep-all; }
+.remndr-cash { margin-top: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+.remndr-cash-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.remndr-cash-label { font-size: 15px; font-weight: 700; }
+.remndr-cash-value { font-size: 20px; font-weight: 900; color: var(--ok); white-space: nowrap; }
+.remndr-cash-note { margin: 8px 0 0; font-size: 12px; line-height: 1.55; color: var(--muted); word-break: keep-all; }
+.remndr-compare .fold { margin: 12px 0 0; }
+.remndr-compare .fold-head { padding: 12px 16px; }
+.remndr-check-list { margin: 4px 0 0; padding: 0; list-style: none; display: grid; gap: 12px; }
+.remndr-check-list li strong { display: block; font-size: 14px; word-break: keep-all; }
+.remndr-check-list li span { display: block; margin-top: 2px; font-size: 13px; line-height: 1.55; color: var(--muted); word-break: keep-all; }
+.remndr-check-note { margin: 12px 0 0; font-size: 12px; line-height: 1.55; color: var(--faint); word-break: keep-all; }
+.remndr-cta { display: flex; align-items: center; justify-content: center; min-height: 52px; margin-top: 12px; padding: 0 20px; border-radius: 14px; background: var(--remndr-cta); border: 1px solid var(--remndr-cta); color: #fdfaf3; font-size: 16px; font-weight: 800; text-decoration: none; }
+.remndr-basis { margin-top: 16px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+.remndr-basis-title { margin: 0; font-size: 13px; font-weight: 800; word-break: keep-all; }
+.remndr-basis-line { margin: 8px 0 0; font-size: 15px; line-height: 1.55; word-break: keep-all; }
+.remndr-basis-meta { margin: 8px 0 0; font-size: 13px; line-height: 1.55; color: var(--muted); word-break: keep-all; }
+.remndr-notice { margin: 12px 0 0; font-size: 12px; line-height: 1.55; color: var(--faint); word-break: keep-all; }

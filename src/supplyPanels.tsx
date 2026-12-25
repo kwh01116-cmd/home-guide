@@ -27,6 +27,7 @@ import {
   type YouthNotice,
 } from "./youthHousing";
 import { ReturnGuaranteeBadge } from "./jeonsePanel";
+import { RemndrCompareBadge, RemndrCompareDetail } from "./remndrComparePanel";
 import { evaluateReturnGuarantee, JEONSE_EXAMPLE_DEPOSIT_MAN } from "./jeonse";
 import { JeonseDetailSheet, jeonseVariantKey } from "./jeonseDetail";
 import { Fold, Sheet } from "./ui";
@@ -835,17 +836,22 @@ function ApplyhomeNoticeDetail({
   notice,
   today,
   cashMan,
+  conditions,
   sourceLabel,
   star,
   onClose,
+  allNotices,
 }: {
   notice: ApplyhomeNotice;
   today: string;
   cashMan: number;
+  conditions: Conditions;
   sourceLabel: string;
   star: ReactNode;
   onClose?: () => void;
+  allNotices: ApplyhomeNotice[];
 }) {
+  const isRemndr = notice.category === "remndr";
   return (
     <>
       <div className="sheet-head">
@@ -877,6 +883,14 @@ function ApplyhomeNoticeDetail({
         )}
         <span className="signal-chip">{noticeDdayLabel(notice, today)}</span>
       </div>
+
+      {isRemndr && (
+        <RemndrCompareDetail
+          notice={notice}
+          allNotices={allNotices}
+          conditions={conditions}
+        />
+      )}
 
       <h3 className="cheongyak-widget-title" style={{ marginTop: 16 }}>
         일정
@@ -993,7 +1007,7 @@ function ApplyhomeNoticeDetail({
           </dd>
         </div>
       </dl>
-      {notice.url ? (
+      {!isRemndr && notice.url ? (
         <a
           className="btn primary link-btn"
           style={{ marginTop: 16 }}
@@ -1003,11 +1017,11 @@ function ApplyhomeNoticeDetail({
         >
           청약홈 공고 원문 보기
         </a>
-      ) : (
+      ) : !isRemndr ? (
         <p className="section-note" style={{ marginTop: 16 }}>
           원문 링크 없음. 청약홈에서 단지명으로 검색해 주시기 바랍니다.
         </p>
-      )}
+      ) : null}
     </>
   );
 }
@@ -1357,6 +1371,7 @@ export function ApplyhomePanel({
               {" · 분양가 "}
               {noticePriceLabel(n)}
             </span>
+            <RemndrCompareBadge notice={n} conditions={conditions} />
           </button>
           {starButton(n)}
         </div>
@@ -1463,6 +1478,7 @@ export function ApplyhomePanel({
             </span>
           </span>
         )}
+        <RemndrCompareBadge notice={n} conditions={conditions} />
         <div className="card-actions">
           <button
             type="button"
@@ -2126,12 +2142,14 @@ export function ApplyhomePanel({
             notice={desktopNotice}
             today={today}
             cashMan={cond.cashMan}
+            conditions={conditions}
             sourceLabel={
               result
                 ? `${result.source} · ${fetchedAtLabel(result.fetchedAt)}`
                 : "청약홈"
             }
             star={starButton(desktopNotice)}
+            allNotices={allNotices}
           />
         </aside>
       )}
@@ -2144,12 +2162,14 @@ export function ApplyhomePanel({
             notice={selected}
             today={today}
             cashMan={cond.cashMan}
+            conditions={conditions}
             sourceLabel={
               result
                 ? `${result.source} · ${fetchedAtLabel(result.fetchedAt)}`
                 : "청약홈"
             }
             star={starButton(selected)}
+            allNotices={allNotices}
             onClose={() => setSheetOpen(false)}
           />
         </Sheet>
