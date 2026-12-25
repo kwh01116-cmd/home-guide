@@ -15,11 +15,13 @@ await page.evaluate(async (l) => { window.setup(l); await document.fonts.ready; 
 
 // 1) 검산: 의뢰받은 값을 따로 적어 화면 글자와 대조
 const pct = (lo, mid) => ((lo - mid) / mid) * 100;
-console.log("검산 문래", pct(17.75, 14.55).toFixed(2) + "%", "· 평택", pct(4.868, 7.25).toFixed(2) + "%");
+console.log("검산 평택", pct(4.868, 7.25).toFixed(2) + "%");
 const texts = await page.locator(".c").evaluateAll((cs) => cs.map((c) => c.innerText.replace(/\s+/g, " ")));
-const need = [["비싸요 22%", "싸요 33%"], ["17.75~18.27억", "14.55억", "비싸요 22%", "문래모아미래도", "6개월", "8건", "(2017)"], ["4.868억", "7.25억", "▼ 싸요 33%", "12개월", "39건", "재공급 1세대"], ["3건 미만", "아직 몰라요"], ["12월28일", "2027년1월4일", "10곳"], ["로그인 없이", "프로필 링크에서"]];
+const need = [["싸요 33%", "인근 시세만 있어요"], ["4.868억", "7.25억", "▼ 싸요 33%", "12개월", "39건", "재공급 1세대"], ["17.75~18.27억", "문래모아미래도 (2017)14.55억", "문래자이 (2001)19억", "6개월", "8건, 6건"], ["3건 미만", "아직 몰라요"], ["12월28일", "2027년1월4일", "10곳"], ["로그인 없이", "프로필 링크에서"]];
 need.forEach((w, i) => w.forEach((s) => assert(texts[i].replace(/\s/g, "").includes(s.replace(/\s/g, "")), `${i + 1}장에 "${s}" 없음: ${texts[i]}`)));
-assert.equal(Math.round(pct(17.75, 14.55)), 22); assert.equal(Math.round(pct(4.868, 7.25)), -33);
+assert.equal(Math.round(pct(4.868, 7.25)), -33);
+// 인근 단지로는 판정하지 않는다: 문래에 싸요·비싸요 %가 붙으면 실패
+assert(!/비싸요\s*\d/.test(texts.join(" ")), "인근 기준 판정이 남아 있음");
 
 // 2) 린트: 경계 이탈, 넘침, 겹침, 줄바꿈
 const bugs = await page.evaluate(() => {

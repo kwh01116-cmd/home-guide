@@ -1,8 +1,8 @@
 // 무순위 분양가 비교 화면 — 목록 카드(알약+가로 막대) + 상세 맨 위 비교.
 // 카드가 화면에 보일 때만 조회한다(IntersectionObserver). 목록 전체를
 // 한꺼번에 부르지 않는다. 상세는 열릴 때 조회한다.
-// 판정: 분양가 최저값 vs 시세(같은 단지 우선, 없으면 인근 준공 5년 이내
-// 먼저), ±5% 이내 비슷해요, 거래 3건 미만 아직 몰라요.
+// 판정: 분양가 최저값 vs 같은 단지 시세, ±5% 이내 비슷해요. 인근 단지만
+// 있으면 판정하지 않고 실거래 범위만 보여준다. 거래 3건 미만 아직 몰라요.
 // 색만으로 구분하지 않는다: ▲▼와 글자를 함께 쓴다. --blue 토큰은
 // 실제로 초록이라 쓰지 않는다(styles.css의 remndr 전용 색 사용).
 
@@ -16,11 +16,10 @@ import {
   compareVerdict,
   conditionsForNoticeAddress,
   fetchRemndrCompare,
-  formatDiffPct,
-  formatDiffWords,
   nearbyNewPrices,
+  nearbyRangeText,
   neededCashMan,
-  priceDiff,
+  unknownReasonText,
   verdictBar,
   verdictPillText,
   type CompareVerdict,
@@ -173,26 +172,28 @@ export function RemndrCompareBadge({
           {verdictPillText(verdict)}
         </span>
       </span>
-      <span className="remndr-hbar" aria-hidden="true">
-        {bar && verdict.kind !== "unknown" && (
-          <span
-            className={`remndr-hbar-fill ${verdict.kind}`}
-            style={{ left: `${bar.leftPct}%`, width: `${bar.widthPct}%` }}
-          />
-        )}
-        <span className="remndr-hbar-center" />
-      </span>
-      {verdict.kind !== "unknown" ? (
-        <span className="remndr-hbar-labels" aria-hidden="true">
-          <span>싸요</span>
-          <span>시세</span>
-          <span>비싸요</span>
-        </span>
-      ) : null}
+      {bar && (
+        <>
+          <span className="remndr-hbar" aria-hidden="true">
+            <span
+              className={`remndr-hbar-fill ${verdict.kind}`}
+              style={{ left: `${bar.leftPct}%`, width: `${bar.widthPct}%` }}
+            />
+            <span className="remndr-hbar-center" />
+          </span>
+          <span className="remndr-hbar-labels" aria-hidden="true">
+            <span>싸요</span>
+            <span>시세</span>
+            <span>비싸요</span>
+          </span>
+        </>
+      )}
       <span className="remndr-card-line">
         {verdict.kind === "unknown"
-          ? `비슷한 집의 거래가 3건이 안 돼요${line ? ` · ${line}` : ""}`
-          : line}
+          ? `${unknownReasonText(verdict)}${line ? ` · ${line}` : ""}`
+          : verdict.kind === "nearby"
+            ? `인근 ${verdict.nearby.length}곳 실거래 ${nearbyRangeText(verdict.nearby)} · ${line}`
+            : line}
       </span>
     </span>
   );
@@ -378,37 +379,62 @@ function Hero({
   source: string;
 }) {
   const basis = verdict.basis;
-  if (!basis || verdict.kind === "unknown") {
+  const failedNote =
+    failedMonths > 0
+      ? " 일부 달 자료를 불러오지 못해 거래 건수가 실제보다 적을 수 있어요."
+      : "";
+  if (verdict.kind === "nearby") {
+    return (
+      <div className="remndr-hero nearby">
+        <p className="remndr-hero-eyebrow">인근 단지 실거래</p>
+        <p className="remndr-hero-big">{nearbyRangeText(verdict.nearby)}</p>
+        <p className="remndr-hero-sub">
+          이 공고 분양가는 {priceRangeLabel(compare)}예요.
+        </p>
+        <ul className="remndr-check-list remndr-nearby-list">
+          {verdict.nearby.map((b) => (
+            <li key={`${b.name}-${b.dong}`}>
+              <strong>
+                {b.name} {formatMan(b.medianMan)}
+              </strong>
+              <span>
+                {b.dong ? `${b.dong} · ` : ""}
+                {b.buildYear ? `${b.buildYear}년 준공` : "준공연도 미확인"} ·
+                최근 {b.months}개월 {b.count}건의 가운데값
+              </span>
+            </li>
+          ))}
+        </ul>
+        <p className="remndr-hero-note">
+          같은 단지 거래가 3건이 안 돼 싸요·비싸요를 말하지 않아요. 인근
+          단지는 연식과 입지가 달라 참고용이에요. 전용{" "}
+          {Math.round(compare.areaSqm)}㎡ 안팎, 최근에 지은 순으로 최대 3곳을
+          골랐어요.{failedNote}
+        </p>
+        <p className="remndr-hero-source">
+          실거래는 신고 기준이라 지금 시세와 다를 수 있어요.
+          {source ? ` 출처: ${source}.` : ""}
+        </p>
+      </div>
+    );
+  }
+  if (!basis) {
     return (
       <div className="remndr-hero unknown">
         <p className="remndr-hero-eyebrow">시세와 견주면</p>
         <p className="remndr-hero-big">? 아직 몰라요</p>
         <p className="remndr-hero-note">
-          비슷한 집의 거래가 3건이 안 돼서 시세라고 말하기 어려워요. 분양가는{" "}
-          {priceRangeLabel(compare)}예요.
-          {failedMonths > 0
-            ? " 일부 달 자료를 불러오지 못해 거래 건수가 실제보다 적을 수 있어요."
-            : ""}
+          {unknownReasonText(verdict)}. 분양가는 {priceRangeLabel(compare)}예요.
+          {failedNote}
         </p>
         {source && <p className="remndr-hero-source">출처: {source}</p>}
       </div>
     );
   }
   const diff = verdict.diffMan ?? 0;
-  const thisYear = new Date().getFullYear();
-  const olderBasis =
-    verdict.basisKind === "nearby" &&
-    basis.buildYear !== null &&
-    thisYear - basis.buildYear > 5;
-  const basisText =
-    verdict.basisKind === "same"
-      ? `같은 단지 최근 ${basis.months}개월 실거래 ${basis.count}건의 가운데값이에요.`
-      : `${basis.buildYear ? `${basis.buildYear}년 준공 ` : ""}인근 아파트 실거래 ${basis.count}건의 가운데값이에요.`;
   return (
     <div className={`remndr-hero ${verdict.kind}`}>
-      <p className="remndr-hero-eyebrow">
-        {verdict.basisKind === "same" ? "같은 단지 시세보다" : "주변 시세보다"}
-      </p>
+      <p className="remndr-hero-eyebrow">같은 단지 시세보다</p>
       <p className="remndr-hero-big">
         {verdict.kind === "expensive"
           ? `▲ ${formatMan(diff)} 비싸요`
@@ -425,16 +451,14 @@ function Hero({
       )}
       <VerticalBars verdict={verdict} compare={compare} />
       <p className="remndr-hero-note">
-        {basisText} {basis.name}
+        같은 단지 최근 {basis.months}개월 실거래 {basis.count}건의
+        가운데값이에요. {basis.name}
         {basis.dong ? `(${basis.dong})` : ""} · 전용{" "}
-        {Math.round(compare.areaSqm)}㎡ 안팎 · 가장 최근 거래 {basis.latestDate}
-        {olderBasis ? ". 새 아파트라 더 비쌀 수 있어요" : ""}.
+        {Math.round(compare.areaSqm)}㎡ 안팎 · 가장 최근 거래 {basis.latestDate}.
         {compare.priceMaxMan > compare.priceMinMan
           ? ` 분양가는 ${priceRangeLabel(compare)}이고, 낮은 값으로 견줬어요.`
-          : ""}
-        {failedMonths > 0
-          ? " 일부 달 자료를 불러오지 못해 거래 건수가 실제보다 적을 수 있어요."
-          : ""}
+          : ""}{" "}
+        확장·옵션비는 분양가에 빠져 있을 수 있어요.{failedNote}
       </p>
       <p className="remndr-hero-source">
         실거래는 신고 기준이라 지금 시세와 다를 수 있어요.
@@ -455,14 +479,10 @@ function BasisBlock({
   compare: RemndrCompare;
   note?: string;
 }) {
-  const diff = priceDiff(compare.priceMinMan, compare.priceMaxMan, basis.medianMan);
   return (
     <div className="remndr-basis">
       <p className="remndr-basis-title">
         {title} · 가운데값 {formatMan(basis.medianMan)}
-      </p>
-      <p className="remndr-basis-line">
-        분양가가 이 기준보다 <strong>{formatDiffWords(diff)} ({formatDiffPct(diff)})</strong>
       </p>
       <p className="remndr-basis-meta">{basisLine(basis, compare.areaSqm)}</p>
       <p className="remndr-basis-meta">
@@ -487,7 +507,8 @@ function MoreBases({
   verdict: CompareVerdict;
 }) {
   const newPrices = nearbyNewPrices(notice, allNotices, compare.areaSqm);
-  const extraNearby = compare.nearby.filter((b) => b !== verdict.basis);
+  // 인근만 있을 때는 위 판정 자리에서 이미 다 보여줬다.
+  const extraNearby = verdict.kind === "nearby" ? [] : compare.nearby;
   const hasMore =
     extraNearby.length > 0 || newPrices.length > 0 || Boolean(compare.jeonse);
   if (!hasMore) return null;

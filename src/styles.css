@@ -3422,7 +3422,7 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 .remndr-pill { display: inline-block; padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 800; line-height: 1.4; white-space: nowrap; }
 .remndr-pill.expensive { color: var(--remndr-exp); background: var(--remndr-exp-soft); }
 .remndr-pill.cheap { color: var(--remndr-cheap); background: var(--remndr-cheap-soft); }
-.remndr-pill.similar, .remndr-pill.unknown { color: var(--muted); background: var(--surface-2); }
+.remndr-pill.similar, .remndr-pill.nearby, .remndr-pill.unknown { color: var(--muted); background: var(--surface-2); }
 .remndr-hbar { position: relative; display: block; height: 10px; margin-top: 8px; border-radius: 999px; background: var(--surface-2); }
 .remndr-hbar-fill { position: absolute; top: 0; height: 100%; border-radius: 999px; min-width: 4px; }
 .remndr-hbar-fill.expensive { background: var(--remndr-exp-fill); }
@@ -3442,6 +3442,7 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 .remndr-hero.expensive .remndr-hero-big { color: var(--remndr-exp); }
 .remndr-hero.cheap .remndr-hero-big { color: var(--remndr-cheap); }
 .remndr-hero.unknown .remndr-hero-big, .remndr-hero.similar .remndr-hero-big { color: var(--ink); }
+.remndr-check-list.remndr-nearby-list { margin-top: 16px; }
 .remndr-hero-sub { margin: 8px 0 0; font-size: 14px; font-weight: 600; color: var(--muted); }
 .remndr-vbars { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 16px; padding: 0 12px; }
 .remndr-vcol { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; }

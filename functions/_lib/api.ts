@@ -3436,7 +3436,7 @@ async function handleRemndrCompare(
     .map((h) => `${h.type}:${h.topAmountMan}`)
     .join(",");
   const cacheKey =
-    `remndr-compare:v2:${resolved.lawdCd}:${normalizeAptName(name)}:${typeKey}`;
+    `remndr-compare:v3:${resolved.lawdCd}:${normalizeAptName(name)}:${dongForCompare(address)}:${typeKey}`;
   const cached = await readPayloadCache(env, cacheKey, isRemndrComparePayload);
   if (cached) return jsonResponse(200, cached);
 
