@@ -3,7 +3,7 @@
 // 공유 이미지는 캔버스로 다시 그린다. 가진 현금·소득·부족액은
 // 화면에만 있고 공유 이미지에는 넣지 않는다.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   formatMan,
   resolveConditions,
@@ -26,6 +26,10 @@ import "./receipt.css";
 const LINE_INTERVAL_MS = 120;
 const COUNTUP_MS = 600;
 const REPRINT_DEBOUNCE_MS = 350;
+// 다시 뽑을 때 종이가 슬롯으로 되감기는 시간. 첫 항목은 그 뒤에 찍힌다.
+const RETRACT_MS = 260;
+// 도장이 찍힌 뒤 전제·바코드까지 마저 밀려 나오는 시간.
+const SETTLE_MS = 340;
 
 function prefersReducedMotion(): boolean {
   return (
@@ -91,6 +95,28 @@ export function ReceiptSheet(p: ReceiptSheetProps) {
   const [displayMonthly, setDisplayMonthly] = useState(0);
   const [stamped, setStamped] = useState(false);
   const [counting, setCounting] = useState(false);
+  // 도장 뒤 전제·바코드까지 다 나온 상태. 피드 창이 종이 전체 높이가 된다.
+  const [settled, setSettled] = useState(false);
+  const paperRef = useRef<HTMLElement | null>(null);
+  const printerRef = useRef<HTMLDivElement | null>(null);
+  // 찍히는 동안 사용자가 직접 스크롤하면 따라가기를 그 판에서는 멈춘다.
+  const followCancelled = useRef(false);
+  // 슬라이더를 잡고 있는 동안은 따라 스크롤하지 않는다(손가락 밑에서 밀리면 값이 튄다).
+  const pointerDown = useRef(false);
+  useEffect(() => {
+    const down = () => { pointerDown.current = true; };
+    const up = () => { pointerDown.current = false; };
+    window.addEventListener("pointerdown", down);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    return () => {
+      window.removeEventListener("pointerdown", down);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+  }, []);
+  const [feedHeight, setFeedHeight] = useState<number | null>(null);
+  const [paperHeight, setPaperHeight] = useState<number | null>(null);
   const printKey = `${receipt.priceMan}:${receipt.requiredCashMan}:${receipt.monthlyMan}:${receipt.stampText}`;
   const lastPrintKey = useRef<string | null>(null);
 
@@ -104,6 +130,7 @@ export function ReceiptSheet(p: ReceiptSheetProps) {
       setDisplayMonthly(receipt.monthlyMan);
       setCounting(true);
       setStamped(true);
+      setSettled(true);
       return;
     }
     setVisibleLines(0);
@@ -111,30 +138,37 @@ export function ReceiptSheet(p: ReceiptSheetProps) {
     setDisplayMonthly(0);
     setCounting(false);
     setStamped(false);
+    setSettled(false);
+    followCancelled.current = false;
     let shown = 0;
     let raf = 0;
-    const lineTimer = window.setInterval(() => {
-      shown += 1;
-      setVisibleLines(shown);
-      if (shown >= totalLines) {
-        window.clearInterval(lineTimer);
-        setCounting(true);
-        const start = performance.now();
-        const tick = (now: number) => {
-          const t = Math.min(1, Math.max(0, (now - start) / COUNTUP_MS));
-          const eased = 1 - Math.pow(1 - t, 3);
-          setDisplayRequired(Math.round(receipt.requiredCashMan * eased));
-          setDisplayMonthly(Math.round(receipt.monthlyMan * eased));
-          if (t < 1) {
-            raf = requestAnimationFrame(tick);
-          } else {
-            setStamped(true);
-            vibrate(14);
-          }
-        };
-        raf = requestAnimationFrame(tick);
-      }
-    }, LINE_INTERVAL_MS);
+    let lineTimer = 0;
+    let settleTimer = 0;
+    const startTimer = window.setTimeout(() => {
+      lineTimer = window.setInterval(() => {
+        shown += 1;
+        setVisibleLines(shown);
+        if (shown >= totalLines) {
+          window.clearInterval(lineTimer);
+          setCounting(true);
+          const start = performance.now();
+          const tick = (now: number) => {
+            const t = Math.min(1, Math.max(0, (now - start) / COUNTUP_MS));
+            const eased = 1 - Math.pow(1 - t, 3);
+            setDisplayRequired(Math.round(receipt.requiredCashMan * eased));
+            setDisplayMonthly(Math.round(receipt.monthlyMan * eased));
+            if (t < 1) {
+              raf = requestAnimationFrame(tick);
+            } else {
+              setStamped(true);
+              vibrate(14);
+              settleTimer = window.setTimeout(() => setSettled(true), SETTLE_MS);
+            }
+          };
+          raf = requestAnimationFrame(tick);
+        }
+      }, LINE_INTERVAL_MS);
+    }, RETRACT_MS);
     // 탭이 가려져 타이머·rAF가 멈춰도 최종 상태에 닿게 한다.
     const fallback = window.setTimeout(
       () => {
@@ -143,16 +177,87 @@ export function ReceiptSheet(p: ReceiptSheetProps) {
         setDisplayMonthly(receipt.monthlyMan);
         setCounting(true);
         setStamped(true);
+        setSettled(true);
       },
-      totalLines * LINE_INTERVAL_MS + COUNTUP_MS + 400,
+      RETRACT_MS + totalLines * LINE_INTERVAL_MS + COUNTUP_MS + SETTLE_MS + 400,
     );
     return () => {
+      window.clearTimeout(startTimer);
       window.clearInterval(lineTimer);
+      window.clearTimeout(settleTimer);
       window.clearTimeout(fallback);
       cancelAnimationFrame(raf);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [printKey]);
+
+  // 피드 창 높이: 마지막으로 찍힌 요소의 아래끝까지만 종이가 나와 있다.
+  // 종이 전체 높이는 자리 예약용(아래 버튼이 출렁이지 않게)으로 따로 잰다.
+  useLayoutEffect(() => {
+    const paper = paperRef.current;
+    if (!paper) return;
+    const measure = () => {
+      const full = paper.offsetHeight;
+      setPaperHeight(full);
+      if (prefersReducedMotion() || settled) {
+        setFeedHeight(full);
+        return;
+      }
+      const bottomOf = (el: Element | null, pad: number) =>
+        el instanceof HTMLElement ? el.offsetTop + el.offsetHeight + pad : full;
+      if (stamped) {
+        setFeedHeight(bottomOf(paper.querySelector(".receipt-stamp-zone"), 12));
+      } else if (counting) {
+        setFeedHeight(bottomOf(paper.querySelector(".receipt-big"), 20));
+      } else if (visibleLines > 0) {
+        const lines = paper.querySelectorAll(".receipt-line");
+        setFeedHeight(bottomOf(lines[visibleLines - 1] ?? null, 16));
+      } else {
+        // 되감긴 상태: 머리만 슬롯 아래로 살짝 나와 있다.
+        setFeedHeight(bottomOf(paper.querySelector(".receipt-paper-head"), 30));
+      }
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(paper);
+    return () => ro.disconnect();
+  }, [visibleLines, counting, stamped, settled, receipt]);
+
+  // 종이가 길어지는 동안 끝(찍히는 자리)이 화면 아래로 사라지지 않게
+  // 시트를 조금씩 따라 내린다. 위로는 절대 당기지 않는다.
+  useEffect(() => {
+    if (settled || prefersReducedMotion()) return;
+    const printer = printerRef.current;
+    const sheet = printer?.closest(".sheet");
+    if (!printer || !(sheet instanceof HTMLElement)) return;
+    const cancel = () => {
+      followCancelled.current = true;
+    };
+    sheet.addEventListener("pointerdown", cancel);
+    sheet.addEventListener("wheel", cancel, { passive: true });
+    sheet.addEventListener("touchmove", cancel, { passive: true });
+    let raf = 0;
+    const chase = () => {
+      if (!followCancelled.current && !pointerDown.current) {
+        const feed = printer.querySelector(".receipt-feed");
+        if (feed) {
+          const bottom = feed.getBoundingClientRect().bottom;
+          const limit = window.innerHeight * 0.84;
+          if (bottom > limit) {
+            sheet.scrollTop += Math.min(bottom - limit, 7);
+          }
+        }
+      }
+      raf = requestAnimationFrame(chase);
+    };
+    raf = requestAnimationFrame(chase);
+    return () => {
+      cancelAnimationFrame(raf);
+      sheet.removeEventListener("pointerdown", cancel);
+      sheet.removeEventListener("wheel", cancel);
+      sheet.removeEventListener("touchmove", cancel);
+    };
+  }, [settled, printKey]);
 
   const [shareStatus, setShareStatus] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<"share" | "save" | null>(null);
@@ -284,8 +389,38 @@ export function ReceiptSheet(p: ReceiptSheetProps) {
           {`${formatReceiptMan(receipt.priceMan)} 집, 필요한 현금 ${formatReceiptMan(receipt.requiredCashMan)}, 매달 ${receipt.monthlyMan.toLocaleString("ko-KR")}만원. ${receipt.stampText}`}
         </p>
 
-        <div className="receipt-paper-wrap">
-          <article className="receipt-paper" aria-label="찍힌 영수증">
+        <div
+          ref={printerRef}
+          className={`receipt-printer ${
+            settled
+              ? "is-settled"
+              : stamped
+                ? "is-stamped"
+                : visibleLines === 0
+                  ? "is-printing is-retracting"
+                  : "is-printing"
+          }`}
+          style={
+            paperHeight != null
+              ? { height: paperHeight + 38 - 16 }
+              : undefined
+          }
+        >
+          <div className="receipt-slot" aria-hidden="true">
+            <span className="receipt-slot-brand">우리살집</span>
+            <span className="receipt-slot-slit" />
+            <span className="receipt-slot-led" />
+          </div>
+          <div
+            className="receipt-feed"
+            style={feedHeight != null ? { height: feedHeight } : undefined}
+          >
+            <div className="receipt-paper-wrap">
+              <article
+                className="receipt-paper"
+                aria-label="찍힌 영수증"
+                ref={paperRef}
+              >
             <div className="receipt-paper-head">
               <span className="receipt-logo">우리살집</span>
               <p className="receipt-paper-sub">
@@ -349,8 +484,13 @@ export function ReceiptSheet(p: ReceiptSheetProps) {
             <p className="receipt-premise">{receipt.premiseText}</p>
             <p className="receipt-notice">{receipt.noticeText}</p>
             <div className="receipt-barcode" aria-hidden="true" />
-            <p className="receipt-paper-foot">내 숫자로 뽑아보기 · 우리살집</p>
-          </article>
+                <p className="receipt-paper-foot">
+                  내 숫자로 뽑아보기 · 우리살집
+                </p>
+              </article>
+            </div>
+            <div className="receipt-curl" aria-hidden="true" />
+          </div>
         </div>
 
         <p className="receipt-explain">{explain}</p>
@@ -477,6 +617,21 @@ export async function renderReceiptImage(
   ctx.shadowBlur = 0;
   ctx.shadowOffsetY = 0;
 
+  // 종이 질감: 미세한 점 노이즈(정적, 개인정보와 무관)
+  ctx.save();
+  ctx.clip();
+  let noiseSeed = 13;
+  for (let i = 0; i < 3200; i += 1) {
+    noiseSeed = (noiseSeed * 1103515245 + 12345) % 2147483648;
+    const nx = px + (noiseSeed % pw);
+    noiseSeed = (noiseSeed * 1103515245 + 12345) % 2147483648;
+    const ny = py + (noiseSeed % ph);
+    ctx.fillStyle =
+      noiseSeed % 3 === 0 ? "rgb(96 74 42 / 0.05)" : "rgb(33 30 24 / 0.04)";
+    ctx.fillRect(nx, ny, 2, 2);
+  }
+  ctx.restore();
+
   const ink = "#1c1a16";
   const muted = "#6b6353";
   const green = "#14532d";
@@ -575,6 +730,12 @@ export async function renderReceiptImage(
   const stampW = ctx.measureText(receipt.stampText).width + 72;
   ctx.strokeStyle = orange;
   ctx.lineWidth = 6;
+  // 잉크가 고르지 않게: 옅은 겹찍기 한 번
+  ctx.globalAlpha = 0.28;
+  ctx.beginPath();
+  ctx.roundRect(-stampW / 2 + 2, -50, stampW, 92, 16);
+  ctx.stroke();
+  ctx.globalAlpha = 0.94;
   ctx.beginPath();
   ctx.roundRect(-stampW / 2, -52, stampW, 92, 16);
   ctx.stroke();
