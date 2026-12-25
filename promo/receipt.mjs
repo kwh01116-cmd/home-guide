@@ -47,6 +47,6 @@ const log = mpt(id, ["--video-materials", "receipt-bg.mp4", "--video-concat-mode
   "--subtitle-position", "custom", "--custom-position", "10", "--subtitle-animation", "none"]);
 fs.writeFileSync(path.join(out, "receipt.log"), log);
 // MPT가 섞은 소리는 -17 LUFS쯤이라 -14로 올린다(화면은 그대로 복사)
-run("ffmpeg", ["-y", "-i", task(id, "final-1.mp4"), "-c:v", "copy", "-af", "volume=3.6dB,alimiter=limit=0.68:level=false", "-c:a", "aac", "-b:a", "256k", path.join(out, "woorisaljip-receipt.mp4")]);
+run("ffmpeg", ["-y", "-i", task(id, "final-1.mp4"), "-c:v", "copy", "-af", "volume=3.8dB,alimiter=limit=0.6:level=false", "-c:a", "aac", "-b:a", "256k", path.join(out, "woorisaljip-receipt.mp4")]);
 run("ffmpeg", ["-y", "-ss", "1.0", "-i", path.join(out, "woorisaljip-receipt.mp4"), "-frames:v", "1", path.join(out, "woorisaljip-receipt-cover.png")]);
 console.log(JSON.stringify({ dur, cues: cues.map((c) => +c[0].toFixed(2)), monthly: d.monthly, cash: d.cash }));
