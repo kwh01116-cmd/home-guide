@@ -445,3 +445,8 @@ test("인근 신축 분양가: 같은 시군구·비슷한 면적만, 자기 공
   assert.equal(found.length, 1);
   assert.equal(found[0].priceMan, 170000);
 });
+
+test("차이 표기: 음수 범위와 0을 걸친 범위", () => {
+  assert.equal(formatDiffPct(priceDiff(177500, 182700, 190000)), "-7~-4%");
+  assert.equal(formatDiffPct(priceDiff(98000, 103000, 100000)), "-2~+3%");
+});

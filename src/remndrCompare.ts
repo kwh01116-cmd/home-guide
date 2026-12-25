@@ -67,11 +67,9 @@ export function priceDiff(
 export function formatDiffPct(diff: PriceDiff): string {
   const signed = (pct: number) => `${pct > 0 ? "+" : ""}${pct}%`;
   if (diff.pctMin === diff.pctMax) return signed(diff.pctMin);
-  // 범위면 부호를 앞에 한 번만: +22~26%, -37~-30%
-  const sign = diff.pctMin > 0 ? "+" : diff.pctMax < 0 ? "-" : "";
-  const lo = sign ? Math.abs(diff.pctMin) : diff.pctMin;
-  const hi = sign ? Math.abs(diff.pctMax) : diff.pctMax;
-  return `${sign}${lo}~${hi}%`;
+  // 양수 범위만 부호를 앞에 한 번: +22~26%. 음수·혼합은 각각 붙인다.
+  if (diff.pctMin > 0) return `+${diff.pctMin}~${diff.pctMax}%`;
+  return `${diff.pctMin}~${signed(diff.pctMax)}`;
 }
 
 /** "2.88억 낮아요" / "3.2억~3.72억 높아요" 형태의 쉬운 말 차이. */
