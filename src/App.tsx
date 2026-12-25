@@ -131,6 +131,10 @@ const LoanDashboard = lazy(() =>
 const CandidateDetail = lazy(() =>
   import("./detail").then((m) => ({ default: m.CandidateDetail })),
 );
+import "./receipt.css";
+const ReceiptSheet = lazy(() =>
+  import("./receiptSheet").then((m) => ({ default: m.ReceiptSheet })),
+);
 const MapTab = lazy(() =>
   import("./mapTab").then((m) => ({ default: m.MapTab })),
 );
@@ -696,6 +700,39 @@ export default function App() {
   const [candidateField, setCandidateField] = useState<"areaSqm" | null>(
     initialRoute.candidateField,
   );
+  // 영수증 시트(#/receipt[/<가격>]). 상세에서 열면 가격·이름·면적을 채운다.
+  const [receipt, setReceipt] = useState<{
+    priceMan: number | null;
+    label: string | null;
+    exclusiveAreaSqm?: number;
+  } | null>(
+    initialRoute.receipt
+      ? { priceMan: initialRoute.receiptPriceMan, label: null }
+      : null,
+  );
+  const receiptEnteredInAppRef = useRef(false);
+  const openReceipt = (
+    priceMan?: number | null,
+    label?: string | null,
+    exclusiveAreaSqm?: number,
+  ) => {
+    receiptEnteredInAppRef.current = true;
+    setReceipt({ priceMan: priceMan ?? null, label: label ?? null, exclusiveAreaSqm });
+    const hash = routeHash("home", null, {
+      receipt: true,
+      receiptPriceMan: priceMan ?? null,
+    });
+    if (window.location.hash !== hash) window.location.hash = hash;
+  };
+  const closeReceipt = () => {
+    if (receiptEnteredInAppRef.current) {
+      receiptEnteredInAppRef.current = false;
+      window.history.back();
+      return;
+    }
+    setReceipt(null);
+    window.history.replaceState(null, "", routeHash("home"));
+  };
   const [cardNotice, setCardNotice] = useState<string | null>(null);
   // 카드 아래에 살려 둔 후보 상세: 상세에서 카드를 열면 상세를
   // 언마운트하지 않고 비활성 시트로 숨겨 접힘·스크롤을 보존한다.
@@ -910,6 +947,8 @@ export default function App() {
       deckEnteredInAppRef.current = true;
     }
     setNewsOpen(false);
+    setReceipt(null);
+    receiptEnteredInAppRef.current = false;
     setTab(nextTab);
     setExpandedId(candidateId);
     if (opts?.findView) setFindView(opts.findView);
@@ -1148,6 +1187,15 @@ export default function App() {
       setMeField(route.meField);
       // 살려 둔 상세 복귀 때는 전용면적 착지 스크롤을 다시 일으키지 않는다.
       setCandidateField(returningToKeptDetail ? null : route.candidateField);
+      // 영수증 주소면 시트를 열고(상세에서 연 경우 이름·면적은 유지),
+      // 아니면 닫는다(뒤로가기로 상세·홈에 돌아오는 흐름).
+      if (route.receipt) {
+        setReceipt((prev) =>
+          prev ?? { priceMan: route.receiptPriceMan, label: null },
+        );
+      } else {
+        setReceipt(null);
+      }
       // 브라우저 뒤로가기로 스택 맨 위 주소에 닿으면 그 항목은 소비된 것이다.
       const stack = cardBackStackRef.current;
       if (stack.length > 0 && stack[stack.length - 1].hash === window.location.hash) {
@@ -1902,7 +1950,27 @@ export default function App() {
               );
             }}
             onClose={opts.onClose}
-            afterHead={opts.afterHead}
+            afterHead={
+              <>
+                {opts.afterHead}
+                <button
+                  type="button"
+                  className="receipt-detail-btn"
+                  onClick={() =>
+                    openReceipt(
+                      deckRepresentative(group).latestPriceMan,
+                      deckRepresentative(group).name,
+                      deckRepresentative(group).areaSqm > 0
+                        ? deckRepresentative(group).areaSqm
+                        : undefined,
+                    )
+                  }
+                >
+                  <span>이 집, 영수증으로 보기</span>
+                  <span>{formatMan(deckRepresentative(group).latestPriceMan)} ›</span>
+                </button>
+              </>
+            }
           />
         );
       }
@@ -1930,7 +1998,25 @@ export default function App() {
           }
           onJourneyChange={() => setJourneyVersion((v) => v + 1)}
           onTradesUpdate={(result) => updateCustomTrades(candidate, result)}
-          afterHead={opts.afterHead}
+          afterHead={
+            <>
+              {opts.afterHead}
+              <button
+                type="button"
+                className="receipt-detail-btn"
+                onClick={() =>
+                  openReceipt(
+                    candidate.priceMan,
+                    candidate.name,
+                    candidate.areaSqm > 0 ? candidate.areaSqm : undefined,
+                  )
+                }
+              >
+                <span>이 집, 영수증으로 보기</span>
+                <span>{formatMan(candidate.priceMan)} ›</span>
+              </button>
+            </>
+          }
         />
       </Suspense>
     );
@@ -2238,6 +2324,7 @@ export default function App() {
             onFitAction={onFitAxisAction}
             onChangeSituation={() => openFlow(1)}
             onChangeRegion={() => openFlow(2)}
+            onOpenReceipt={() => openReceipt()}
             onOpenLoan={() => setMeToolSheet("loan")}
             onOpenSimulator={() => setMeToolSheet("simulator")}
             onPath={(path) =>
@@ -3009,6 +3096,24 @@ export default function App() {
               }
               onJourneyChange={() => setJourneyVersion((v) => v + 1)}
               onTradesUpdate={(result) => updateCustomTrades(sheetCandidate, result)}
+              afterHead={
+                <button
+                  type="button"
+                  className="receipt-detail-btn"
+                  onClick={() =>
+                    openReceipt(
+                      sheetCandidate.priceMan,
+                      sheetCandidate.name,
+                      sheetCandidate.areaSqm > 0
+                        ? sheetCandidate.areaSqm
+                        : undefined,
+                    )
+                  }
+                >
+                  <span>이 집, 영수증으로 보기</span>
+                  <span>{formatMan(sheetCandidate.priceMan)} ›</span>
+                </button>
+              }
             />
             </Suspense>
         </Sheet>
@@ -3047,6 +3152,19 @@ export default function App() {
         </Suspense>
       )}
 
+      {receipt && (
+        <Suspense fallback={<LazyFallback />}>
+          <ReceiptSheet
+            conditions={conditions}
+            conditionsSource={conditionsSource}
+            initialPriceMan={receipt.priceMan}
+            label={receipt.label}
+            exclusiveAreaSqm={receipt.exclusiveAreaSqm}
+            onClose={closeReceipt}
+            onEditConditions={() => navigate("me")}
+          />
+        </Suspense>
+      )}
     </div>
     </OpenCardContext.Provider>
   );
@@ -3079,6 +3197,8 @@ interface TodayProps {
   onFitAction: (axis: FitAxis) => void;
   onChangeSituation: () => void;
   onChangeRegion: () => void;
+  /** 영수증 시트 열기(홈 진입점) */
+  onOpenReceipt: () => void;
   /** '산출 근거 보기' 아래 링크: 금리 유형별 한도 비교(loan 시트) */
   onOpenLoan: () => void;
   /** 저축액 바꿔 보기·숫자 바꿔 보기(simulator 시트) */
@@ -3718,6 +3838,17 @@ function TodayTab(p: TodayProps) {
           <p className="primary-hint">{primary.hint}</p>
         )}
       </div>
+
+      <button type="button" className="receipt-entry" onClick={p.onOpenReceipt}>
+        <span className="receipt-entry-main">
+          <span className="receipt-entry-title">집값 영수증 뽑아보기</span>
+          <span className="receipt-entry-sub">
+            얼마짜리 집인지 하나만 고르면 필요한 현금과 매달 갚을 돈을
+            영수증으로 찍어 드려요.
+          </span>
+        </span>
+        <span className="receipt-entry-go">뽑아보기 ›</span>
+      </button>
 
       <Fold title="판정 근거 보기" summary={axesSummary(guide.axes)} defaultOpen={isDesktop}>
         {isExample && (
