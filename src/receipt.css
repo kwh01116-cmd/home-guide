@@ -1,0 +1,257 @@
+/* 영수증 — 종이는 테마와 무관하게 크림 종이, 잉크는 먹색.
+   styles.css와 분리해 둔 파일이다(다른 브랜치와 충돌 회피). */
+
+.receipt-entry {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  margin-top: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  background: var(--surface);
+  text-align: left;
+}
+.receipt-entry-main { flex: 1; min-width: 0; display: grid; gap: var(--space-1); }
+.receipt-entry-title {
+  font-family: var(--font-title);
+  font-size: var(--text-m2);
+  font-weight: 800;
+  color: var(--ink);
+}
+.receipt-entry-sub { font-size: var(--text-s); color: var(--muted); line-height: 1.45; }
+.receipt-entry-go {
+  flex: none;
+  font-size: var(--text-s2);
+  font-weight: 700;
+  color: var(--blue);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+}
+
+.receipt-detail-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 48px;
+  margin: var(--space-2) 0 var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+  font-size: var(--text-m);
+  font-weight: 700;
+  color: var(--ink);
+  text-align: left;
+}
+.receipt-detail-btn span:last-child { color: var(--blue); font-size: var(--text-s2); flex: none; }
+
+.receipt-sheet { display: grid; gap: var(--space-4); }
+.receipt-question {
+  margin: 0;
+  font-family: var(--font-title);
+  font-size: var(--text-2xl);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+.receipt-price-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.receipt-price-label { font-size: var(--text-s); color: var(--muted); font-weight: 700; }
+.receipt-price-value {
+  font-family: var(--font-title);
+  font-size: var(--text-2xl);
+  font-weight: 800;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.receipt-slider { width: 100%; min-height: 44px; accent-color: var(--primary-bg); margin: 0; }
+.receipt-slider-scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--text-xs);
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.receipt-basis {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: nowrap;
+}
+.receipt-basis-text { flex: 1; min-width: 0; margin: 0; font-size: var(--text-s); color: var(--muted); line-height: 1.5; }
+.receipt-basis-btn {
+  flex: none;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  font-size: var(--text-s2);
+  font-weight: 700;
+  color: var(--blue);
+}
+
+/* 종이: 톱니 가장자리는 clip-path, 질감은 그라디언트만 쓴다. */
+.receipt-paper-wrap {
+  filter: drop-shadow(0 12px 24px rgb(0 0 0 / 0.22));
+  max-width: 440px;
+  width: 100%;
+  margin: 0 auto;
+}
+.receipt-paper {
+  --paper: #fdfaf3;
+  --paper-ink: #1c1a16;
+  --paper-muted: #6b6353;
+  --paper-line: rgb(28 26 22 / 0.18);
+  background:
+    repeating-linear-gradient(0deg, rgb(28 26 22 / 0.016) 0 1px, transparent 1px 4px),
+    radial-gradient(ellipse at 20% 0%, rgb(240 180 92 / 0.12), transparent 55%),
+    var(--paper);
+  color: var(--paper-ink);
+  padding: var(--space-6) var(--space-5) var(--space-6);
+  clip-path: polygon(
+    0% 10px, 4% 2px, 8% 10px, 12% 2px, 16% 10px, 20% 2px, 24% 10px,
+    28% 2px, 32% 10px, 36% 2px, 40% 10px, 44% 2px, 48% 10px, 52% 2px,
+    56% 10px, 60% 2px, 64% 10px, 68% 2px, 72% 10px, 76% 2px, 80% 10px,
+    84% 2px, 88% 10px, 92% 2px, 96% 10px, 100% 2px,
+    100% calc(100% - 10px), 96% calc(100% - 2px), 92% calc(100% - 10px),
+    88% calc(100% - 2px), 84% calc(100% - 10px), 80% calc(100% - 2px),
+    76% calc(100% - 10px), 72% calc(100% - 2px), 68% calc(100% - 10px),
+    64% calc(100% - 2px), 60% calc(100% - 10px), 56% calc(100% - 2px),
+    52% calc(100% - 10px), 48% calc(100% - 2px), 44% calc(100% - 10px),
+    40% calc(100% - 2px), 36% calc(100% - 10px), 32% calc(100% - 2px),
+    28% calc(100% - 10px), 24% calc(100% - 2px), 20% calc(100% - 10px),
+    16% calc(100% - 2px), 12% calc(100% - 10px), 8% calc(100% - 2px),
+    4% calc(100% - 10px), 0% calc(100% - 2px)
+  );
+}
+.receipt-paper-head { text-align: center; display: grid; gap: var(--space-1); justify-items: center; }
+.receipt-logo { font-family: var(--font-title); font-size: var(--text-xl); font-weight: 800; color: #14532d; }
+.receipt-paper-sub { margin: 0; font-size: var(--text-s); color: var(--paper-muted); }
+.receipt-dash { border: none; border-top: 2px dashed var(--paper-line); margin: var(--space-4) 0; }
+.receipt-lines { display: grid; }
+.receipt-line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-height: 32px;
+  padding: var(--space-1) 0;
+  font-size: var(--text-m);
+  font-variant-numeric: tabular-nums;
+}
+.receipt-line-label { flex: none; }
+.receipt-line-dots { flex: 1; border-bottom: 2px dotted var(--paper-line); transform: translateY(-4px); min-width: var(--space-4); }
+.receipt-line-amount { flex: none; font-weight: 700; }
+.receipt-line.is-pending { visibility: hidden; }
+.receipt-line.is-printed { animation: receipt-print 180ms ease-out; }
+@keyframes receipt-print {
+  from { opacity: 0; transform: translateY(6px); filter: blur(1px); }
+  to { opacity: 1; transform: translateY(0); filter: blur(0); }
+}
+.receipt-big { display: grid; gap: var(--space-3); }
+.receipt-big-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.receipt-big-label { font-size: var(--text-s2); font-weight: 700; color: var(--paper-muted); flex: none; }
+.receipt-big-value {
+  font-family: var(--font-title);
+  font-size: var(--text-3xl);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.receipt-big-value.is-monthly { font-size: var(--text-2xl); }
+.receipt-big-value mark {
+  background: linear-gradient(transparent 62%, rgb(240 180 92 / 0.55) 62%);
+  color: inherit;
+  padding: 0;
+}
+.receipt-range { margin: 0; font-size: var(--text-xs); color: var(--paper-muted); line-height: 1.5; }
+.receipt-stamp-zone { min-height: 76px; display: grid; place-items: center; padding: var(--space-2) 0; }
+.receipt-stamp {
+  display: inline-block;
+  padding: var(--space-3) var(--space-5);
+  border: 3px solid #b83a1f;
+  border-radius: var(--radius-s);
+  color: #b83a1f;
+  font-family: var(--font-title);
+  font-size: var(--text-xl);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  transform: rotate(-4deg);
+  text-align: center;
+  word-break: keep-all;
+}
+.receipt-stamp.is-pending { visibility: hidden; }
+.receipt-stamp.is-stamped { animation: receipt-stamp-in 420ms cubic-bezier(0.2, 1.6, 0.4, 1); }
+@keyframes receipt-stamp-in {
+  0% { opacity: 0; transform: rotate(-4deg) scale(1.7); }
+  55% { opacity: 1; transform: rotate(-4deg) scale(0.92); }
+  75% { transform: rotate(-4deg) scale(1.05); }
+  100% { opacity: 1; transform: rotate(-4deg) scale(1); }
+}
+.receipt-premise { margin: 0; font-size: var(--text-xs); color: var(--paper-muted); line-height: 1.6; }
+.receipt-notice { margin: var(--space-2) 0 0; font-size: var(--text-xs); color: var(--paper-muted); line-height: 1.6; }
+.receipt-barcode {
+  height: 36px;
+  margin-top: var(--space-4);
+  background: repeating-linear-gradient(
+    90deg,
+    var(--paper-ink) 0 2px, transparent 2px 5px,
+    var(--paper-ink) 5px 6px, transparent 6px 10px,
+    var(--paper-ink) 10px 13px, transparent 13px 16px,
+    var(--paper-ink) 16px 17px, transparent 17px 21px
+  );
+  opacity: 0.75;
+}
+.receipt-paper-foot {
+  margin: var(--space-2) 0 0;
+  text-align: center;
+  font-size: var(--text-xs);
+  color: var(--paper-muted);
+  letter-spacing: 0.08em;
+}
+
+.receipt-explain { margin: 0; font-size: var(--text-m); color: var(--ink-soft); line-height: 1.55; }
+.receipt-actions { display: flex; gap: var(--space-3); }
+.receipt-actions .btn { padding: 0 var(--space-4); }
+.receipt-confirm {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--warn);
+  border-radius: var(--radius-m);
+  background: var(--warn-soft);
+}
+.receipt-confirm p { margin: 0; font-size: var(--text-s2); line-height: 1.55; color: var(--ink); }
+.receipt-status { margin: 0; font-size: var(--text-s); color: var(--muted); line-height: 1.5; }
+.receipt-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .receipt-line.is-printed,
+  .receipt-stamp.is-stamped { animation: none; }
+}
+
+.receipt-big.is-pending { visibility: hidden; }
