@@ -118,15 +118,22 @@ import {
   PolicyNewsScreen,
   usePolicyNewsFeed,
 } from "./policyNewsPanel";
+import { PrivacySheet } from "./privacy";
 import { focusInputField, Fold, OpenCardContext, Sheet, type OpenCardOptions } from "./ui";
 import { useMediaQuery } from "./useMediaQuery";
 import { ListGroup, ListRow, SheetHead, StatusChip } from "./listUi";
 import { JeonseLoanSection } from "./jeonsePanel";
+import { AmountField } from "./amountField";
+import { MAX_MONEY_MAN, MAX_MONEY_MESSAGE } from "./inputFx";
 const LoanDashboard = lazy(() =>
   import("./loan").then((m) => ({ default: m.LoanDashboard })),
 );
 const CandidateDetail = lazy(() =>
   import("./detail").then((m) => ({ default: m.CandidateDetail })),
+);
+import "./receipt.css";
+const ReceiptSheet = lazy(() =>
+  import("./receiptSheet").then((m) => ({ default: m.ReceiptSheet })),
 );
 const MapTab = lazy(() =>
   import("./mapTab").then((m) => ({ default: m.MapTab })),
@@ -647,6 +654,7 @@ export default function App() {
     "loan" | "simulator" | "consult" | "factors" | "account" | null
   >(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
   /** 조건 적용 직후 무엇이 달라졌는지 보여주는 요약. 닫을 때까지 남는다. */
   const [appliedNotice, setAppliedNotice] = useState<string[] | null>(null);
   const [discover, setDiscover] = useState<{
@@ -692,6 +700,39 @@ export default function App() {
   const [candidateField, setCandidateField] = useState<"areaSqm" | null>(
     initialRoute.candidateField,
   );
+  // 영수증 시트(#/receipt[/<가격>]). 상세에서 열면 가격·이름·면적을 채운다.
+  const [receipt, setReceipt] = useState<{
+    priceMan: number | null;
+    label: string | null;
+    exclusiveAreaSqm?: number;
+  } | null>(
+    initialRoute.receipt
+      ? { priceMan: initialRoute.receiptPriceMan, label: null }
+      : null,
+  );
+  const receiptEnteredInAppRef = useRef(false);
+  const openReceipt = (
+    priceMan?: number | null,
+    label?: string | null,
+    exclusiveAreaSqm?: number,
+  ) => {
+    receiptEnteredInAppRef.current = true;
+    setReceipt({ priceMan: priceMan ?? null, label: label ?? null, exclusiveAreaSqm });
+    const hash = routeHash("home", null, {
+      receipt: true,
+      receiptPriceMan: priceMan ?? null,
+    });
+    if (window.location.hash !== hash) window.location.hash = hash;
+  };
+  const closeReceipt = () => {
+    if (receiptEnteredInAppRef.current) {
+      receiptEnteredInAppRef.current = false;
+      window.history.back();
+      return;
+    }
+    setReceipt(null);
+    window.history.replaceState(null, "", routeHash("home"));
+  };
   const [cardNotice, setCardNotice] = useState<string | null>(null);
   // 카드 아래에 살려 둔 후보 상세: 상세에서 카드를 열면 상세를
   // 언마운트하지 않고 비활성 시트로 숨겨 접힘·스크롤을 보존한다.
@@ -906,6 +947,8 @@ export default function App() {
       deckEnteredInAppRef.current = true;
     }
     setNewsOpen(false);
+    setReceipt(null);
+    receiptEnteredInAppRef.current = false;
     setTab(nextTab);
     setExpandedId(candidateId);
     if (opts?.findView) setFindView(opts.findView);
@@ -1144,6 +1187,15 @@ export default function App() {
       setMeField(route.meField);
       // 살려 둔 상세 복귀 때는 전용면적 착지 스크롤을 다시 일으키지 않는다.
       setCandidateField(returningToKeptDetail ? null : route.candidateField);
+      // 영수증 주소면 시트를 열고(상세에서 연 경우 이름·면적은 유지),
+      // 아니면 닫는다(뒤로가기로 상세·홈에 돌아오는 흐름).
+      if (route.receipt) {
+        setReceipt((prev) =>
+          prev ?? { priceMan: route.receiptPriceMan, label: null },
+        );
+      } else {
+        setReceipt(null);
+      }
       // 브라우저 뒤로가기로 스택 맨 위 주소에 닿으면 그 항목은 소비된 것이다.
       const stack = cardBackStackRef.current;
       if (stack.length > 0 && stack[stack.length - 1].hash === window.location.hash) {
@@ -1254,7 +1306,13 @@ export default function App() {
   const settingSummary = (p: SearchPrefs) =>
     [
       districtLabel(p.districts, p.sido ?? "seoul"),
-      p.budgetMan > 0 ? `${formatMan(p.budgetMan)} 이하` : "예산 무관",
+      (p.budgetMinMan ?? 0) > 0 && p.budgetMan > 0
+        ? `예산 ${formatMan(p.budgetMinMan)} ~ ${formatMan(p.budgetMan)}`
+        : (p.budgetMinMan ?? 0) > 0
+          ? `예산 ${formatMan(p.budgetMinMan)} 이상`
+          : p.budgetMan > 0
+            ? `${formatMan(p.budgetMan)} 이하`
+            : "예산 무관",
       p.rooms > 0 ? `방 ${p.rooms}개` : "방 무관",
       p.walkMin > 0 ? `역 ${p.walkMin}분` : "도보 무관",
       p.housingTypes.length
@@ -1892,7 +1950,27 @@ export default function App() {
               );
             }}
             onClose={opts.onClose}
-            afterHead={opts.afterHead}
+            afterHead={
+              <>
+                {opts.afterHead}
+                <button
+                  type="button"
+                  className="receipt-detail-btn"
+                  onClick={() =>
+                    openReceipt(
+                      deckRepresentative(group).latestPriceMan,
+                      deckRepresentative(group).name,
+                      deckRepresentative(group).areaSqm > 0
+                        ? deckRepresentative(group).areaSqm
+                        : undefined,
+                    )
+                  }
+                >
+                  <span>이 집, 영수증으로 보기</span>
+                  <span>{formatMan(deckRepresentative(group).latestPriceMan)} ›</span>
+                </button>
+              </>
+            }
           />
         );
       }
@@ -1920,7 +1998,25 @@ export default function App() {
           }
           onJourneyChange={() => setJourneyVersion((v) => v + 1)}
           onTradesUpdate={(result) => updateCustomTrades(candidate, result)}
-          afterHead={opts.afterHead}
+          afterHead={
+            <>
+              {opts.afterHead}
+              <button
+                type="button"
+                className="receipt-detail-btn"
+                onClick={() =>
+                  openReceipt(
+                    candidate.priceMan,
+                    candidate.name,
+                    candidate.areaSqm > 0 ? candidate.areaSqm : undefined,
+                  )
+                }
+              >
+                <span>이 집, 영수증으로 보기</span>
+                <span>{formatMan(candidate.priceMan)} ›</span>
+              </button>
+            </>
+          }
         />
       </Suspense>
     );
@@ -2151,7 +2247,7 @@ export default function App() {
               <h1>{newsOpen ? "부동산 소식" : PAGE_HEADS[tab].title}</h1>
               <p>
                 {newsOpen
-                  ? "공식 발표 제목·출처·원문만 모읍니다. 본문 요약은 없습니다."
+                  ? "오늘 마감 공고와 핵심 소식을 먼저 봐요."
                   : PAGE_HEADS[tab].desc}
               </p>
             </div>
@@ -2192,6 +2288,7 @@ export default function App() {
             feed={newsFeed}
             userType={resolveConditions(conditions).userType}
             onClose={closeNews}
+            onOpenCheongyak={() => navigate("cheongyak")}
           />
         )}
         {!flowOpen && !newsOpen && tab === "home" && (
@@ -2227,6 +2324,7 @@ export default function App() {
             onFitAction={onFitAxisAction}
             onChangeSituation={() => openFlow(1)}
             onChangeRegion={() => openFlow(2)}
+            onOpenReceipt={() => openReceipt()}
             onOpenLoan={() => setMeToolSheet("loan")}
             onOpenSimulator={() => setMeToolSheet("simulator")}
             onPath={(path) =>
@@ -2863,6 +2961,13 @@ export default function App() {
             </ListGroup>
             <ListGroup label="데이터">
               <ListRow
+                name="개인정보처리방침"
+                onClick={() => {
+                  setSettingsOpen(false);
+                  setPrivacyOpen(true);
+                }}
+              />
+              <ListRow
                 name="처음부터 다시 하기"
                 onClick={() => {
                   setSettingsOpen(false);
@@ -2872,6 +2977,7 @@ export default function App() {
             </ListGroup>
           </Sheet>
         )}
+        {privacyOpen && <PrivacySheet onClose={() => setPrivacyOpen(false)} />}
         {meToolSheet === "account" && (
           <Sheet label="계정 · 동기화" onClose={() => setMeToolSheet(null)}>
             <SheetHead title="계정 · 동기화" onClose={() => setMeToolSheet(null)} />
@@ -2990,6 +3096,24 @@ export default function App() {
               }
               onJourneyChange={() => setJourneyVersion((v) => v + 1)}
               onTradesUpdate={(result) => updateCustomTrades(sheetCandidate, result)}
+              afterHead={
+                <button
+                  type="button"
+                  className="receipt-detail-btn"
+                  onClick={() =>
+                    openReceipt(
+                      sheetCandidate.priceMan,
+                      sheetCandidate.name,
+                      sheetCandidate.areaSqm > 0
+                        ? sheetCandidate.areaSqm
+                        : undefined,
+                    )
+                  }
+                >
+                  <span>이 집, 영수증으로 보기</span>
+                  <span>{formatMan(sheetCandidate.priceMan)} ›</span>
+                </button>
+              }
             />
             </Suspense>
         </Sheet>
@@ -3028,6 +3152,19 @@ export default function App() {
         </Suspense>
       )}
 
+      {receipt && (
+        <Suspense fallback={<LazyFallback />}>
+          <ReceiptSheet
+            conditions={conditions}
+            conditionsSource={conditionsSource}
+            initialPriceMan={receipt.priceMan}
+            label={receipt.label}
+            exclusiveAreaSqm={receipt.exclusiveAreaSqm}
+            onClose={closeReceipt}
+            onEditConditions={() => navigate("me")}
+          />
+        </Suspense>
+      )}
     </div>
     </OpenCardContext.Provider>
   );
@@ -3060,6 +3197,8 @@ interface TodayProps {
   onFitAction: (axis: FitAxis) => void;
   onChangeSituation: () => void;
   onChangeRegion: () => void;
+  /** 영수증 시트 열기(홈 진입점) */
+  onOpenReceipt: () => void;
   /** '산출 근거 보기' 아래 링크: 금리 유형별 한도 비교(loan 시트) */
   onOpenLoan: () => void;
   /** 저축액 바꿔 보기·숫자 바꿔 보기(simulator 시트) */
@@ -3700,6 +3839,17 @@ function TodayTab(p: TodayProps) {
         )}
       </div>
 
+      <button type="button" className="receipt-entry" onClick={p.onOpenReceipt}>
+        <span className="receipt-entry-main">
+          <span className="receipt-entry-title">집값 영수증 뽑아보기</span>
+          <span className="receipt-entry-sub">
+            얼마짜리 집인지 하나만 고르면 필요한 현금과 매달 갚을 돈을
+            영수증으로 찍어 드려요.
+          </span>
+        </span>
+        <span className="receipt-entry-go">뽑아보기 ›</span>
+      </button>
+
       <Fold title="판정 근거 보기" summary={axesSummary(guide.axes)} defaultOpen={isDesktop}>
         {isExample && (
           <p className="example-banner" role="status">
@@ -3955,12 +4105,20 @@ function ConditionsTab(p: ConditionsProps) {
     JSON.stringify(c) !== JSON.stringify(resolveConditions(p.conditions)) ||
     JSON.stringify(draftPrefs) !== JSON.stringify(p.prefs);
   const draftDiagnosis = diagnose(c);
-
-  const set = (key: "cashMan" | "incomeMan" | "existingDebtMan" | "monthlySavingMan") =>
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      const value = Number(e.target.value.replace(/[^0-9]/g, ""));
-      setDraft({ ...c, [key]: Number.isFinite(value) ? value : 0 });
-    };
+  // 입력 오류가 있는 칸들 — 적용 바(④)를 비활성으로 막는다.
+  const [fieldErrors, setFieldErrors] = useState<ReadonlySet<string>>(
+    new Set(),
+  );
+  const [fieldResetKey, setFieldResetKey] = useState(0);
+  const onFieldValidity = (fieldId: string, valid: boolean) =>
+    setFieldErrors((prev) => {
+      if (valid === !prev.has(fieldId)) return prev;
+      const next = new Set(prev);
+      if (valid) next.delete(fieldId);
+      else next.add(fieldId);
+      return next;
+    });
+  const hasFieldError = fieldErrors.size > 0;
 
   type OptNumKey =
     | "spouseIncomeMan"
@@ -3972,14 +4130,19 @@ function ConditionsTab(p: ConditionsProps) {
     | "netAssetsMan"
     | "homeCount"
     | "childCount";
-  const setOpt = (key: OptNumKey) => (e: React.ChangeEvent<HTMLInputElement>) => {
-    const raw = e.target.value.replace(/[^0-9.]/g, "");
-    const value = raw === "" ? undefined : Number(raw);
-    setDraft({
-      ...c,
-      [key]: value !== undefined && Number.isFinite(value) ? value : undefined,
-    });
-  };
+  // 비금액 칸 상한: 정상 범위를 막지 않는 선에서만 오류로 알린다.
+  const optCap = (
+    key: OptNumKey,
+    unit: string,
+    money: boolean,
+  ): { max: number; maxMessage: string } =>
+    money
+      ? { max: MAX_MONEY_MAN, maxMessage: MAX_MONEY_MESSAGE }
+      : key === "ageYears"
+        ? { max: 150, maxMessage: "150세를 넘게 입력할 수 없어요." }
+        : key === "marriageYears"
+          ? { max: 100, maxMessage: "100년을 넘게 입력할 수 없어요." }
+          : { max: 100, maxMessage: `100${unit}를 넘게 입력할 수 없어요.` };
   const optField = (
     key: OptNumKey,
     label: string,
@@ -3987,54 +4150,48 @@ function ConditionsTab(p: ConditionsProps) {
     unit = "만원",
     money = true,
   ) => (
-    <label key={key} className="field" data-input-field={key}>
-      <span className="field-label">
-        {label}
-        <span className="field-hint">{hint}</span>
-      </span>
-      <span className="field-input">
-        <input
-          type="number"
-          inputMode="decimal"
-          min={0}
-          value={c[key] ?? ""}
-          placeholder="미입력"
-          onChange={setOpt(key)}
-          aria-label={`${label} (${unit})`}
-        />
-        <span className="field-unit">{unit}</span>
-        {money && (
-          <span className="field-eok">
-            {c[key] !== undefined ? formatMan(c[key]) : "-"}
-          </span>
-        )}
-      </span>
-    </label>
+    <AmountField
+      key={`${key}-${fieldResetKey}`}
+      fieldId={key}
+      dataField={key}
+      label={label}
+      hint={hint}
+      unit={unit}
+      value={c[key]}
+      decimal
+      {...optCap(key, unit, money)}
+      eokText={
+        money && c[key] !== undefined && c[key] >= 10_000
+          ? formatMan(c[key])
+          : undefined
+      }
+      onChange={(value) => setDraft({ ...c, [key]: value })}
+      onValidityChange={onFieldValidity}
+      className="fx-row"
+    />
   );
   const reqField = (
     key: "cashMan" | "incomeMan" | "existingDebtMan" | "monthlySavingMan",
     label: string,
     hint: string,
   ) => (
-    <label key={key} className="field" data-input-field={key}>
-      <span className="field-label">
-        {label}
-        <span className="field-hint">{hint}</span>
-      </span>
-      <span className="field-input">
-        <input
-          type="number"
-          inputMode="numeric"
-          min={0}
-          value={c[key] || ""}
-          placeholder="0"
-          onChange={set(key)}
-          aria-label={`${label} (만원)`}
-        />
-        <span className="field-unit">만원</span>
-        <span className="field-eok">{formatMan(c[key])}</span>
-      </span>
-    </label>
+    <AmountField
+      key={`${key}-${fieldResetKey}`}
+      fieldId={key}
+      dataField={key}
+      label={label}
+      hint={hint}
+      unit="만원"
+      value={c[key]}
+      emptyValue={0}
+      max={MAX_MONEY_MAN}
+      maxMessage={MAX_MONEY_MESSAGE}
+      integerMessage="만원 단위 정수만 입력할 수 있어요."
+      eokText={c[key] >= 10_000 ? formatMan(c[key]) : undefined}
+      onChange={(value) => setDraft({ ...c, [key]: value ?? 0 })}
+      onValidityChange={onFieldValidity}
+      className="fx-row"
+    />
   );
 
   const cash = cashBreakdown(c);
@@ -4091,28 +4248,39 @@ function ConditionsTab(p: ConditionsProps) {
     c.temporaryTwoHome,
     c.dualIncome,
   ].filter((v) => v === undefined).length;
-  const applyBar = dirty ? (
-    <div className="apply-cta" role="status">
-      <button
-        type="button"
-        className="btn primary"
-        onClick={() => {
-          p.onApply(c, draftPrefs);
-          setMeSheet(null);
-        }}
-      >
-        바꾼 값 적용하기 · 상한 {formatMan(p.ceiling)} →{" "}
-        {formatMan(draftDiagnosis.ceilingMan)}
-      </button>
-      <button
-        type="button"
-        className="apply-cta-undo"
-        onClick={() => p.onDraftChange(null)}
-      >
-        되돌리기
-      </button>
-    </div>
-  ) : null;
+  const applyBar =
+    dirty || hasFieldError ? (
+      <div className="apply-cta" role="status">
+        {hasFieldError && (
+          <p className="apply-cta-note">
+            입력 오류를 고치면 적용할 수 있어요.
+          </p>
+        )}
+        <button
+          type="button"
+          className="btn primary"
+          disabled={hasFieldError}
+          onClick={() => {
+            p.onApply(c, draftPrefs);
+            setMeSheet(null);
+          }}
+        >
+          바꾼 값 적용하기 · 상한 {formatMan(p.ceiling)} →{" "}
+          {formatMan(draftDiagnosis.ceilingMan)}
+        </button>
+        <button
+          type="button"
+          className="apply-cta-undo"
+          onClick={() => {
+            p.onDraftChange(null);
+            setFieldErrors(new Set());
+            setFieldResetKey((v) => v + 1);
+          }}
+        >
+          되돌리기
+        </button>
+      </div>
+    ) : null;
 
   // 줄 목록 표시값은 초안 기준이다. 적용 전 바뀐 줄만 표시한다.
   const applied = resolveConditions(p.conditions);
@@ -4517,31 +4685,32 @@ function ConditionsTab(p: ConditionsProps) {
         </div>
         {(c.existingDebtType === "credit" || (c.existingDebtLimitMan ?? 0) > 0 ||
           p.field === "existingDebtLimitMan") && (
-          <label className="field" data-input-field="existingDebtLimitMan">
-            <span className="field-label">
-              마이너스통장 약정한도
-              <span className="field-hint">잔액이 아닌 약정한도 기준 차감</span>
-            </span>
-            <span className="field-input">
-              <input
-                type="number"
-                inputMode="numeric"
-                min={0}
-                value={c.existingDebtLimitMan || ""}
-                placeholder="0"
-                onChange={(e) => {
-                  const value = Number(e.target.value.replace(/[^0-9]/g, ""));
-                  setDraft({
-                    ...c,
-                    existingDebtLimitMan: Number.isFinite(value) && value > 0 ? value : undefined,
-                  });
-                }}
-                aria-label="마이너스통장 약정한도 (만원)"
-              />
-              <span className="field-unit">만원</span>
-              <span className="field-eok">{formatMan(c.existingDebtLimitMan ?? 0)}</span>
-            </span>
-          </label>
+          <AmountField
+            key={`existingDebtLimitMan-${fieldResetKey}`}
+            fieldId="existingDebtLimitMan"
+            dataField="existingDebtLimitMan"
+            label="마이너스통장 약정한도"
+            hint="잔액이 아닌 약정한도 기준 차감"
+            unit="만원"
+            value={c.existingDebtLimitMan}
+            max={MAX_MONEY_MAN}
+            maxMessage={MAX_MONEY_MESSAGE}
+            integerMessage="만원 단위 정수만 입력할 수 있어요."
+            eokText={
+              (c.existingDebtLimitMan ?? 0) >= 10_000
+                ? formatMan(c.existingDebtLimitMan ?? 0)
+                : undefined
+            }
+            onChange={(value) =>
+              setDraft({
+                ...c,
+                existingDebtLimitMan:
+                  value !== undefined && value > 0 ? value : undefined,
+              })
+            }
+            onValidityChange={onFieldValidity}
+            className="fx-row"
+          />
         )}
         <p className="field-label" style={{ marginTop: 12 }}>
           방공제 면제
@@ -4769,7 +4938,12 @@ function ConditionsTab(p: ConditionsProps) {
             : "상품 5개 판정 · 자격 정보는 위에서 입력"
         }
       >
-        <JeonseLoanSection conditions={c} onChange={(next) => setDraft(next)} />
+        <JeonseLoanSection
+          conditions={c}
+          onChange={(next) => setDraft(next)}
+          onValidityChange={onFieldValidity}
+          fieldResetKey={fieldResetKey}
+        />
       </Fold>
           {applyBar}
         </Sheet>

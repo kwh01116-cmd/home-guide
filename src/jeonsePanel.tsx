@@ -16,6 +16,8 @@ import {
   JEONSE_EXAMPLE_DEPOSIT_MAN,
 } from "./jeonse";
 import { Fold } from "./ui";
+import { AmountField } from "./amountField";
+import { MAX_MONEY_MAN, MAX_MONEY_MESSAGE } from "./inputFx";
 
 const th: CSSProperties = {
   textAlign: "left",
@@ -110,9 +112,14 @@ type NumKey = "jeonseDepositMan" | "jeonseHomePriceMan" | "jeonseSeniorDebtMan";
 export function JeonseLoanSection({
   conditions,
   onChange,
+  onValidityChange,
+  fieldResetKey = 0,
 }: {
   conditions: Conditions;
   onChange: (next: Conditions) => void;
+  /** 입력 오류 보고 — 내 정보 적용 바 비활성 판단용 */
+  onValidityChange?: (fieldId: string, valid: boolean) => void;
+  fieldResetKey?: number;
 }) {
   const c = resolveConditions(conditions);
   const rows = evaluateJeonseLoans(jeonseInputFromConditions(c));
@@ -122,45 +129,26 @@ export function JeonseLoanSection({
   const regionLabel =
     c.region === "seoul" ? "서울(수도권)" : c.region === "capital" ? "수도권" : "비수도권";
 
-  const setNum = (key: NumKey) => (e: React.ChangeEvent<HTMLInputElement>) => {
-    const raw = e.target.value.replace(/[^0-9.]/g, "");
-    const value = raw === "" ? undefined : Number(raw);
-    onChange({
-      ...c,
-      [key]: value !== undefined && Number.isFinite(value) ? value : undefined,
-    });
-  };
-
-  const numField = (
-    key: NumKey,
-    label: string,
-    hint: string,
-    unit: string,
-    money = false,
-  ) => (
-    <label key={key} className="field">
-      <span className="field-label">
-        {label}
-        <span className="field-hint">{hint}</span>
-      </span>
-      <span className="field-input">
-        <input
-          type="number"
-          inputMode="decimal"
-          min={0}
-          value={c[key] ?? ""}
-          placeholder="미입력"
-          onChange={setNum(key)}
-          aria-label={`${label} (${unit})`}
-        />
-        <span className="field-unit">{unit}</span>
-        {money && (
-          <span className="field-eok">
-            {c[key] !== undefined ? formatMan(c[key]) : "-"}
-          </span>
-        )}
-      </span>
-    </label>
+  const numField = (key: NumKey, label: string, hint: string) => (
+    <AmountField
+      key={`${key}-${fieldResetKey}`}
+      fieldId={key}
+      label={label}
+      hint={hint}
+      unit="만원"
+      value={c[key]}
+      decimal
+      max={MAX_MONEY_MAN}
+      maxMessage={MAX_MONEY_MESSAGE}
+      eokText={
+        c[key] !== undefined && c[key] >= 10_000
+          ? formatMan(c[key])
+          : undefined
+      }
+      onChange={(value) => onChange({ ...c, [key]: value })}
+      onValidityChange={onValidityChange}
+      className="fx-row"
+    />
   );
 
   const combined = combinedIncomeOf(c);
@@ -216,20 +204,16 @@ export function JeonseLoanSection({
         </ul>
       </div>
 
-      {numField("jeonseDepositMan", "전세 보증금", "상품별 보증금 상한·대출액 계산", "만원", true)}
+      {numField("jeonseDepositMan", "전세 보증금", "상품별 보증금 상한·대출액 계산")}
       {numField(
         "jeonseHomePriceMan",
         "주택가격",
         "전세가율·반환보증 90% 규칙용. 빌라는 공시가격 140%가 기준이 될 수 있습니다",
-        "만원",
-        true,
       )}
       {numField(
         "jeonseSeniorDebtMan",
         "선순위채권",
         "근저당 등. 없으면 0을 입력해야 90% 규칙이 확정됩니다",
-        "만원",
-        true,
       )}
 
       <ReturnGuaranteeBadge

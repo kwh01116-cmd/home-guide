@@ -55,6 +55,10 @@ export interface Route {
   meField: string | null;
   /** 후보 상세에서 스크롤·포커스할 후보 속성. 지금은 전용면적만. */
   candidateField: "areaSqm" | null;
+  /** 영수증 시트(#/receipt[/<가격 만원>])가 열려 있는가. 탭은 홈으로 둔다. */
+  receipt: boolean;
+  /** 영수증 시작 가격(만원). 주소에 없거나 이상하면 null(기본값 사용). */
+  receiptPriceMan: number | null;
 }
 
 const base = (tab: Tab): Route => ({
@@ -67,6 +71,8 @@ const base = (tab: Tab): Route => ({
   meSheet: null,
   meField: null,
   candidateField: null,
+  receipt: false,
+  receiptPriceMan: null,
 });
 
 function decode(segment: string | undefined): string | null {
@@ -130,6 +136,15 @@ export function parseRoute(hash: string): Route {
       cardPath: third ? waysPath : null,
     };
   }
+  if (head === "receipt") {
+    const price = second ? Number(second) : NaN;
+    return {
+      ...base("home"),
+      receipt: true,
+      receiptPriceMan:
+        Number.isFinite(price) && price > 0 ? Math.round(price) : null,
+    };
+  }
   if (head === "me") {
     if (!isMeSheet(second)) return base("me");
     const field = decode(third);
@@ -153,8 +168,15 @@ export function routeHash(
     meSheet?: MeSheet | null;
     meField?: string | null;
     candidateField?: "areaSqm" | null;
+    receipt?: boolean;
+    receiptPriceMan?: number | null;
   },
 ): string {
+  if (opts?.receipt) {
+    return opts.receiptPriceMan
+      ? `#/receipt/${Math.round(opts.receiptPriceMan)}`
+      : "#/receipt";
+  }
   if (opts?.cardId) {
     const path = opts.cardPath ?? opts.waysPath ?? "all";
     return `#/ways/${path}/${encodeURIComponent(opts.cardId)}`;

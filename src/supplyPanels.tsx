@@ -27,9 +27,12 @@ import {
   type YouthNotice,
 } from "./youthHousing";
 import { ReturnGuaranteeBadge } from "./jeonsePanel";
+import { RemndrCompareBadge, RemndrCompareDetail } from "./remndrComparePanel";
 import { evaluateReturnGuarantee, JEONSE_EXAMPLE_DEPOSIT_MAN } from "./jeonse";
 import { JeonseDetailSheet, jeonseVariantKey } from "./jeonseDetail";
 import { Fold, Sheet } from "./ui";
+import { PriceTextField } from "./amountField";
+import { judgePriceTextInput } from "./inputFx";
 import { ComplexSpecRows } from "./specRows";
 import { districtLabel, parsePriceMan, type SearchPrefs } from "./find";
 import {
@@ -251,6 +254,17 @@ export function JeonseSupplyPanel({
   );
   const [pickerOpen, setPickerOpen] = useState(false);
   const [budgetText, setBudgetText] = useState(capMan > 0 ? (capMan % 100 === 0 ? formatMan(capMan) : formatManFull(capMan)) : "");
+  // 오류인 입력(음수·100억원 초과·해석 불가)은 조회 예산에 반영하지 않고
+  // 마지막 유효값을 유지한다.
+  const [lastValidBudgetMan, setLastValidBudgetMan] = useState(() =>
+    parsePriceMan(capMan > 0 ? (capMan % 100 === 0 ? formatMan(capMan) : formatManFull(capMan)) : ""),
+  );
+  const handleBudgetText = (text: string) => {
+    setBudgetText(text);
+    const judged = judgePriceTextInput(text, parsePriceMan(text));
+    if (judged.state === "valid") setLastValidBudgetMan(judged.value);
+    else if (judged.state === "empty") setLastValidBudgetMan(0);
+  };
   const [state, setState] = useState<LoadState<RentsResult>>({ kind: "idle" });
   // 나눠 조회 진행 상태: 완료한 구 수/전체 구 수 + 경과 초 + 부분 결과.
   const [progress, setProgress] = useState<{
@@ -277,7 +291,11 @@ export function JeonseSupplyPanel({
   const districtCount = districtSelectionCount(sido, districts);
   const expectedMonths = queryMonthsCap(districtCount, 3);
   const selectionLabel = districtSelectionLabel(sido, districts);
-  const budgetMan = parsePriceMan(budgetText);
+  const parsedBudgetMan = parsePriceMan(budgetText);
+  const budgetMan =
+    judgePriceTextInput(budgetText, parsedBudgetMan).state === "error"
+      ? lastValidBudgetMan
+      : parsedBudgetMan;
   const newlywedCapMan = jeonseDepositCapMan(
     cond.cashMan, 0.8, cond.region === "other" ? 16_000 : 25_000, cond.region === "other" ? 30_000 : 40_000,
   );
@@ -448,19 +466,15 @@ export function JeonseSupplyPanel({
         />
       )}
       <div className="find-grid">
-        <label className="find-field">
-          <span>보증금 예산</span>
-          <span className="field-input">
-            <input
-              type="text"
-              inputMode="decimal"
-              aria-label="전세 보증금 예산"
-              placeholder="3억3천"
-              value={budgetText}
-              onChange={(e) => setBudgetText(e.target.value)}
-            />
-          </span>
-        </label>
+        <PriceTextField
+          label="보증금 예산"
+          value={budgetText}
+          parsedMan={parsedBudgetMan}
+          placeholder="3억3천"
+          ariaLabel="전세 보증금 예산"
+          onChange={handleBudgetText}
+          className="find-field"
+        />
       </div>
       {cond.cashMan > 0 && capMan > 0 && (
         <p className="section-note" role="note">
@@ -822,17 +836,22 @@ function ApplyhomeNoticeDetail({
   notice,
   today,
   cashMan,
+  conditions,
   sourceLabel,
   star,
   onClose,
+  allNotices,
 }: {
   notice: ApplyhomeNotice;
   today: string;
   cashMan: number;
+  conditions: Conditions;
   sourceLabel: string;
   star: ReactNode;
   onClose?: () => void;
+  allNotices: ApplyhomeNotice[];
 }) {
+  const isRemndr = notice.category === "remndr";
   return (
     <>
       <div className="sheet-head">
@@ -864,6 +883,14 @@ function ApplyhomeNoticeDetail({
         )}
         <span className="signal-chip">{noticeDdayLabel(notice, today)}</span>
       </div>
+
+      {isRemndr && (
+        <RemndrCompareDetail
+          notice={notice}
+          allNotices={allNotices}
+          conditions={conditions}
+        />
+      )}
 
       <h3 className="cheongyak-widget-title" style={{ marginTop: 16 }}>
         일정
@@ -980,7 +1007,7 @@ function ApplyhomeNoticeDetail({
           </dd>
         </div>
       </dl>
-      {notice.url ? (
+      {!isRemndr && notice.url ? (
         <a
           className="btn primary link-btn"
           style={{ marginTop: 16 }}
@@ -990,11 +1017,11 @@ function ApplyhomeNoticeDetail({
         >
           청약홈 공고 원문 보기
         </a>
-      ) : (
+      ) : !isRemndr ? (
         <p className="section-note" style={{ marginTop: 16 }}>
           원문 링크 없음. 청약홈에서 단지명으로 검색해 주시기 바랍니다.
         </p>
-      )}
+      ) : null}
     </>
   );
 }
@@ -1344,6 +1371,7 @@ export function ApplyhomePanel({
               {" · 분양가 "}
               {noticePriceLabel(n)}
             </span>
+            <RemndrCompareBadge notice={n} conditions={conditions} />
           </button>
           {starButton(n)}
         </div>
@@ -1450,6 +1478,7 @@ export function ApplyhomePanel({
             </span>
           </span>
         )}
+        <RemndrCompareBadge notice={n} conditions={conditions} />
         <div className="card-actions">
           <button
             type="button"
@@ -2113,12 +2142,14 @@ export function ApplyhomePanel({
             notice={desktopNotice}
             today={today}
             cashMan={cond.cashMan}
+            conditions={conditions}
             sourceLabel={
               result
                 ? `${result.source} · ${fetchedAtLabel(result.fetchedAt)}`
                 : "청약홈"
             }
             star={starButton(desktopNotice)}
+            allNotices={allNotices}
           />
         </aside>
       )}
@@ -2131,12 +2162,14 @@ export function ApplyhomePanel({
             notice={selected}
             today={today}
             cashMan={cond.cashMan}
+            conditions={conditions}
             sourceLabel={
               result
                 ? `${result.source} · ${fetchedAtLabel(result.fetchedAt)}`
                 : "청약홈"
             }
             star={starButton(selected)}
+            allNotices={allNotices}
             onClose={() => setSheetOpen(false)}
           />
         </Sheet>

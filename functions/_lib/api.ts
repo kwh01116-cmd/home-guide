@@ -64,6 +64,9 @@ import {
   type Sido,
 } from "../../src/regions.ts";
 import { handlePolicyNews } from "./policyNews.ts";
+import { handleGovBenefits } from "./govBenefits.ts";
+import { handleYoutubeNews } from "./youtubeNews.ts";
+import { handleKosisIndicators } from "./kosisNews.ts";
 
 // ── D1 최소 인터페이스 (@cloudflare/workers-types 의존성 없이) ──────────────
 
@@ -81,6 +84,10 @@ export interface Env {
   DB?: D1DatabaseLike;
   /** 공공데이터포털 일반 인증키 (secret). 없으면 실거래 자동 조회만 503. */
   MOLIT_SERVICE_KEY?: string;
+  /** YouTube Data API 키 (secret). 없으면 유튜브 블록만 숨는다. */
+  YOUTUBE_API_KEY?: string;
+  /** KOSIS OpenAPI 인증키 (secret). 없으면 주택가격지수 카드만 숨는다. */
+  KOSIS_API_KEY?: string;
 }
 
 // ── 상수 ────────────────────────────────────────────────────────────────────
@@ -1031,6 +1038,8 @@ export interface MolitTrade {
   dong: string; // 법정동명
   buildYear: number | null;
   jibun: string; // 지번 (예: "123-4"). 응답에 없으면 ""
+  /** 거래유형(dealingGbn: "중개거래"|"직거래"). 구버전 캐시에는 없을 수 있다. */
+  dealingGbn?: string;
   // 아래 코드는 건축물대장·공동주택 조회에 필요하다. 원본에 없으면 생략한다.
   sggCd?: string; // 시군구 코드 5자리
   umdCd?: string; // 법정동 코드 뒤 5자리 (sggCd+umdCd = 법정동코드 10자리)
@@ -1113,6 +1122,8 @@ export function parseMolitTradesXml(xml: string): MolitXmlResult {
       buildYear: parseIntOrNull(xmlField(item, "buildYear")),
       jibun: xmlField(item, "jibun"),
     };
+    const dealingGbn = xmlField(item, "dealingGbn");
+    if (dealingGbn) trade.dealingGbn = dealingGbn;
     // 단지 정보 조회용 코드는 있을 때만 실어 구버전 캐시와 형태를 맞춘다.
     for (const field of ["sggCd", "umdCd", "bonbun", "bubun", "landCd"] as const) {
       const value = xmlField(item, field);
@@ -3001,6 +3012,506 @@ async function handleDiscover(request: Request, env: Env): Promise<Response> {
     ...(failures.length > 0 ? { warnings: { failedMonths: failures.length } } : {}),
   };
   if (failures.length === 0) await writePayloadCache(env, cacheKey, payload);
+  return jsonResponse(200, payload);
+}
+
+// ── 무순위 분양가 비교 (POST /api/remndr-compare) ─────────────────────────
+// 무순위 공고 1건의 분양가를 최근 실거래와 견준다. 목록 일괄 조회는 하지
+// 않는다 — 카드가 화면에 보일 때·상세를 열 때만 클라이언트가 1건씩 부른다.
+// 원본은 기존 월 단위 캐시를 그대로 재사용한다(매매 discover-month,
+// 전월세 rents-month). 같은 시군구의 다른 기능이 이미 받아 둔 달은
+// 공공데이터를 다시 부르지 않는다.
+//
+// 비교 기준은 셋뿐이다. 시군구 전체 중앙값은 동네·연식 차이가 커서 쓰지
+// 않고, 공시가격은 세금 기준이라 시세 비교에 쓰지 않는다.
+//  1) 같은 단지 최근 12개월 매매 (단지명 정확 일치, 전용면적 ±3㎡)
+//  2) 같은 법정동 인근 단지 최근 6개월 매매 (면적 ±3㎡, 단지별 중앙값)
+//  3) 전세 보증금 최근 6개월 (같은 단지 우선, 없으면 같은 동 인근 단지)
+// 기준 거래가 없으면 없는 대로 돌려준다 — 숫자를 만들지 않는다.
+
+/**
+ * 비교용 법정동 추출. dongFromAddress가 못 잡는 표기를 보완한다.
+ * - "문래동3가"처럼 동 뒤에 숫자+가가 붙는 법정동은 그대로 둔다.
+ * - "초량3동"처럼 행정동 번호가 붙으면 법정동 "초량동"으로 바꾼다.
+ * - 괄호 안 지번 동("(장림동 1154번지)")도 잡는다.
+ * - 도로명만 있는 주소("장현천로155")는 빈 문자열 — 동네를 지어내지 않는다.
+ */
+export function dongForCompare(address: unknown): string {
+  if (typeof address !== "string") return "";
+  const text = address.replace(/\s+/g, " ");
+  // 동N가 (문래동3가) — 법정동 이름 자체에 숫자가 들어간다.
+  const ga = text.match(/([가-힣]{1,6}동\d+가)(?=[\s,·)]|$)/);
+  if (ga) return ga[1] as string;
+  // 행정동 번호 (초량3동) → 법정동 (초량동). 건물 동(101동)은 숫자
+  // 시작이라 걸리지 않는다.
+  const admin = text.match(/([가-힣]{1,6})\d+동(?=[\s,·)]|$)/);
+  if (admin && !/^(동향|공동|이동|자동)$/.test(`${admin[1]}동`)) {
+    return `${admin[1]}동`;
+  }
+  const plain = [...text.matchAll(/([가-힣]{1,6}동)(?=[\s,·)]|$)/g)]
+    .map((m) => m[1] as string)
+    .find((d) => !/^(동향|공동|이동|자동)$/.test(d));
+  return plain ?? "";
+}
+
+export interface RemndrCompareHouseType {
+  type: string;
+  households: number | null;
+  topAmountMan: number | null;
+}
+
+export interface RemndrCompareBasis {
+  /** 기준 단지명 (실거래 원문 표기) */
+  name: string;
+  dong: string;
+  buildYear: number | null;
+  /** 중앙값을 낸 거래 건수 */
+  count: number;
+  medianMan: number;
+  minMan: number;
+  maxMan: number;
+  latestDate: string;
+  /** 조회 기간(개월) */
+  months: number;
+}
+
+export interface RemndrCompareResult {
+  /** 대표 주택형(세대수 가장 많은 형, 없으면 첫 형) */
+  areaSqm: number;
+  /** 대표 면적 ±3㎡ 주택형들의 분양최고금액 범위(만원) */
+  priceMinMan: number;
+  priceMaxMan: number;
+  /** 주소·같은 단지 거래에서 확인한 법정동. 모르면 "" */
+  dong: string;
+  /** 같은 단지 매매 기준. 없으면 null */
+  same: RemndrCompareBasis | null;
+  /** 같은 동 인근 단지 매매 기준(준공 5년 이내 먼저, 최대 3곳) */
+  nearby: RemndrCompareBasis[];
+  /** 전세 보증금 기준. kind로 같은 단지/인근 단지를 구분한다 */
+  jeonse: (RemndrCompareBasis & { kind: "same" | "nearby" }) | null;
+}
+
+const REMNDR_AREA_TOLERANCE_SQM = 3;
+const REMNDR_SAME_MONTHS = 12;
+const REMNDR_NEARBY_MONTHS = 6;
+const REMNDR_JEONSE_MONTHS = 6;
+/** 거래가 이 건수보다 적으면 시세로 말하지 않는다("아직 몰라요"). */
+export const REMNDR_MIN_TRADES = 3;
+/** 인근 대표 단지는 준공 이 연수 이내를 먼저 고른다. */
+const REMNDR_NEARBY_NEW_YEARS = 5;
+
+/** 주택형 코드("084.9807B") 앞 숫자가 전용면적이다. 못 읽으면 0. */
+export function areaSqmFromHouseType(type: string): number {
+  const match = type.trim().match(/^(\d+(?:\.\d+)?)/);
+  if (!match) return 0;
+  const area = Number.parseFloat(match[1] as string);
+  return Number.isFinite(area) && area > 0 ? area : 0;
+}
+
+function basisFromTrades(
+  trades: MolitTrade[],
+  months: number,
+): RemndrCompareBasis | null {
+  // 1~2건은 가운데값이 크게 흔들려 시세라고 말하지 않는다.
+  if (trades.length < REMNDR_MIN_TRADES) return null;
+  const sorted = [...trades].sort((a, b) => b.date.localeCompare(a.date));
+  const latest = sorted[0] as MolitTrade;
+  const prices = trades.map((t) => t.priceMan);
+  return {
+    name: latest.aptNm,
+    dong: latest.dong,
+    buildYear: latest.buildYear,
+    count: trades.length,
+    medianMan: medianOf(prices),
+    minMan: Math.min(...prices),
+    maxMan: Math.max(...prices),
+    latestDate: latest.date,
+    months,
+  };
+}
+
+/**
+ * 무순위 비교 계산(순수 함수). trades는 최근 12개월, rents는 최근 6개월
+ * 시군구 원본을 받는다. 기간 필터는 여기서 다시 건다 — 캐시 원본이
+ * 어느 달까지인지에 기대지 않는다.
+ */
+export function buildRemndrCompare(input: {
+  name: string;
+  address: string;
+  houseTypes: RemndrCompareHouseType[];
+  trades: MolitTrade[];
+  rents: MolitRent[];
+  now?: Date;
+}): RemndrCompareResult | null {
+  const priced = input.houseTypes
+    .map((h) => ({
+      ...h,
+      areaSqm: areaSqmFromHouseType(h.type),
+    }))
+    .filter(
+      (h) =>
+        h.areaSqm > 0 &&
+        h.topAmountMan !== null &&
+        h.topAmountMan > 0,
+    ) as (RemndrCompareHouseType & { areaSqm: number; topAmountMan: number })[];
+  if (priced.length === 0) return null;
+  // 대표 주택형: 세대수가 가장 많은 형. 세대수를 모르면 첫 형.
+  const representative = [...priced].sort(
+    (a, b) => (b.households ?? -1) - (a.households ?? -1),
+  )[0] as (typeof priced)[number];
+  const areaSqm = representative.areaSqm;
+  const sameAreaPrices = priced
+    .filter((h) => Math.abs(h.areaSqm - areaSqm) <= REMNDR_AREA_TOLERANCE_SQM)
+    .map((h) => h.topAmountMan);
+
+  const now = input.now ?? new Date();
+  const cutoff = (months: number) => {
+    const d = new Date(now.getTime() + 9 * 60 * 60 * 1000);
+    d.setUTCMonth(d.getUTCMonth() - months);
+    return d.toISOString().slice(0, 10);
+  };
+  const query = normalizeAptName(input.name);
+  const areaOk = (area: number) =>
+    area > 0 && Math.abs(area - areaSqm) <= REMNDR_AREA_TOLERANCE_SQM;
+
+  // 직거래는 가족·특수관계 거래가 섞일 수 있어 시세에서 뺀다.
+  // 해제 거래는 파싱 단계에서 이미 빠진다(cdealType=O).
+  const usableTrades = input.trades.filter((t) => t.dealingGbn !== "직거래");
+
+  // 1) 같은 단지: 단지명 정확 일치만 같은 단지라고 말한다. 부분 일치는
+  // 다른 단지일 수 있어 인근 비교에도 넣지 않는다(같은 동이면 아래
+  // 인근 목록에 자기 이름으로 드러나는 편이 정직하다).
+  const sameTrades = usableTrades.filter(
+    (t) =>
+      normalizeAptName(t.aptNm) === query &&
+      areaOk(t.areaSqm) &&
+      t.date >= cutoff(REMNDR_SAME_MONTHS),
+  );
+  const same = basisFromTrades(sameTrades, REMNDR_SAME_MONTHS);
+
+  // 법정동: 주소에서 먼저 읽고, 도로명 주소라 못 읽으면 같은 단지
+  // 거래의 동으로 채운다. 둘 다 없으면 인근 비교를 하지 않는다.
+  const dong =
+    dongForCompare(input.address) ||
+    same?.dong ||
+    usableTrades.find((t) => normalizeAptName(t.aptNm) === query)?.dong ||
+    "";
+
+  // 2) 인근 단지: 같은 동네, 최근 6개월, 단지별 중앙값.
+  // 문래동3가·문래동5가처럼 동 뒤 숫자+가가 붙은 법정동은 같은 동
+  // (문래동)으로 묶는다. 기준 단지의 실제 동은 결과에 그대로 병기한다.
+  const dongGroup = (value: string) => value.replace(/\d+가$/, "");
+  const nearbyGroups = new Map<string, MolitTrade[]>();
+  if (dong) {
+    for (const trade of usableTrades) {
+      if (dongGroup(trade.dong) !== dongGroup(dong)) continue;
+      if (normalizeAptName(trade.aptNm) === query) continue;
+      if (!areaOk(trade.areaSqm)) continue;
+      if (trade.date < cutoff(REMNDR_NEARBY_MONTHS)) continue;
+      const key = normalizeAptName(trade.aptNm);
+      const group = nearbyGroups.get(key) ?? [];
+      group.push(trade);
+      nearbyGroups.set(key, group);
+    }
+  }
+  // 대표 단지는 준공 5년 이내를 먼저 고른다. 신축 분양가와 견줄 때
+  // 거래가 많은 구축 단지가 대표로 잡히면 연식 차이만큼 왜곡된다.
+  // 같은 그룹 안에서는 최근 준공 → 거래 많은 순 → 최근 거래 순.
+  const nowYear = new Date(now.getTime() + 9 * 60 * 60 * 1000).getUTCFullYear();
+  const isNewer = (b: RemndrCompareBasis) =>
+    b.buildYear !== null && nowYear - b.buildYear <= REMNDR_NEARBY_NEW_YEARS;
+  const nearby = [...nearbyGroups.values()]
+    .map((group) => basisFromTrades(group, REMNDR_NEARBY_MONTHS))
+    .filter((b): b is RemndrCompareBasis => b !== null)
+    .sort(
+      (a, b) =>
+        Number(isNewer(b)) - Number(isNewer(a)) ||
+        (b.buildYear ?? 0) - (a.buildYear ?? 0) ||
+        b.count - a.count ||
+        b.latestDate.localeCompare(a.latestDate),
+    )
+    .slice(0, 3);
+
+  // 3) 전세 보증금: 월세 없는 계약만. 갱신 계약은 보증금이 과거 수준일
+  // 수 있어 신규 계약이 있으면 신규만으로 중앙값을 낸다.
+  const jeonseBasis = (
+    rents: MolitRent[],
+    kind: "same" | "nearby",
+  ): RemndrCompareResult["jeonse"] => {
+    const fresh = rents.filter((r) => r.contractType !== "갱신");
+    const used = fresh.length > 0 ? fresh : rents;
+    if (used.length < REMNDR_MIN_TRADES) return null;
+    const sorted = [...used].sort((a, b) => b.date.localeCompare(a.date));
+    const latest = sorted[0] as MolitRent;
+    const deposits = used.map((r) => r.depositMan);
+    return {
+      kind,
+      name: latest.aptNm,
+      dong: latest.dong,
+      buildYear: latest.buildYear,
+      count: used.length,
+      medianMan: medianOf(deposits),
+      minMan: Math.min(...deposits),
+      maxMan: Math.max(...deposits),
+      latestDate: latest.date,
+      months: REMNDR_JEONSE_MONTHS,
+    };
+  };
+  const jeonsePool = input.rents.filter(
+    (r) =>
+      r.monthlyRentMan === 0 &&
+      areaOk(r.areaSqm) &&
+      r.date >= cutoff(REMNDR_JEONSE_MONTHS),
+  );
+  let jeonse = jeonseBasis(
+    jeonsePool.filter((r) => normalizeAptName(r.aptNm) === query),
+    "same",
+  );
+  if (!jeonse && dong) {
+    const groups = new Map<string, MolitRent[]>();
+    for (const rent of jeonsePool) {
+      if (dongGroup(rent.dong) !== dongGroup(dong)) continue;
+      if (normalizeAptName(rent.aptNm) === query) continue;
+      const key = normalizeAptName(rent.aptNm);
+      const group = groups.get(key) ?? [];
+      group.push(rent);
+      groups.set(key, group);
+    }
+    for (const group of [...groups.values()].sort(
+      (a, b) => b.length - a.length,
+    )) {
+      jeonse = jeonseBasis(group, "nearby");
+      if (jeonse) break;
+    }
+  }
+
+  return {
+    areaSqm,
+    priceMinMan: Math.min(...sameAreaPrices),
+    priceMaxMan: Math.max(...sameAreaPrices),
+    dong,
+    same,
+    nearby,
+    jeonse,
+  };
+}
+
+interface RemndrComparePayload {
+  ok: true;
+  compare: RemndrCompareResult | null;
+  source: string;
+  fetchedAt: string;
+  district: string;
+  warnings?: { failedMonths: number };
+}
+
+function isRemndrComparePayload(
+  value: unknown,
+): value is RemndrComparePayload {
+  return (
+    isPlainObject(value) &&
+    value.ok === true &&
+    typeof value.fetchedAt === "string" &&
+    (value.compare === null || isPlainObject(value.compare))
+  );
+}
+
+/**
+ * 시군구·월 원본을 기존 월 캐시에서 읽고, 없으면 받아서 채운다.
+ * 매매는 discover-month, 전월세는 rents-month 캐시를 공유한다.
+ */
+async function fetchMonthRows<T>(
+  env: Env,
+  normalizedKey: string,
+  lawdCd: string,
+  dealYmds: string[],
+  cachePrefix: string,
+  endpoint: string,
+  parse: (xml: string) => MolitXmlResult<T>,
+  validate: (value: unknown) => value is { fetchedAt: string } & Record<string, unknown>,
+  rowsOf: (payload: { fetchedAt: string } & Record<string, unknown>) => T[],
+  wrap: (rows: T[]) => { fetchedAt: string } & Record<string, unknown>,
+): Promise<{ rows: T[]; failures: TradeUpstreamDiagnostic[] }> {
+  const rows: T[] = [];
+  const failures: TradeUpstreamDiagnostic[] = [];
+  let authFailed = false;
+  let cursor = 0;
+  const worker = async () => {
+    while (!authFailed) {
+      const dealYmd = dealYmds[cursor];
+      cursor += 1;
+      if (!dealYmd) return;
+      const monthCacheKey = `${cachePrefix}:${lawdCd}:${dealYmd}`;
+      const monthCached = await readPayloadCache(env, monthCacheKey, validate);
+      if (monthCached) {
+        rows.push(...rowsOf(monthCached));
+        continue;
+      }
+      if (!normalizedKey) {
+        // 키가 없는 환경(프리뷰 등)에서는 캐시에 있는 달만으로 답한다.
+        failures.push(
+          upstreamDiagnostic({ lawdCd, dealYmd, pageNo: 1 }, { stage: "auth" }, ""),
+        );
+        continue;
+      }
+      try {
+        const fetched = await fetchMolitMonth(
+          normalizedKey,
+          lawdCd,
+          dealYmd,
+          endpoint,
+          parse,
+        );
+        rows.push(...fetched);
+        await writePayloadCache(env, monthCacheKey, wrap(fetched));
+      } catch (err) {
+        const diagnostic =
+          err instanceof TradeUpstreamError
+            ? err.diagnostic
+            : upstreamDiagnostic(
+                { lawdCd, dealYmd, pageNo: 1 },
+                { stage: "network" },
+                normalizedKey,
+              );
+        failures.push(diagnostic);
+        if (diagnostic.stage === "auth") authFailed = true;
+      }
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(4, dealYmds.length) }, worker),
+  );
+  return { rows, failures };
+}
+
+async function handleRemndrCompare(
+  request: Request,
+  env: Env,
+): Promise<Response> {
+  const body = await readJsonObjectBody(request, TRADE_BODY_MAX_BYTES);
+  if (!body.ok) return body.response;
+
+  const name = typeof body.value.name === "string" ? body.value.name.trim() : "";
+  const address =
+    typeof body.value.address === "string" ? body.value.address.trim() : "";
+  if (name.length < 2 || name.length > 80 || !normalizeAptName(name)) {
+    return errorResponse(400, "VALIDATION_ERROR", "단지명을 입력해 주세요.");
+  }
+  const rawTypes = Array.isArray(body.value.houseTypes)
+    ? body.value.houseTypes.slice(0, 12)
+    : [];
+  const houseTypes: RemndrCompareHouseType[] = rawTypes
+    .filter(isPlainObject)
+    .map((h) => ({
+      type: typeof h.type === "string" ? h.type.slice(0, 24) : "",
+      households:
+        typeof h.households === "number" && Number.isFinite(h.households)
+          ? Math.max(0, Math.round(h.households))
+          : null,
+      topAmountMan:
+        typeof h.topAmountMan === "number" &&
+        Number.isFinite(h.topAmountMan) &&
+        h.topAmountMan > 0
+          ? Math.round(h.topAmountMan)
+          : null,
+    }))
+    .filter((h) => h.type && h.topAmountMan !== null);
+  if (houseTypes.length === 0) {
+    return errorResponse(
+      400,
+      "VALIDATION_ERROR",
+      "주택형별 분양가가 있어야 비교할 수 있어요.",
+    );
+  }
+  const resolved = resolveLawdCd(body.value.district, address);
+  if (!resolved) {
+    return errorResponse(
+      400,
+      "DISTRICT_NOT_FOUND",
+      "주소로 시군구를 찾지 못했어요.",
+    );
+  }
+
+  const typeKey = houseTypes
+    .map((h) => `${h.type}:${h.topAmountMan}`)
+    .join(",");
+  const cacheKey =
+    `remndr-compare:v2:${resolved.lawdCd}:${normalizeAptName(name)}:${typeKey}`;
+  const cached = await readPayloadCache(env, cacheKey, isRemndrComparePayload);
+  if (cached) return jsonResponse(200, cached);
+
+  // 키가 없어도 월 캐시에 원본이 있으면 그 범위에서 비교한다.
+  // 캐시까지 비어 있으면 아래에서 503으로 드러낸다.
+  const serviceKey = env.MOLIT_SERVICE_KEY?.trim() ?? "";
+  const normalizedKey = serviceKey ? normalizeServiceKey(serviceKey) : "";
+
+  const tradeResult = await fetchMonthRows<MolitTrade>(
+    env,
+    normalizedKey,
+    resolved.lawdCd,
+    recentDealYmds(REMNDR_SAME_MONTHS),
+    "discover-month:codes1",
+    MOLIT_ENDPOINT,
+    parseMolitTradesXml,
+    isDiscoverMonthCachePayload as (
+      value: unknown,
+    ) => value is { fetchedAt: string } & Record<string, unknown>,
+    (payload) => (payload as DiscoverMonthCachePayload).trades,
+    (trades) => ({ fetchedAt: new Date().toISOString(), trades }),
+  );
+  if (tradeResult.rows.length === 0 && tradeResult.failures.length > 0) {
+    if (!normalizedKey) {
+      return errorResponse(
+        503,
+        "TRADE_KEY_NOT_SET",
+        "실거래 자동 조회 키가 아직 등록되지 않았어요.",
+      );
+    }
+    const diagnostic = tradeResult.failures[0] as TradeUpstreamDiagnostic;
+    console.error("remndr compare upstream failed", diagnostic);
+    return errorResponse(
+      502,
+      "TRADE_UPSTREAM_ERROR",
+      tradeUpstreamMessage(diagnostic),
+      {},
+      { diagnostic },
+    );
+  }
+  // 전세는 보조 기준이라 실패해도 매매 비교는 그대로 보여준다.
+  const rentResult = await fetchMonthRows<MolitRent>(
+    env,
+    normalizedKey,
+    resolved.lawdCd,
+    recentDealYmds(REMNDR_JEONSE_MONTHS),
+    "rents-month:v1",
+    MOLIT_RENT_ENDPOINT,
+    parseMolitRentsXml,
+    isRentsMonthCachePayload as (
+      value: unknown,
+    ) => value is { fetchedAt: string } & Record<string, unknown>,
+    (payload) => (payload as RentsMonthCachePayload).rents,
+    (rents) => ({ fetchedAt: new Date().toISOString(), rents }),
+  );
+
+  const compare = buildRemndrCompare({
+    name,
+    address,
+    houseTypes,
+    trades: tradeResult.rows,
+    rents: rentResult.rows,
+  });
+  const failedMonths =
+    tradeResult.failures.length + rentResult.failures.length;
+  const payload: RemndrComparePayload = {
+    ok: true,
+    compare,
+    source: `${MOLIT_SOURCE} · ${MOLIT_RENT_SOURCE}`,
+    fetchedAt: new Date().toISOString(),
+    district: resolved.district,
+    ...(failedMonths > 0 ? { warnings: { failedMonths } } : {}),
+  };
+  // 부분 실패 결과는 캐시하지 않는다. 다음 조회에서 빠진 달을 다시 시도한다.
+  if (failedMonths === 0) await writePayloadCache(env, cacheKey, payload);
   return jsonResponse(200, payload);
 }
 
@@ -6076,8 +6587,12 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   "/api/rents": { POST: handleRents },
   "/api/wolse": { POST: handleWolse },
   "/api/applyhome": { POST: handleApplyhome },
+  "/api/remndr-compare": { POST: handleRemndrCompare },
   "/api/public-rental": { POST: handlePublicRental },
   "/api/policy-news": { POST: handlePolicyNews },
+  "/api/gov-benefits": { POST: handleGovBenefits },
+  "/api/youtube-news": { POST: handleYoutubeNews },
+  "/api/kosis-indicators": { POST: handleKosisIndicators },
   "/api/commerce": { POST: handleCommerce },
 };
 
