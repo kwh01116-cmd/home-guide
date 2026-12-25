@@ -19,50 +19,67 @@
 #stamp{position:absolute;left:180px;top:420px;width:720px;border-radius:48px;background:#fdfaf3;text-align:center;padding:52px 0 46px;box-shadow:0 34px 80px #041a0b99}
 #stamp p{font:800 40px/1.4 NR;color:#14532d;margin:26px 0 30px}
 #stamp b{display:inline-block;background:#14532d;color:#f6f1e7;border-radius:99px;font:800 40px/1 NR;padding:28px 52px}
+#verdict,.case{position:absolute;left:110px;width:860px;background:#fdfaf3;border-radius:48px;text-align:center;box-shadow:0 30px 70px #041a0b80}
+#verdict{top:440px;padding:56px 0 48px}.who{font:700 40px/1.4 NR;color:#5c5546}.lbl{font:700 44px/1.4 NR;color:#5c5546;margin-top:38px}.num{font:800 190px/1.15 NR;color:#14532d}
+.head{font:800 76px/1.3 NR;color:#1c1a16;white-space:nowrap}.head span,.case h3 span{background:linear-gradient(transparent 66%,#f0b45c 66%,#f0b45c 92%,transparent 92%)}
+.pill{display:inline-block;background:#14532d;color:#f6f1e7;border-radius:99px;font:800 44px/1 NR;padding:30px 60px;margin:44px 0 34px}.note{font:700 30px/1.5 NR;color:#5c5546}
+.case{height:276px;padding-top:28px}.case p{font:700 32px/1.4 NR;color:#5c5546}.case h3{font:800 56px/1.35 NR;color:#1c1a16;margin:8px 0 14px}.case .pill{font-size:32px;padding:18px 34px;margin:0}
+#cta{position:absolute;left:0;top:1350px;width:1080px;display:flex;justify-content:center;align-items:center;gap:34px}#cta svg{height:74px;background:#fdfaf3;border-radius:99px;padding:14px 30px;box-sizing:content-box}
+#cta b{background:#f0b45c;color:#1c1a16;border-radius:99px;font:800 40px/1 NR;padding:31px 44px}
 </style>
 <div id="all" class="dots"><div id="clip"><div id="paper"></div></div><div id="top" class="dots"></div>
-<div id="printer"></div><div id="slot"></div><div id="led"></div><div id="brand">결론 하나로</div><div id="stamp"></div></div>
+<div id="printer"></div><div id="slot"></div><div id="led"></div><div id="brand">결론 하나로</div><div id="after"></div></div>
 <script>
 const $ = (id) => document.getElementById(id), clamp = (x) => Math.max(0, Math.min(1, x));
 let items = [], times, hits = [];
-window.setup = async (d, cap, logo) => {
-  const mark = (h) => logo.replace("<svg", `<svg class="logo" height="${h}"`);
-  $("stamp").innerHTML = `${mark(112)}<p>우리 상황에 맞는 집, 결론 하나로.</p><b>로그인 없이 시작</b>`; // d: 앱이 계산한 값(만원), cap: 자막 시작 시각 4개
+window.setup = async (d, cap, logo) => { // d: 앱이 계산한 값(만원), cap: 자막 시작 시각 4개
   const won = (m) => (m >= 10000 ? `${Math.floor(m / 10000)}억${m % 10000 ? " " + (m % 10000).toLocaleString() + "만" : ""}` : `${m.toLocaleString()}만`);
   const row = (a, b) => `<div class="row"><span>${a}</span><span>${b}</span></div>`, hr = `<div class="hr"></div>`;
   const [a, b, c, e] = cap;
   const list = [
-    [0, `<div style="height:52px"></div>${mark(76)}<div class="c">영수증</div><div class="ttl">${won(d.price)} 아파트 한 채</div>`],
+    [0, `<div style="height:52px"></div>${logo.replace("<svg", '<svg class="logo" height="76"')}<div class="c">영수증</div><div class="ttl">${won(d.price)} 아파트 한 채</div>`],
     [a + .02, `${hr}<div class="c">매달 갚을 돈</div><div class="big"><span>${d.monthly}만 원</span></div>`, 1],
     [a + 1.5, `<div class="c s">연 4.5% · 30년 원리금균등 기준</div>`],
-    [b + .05, `${hr}${row("취득세", won(d.acq))}`], [b + .5, row("지방교육세", won(d.edu))], [b + .95, row("중개보수", won(d.broker))],
-    [b + 1.55, `${row("<b>세금·중개 합계</b>", `<b>${won(d.costs)}</b>`)}`, 1],
-    [c + .05, `${hr}${row("집값", won(d.price))}${row("+ 세금·중개", won(d.costs))}`], [c + .55, row("- 대출", won(d.loan))],
-    [c + 1.1, `${hr}<div class="c">필요한 현금 (최소)</div><div class="mid"><span>${won(d.cash)} 원</span></div>`, 1],
-    [e + .05, `${hr}<div class="s">· 등기비용 등 ${d.regLo}~${d.regHi}만 원 별도<br>· 방공제가 적용되면 현금 +${won(d.bang)} 원<br>· 생애최초, 현금 2.5억 · 연소득 1억 가정<br>· 예시 계산이에요. 실제 한도는 심사에 따라 달라요.</div>`],
-    [e + .4, `<div class="end"></div>`],
+    [a + 2.4, `${hr}${row("집값", won(d.price))}${row("+ 세금·중개", won(d.costs))}${row("- 대출", won(d.loan))}`],
+    [b + .1, `${hr}<div class="c">필요한 현금 (최소)</div><div class="mid"><span>${won(d.cash)} 원</span></div>`, 1],
+    [b + .9, `${hr}<div class="s">· 등기비용 등 ${d.regLo}~${d.regHi}만 원 별도<br>· 방공제가 적용되면 현금 +${won(d.bang)} 원<br>· 생애최초, 현금 2.5억 · 연소득 1억 가정</div><div class="end"></div>`],
   ];
   $("paper").innerHTML = list.map(([, h]) => `<div style="display:flow-root">${h}</div>`).join("");
+  const head = (h) => h.replace(/(전세 먼저|저축 후 사기|지금 사도)/, "<span>$1</span>");
+  const NEXT = ["전세로 볼 지역부터 좁히기", "저축액 바꿔 보기", "후보 집 보기"]; // 앱의 '지금 할 일' 버튼 문구
+  const who = (k) => `현금 ${won(k.cashMan)} · 연소득 ${won(k.incomeMan)}`, hero = d.cases[2];
+  $("after").innerHTML = `<div id="verdict"><p class="who">${who(hero)}이라면</p><p class="lbl">우리 상한</p><div class="num"></div><div class="hr" style="margin:30px 60px"></div>
+    <div class="head">${head(hero.headline)}</div><div class="pill">${NEXT[2]}</div><p class="note">예시 계산이에요. 실제 대출 한도는 심사에 따라 달라요.</p></div>`
+    + d.cases.map((k, i) => `<div class="case" style="top:${430 + i * 300}px"><p>${who(k)}</p><h3>${head(k.headline)}</h3><span class="pill">${NEXT[i]}</span></div>`).join("")
+    + `<div id="cta">${logo}<b>로그인 없이 시작</b></div>`;
   await document.fonts.ready; await Promise.all([...document.fonts].map((f) => f.load()));
   items = [...$("paper").children].map((n, i) => ({ t: list[i][0], h: n.offsetHeight, big: list[i][2], n }));
-  times = { stamp: e + .75, print: items.slice(1).map((q) => q.t), thud: items.filter((q) => q.big).map((q) => q.t + .2) };
+  times = { c, e, ceil: hero.ceilingMan, stamp: e + 1.35, print: items.slice(1).map((q) => q.t),
+    thud: [...items.filter((q) => q.big).map((q) => q.t + .2), c + .3, c + 1.15, e + .1, e + .42, e + .74] };
   return times;
 };
+const pop = (n, u, from = 1.3) => { const k = clamp(u / .18); n.style.visibility = k > 0 ? "" : "hidden"; n.style.transform = `scale(${1 + (from - 1) * (1 - k) * (1 - k)})`; };
 window.render = (t) => {
+  const { c, e } = times;
   let h = 0;
   for (const q of items) { // 프린터처럼 뚝뚝 끊겨 나온다
     const k = q.t === 0 ? 1 : clamp((t - q.t) / (q.big ? .2 : .26));
     h += q.h * Math.floor(k * 7) / 7; q.n.style.visibility = k > 0 ? "" : "hidden";
   }
-  $("paper").style.top = `${1500 - h}px`;
-  const z = 1 - clamp((t - times.print[2]) / .3); $("paper").style.transformOrigin = "50% 100%"; $("paper").style.transform = `scale(${1 + .16 * z})`;
+  const paper = $("paper"), z = 1 - clamp((t - times.print[2]) / .3), away = clamp((t - c) / .34) ** 2;
+  paper.style.top = `${1500 - h}px`; paper.style.transformOrigin = "50% 100%";
+  paper.style.transform = `translate(${away * 420}px,${-away * 1900}px) rotate(${away * 16}deg) scale(${1 + .16 * z})`; // 뜯겨 날아간다
+  for (const id of ["printer", "slot", "led", "brand"]) $(id).style.transform = `translateY(${away * 520}px)`;
+  const v = $("verdict"), out = clamp((t - e) / .25) ** 2;
+  pop(v, t - c - .2); v.style.transform += ` translateX(${-out * 1200}px)`;
+  v.querySelector(".num").textContent = `${(Math.round(times.ceil * (.6 + .4 * clamp((t - c - .35) / .65)) / 100) / 100).toFixed(2)}억`;
+  pop(v.querySelector(".head"), t - c - 1.05, 1.16); pop(v.querySelector(".pill"), t - c - 1.55);
+  [...document.querySelectorAll(".case")].forEach((n, i) => { const k = clamp((t - e - .05 - i * .32) / .24); n.style.visibility = k > 0 ? "" : "hidden"; n.style.transform = `translateX(${(1 - k) ** 3 * 1100}px)`; });
+  pop($("cta"), t - times.stamp, 1.8);
   let s = 0;
-  for (const x of [...times.thud, times.stamp]) { const u = t - x; if (u > 0 && u < .35) s += 22 * Math.sin(u * 75) * Math.exp(-u * 11); }
+  for (const x of [...times.thud, times.stamp]) { const u = t - x; if (u > 0 && u < .35) s += 16 * Math.sin(u * 75) * Math.exp(-u * 11); }
   const printing = items.some((q) => q.t && t > q.t && t < q.t + .26);
   $("all").style.transform = `translate(${printing ? 3 * Math.sin(t * 190) : 0}px,${s}px)`;
   $("led").style.opacity = printing ? (Math.sin(t * 60) > 0 ? 1 : .2) : 1;
-  const u = clamp((t - times.stamp) / .16), st = $("stamp");
-  st.style.display = t >= times.stamp ? "" : "none";
-  st.style.transform = `rotate(-3deg) scale(${1 + 1.9 * (1 - u * u)})`;
 };
 </script>

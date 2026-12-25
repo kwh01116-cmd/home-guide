@@ -13,10 +13,14 @@ fs.mkdirSync(out, { recursive: true });
 const price = 60000, e = evaluateCandidate(price, applyUserTypeDefaults({ ...DEFAULT_CONDITIONS, cashMan: 25000, incomeMan: 10000 }, "newlywed-buy"));
 const x = e.closingCostBreakdown, d = { price, loan: e.loanMan, cash: e.requiredCashMan, costs: e.closingCostsMan, acq: x.acquisitionTaxMan, edu: x.localEducationTaxMan, broker: x.brokerageMan,
   monthly: Math.round(monthlyRepaymentMan(e.loanMan)), regLo: e.registrationCostsRangeMan.lowMan, regHi: e.registrationCostsRangeMan.highMan, bang: e.bangGongjeMan };
+// 앱의 결론 셋(전세 먼저·저축 후·지금)과 상한: light-data.mjs가 앱 함수로 계산한 값
+run("node", [path.join(here, "light-data.mjs")]);
+d.cases = JSON.parse(fs.readFileSync(path.join(out, "light.js"), "utf8").replace(/^window\.DATA=|;$/g, "")).cases;
+if (d.cases.map((k) => k.path).join() !== "jeonse,save,buy-now" && new Set(d.cases.map((k) => k.headline)).size !== 3) throw new Error("결론 셋이 서로 다르지 않다");
 if (!e.affordable || d.price + d.costs - d.loan !== d.cash) throw new Error("숫자가 맞지 않는다");
 const eok = (m) => `${Math.floor(m / 10000)}억${m % 10000 || ""}`;
 // 말투는 앱처럼 해요체. 쉼표·가운뎃점을 넣으면 자막이 쪼개진다
-const script = [`6억 집이면 매달 ${d.monthly}만 원이에요.`, `세금과 중개비는 ${d.costs}만 원이에요.`, `현금은 최소 ${eok(d.cash)}만 원이에요.`, "우리 숫자로 계산해 보세요."].join("\n");
+const script = [`6억 집이면 매달 ${d.monthly}만 원이에요.`, `현금은 ${eok(d.cash)}만 원부터예요.`, "우리살집은 결론 하나로 알려줘요.", "아직이면 아직이라고 말해줘요."].join("\n");
 
 const mpt = (id, extra) => run(".venv/bin/python", ["cli.py", "--task-id", id, "--video-script", script, "--video-terms", "home", "--video-language", "ko-KR", "--video-source", "local", "--video-aspect", "9:16", "--voice-name", "no-voice", "--subtitle-enabled", ...extra], MPT);
 const task = (id, f) => path.join(MPT, "storage/tasks", id, f);
