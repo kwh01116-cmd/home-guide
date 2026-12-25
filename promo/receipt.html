@@ -1,0 +1,64 @@
+<!doctype html><meta charset="utf-8">
+<style>
+@font-face{font-family:BKo;src:url(../node_modules/@fontsource/black-han-sans/files/black-han-sans-korean-400-normal.woff2)}
+@font-face{font-family:BLa;src:url(../node_modules/@fontsource/black-han-sans/files/black-han-sans-latin-400-normal.woff2)}
+@font-face{font-family:CKo;src:url(../node_modules/@fontsource/nanum-gothic-coding/files/nanum-gothic-coding-korean-700-normal.woff2)}
+@font-face{font-family:CLa;src:url(../node_modules/@fontsource/nanum-gothic-coding/files/nanum-gothic-coding-latin-700-normal.woff2)}
+*{margin:0;box-sizing:border-box}body{width:1080px;height:1920px;overflow:hidden;background:#2340e8;word-break:keep-all}
+.dots{background:radial-gradient(#ffffff24 3px,transparent 4px) 0 0/44px 44px,#2340e8}
+#all,#clip,#top{position:absolute;left:0;top:0;width:1080px}#all{height:1920px}#clip{height:1500px;overflow:hidden}#top{height:380px;box-shadow:0 18px 30px #2340e8}
+#paper{position:absolute;left:130px;width:820px;background:#fffdf4;color:#151515;font:40px/1.35 CLa,CKo;padding:0 58px;box-shadow:0 30px 60px #0a125a80}
+.row{display:flex;justify-content:space-between;padding:14px 0;white-space:nowrap}.c{text-align:center;padding:10px 0}.s{font-size:32px;color:#55524a;padding:6px 0;line-height:1.4}
+.hr{border-top:5px dashed #151515;margin:22px 0}.big{font:190px/1.15 BLa,BKo;text-align:center;white-space:nowrap}.mid{font:118px/1.2 BLa,BKo;text-align:center;white-space:nowrap;color:#e0341c}
+.ttl{font:66px/1.3 BLa,BKo;text-align:center}.bar{height:110px;margin:26px 40px 40px;background:repeating-linear-gradient(90deg,#151515 0 6px,#0000 6px 12px,#151515 12px 22px,#0000 22px 30px,#151515 30px 33px,#0000 33px 41px)}
+#printer{position:absolute;left:0;top:1480px;width:1080px;height:440px;background:#141414;border-radius:56px 56px 0 0}
+#slot{position:absolute;left:100px;top:1488px;width:880px;height:24px;border-radius:12px;background:#000;box-shadow:inset 0 0 0 4px #333}
+#led{position:absolute;left:92px;top:1570px;width:30px;height:30px;border-radius:50%;background:#39e27a}
+#brand{position:absolute;left:0;top:1556px;width:1080px;text-align:center;font:56px BLa,BKo;color:#777}
+#stamp{position:absolute;left:240px;top:410px;width:600px;height:340px;border:18px solid #e0341c;border-radius:60px;background:#fffdf4f2;color:#e0341c;text-align:center;font:106px/1.15 BLa,BKo;padding-top:48px;box-shadow:0 30px 70px #0006}
+#stamp small{display:block;font-size:54px;margin-top:26px;color:#151515}
+</style>
+<div id="all" class="dots"><div id="clip"><div id="paper"></div></div><div id="top" class="dots"></div>
+<div id="printer"></div><div id="slot"></div><div id="led"></div><div id="brand">우리살집</div><div id="stamp">우리살집<small>로그인 없이 시작</small></div></div>
+<script>
+const $ = (id) => document.getElementById(id), clamp = (x) => Math.max(0, Math.min(1, x));
+let items = [], times, hits = [];
+window.setup = async (d, cap) => { // d: 앱이 계산한 값(만원), cap: 자막 시작 시각 4개
+  const won = (m) => (m >= 10000 ? `${Math.floor(m / 10000)}억${m % 10000 ? " " + (m % 10000).toLocaleString() + "만" : ""}` : `${m.toLocaleString()}만`);
+  const row = (a, b) => `<div class="row"><span>${a}</span><span>${b}</span></div>`, hr = `<div class="hr"></div>`;
+  const [a, b, c, e] = cap;
+  const list = [
+    [0, `<div style="height:40px"></div><div class="c">* 우리살집 영수증 *</div><div class="ttl">${won(d.price)} 아파트 한 채</div>`],
+    [a + .02, `${hr}<div class="c">매달 갚을 돈</div><div class="big">${d.monthly}만 원</div>`, 1],
+    [a + 1.5, `<div class="c s">연 4.5% · 30년 원리금균등 기준</div>`],
+    [b + .05, `${hr}${row("취득세", won(d.acq))}`], [b + .5, row("지방교육세", won(d.edu))], [b + .95, row("중개보수", won(d.broker))],
+    [b + 1.55, `${row("<b>세금·중개 합계</b>", `<b>${won(d.costs)}</b>`)}`, 1],
+    [c + .05, `${hr}${row("집값", won(d.price))}${row("+ 세금·중개", won(d.costs))}`], [c + .55, row("- 대출", won(d.loan))],
+    [c + 1.1, `${hr}<div class="c">필요한 현금 (최소)</div><div class="mid">${won(d.cash)} 원</div>`, 1],
+    [e + .05, `${hr}<div class="s">· 등기비용 등 ${d.regLo}~${d.regHi}만 원 별도<br>· 방공제가 적용되면 현금 +${won(d.bang)} 원<br>· 생애최초, 현금 2.5억 · 연소득 1억 가정<br>· 예시 계산이에요. 실제 한도는 심사에 따라 달라요.</div>`],
+    [e + .4, `<div class="bar"></div>`],
+  ];
+  $("paper").innerHTML = list.map(([, h]) => `<div style="display:flow-root">${h}</div>`).join("");
+  await document.fonts.ready; await Promise.all([...document.fonts].map((f) => f.load()));
+  items = [...$("paper").children].map((n, i) => ({ t: list[i][0], h: n.offsetHeight, big: list[i][2], n }));
+  times = { stamp: e + .75, print: items.slice(1).map((q) => q.t), thud: items.filter((q) => q.big).map((q) => q.t + .2) };
+  return times;
+};
+window.render = (t) => {
+  let h = 0;
+  for (const q of items) { // 프린터처럼 뚝뚝 끊겨 나온다
+    const k = q.t === 0 ? 1 : clamp((t - q.t) / (q.big ? .2 : .26));
+    h += q.h * Math.floor(k * 7) / 7; q.n.style.visibility = k > 0 ? "" : "hidden";
+  }
+  $("paper").style.top = `${1500 - h}px`;
+  const z = 1 - clamp((t - times.print[2]) / .3); $("paper").style.transformOrigin = "50% 100%"; $("paper").style.transform = `scale(${1 + .16 * z})`;
+  let s = 0;
+  for (const x of [...times.thud, times.stamp]) { const u = t - x; if (u > 0 && u < .35) s += 22 * Math.sin(u * 75) * Math.exp(-u * 11); }
+  const printing = items.some((q) => q.t && t > q.t && t < q.t + .26);
+  $("all").style.transform = `translate(${printing ? 3 * Math.sin(t * 190) : 0}px,${s}px)`;
+  $("led").style.opacity = printing ? (Math.sin(t * 60) > 0 ? 1 : .2) : 1;
+  const u = clamp((t - times.stamp) / .16), st = $("stamp");
+  st.style.display = t >= times.stamp ? "" : "none";
+  st.style.transform = `rotate(-9deg) scale(${1 + 1.9 * (1 - u * u)})`;
+};
+</script>

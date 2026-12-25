@@ -15,10 +15,13 @@ MPT=<폴더> SFX=<효과음 폴더> bash promo/mpt.sh        # 우리살집 릴�
 - 효과음: heygen-com/hyperframes 저장소의 `skills/media-use/audio/assets/sfx`.
 - 글을 바꾸면 `cli.py ... --stop-at subtitle`로 자막 시각을 뽑아 `promo/mpt-bg.cjs`의 SEG를 맞춘다.
 
+새 영상을 부탁받으면 이전 영상의 장면을 잘라 쓰지 않고 새로 만든다. 예: `promo/receipt.mjs`(영수증 컨셉).
+
 ## Claude 클라우드 세션에서 확인한 것 (2026-12-25)
 - 기본 음성(Edge TTS)은 웹소켓이라 세션 프록시를 못 지난다. 네트워크를 열어도 안 된다. `--voice-name no-voice`를 쓴다.
   음성이 필요하면 HTTPS 키 방식 TTS(예: Gemini)를 쓰고, 키는 채팅이 아니라 보안 입력창으로 받는다.
 - 스톡 영상(Pexels 등)은 키와 네트워크 허용이 필요하다. `--video-source local`로 직접 만든 영상을 넣는다.
+- 위키미디어 검색 API는 공용 주소 제한(429)에 걸릴 수 있다. 여러 번 두드리지 않는다.
 - 레포의 `resource/songs`는 README가 유튜브 출처라고 밝히므로 올리는 영상에 쓰지 않는다. 음악은 직접 만든 것을 쓴다.
 - 함께 든 Microsoft YaHei·STHeiti 글꼴도 쓰지 않는다. NanumSquareRound를 쓴다.
 
