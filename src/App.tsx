@@ -764,15 +764,16 @@ export default function App() {
   );
   const [showExamples, setShowExamples] = useState<boolean>(() => {
     try {
-      // 처음 온 게스트는 예시 후보를 바로 본다(빈 상태가 주인공이 되지
-      // 않게). 사용자가 직접 접은 기록("0")만 존중한다.
-      return localStorage.getItem("home-guide:show-examples-v2") !== "0";
+      // 예시는 접어 둔다. 관악구 예시는 대개 내 상한보다 비싸서, 첫 화면은
+      // 내 돈에 맞춘 실거래 제안이 맡는다. 직접 펼친 기록("1")만 기억한다.
+      // v2는 누구에게나 "1"이 적혀 있어 키를 새로 쓴다.
+      return localStorage.getItem("home-guide:show-examples-v3") === "1";
     } catch {
-      return true;
+      return false;
     }
   });
   useEffect(() => {
-    safeSetItem("home-guide:show-examples-v2", showExamples ? "1" : "0");
+    safeSetItem("home-guide:show-examples-v3", showExamples ? "1" : "0");
   }, [showExamples]);
   const [guidePath, setGuidePath] = useState<GuidePath | null>(initialRoute.waysPath);
   // 열린 가이드 카드(주소 #/ways/<경로>/<카드>). 시트는 한 장만 뜬다.
@@ -1826,7 +1827,6 @@ export default function App() {
         }),
     })),
   ];
-  const exampleGroupCount = groupCandidateEntries(exampleEntries).length;
   // 담은 집 목록: 직접 담은 후보 + 담기(북마크)한 예시 후보.
   // 예시 목록에서는 담은 집을 빼서 같은 집이 두 번 나오지 않게 한다.
   const keptEntries: CandidateEntry[] = [
@@ -1841,7 +1841,9 @@ export default function App() {
   const remainingExampleGroupCount =
     groupCandidateEntries(remainingExampleEntries).length;
 
-  const examplesSection = showExamples ? (
+  // 예시는 관악구 집뿐이라 다른 지역에서는 0곳이 된다. 그때는 제목도 버튼도 내지 않는다.
+  const hasExamples = remainingExampleGroupCount > 0;
+  const examplesSection = showExamples && hasExamples ? (
     <>
       <h2 className="section-title">
         예시 후보 {remainingExampleGroupCount}곳
@@ -1864,6 +1866,60 @@ export default function App() {
       {renderCandidateGroups(remainingExampleEntries)}
     </>
   ) : null;
+
+  /** 집 찾기 첫 화면 안내: 무엇에 맞춰 골랐는지. 직접 정한 예산이 있으면 그 값. */
+  const findIntroText = `${
+    prefs.budgetMan > 0
+      ? `찾기 예산 ${formatMan(prefs.budgetMan)}에 맞춰 골라요.`
+      : ceiling > 0
+        ? `살 수 있는 상한 ${formatMan(ceiling)}과 저축 계획에 맞춰 골라요.`
+        : "넣어 둔 현금과 소득에 맞춰 골라요."
+  } 마음에 드는 집은 북마크를 눌러 담을 수 있어요.`;
+  const discoverPanel = discover.result ? (
+    <div ref={discoverTopRef} className="discover-anchor">
+      <DiscoverPanel
+        result={discover.result}
+        conditions={conditions}
+        prefs={prefs}
+        existingKeys={existingSuggestionKeys}
+        coordStates={suggestionCoords}
+        onShowOnMap={(groupKey) => {
+          setFocusSuggestionKey(groupKey);
+          navigate("find", null, { findView: "map" });
+        }}
+        onAdd={addDiscoverCandidate}
+      />
+    </div>
+  ) : null;
+  const keptRow = (
+    <div className="dashed-row">
+      <span>담은 집 {keptCount}</span>
+      <span className="dashed-row-actions">
+        <button
+          type="button"
+          className="text-btn"
+          onClick={() => setShowFind(true)}
+        >
+          + 직접 추가
+        </button>
+        {hasExamples && (
+          <>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              className="text-btn"
+              aria-expanded={showExamples}
+              onClick={() => setShowExamples((v) => !v)}
+            >
+              {showExamples
+                ? "예시 접기"
+                : `예시 집 ${remainingExampleGroupCount}곳 ›`}
+            </button>
+          </>
+        )}
+      </span>
+    </div>
+  );
 
   /* ---------- 한 장씩 덱 재료 ----------
    * 담은 후보(조건 통과)가 있으면 그 후보만 본다. 없으면 조건에 맞는
@@ -1992,18 +2048,28 @@ export default function App() {
     setShowDiscover(true);
     void runDiscover();
   };
+  // 목록도 담은 집이 없으면 덱처럼 제안을 스스로 받는다. 첫 화면이 버튼
+  // 하나로 비지 않고, 상한을 넘는 예시가 먼저 나오지도 않게 한다.
+  const listNeedsDiscover =
+    !flowOpen &&
+    !newsOpen &&
+    tab === "find" &&
+    findView === "list" &&
+    customLoaded &&
+    keptCount === 0;
+  const autoDiscover = deckNeedsDiscover || listNeedsDiscover;
   // 덱이 비어 있으면 실거래 제안을 자동으로 받는다. 조건이 바뀌어
   // 제안이 낡으면(stale) 새 조건으로 다시 받아 재료가 교체된다.
   // 실패한 조회는 자동으로 반복하지 않고 다시 시도 버튼에 맡긴다.
   useEffect(() => {
-    if (!deckNeedsDiscover) return;
+    if (!autoDiscover) return;
     if (discover.status === "loading") return;
     if (!discoverStale && discover.status !== "idle") return;
     setShowDiscover(true);
     void runDiscover();
     // runDiscover는 currentSettingKey가 바뀔 때만 새로 잡으면 된다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deckNeedsDiscover, discover.status, discoverStale, currentSettingKey]);
+  }, [autoDiscover, discover.status, discoverStale, currentSettingKey]);
   /** 덱 닫기: 앱 안에서 열었으면 뒤로가기, 직접 진입이면 #/find replace. */
   const closeDeck = () => {
     if (deckEnteredInAppRef.current) {
@@ -2634,113 +2700,36 @@ export default function App() {
                 </p>
               </>
             )}
-            {keptCount === 0 && showExamples &&
-            !(showDiscover && discover.status === "done" && !discoverStale) ? (
+            {keptCount === 0 ? (
               <>
-                <div className="find-intro" role="status">
-                  <h2 className="find-verdict">아직 담은 집이 없어요</h2>
-                  <p className="find-verdict-sub">
-                    예시 후보부터 보여줘요. 마음에 드는 집은 북마크를 눌러 담을 수 있어요.
-                    실거래 제안·직접 추가는 아래 목록.
-                  </p>
-                </div>
-                {listCandidates.length >= 2 && (
-                  <button
-                    type="button"
-                    className="btn find-open"
-                    onClick={() => setCompareSheet(true)}
-                  >
-                    {listCandidates.length}곳 비교표 열기
-                  </button>
+                <h2 className="find-verdict">내 돈으로 닿는 집부터 찾아요</h2>
+                <p className="find-verdict-sub">{findIntroText}</p>
+                {discover.status === "done" && discover.result && !discoverStale ? (
+                  discoverPanel
+                ) : discover.status === "error" && !discoverStale ? (
+                  <div className="card empty-card" role="alert">
+                    <h3>단지 제안을 받지 못했어요</h3>
+                    <p className="card-meta">{discover.error}</p>
+                    <div className="empty-actions">
+                      <button
+                        type="button"
+                        className="btn primary"
+                        onClick={askDiscover}
+                      >
+                        다시 받기
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="card find-loading" role="status">
+                    <p>최근 실거래에서 찾고 있어요…</p>
+                    <p className="card-meta">
+                      처음 여는 지역은 조금 더 걸려요.
+                    </p>
+                  </div>
                 )}
-                {examplesSection}
-                <div className="dashed-row">
-                  <span>담은 집 0</span>
-                  <span className="dashed-row-actions">
-                    <button
-                      type="button"
-                      className="text-btn"
-                      onClick={() => setShowFind(true)}
-                    >
-                      + 직접 추가
-                    </button>
-                    <span aria-hidden="true">·</span>
-                    <button
-                      type="button"
-                      className="text-btn"
-                      aria-expanded={showExamples}
-                      onClick={() => setShowExamples(false)}
-                    >
-                      예시 접기
-                    </button>
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  className="discover-entry"
-                  aria-expanded={showDiscover}
-                  disabled={discover.status === "loading"}
-                  onClick={askDiscover}
-                >
-                  <span className="discover-entry-main">
-                    <span className="discover-entry-title">
-                      {discover.status === "loading"
-                        ? "실거래 조회 중…"
-                        : "실거래 단지 제안 받기"}
-                    </span>
-                    <span className="discover-entry-sub">
-                      지금 살 수 있거나 저축으로 닿는 범위의 단지. 지금
-                      매물이 있다는 뜻은 아니에요.
-                    </span>
-                  </span>
-                  <span className="me-row-action">받기 ›</span>
-                </button>
-                {showDiscover && discover.status === "error" && !discoverStale && (
-                  <p className="card-meta" role="alert">
-                    단지 제안을 받지 못했습니다. {discover.error}
-                  </p>
-                )}
+                {keptRow}
               </>
-            ) : keptCount === 0 &&
-            !(showDiscover && discover.status === "done" && !discoverStale) ? (
-              <div className="card empty-card" role="status">
-                <h3>담은 집 없음</h3>
-                <p className="card-meta">
-                  두 분 돈으로 닿는 단지를 실거래로 받아 보거나, 직접 추가할 수 있어요.
-                </p>
-                <div className="empty-actions">
-                  <button
-                    type="button"
-                    className="btn primary"
-                    disabled={discover.status === "loading"}
-                    onClick={askDiscover}
-                  >
-                    {discover.status === "loading"
-                      ? "실거래 조회 중…"
-                      : "실거래 단지 제안 받기"}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() => setShowFind(true)}
-                  >
-                    + 직접 추가
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  className="text-btn empty-examples-link"
-                  aria-expanded={showExamples}
-                  onClick={() => setShowExamples((v) => !v)}
-                >
-                  예시 집 {exampleGroupCount}곳 둘러보기 ›
-                </button>
-                {showDiscover && discover.status === "error" && !discoverStale && (
-                  <p className="card-meta" role="alert">
-                    단지 제안을 받지 못했습니다. {discover.error}
-                  </p>
-                )}
-              </div>
             ) : (
               <>
                 {keptEntries.length > 0 && (
@@ -2778,27 +2767,7 @@ export default function App() {
                     </div>
                   </div>
                 )}
-                <div className="dashed-row">
-                  <span>담은 집 {keptCount}</span>
-                  <span className="dashed-row-actions">
-                    <button
-                      type="button"
-                      className="text-btn"
-                      onClick={() => setShowFind(true)}
-                    >
-                      + 직접 추가
-                    </button>
-                    <span aria-hidden="true">·</span>
-                    <button
-                      type="button"
-                      className="text-btn"
-                      aria-expanded={showExamples}
-                      onClick={() => setShowExamples((v) => !v)}
-                    >
-                      예시 집 {remainingExampleGroupCount}곳 ›
-                    </button>
-                  </span>
-                </div>
+                {keptRow}
                 {showDiscover && discover.status === "error" && !discoverStale && (
                   <div className="card" role="alert" style={{ marginBottom: 12 }}>
                     <h3>단지 제안을 받지 못했습니다</h3>
@@ -2806,20 +2775,7 @@ export default function App() {
                   </div>
                 )}
                 {showDiscover && discover.status === "done" && discover.result && !discoverStale ? (
-                  <div ref={discoverTopRef} className="discover-anchor">
-                  <DiscoverPanel
-                    result={discover.result}
-                    conditions={conditions}
-                    prefs={prefs}
-                    existingKeys={existingSuggestionKeys}
-                    coordStates={suggestionCoords}
-                    onShowOnMap={(groupKey) => {
-                      setFocusSuggestionKey(groupKey);
-                      navigate("find", null, { findView: "map" });
-                    }}
-                    onAdd={addDiscoverCandidate}
-                  />
-                  </div>
+                  discoverPanel
                 ) : (
                   <button
                     type="button"
@@ -2852,9 +2808,7 @@ export default function App() {
                 )}
               </>
             )}
-            {(keptCount > 0 ||
-              (showDiscover && discover.status === "done" && !discoverStale)) &&
-              examplesSection}
+            {examplesSection}
             <Fold
               title="후보 더 찾기"
               summary={[
