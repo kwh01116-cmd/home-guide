@@ -6,9 +6,9 @@
 // ?c=<상태>,<x>,<y>;... &s=<배율> &h=<앱 화면 높이> &w=<칸 너비(앱 px)> &ch=<칸 높이(앱 px)> &info=1
 const q = new URLSearchParams(location.search);
 const S = +(q.get("s") || 960 / 390), H = +(q.get("h") || 2600), CW = +(q.get("w") || 390), CH = +(q.get("ch") || 403);
-const cells = (q.get("c") || "result,0,0").split(";").map((v) => { const [st, x, y] = v.split(","); return { st, x: +x || 0, y: +y || 0 }; });
+const cells = (q.get("c") || "result,0,0").split(";;").flatMap((v) => (v.startsWith("do:") ? [v] : v.split(";"))).map((v) => { const [st, x, y] = v.split(","); return { st, x: +x || 0, y: +y || 0 }; });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const base = { cashMan: 8000, incomeMan: 3500, spouseIncomeMan: 2500, existingDebtMan: 0, marriageStatus: "married", marriageYears: 2, newlywed: true, newlywedOrMultiChild: true, ageYears: 33, childCount: 0, homeCount: 0, netAssetsMan: 15000, userType: "newlywed" };
+const base = { cashMan: 8000, incomeMan: 3500, spouseIncomeMan: 2500, existingDebtMan: 0, marriageStatus: "married", marriageYears: 2, newlywed: true, newlywedOrMultiChild: true, ageYears: 33, childCount: 0, homeCount: 0, netAssetsMan: 15000, userType: q.get("type") || "jeonse" };
 function seed() {
   localStorage.clear();
   localStorage.setItem("home-guide:theme", "light");
@@ -24,8 +24,22 @@ const field = (d, label) => { const l = T(d, ".jcalc label", label); return l.cl
 const fold = (d, title) => { const t = T(d, ".jcalc .fold-title, .jcalc .fold-head, .jcalc .fold button, .jcalc summary", title); return t.closest("button,summary") || t; };
 const setFold = async (d, title, open) => { const b = fold(d, title), f = b.closest(".fold,details"); const is = b.getAttribute("aria-expanded") === "true" || f?.open === true; if (is !== open) { b.click(); await sleep(350); } };
 const chip = (d, text) => [...d.querySelectorAll(".jcalc .chip")].find((e) => e.textContent.trim() === text);
+// 아무 화면이나 몰고 갈 때: do:hash=#/cheongyak|wait=800|click=.chip@@서울|type=전세 보증금@@30000|scroll=.sheet@@200
+async function run(f, script) {
+  const d = () => f.contentDocument;
+  for (const one of script.split("|")) {
+    const k = one.slice(0, one.indexOf("=")), [a, b = ""] = one.slice(one.indexOf("=") + 1).split("@@");
+    if (k === "hash") f.contentWindow.location.hash = a;
+    else if (k === "wait") await sleep(+a);
+    else if (k === "click") (await until(() => T(d(), a, b))).click();
+    else if (k === "type") type(f, (await until(() => T(d(), "label", a))).parentElement.querySelector("input"), b);
+    else if (k === "scroll") d().querySelector(a).scrollTop = +b;
+    await sleep(250);
+  }
+}
 async function play(f, st) {
   const d = () => f.contentDocument;
+  if (st.startsWith("do:")) return run(f, st.slice(3));
   const [name, arg = ""] = st.split(":");
   if (name === "home") { await until(() => d().querySelector(".receipt-entry")); await sleep(1200); return; }
   if (q.get("via") === "ways") f.contentWindow.location.hash = "#/ways";
@@ -52,7 +66,7 @@ async function play(f, st) {
   const frames = [];
   for (const [i, c] of cells.entries()) {
     seed();
-    const box = document.createElement("div"); box.className = "cell";
+    const box = document.createElement("div"); box.className = "cell"; box.setAttribute("aria-hidden", "true"); // 화면 읽기 목록이 길어지지 않게
     box.style.cssText = `left:${Math.round((i % cols) * CW * S)}px;top:${Math.round(Math.floor(i / cols) * CH * S)}px;width:${CW * S}px;height:${CH * S}px`;
     const f = document.createElement("iframe"); f.width = 390; f.height = H; f.style.transform = `scale(${S}) translate(${-c.x}px,${-c.y}px)`;
     box.append(f); document.body.append(box); f.src = "/#/home";
