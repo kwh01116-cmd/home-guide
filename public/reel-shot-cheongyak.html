@@ -11,6 +11,8 @@ async function until(f, ms = 25000) { const t = Date.now(); for (;;) { const v =
 for (const k of Object.keys(localStorage)) if (k.startsWith("home-guide")) localStorage.removeItem(k);
 localStorage.setItem("home-guide:theme", "light");
 localStorage.setItem("home-guide:region-chosen:v1", "1");
+// 화면의 "필요한 현금"은 아래 예시 조건으로 계산된다(전세대출 릴스와 같은 예시).
+localStorage.setItem("home-guide:v1", JSON.stringify({ conditions: { cashMan: 8000, incomeMan: 3500, spouseIncomeMan: 2500, existingDebtMan: 0, marriageStatus: "married", marriageYears: 2, newlywed: true, newlywedOrMultiChild: true, ageYears: 33, childCount: 0, homeCount: 0, netAssetsMan: 15000, userType: "newlywed", region: "seoul" }, conditionsSource: "user", exampleFields: [] }));
 const f = document.createElement("iframe"); f.width = 390; f.height = H;
 const place = () => { f.style.transform = `scale(${S}) translate(0,${-y}px)`; };
 place(); document.getElementById("box").append(f);
@@ -32,6 +34,8 @@ addEventListener("keydown", (e) => { if (/^\d$/.test(e.key)) { y = +e.key * STEP
 (async () => {
   f.src = "/#/cheongyak";
   await new Promise((r) => (f.onload = r));
+  d().body.setAttribute("aria-hidden", "true");
+  const st = d().createElement("style"); st.textContent = "html{scrollbar-width:none}"; d().head.append(st);
   try {
     await until(() => d().querySelector(".cheongyak-kpi"));
     await sleep(1500);
