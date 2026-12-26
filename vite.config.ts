@@ -16,6 +16,5 @@ export default defineConfig({
   build: {
     outDir: "dist",
     sourcemap: false,
-    rollupOptions: { input: { main: "index.html", mock: "mock-together/index.html" } },
   },
 });
