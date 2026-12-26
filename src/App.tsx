@@ -3378,6 +3378,26 @@ function CheongyakTab(p: { prefs: SearchPrefs; conditions: Conditions }) {
 
 /* ---------- 방법 ---------- */
 
+/** 긴 결론 설명을 문장마다 문단으로 나눈다. 금액 범위(~)는 줄이 갈라지지 않게. */
+function Paragraphs({ text }: { text: string }) {
+  const paragraphs: string[] = [];
+  // "3억 4,500만원"이 억과 만 사이에서 줄바꿈되지 않게 붙여 둔다.
+  text.replace(/(\d억) (?=\d)/g, "$1\u00a0").split(". ").forEach((part, i, all) => {
+    const sentence = i < all.length - 1 ? `${part}.` : part;
+    // "상한 1.63억." 같은 짧은 토막은 앞 문단에 붙인다.
+    if (sentence.length < 14 && paragraphs.length > 0)
+      paragraphs[paragraphs.length - 1] += ` ${sentence}`;
+    else paragraphs.push(sentence);
+  });
+  return paragraphs.map((sentence) => (
+    <span className="para" key={sentence}>
+      {sentence.split(/(\S+[~·]\S+)/).map((part, i) =>
+        i % 2 ? <span className="nowrap" key={i}>{part}</span> : part,
+      )}
+    </span>
+  ));
+}
+
 function scrollToJeonseCalc() {
   document
     .getElementById("jeonse-calc")
@@ -3523,10 +3543,12 @@ function WaysTab(p: {
               <span className="way-key-num">{recPlain.numberLabel}</span>
             </div>
             <p className="fit-decisive">
-              {recPlain.reason}
-              {recommendation.uncertain
-                ? " ※ 자격 확인 전 잠정 판정입니다. 확정 추천이 아니며, 표시 금액은 앱 계산 기준입니다."
-                : ""}
+              <Paragraphs text={recPlain.reason} />
+              {recommendation.uncertain && (
+                <span className="para">
+                  ※ 자격 확인 전 잠정 판정입니다. 확정 추천이 아니며, 표시 금액은 앱 계산 기준입니다.
+                </span>
+              )}
             </p>
           </>
         ) : (
@@ -3558,7 +3580,7 @@ function WaysTab(p: {
             style={{ display: "block", margin: "8px auto 0" }}
             onClick={scrollToJeonseCalc}
           >
-            전세대출 계산해 보기 ↓
+            전세대출 한도 보기 ↓
           </button>
         )}
       </div>
@@ -3859,7 +3881,7 @@ function TodayTab(p: TodayProps) {
           {guide.headlinePath === "jeonse" ? (
             <button type="button" className="verdict-go" onClick={p.onGoJeonseCalc}>
               <MarkedHeadline headline={guide.headline} path={guide.headlinePath} />
-              <span className="verdict-go-chip">전세대출 계산해 보기 ›</span>
+              <span className="verdict-go-chip">전세대출 한도 보기 ›</span>
             </button>
           ) : (
             <MarkedHeadline headline={guide.headline} path={guide.headlinePath} />
@@ -3869,7 +3891,9 @@ function TodayTab(p: TodayProps) {
           <span className="ceiling-label">살 수 있는 상한</span>
           <CountUpMan className="ceiling-num" valueMan={p.ceiling} />
         </div>
-        <p className="fit-decisive">{guide.decisive}</p>
+        <p className="fit-decisive">
+          <Paragraphs text={guide.decisive} />
+        </p>
       </div>
 
       <div className="next-step-card">

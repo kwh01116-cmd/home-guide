@@ -89,7 +89,7 @@ test("표4: 신청인 4,500만+배우자 4,000만 → 신혼 소득 예외 가�
   assert.equal(p.baseRatePct, 3.6); // 최고 소득구간 3.3 + 0.3
   assert.equal(p.finalRatePct, 3.5); // 전자계약 -0.1
   assert.equal(p.monthlyInterestWon, 729_167);
-  assert.match(p.warnings.join(" "), /임대차계약서에 신청인 이름이 있는지 확인이 필요해요/);
+  assert.match(p.warnings.join(" "), /임대차계약서에 신청인 이름이 있는지 확인이 필요합니다/);
   // 예외는 신혼 전용에만 — 일반·청년은 합산 상한 초과로 불가
   assert.equal(product(r, "general").eligible, false);
   assert.equal(product(r, "youth").eligible, false);
@@ -168,7 +168,7 @@ test("표10: 유주택 또는 소득 0원 → 은행은 가능도 결론도 아�
   assert.equal(homeless.conclusion, null);
   assert.equal(
     homeless.conclusionReason,
-    "정책대출은 조건이 안 맞아요. 은행 상담이 필요해요",
+    "정책대출 자격에 맞지 않습니다. 은행 상담이 필요합니다",
   );
 
   const zeroIncome = run({
@@ -326,7 +326,7 @@ test("보증 종류 모름: 한도 2.22억~2.5억 범위와 필요 현금 범위
   assert.deepEqual(p.loanRangeMan, [22_200, 25_000]);
   assert.deepEqual(p.requiredCashRangeMan, [8_000, 10_800]);
   assert.equal(p.loanMan, 22_200); // 결론 계산은 보수적인 쪽
-  assert.match(p.warnings.join(" "), /범위로 보여줘요/);
+  assert.match(p.warnings.join(" "), /범위로 표시합니다/);
   // 비수도권은 보증 종류와 무관하게 1.6억
   const local = product(
     run({ guaranteeType: "unknown", region: "local", depositMan: 30_000 }),
@@ -376,7 +376,7 @@ test("신생아 출생일 기준 2년: 정확히 2년 통과, 하루 지나면 �
     "newborn",
   );
   assert.equal(pregnant.eligible, false);
-  assert.match(pregnant.failReasons.join(" "), /임신 중은.*대상이 아니에요/);
+  assert.match(pregnant.failReasons.join(" "), /임신 중은.*대상이 아닙니다/);
   // 출생일 있는데 자녀 0명이면 입력 오류
   const noChild = run({ childrenCount: 0, newbornBirthDate: "2026-06-01" });
   assert.ok(noChild.inputIssues.length > 0);
@@ -620,7 +620,7 @@ test("은행은 10월 평균만·항상 확인 필요: 한국은행 4.63%, 범�
   assert.equal(p.needsCheck, true);
   assert.match(p.warnings.join(" "), /한국은행 2026년 10월 금융기관 가중평균금리/);
   assert.doesNotMatch(p.warnings.join(" "), /4\.04~4\.93%/);
-  assert.match(p.warnings.join(" "), /HF 보증한도 4억원\(무주택\), 실제 대출액은 소득·부채 심사에 따라 달라요/);
+  assert.match(p.warnings.join(" "), /HF 보증한도 4억원\(무주택\), 실제 대출액은 소득·부채 심사에 따라 다릅니다/);
   assert.doesNotMatch(p.warnings.join(" "), /4억 4,400만원/);
 });
 
@@ -650,7 +650,9 @@ test("현금 조금 모자란 더 싼 상품 동시 표시: 신혼 2.9% 결론, 
 test("결론: 현금 전부 부족이면 부족액 가장 작은 정책상품 (은행 제외)", () => {
   const r = run({ cashMan: 1_000 });
   assert.equal(r.conclusion.id, "newlywed"); // 필요 8,000만, 부족 7,000만
-  assert.match(r.conclusionReason, /현금이 가장 적게 드는 상품.*7,000만원 더 필요/);
+  assert.match(r.conclusionReason, /현금이 가장 적게 드는 상품/);
+  // 부족액은 문장이 아니라 화면의 '내 현금' 줄이 이 값으로 보여준다.
+  assert.equal(r.conclusion.cashShortfallMan, 7_000);
 });
 
 test("결론 없음: 보증금 8억이면 정책상품 전부 불가", () => {
@@ -658,7 +660,7 @@ test("결론 없음: 보증금 8억이면 정책상품 전부 불가", () => {
   assert.equal(r.conclusion, null);
   assert.equal(
     r.conclusionReason,
-    "정책대출은 조건이 안 맞아요. 은행 상담이 필요해요",
+    "정책대출 자격에 맞지 않습니다. 은행 상담이 필요합니다",
   );
 });
 
@@ -734,7 +736,7 @@ test("2차 표4·5: 순자산 모름은 needsCheck, 유주택까지 겹치면 in
   assert.equal(homeless.pendingConclusion, null);
   assert.equal(
     homeless.conclusionReason,
-    "정책대출은 조건이 안 맞아요. 은행 상담이 필요해요",
+    "정책대출 자격에 맞지 않습니다. 은행 상담이 필요합니다",
   );
 });
 
@@ -767,7 +769,7 @@ test("2차 표8·9: 배우자 신청 안내 needsCheck, 둘 다 5,500만이면 i
   assert.equal(swap.pendingConclusion.monthlyInterestWon, 729_167);
   assert.match(
     swap.pendingCheckReasons.join(" "),
-    /배우자가 신청하면 가능할 수 있어요\. 배우자가 임대차계약의 계약자인지 은행 확인이 필요해요/,
+    /배우자가 신청하면 가능할 수 있습니다\. 배우자가 임대차계약의 계약자인지 은행 확인이 필요합니다/,
   );
   assert.equal(product(swap, "newlywed").eligible, false);
 
@@ -807,7 +809,7 @@ test("2차 표14: 접수일 2020-01-01은 inputError, 2028-01-01 이후는 확�
   assert.equal(future.status, "needsCheck");
   assert.equal(future.conclusion, null);
   assert.equal(future.pendingConclusion.id, "newlywed");
-  assert.match(future.pendingCheckReasons.join(" "), /그때 기준은 아직 확인 전이에요/);
+  assert.match(future.pendingCheckReasons.join(" "), /그때 기준은 아직 확인 전입니다/);
 });
 
 test("2차 표15·16: 단독세대주 모름은 청년 확인 필요, 지방 90㎡ 청년은 불가", () => {
@@ -950,7 +952,7 @@ test("합치기 4: 유주택이면 2028년 접수여도 확인 필요가 아니�
   const r = run({ homeless: false, applicationDate: "2028-01-01" });
   assert.equal(r.status, "ineligible");
   assert.equal(r.pendingConclusion, null);
-  assert.match(r.conclusionReason, /아직 확인 전이에요/);
+  assert.match(r.conclusionReason, /아직 확인 전입니다/);
 });
 
 test("혼인신고일을 모르면 혼인기간으로 보고 7년째만 확인 필요로 둔다", () => {

@@ -286,10 +286,10 @@ export interface JeonseCalcResult {
 }
 
 export const JEONSE_COMMON_CHECKS: string[] = [
-  "계약금을 보증금의 5% 이상 지급했는지 확인이 필요해요",
-  "잔금일과 전입일 중 빠른 날부터 3개월 안에 신청해야 해요",
-  "세대원의 기존 전세·주택담보대출이 있는지 확인이 필요해요",
-  "임대차계약서에 신청인 이름이 있는지 확인이 필요해요",
+  "계약금을 보증금의 5% 이상 지급했는지 확인이 필요합니다",
+  "잔금일과 전입일 중 빠른 날부터 3개월 안에 신청해야 합니다",
+  "세대원의 기존 전세·주택담보대출이 있는지 확인이 필요합니다",
+  "임대차계약서에 신청인 이름이 있는지 확인이 필요합니다",
 ];
 
 // ---------------------------------------------------------------------------
@@ -391,7 +391,7 @@ export const JEONSE_BANK = {
 };
 
 const MARRIAGE_DATE_CHECK =
-  "혼인 7년째예요. 혼인신고일을 넣으면 7년 이내인지 정해져요";
+  "혼인 7년째입니다. 혼인신고일을 넣으면 7년 이내인지 정해집니다";
 
 /** 신혼 소득 상한과, 합산이 넘어도 되는 신청인 소득 예외. */
 export const NEWLYWED_INCOME_CAP_MAN = 7_500;
@@ -1108,7 +1108,7 @@ function commonPolicyChecks(
 ): void {
   if (ctx.rulesUnconfirmed)
     draft.checkReasons.push(
-      "접수일이 2028-01-01 이후예요. 그때 기준은 아직 확인 전이에요",
+      "접수일이 2028-01-01 이후입니다. 그때 기준은 아직 확인 전입니다",
     );
   if (!input.homeless)
     draft.failReasons.push("세대원 전원 무주택 요건 — 주택 보유 시 불가");
@@ -1117,7 +1117,7 @@ function commonPolicyChecks(
 
   if (input.netAssetsMan === null || input.netAssetsMan === undefined) {
     draft.checkReasons.push(
-      `순자산 확인 필요 — 부부합산 순자산이 ${fmtMan(ctx.netAssetCapMan)} 이하면 돼요 (${input.applicationDate} 접수 기준)`,
+      `순자산 확인 필요 — 부부합산 ${fmtMan(ctx.netAssetCapMan)} 이하 (${input.applicationDate} 접수 기준)`,
     );
   } else if (input.netAssetsMan > ctx.netAssetCapMan) {
     draft.failReasons.push(
@@ -1134,7 +1134,7 @@ function commonPolicyChecks(
       input.exclusiveAreaM2 <= 100
     ) {
       draft.checkReasons.push(
-        `전용 ${input.exclusiveAreaM2}㎡ — 비수도권 읍·면이면 100㎡까지 가능할 수 있어요. 읍·면 여부 확인 필요`,
+        `전용 ${input.exclusiveAreaM2}㎡ — 비수도권 읍·면이면 100㎡까지 가능할 수 있습니다. 읍·면 여부 확인 필요`,
       );
     } else {
       draft.failReasons.push(
@@ -1184,11 +1184,11 @@ function evaluateGeneral(
   };
   if (ctx.isNewlywed)
     draft.warnings.push(
-      "일반 상품의 '신혼가구' 소득 완화는 혼인신고일 기준 7년 이내로 판정했어요",
+      "일반 상품의 '신혼가구' 소득 완화는 혼인신고일 기준 7년 이내로 판정했습니다",
     );
   if (relaxed && capital && input.guaranteeType === "unknown")
     draft.warnings.push(
-      "보증 종류를 몰라 한도를 2억 2,200만원(HF)~2억 5,000만원(HUG) 범위로 보여줘요",
+      "보증 종류를 몰라 한도를 2억 2,200만원(HF)~2억 5,000만원(HUG) 범위로 표시합니다",
     );
   commonPolicyChecks(input, ctx, depositCapMan, 85, draft);
   // 신혼이면 한도와 소득 상한이 함께 달라져 7년째는 먼저 확인한다.
@@ -1236,7 +1236,7 @@ function evaluateNewlywed(
   };
   if (capital && input.guaranteeType === "unknown")
     draft.warnings.push(
-      "보증 종류를 몰라 한도를 2억 2,200만원(HF)~2억 5,000만원(HUG) 범위로 보여줘요",
+      "보증 종류를 몰라 한도를 2억 2,200만원(HF)~2억 5,000만원(HUG) 범위로 표시합니다",
     );
   commonPolicyChecks(input, ctx, depositCapMan, 85, draft);
 
@@ -1255,7 +1255,7 @@ function evaluateNewlywed(
       // lookupRate가 이미 마지막 구간을 고르므로 0.3만 더한다.
       draft.baseRatePct = roundRate(draft.baseRatePct + NEWLYWED_EXCEPTION_RATE_PCT);
       draft.warnings.push(
-        "신혼 소득 예외 적용: 합산 7,500만원 초과여도 신청인 소득 5,000만원 이하라 가능하고, 금리는 최고 소득구간 금리 +0.3%p예요. 임대차계약서에 신청인 이름이 있는지 확인이 필요해요",
+        "신혼 소득 예외 적용: 합산 7,500만원 초과여도 신청인 소득 5,000만원 이하라 가능하고, 금리는 최고 소득구간 금리 +0.3%p입니다. 임대차계약서에 신청인 이름이 있는지 확인이 필요합니다",
       );
     } else if (input.spouseIncomeMan <= NEWLYWED_APPLICANT_INCOME_CAP_MAN) {
       // 부부 중 누가 신청하느냐로 갈리는 경우: 자동으로 가능으로
@@ -1263,11 +1263,11 @@ function evaluateNewlywed(
       // 최고 소득구간 금리 +0.3%p를 예상값으로 보여준다.
       draft.baseRatePct = roundRate(draft.baseRatePct + NEWLYWED_EXCEPTION_RATE_PCT);
       draft.checkReasons.push(
-        "배우자가 신청하면 가능할 수 있어요. 배우자가 임대차계약의 계약자인지 은행 확인이 필요해요",
+        "배우자가 신청하면 가능할 수 있습니다. 배우자가 임대차계약의 계약자인지 은행 확인이 필요합니다",
       );
     } else {
       draft.failReasons.push(
-        `부부합산 소득 ${fmtMan(combinedIncomeMan)}이 상한 7,500만원 초과이고, 신청인·배우자 소득이 모두 5,000만원을 넘어 소득 예외 대상이 아니에요`,
+        `부부합산 소득 ${fmtMan(combinedIncomeMan)}이 상한 7,500만원 초과이고, 신청인·배우자 소득이 모두 5,000만원을 넘어 소득 예외 대상이 아닙니다`,
       );
     }
   }
@@ -1320,7 +1320,7 @@ function evaluateYouth(
   };
   if (ctx.isNewlywed)
     draft.warnings.push(
-      "청년 상품의 신혼가구 소득 완화(7,500만원)는 혼인신고일 기준 7년 이내로 판정했어요",
+      "청년 상품의 신혼가구 소득 완화(7,500만원)는 혼인신고일 기준 7년 이내로 판정했습니다",
     );
   // 청년 상품에는 비수도권 읍·면 100㎡ 완화가 없다(KB 청년 안내 85㎡만).
   commonPolicyChecks(input, ctx, 30_000, areaCapM2, draft, {
@@ -1328,11 +1328,11 @@ function evaluateYouth(
   });
   if (under25SingleUnknown) {
     draft.checkReasons.push(
-      "단독세대주 여부 확인 필요 — 단독세대주면 한도 1억 2,000만원·전용 60㎡가 적용돼요",
+      "단독세대주 여부 확인 필요 — 단독세대주면 한도 1억 2,000만원·전용 60㎡가 적용됩니다",
     );
     if (input.exclusiveAreaM2 > 60 && input.exclusiveAreaM2 <= 85)
       draft.checkReasons.push(
-        `전용 ${input.exclusiveAreaM2}㎡ — 단독세대주면 상한 60㎡를 넘어요. 단독세대주 여부 확인 필요`,
+        `전용 ${input.exclusiveAreaM2}㎡ — 단독세대주면 상한 60㎡를 넘습니다. 단독세대주 여부 확인 필요`,
       );
   }
 
@@ -1355,14 +1355,14 @@ function evaluateYouth(
     );
   } else if (input.ageYears >= 40) {
     draft.failReasons.push(
-      `만 ${input.ageYears}세 — 중소기업 청년도 최대 만 39세까지예요`,
+      `만 ${input.ageYears}세 — 중소기업 청년도 최대 만 39세까지입니다`,
     );
   } else if (
     input.militaryServiceMonths === null ||
     input.militaryServiceMonths === undefined
   ) {
     draft.checkReasons.push(
-      `만 ${input.ageYears}세 중소기업 청년은 병역 복무기간만큼만 연령이 연장돼요. 복무기간 확인 필요`,
+      `만 ${input.ageYears}세 중소기업 청년은 병역 복무기간만큼만 연령이 연장됩니다. 복무기간 확인 필요`,
     );
   } else {
     // 만 34세 종료일(35번째 생일 전날)부터 복무기간을 더한다.
@@ -1373,11 +1373,11 @@ function evaluateYouth(
       // 통과
     } else if (input.ageYears < limitYears) {
       draft.checkReasons.push(
-        `만 ${input.ageYears}세, 병역 복무기간 ${input.militaryServiceMonths}개월 — 생일에 따라 연령 연장이 달라져요. 생년월일 확인 필요`,
+        `만 ${input.ageYears}세, 병역 복무기간 ${input.militaryServiceMonths}개월 — 생일에 따라 연령 연장이 달라집니다. 생년월일 확인 필요`,
       );
     } else {
       draft.failReasons.push(
-        `만 ${input.ageYears}세 — 병역 복무기간 ${input.militaryServiceMonths}개월을 더해도 연령 상한을 넘어요`,
+        `만 ${input.ageYears}세 — 병역 복무기간 ${input.militaryServiceMonths}개월을 더해도 연령 상한을 넘습니다`,
       );
     }
   }
@@ -1420,7 +1420,7 @@ function evaluateNewborn(
   commonPolicyChecks(input, ctx, depositCapMan, 85, draft);
   if (input.guaranteeType === "HF" || input.guaranteeType === "unknown")
     draft.warnings.push(
-      "신생아 상품의 보증 종류별 한도 확인 필요 — 한도는 2억 4,000만원으로 계산했어요",
+      "신생아 상품의 보증 종류별 한도 확인 필요 — 한도는 2억 4,000만원으로 계산했습니다",
     );
 
   const birthMs =
@@ -1429,11 +1429,11 @@ function evaluateNewborn(
       : parseDateMs(input.newbornBirthDate);
   if (birthMs === null) {
     draft.failReasons.push(
-      "출생일이 없어요 — 접수일 기준 2년 내 출산(입양 포함) 요건 없음. 임신 중은 대상이 아니에요",
+      "출생일이 없습니다 — 접수일 기준 2년 내 출산(입양 포함) 요건 없음. 임신 중은 대상이 아닙니다",
     );
   } else if (birthMs > ctx.applicationMs) {
     draft.failReasons.push(
-      "출생일이 접수 예정일보다 뒤예요 — 임신 중은 신생아 특례 대상이 아니에요",
+      "출생일이 접수 예정일보다 뒤예요 — 임신 중은 신생아 특례 대상이 아닙니다",
     );
   } else if (addYearsMs(birthMs, 2) < ctx.applicationMs) {
     draft.failReasons.push(
@@ -1466,14 +1466,14 @@ function evaluateNewborn(
     input.spouseIncomeMan > 13_000
   ) {
     draft.failReasons.push(
-      `신청인·배우자 소득이 모두 ${fmtMan(13_000)}을 넘어 맞벌이 예외 대상이 아니에요`,
+      `신청인·배우자 소득이 모두 ${fmtMan(13_000)}을 넘어 맞벌이 예외 대상이 아닙니다`,
     );
   } else {
     // KB는 "부부 중 1인의 소득이 1.3억원 이하", 마이홈은
     // "부부 각 1인"이라 문구가 갈린다. 불가로 단정하지 않는다.
     draft.incomeCapMan = 20_000;
     draft.checkReasons.push(
-      "맞벌이 소득 기준 확인 필요 — 한 명만 1억 3,000만원을 넘는 경우 안내 문구가 갈려 은행 확인이 필요해요",
+      "맞벌이 소득 기준 확인 필요 — 한 명만 1억 3,000만원을 넘는 경우 안내 문구가 갈려 은행 확인이 필요합니다",
     );
   }
   return finalize(input, draft);
@@ -1490,11 +1490,11 @@ function evaluateBank(input: ValidJeonseCalcInput): JeonseProductResult {
     failReasons: [],
     // 은행은 항상 확인 필요로 둔다. 결론이 되지 않는다.
     checkReasons: [
-      "은행 상품은 신용·소득·보증 심사에 따라 달라져서 상담 확인이 필요해요",
+      "은행 상품은 신용·소득·보증 심사에 따라 달라져 상담 확인이 필요합니다",
     ],
     warnings: [
       "연 4.63%는 한국은행 2026년 10월 금융기관 가중평균금리 전세자금대출 신규취급액 평균이에요(2026-11-25 발표)",
-      "HF 보증한도 4억원(무주택), 실제 대출액은 소득·부채 심사에 따라 달라요",
+      "HF 보증한도 4억원(무주택), 실제 대출액은 소득·부채 심사에 따라 다릅니다",
     ],
     incomeCapMan: null,
     depositCapMan,
@@ -1626,7 +1626,7 @@ export function evaluateJeonseCalc(
     conclusion = chosen.product;
     conclusionReason = chosen.cashFeasible
       ? "보유 현금으로 가능한 상품 중 금리가 가장 낮아요."
-      : `현금이 가장 적게 드는 상품이에요. 현금이 ${conclusion.requiredCashRangeMan[0] < conclusion.requiredCashRangeMan[1] ? "최대 " : ""}${fmtMan(conclusion.cashShortfallMan)} 더 필요해요.`;
+      : "현금이 가장 적게 드는 상품이에요.";
     if (chosen.tiedRate)
       conclusionReason +=
         " 금리가 같아 대출을 더 받을 수 있는 쪽을 골랐어요.";
@@ -1639,8 +1639,8 @@ export function evaluateJeonseCalc(
   } else {
     status = "ineligible";
     conclusionReason = ctx.rulesUnconfirmed
-      ? "지금 기준으로는 정책대출 조건이 안 맞아요. 접수일 기준은 아직 확인 전이에요"
-      : "정책대출은 조건이 안 맞아요. 은행 상담이 필요해요";
+      ? "지금 기준으로는 정책대출 자격에 맞지 않습니다. 접수일 기준은 아직 확인 전입니다"
+      : "정책대출 자격에 맞지 않습니다. 은행 상담이 필요합니다";
   }
 
   let cheaperAlternative: JeonseCalcResult["cheaperAlternative"] = null;

@@ -703,11 +703,12 @@
     grid-row: 2;
     margin-bottom: 0;
   }
+  /* 히어로가 길어도 오른쪽 두 상자는 붙어 있게: 남는 높이는 둘째 행이 갖는다 */
+  .ways-tab:has(.ways-premise) { grid-template-rows: auto 1fr; }
   .ways-tab > .ways-calc {
-    grid-column: 1 / -1;
+    grid-column: 1;
     grid-row: 3;
-    width: 100%;
-    max-width: 640px;
+    margin-top: 0;
   }
   .ways-tab > .fold.ways-compare {
     grid-column: 1 / -1;
@@ -721,23 +722,23 @@
 
   /* 비교 카드 3열: 경로별 래퍼 div는 투명하게 두고 카드와 열린
      상세가 그리드 칸을 직접 차지한다. 상세는 전체 폭으로 편다. */
-  .ways-compare .fold-body {
+  .ways-compare > .fold-body {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 16px;
     padding-top: 8px;
   }
-  .ways-compare .fold-body > div { display: contents; }
+  .ways-compare > .fold-body > div { display: contents; }
   /* 상세가 전체 폭으로 끼어들면 뒤 카드가 상세 아래 행으로 밀리므로,
      카드 세 장은 첫 행에 고정하고 상세는 둘째 행 전체 폭으로 둔다. */
-  .ways-compare .fold-body > div:nth-child(1) > .way-card { grid-column: 1; grid-row: 1; }
-  .ways-compare .fold-body > div:nth-child(2) > .way-card { grid-column: 2; grid-row: 1; }
-  .ways-compare .fold-body > div:nth-child(3) > .way-card { grid-column: 3; grid-row: 1; }
-  .ways-compare .fold-body > div > .way-card {
+  .ways-compare > .fold-body > div:nth-child(1) > .way-card { grid-column: 1; grid-row: 1; }
+  .ways-compare > .fold-body > div:nth-child(2) > .way-card { grid-column: 2; grid-row: 1; }
+  .ways-compare > .fold-body > div:nth-child(3) > .way-card { grid-column: 3; grid-row: 1; }
+  .ways-compare > .fold-body > div > .way-card {
     min-height: 200px;
     margin-bottom: 0;
   }
-  .ways-compare .fold-body > div > .way-card .path-next {
+  .ways-compare > .fold-body > div > .way-card .path-next {
     margin-top: auto;
     padding-top: 8px;
   }
