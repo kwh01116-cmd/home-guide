@@ -3515,7 +3515,7 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 .together-option[aria-checked="true"] .together-switch span { transform: translateX(20px); }
 /* 데스크톱 시트에서도 버튼은 한 줄에 하나, 창 너비로(desktop.css의 가로 배치보다 우선). */
 .sheet .together-actions { flex-direction: column; align-items: stretch; margin-top: 0; }
-.sheet .together-actions .btn { width: 100%; }
+.sheet .together-actions .btn { width: 100%; max-width: none; }
 .together-status {
   margin: var(--space-3) 0 0; color: var(--muted);
   font-size: var(--text-s); line-height: 1.5; text-align: center; word-break: keep-all;
