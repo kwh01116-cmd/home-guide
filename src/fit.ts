@@ -383,13 +383,11 @@ export function jeonseCashSentence(
 }
 
 /**
- * 두 길이 비길 때도 결론을 한 문장으로 말한다. 점수는 recommendPath가 그대로
- * 정하고, 여기는 비긴 두 길을 사람 말로 옮기기만 한다.
- * - 지금 사기 = 저축 후 사기: 돈은 닿는데 확인이 남은 경우다.
- * - 저축 후 사기 = 전세: 둘은 같이 갈 수 있는 길이다(살면서 모은다).
+ * "지금 사기"와 "저축 후 사기"가 비길 때도 결론을 한 문장으로 말한다.
+ * 돈은 닿는데 은행 확인이 남은 집이라 생기는 동률이다. 점수는 recommendPath가
+ * 그대로 정하고, 여기는 비긴 두 길을 사람 말로 옮기기만 한다.
  */
 export interface TieConclusion {
-  kind: "check-now" | "jeonse-while-saving";
   headline: string;
   /** 제목에서 밑줄 칠 말 */
   mark: string;
@@ -397,30 +395,22 @@ export interface TieConclusion {
   reason: string;
 }
 
-export const TIE_MARKS = ["확인이 필요", "전세로 살면서"] as const;
+const CHECK_NOW: TieConclusion = {
+  headline: "지금 살 수 있는지 확인이 필요해요",
+  mark: "확인이 필요",
+  reason:
+    "돈은 닿는데 은행 확인이 남았어요. 대출이 다 나오면 지금 사기, 덜 나오면 저축 후 사기예요.",
+};
+
+export const TIE_MARK = CHECK_NOW.mark;
 
 export function tieConclusion(
   recommendation: Pick<PathRecommendation, "tiedIds">,
 ): TieConclusion | null {
   const ids = recommendation.tiedIds;
-  if (ids.length !== 2 || !ids.includes("save")) return null;
-  if (ids.includes("now"))
-    return {
-      kind: "check-now",
-      headline: "지금 살 수 있는지 확인이 필요해요",
-      mark: TIE_MARKS[0],
-      reason:
-        "돈은 닿는데 은행 확인이 남았어요. 대출이 다 나오면 지금 사기, 덜 나오면 저축 후 사기예요.",
-    };
-  if (ids.includes("jeonse"))
-    return {
-      kind: "jeonse-while-saving",
-      headline: "전세로 살면서 모으는 게 맞아요",
-      mark: TIE_MARKS[1],
-      reason:
-        "사려면 몇 년 더 모아야 해서, 그동안 살 전세를 같이 보는 길이에요.",
-    };
-  return null;
+  return ids.length === 2 && ids.includes("now") && ids.includes("save")
+    ? CHECK_NOW
+    : null;
 }
 
 /** 홈·방법·영수증 도장이 같이 쓰는 결론 한 문장 */
@@ -429,15 +419,13 @@ export function conclusionHeadline(
   recommendation: PathRecommendation,
 ): string {
   const id = recommendation.pathId;
-  const tie = tieConclusion(recommendation);
-  const jeonseInPlay = id === "jeonse" || tie?.kind === "jeonse-while-saving";
   if (
-    jeonseInPlay &&
+    id === "jeonse" &&
     jeonseCashShort(paths.find((p) => p.id === "jeonse")?.jeonseCashMan)
   )
     return CASH_SHORT_HEADLINE;
   if (id) return PATH_HEADLINE[id];
-  return tie?.headline ?? "아직 한 경로로 정하기 어려워요";
+  return tieConclusion(recommendation)?.headline ?? "아직 한 경로로 정하기 어려워요";
 }
 
 /** 결론의 기준 집 하나. 홈·영수증·저축 계산이 모두 이 집값에서 시작한다. */
@@ -581,15 +569,9 @@ export function guideFit(args: GuideFitArgs): GuideFit {
   // 전세 추천이면 전세 필요현금이 가진 현금을 넘는지 결론 문장에서도
   // 밝힌다. 서울시 이자지원으로 닿는 경우와 버팀목·은행만으로는
   // 부족한 경우를 구분해 말한다(자격 확인 전 확정 금지).
-  const jeonsePath =
-    recommended?.id === "jeonse"
-      ? recommended
-      : tie?.kind === "jeonse-while-saving"
-        ? paths.find((p) => p.id === "jeonse")
-        : undefined;
-  const jeonseCash = jeonsePath?.jeonseCashMan;
+  const jeonseCash = recommended?.id === "jeonse" ? recommended.jeonseCashMan : undefined;
   const jeonseCashLine = jeonseCash
-    ? ` ${jeonseCashSentence(jeonseCash, jeonsePath?.jeonseQual)}`
+    ? ` ${jeonseCashSentence(jeonseCash, recommended?.jeonseQual)}`
     : "";
   const basisEntry = affordable[0] ?? closest;
   const basis: ConclusionBasis | null = basisEntry
@@ -601,16 +583,16 @@ export function guideFit(args: GuideFitArgs): GuideFit {
       }
     : null;
   const cashMan = effectiveCashMan(args.conditions);
-  const decisive = tie?.kind === "check-now" && closest
+  const decisive = tie && closest
     ? checkNowSentence(
         closest.candidate.priceMan,
         args.candidateKind === "예시 후보" ? "예시 후보는" : "담은 집은",
         closest.ev,
         cashMan,
       )
-    : !recommended && !tie
+    : !recommended
     ? `${recommendation.reason}. 상한 ${ceiling}.`
-    : recommended?.id === "now"
+    : recommended.id === "now"
       ? `상한 안에 드는 후보가 ${affordable.length}곳 있어요.`
       : closest && closest.ev.shortfallMan > 0
         ? `가장 가까운 ${closestKind}는 ${formatMan(closest.candidate.priceMan)}이에요. 대출을 받아도 필요현금이 ${formatMan(closest.ev.requiredCashMan)}인데 가진 현금은 ${formatMan(closest.ev.requiredCashMan - closest.ev.shortfallMan)}이라 ${formatMan(closest.ev.shortfallMan)} 모자라요.`

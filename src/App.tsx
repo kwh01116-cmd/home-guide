@@ -83,7 +83,7 @@ import {
   jeonseCashShort,
   loadFitInput,
   regionCompare,
-  TIE_MARKS,
+  TIE_MARK,
   tieConclusion,
   type FitAxis,
   type FitInput,
@@ -3995,7 +3995,9 @@ function MarkedHeadline(p: { headline: string; path: GuidePath | null }) {
           ? "전세 먼저"
           : p.path === "cheongyak"
             ? "청약을 병행"
-            : (TIE_MARKS.find((m) => p.headline.includes(m)) ?? null);
+            : p.headline.includes(TIE_MARK)
+              ? TIE_MARK
+              : null;
   const at = mark ? p.headline.indexOf(mark) : -1;
   if (!mark || at < 0) return <>{p.headline}</>;
   return (
@@ -4051,13 +4053,13 @@ function TodayTab(p: TodayProps) {
         hint: "넣으면 이 화면이 내 숫자로 바로 바뀌어요.",
         onClick: p.onEditConditions,
       }
-    : guide.tie?.kind === "check-now"
+    : guide.tie
       ? {
           label: `${guide.basis?.kindLabel === "담은 집" ? "담은" : "예시"} 집 자세히 보기`,
           hint: "은행에 “방공제 없이 대출되나요?”라고 물어보면 정해져요.",
           onClick: p.onSeeBasis,
         }
-      : guide.headlinePath === "jeonse" || guide.tie
+    : guide.headlinePath === "jeonse"
       ? {
           label: "전세로 볼 지역부터 좁히기",
           hint: "두 직장 사이에서, 전세금 상한 안으로요.",
@@ -4185,8 +4187,7 @@ function TodayTab(p: TodayProps) {
         >
           {primary.label}
         </button>
-        {(guide.headlinePath === "save" || guide.tie?.kind === "check-now") &&
-          !isExample && (
+        {(guide.headlinePath === "save" || guide.tie) && !isExample && (
           <p className="primary-hint">{primary.hint}</p>
         )}
       </div>
