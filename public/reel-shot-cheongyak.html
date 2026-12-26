@@ -46,6 +46,7 @@ addEventListener("keydown", (e) => { if (/^\d$/.test(e.key)) { y = +e.key * STEP
     place(); await d().fonts.ready; await sleep(400);
     document.title = "준비됨";
   } catch (e) { document.title = "오류 " + e.message; }
+  if (q.get("full")) { document.documentElement.style.overflow = document.body.style.overflow = "visible"; document.body.style.height = `${H * S}px`; } // 한 장으로 길게 찍기
   if (q.get("info")) info();
 })();
 </script></body></html>
