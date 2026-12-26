@@ -4053,8 +4053,8 @@ function TodayTab(p: TodayProps) {
       }
     : guide.tie?.kind === "check-now"
       ? {
-          label: "확인할 것 보기",
-          hint: "은행에 대출이 다 나오는지 물어보면 정해져요.",
+          label: `${guide.basis?.kindLabel === "담은 집" ? "담은" : "예시"} 집 자세히 보기`,
+          hint: "은행에 “방공제 없이 대출되나요?”라고 물어보면 정해져요.",
           onClick: p.onSeeBasis,
         }
       : guide.headlinePath === "jeonse" || guide.tie
