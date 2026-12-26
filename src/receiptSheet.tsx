@@ -14,6 +14,7 @@ import {
   buildReceipt,
   boundReceiptPriceMan,
   formatReceiptMan,
+  receiptCashLine,
   RECEIPT_PRICE_DEFAULT_MAN,
   RECEIPT_PRICE_MAX_MAN,
   RECEIPT_PRICE_MIN_MAN,
@@ -328,10 +329,7 @@ export function ReceiptSheet(p: ReceiptSheetProps) {
     void doShareOrSave(mode);
   };
 
-  const explain =
-    receipt.shortfallMan > 0
-      ? `가진 현금보다 ${formatReceiptMan(receipt.shortfallMan)} 모자라요.`
-      : "가진 현금 안에 들어요.";
+  const explain = receiptCashLine(receipt);
 
   return (
     <Sheet label="영수증" ownHistory onClose={p.onClose}>

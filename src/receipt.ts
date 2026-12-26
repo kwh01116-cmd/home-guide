@@ -186,4 +186,22 @@ export function formatReceiptMan(man: number): string {
     : `${sign}${eok}억 ${rest.toLocaleString("ko-KR")}만원`;
 }
 
+/**
+ * 영수증 아래 한 줄: 가진 현금으로 되는지.
+ * 점값만 보면 현금 안인데 구간 위쪽이 현금을 넘으면 "안에 들어요"로 끊지 않는다.
+ * 도장은 확인이 필요하다고 말하는데 아래 줄이 된다고 말하던 어긋남을 막는다.
+ */
+export function receiptCashLine(
+  r: Pick<Receipt, "shortfallMan" | "requiredCashRangeMan" | "cashMan">,
+): string {
+  if (r.shortfallMan > 0) {
+    return `가진 현금보다 ${formatReceiptMan(r.shortfallMan)} 모자라요.`;
+  }
+  const gap = r.requiredCashRangeMan.highMan - r.cashMan;
+  if (gap > 0) {
+    return `대출이 다 나오면 가진 현금 안에 들어요. 대출이 덜 나오고 등기비용까지 들면 최대 ${formatReceiptMan(gap)} 모자라요.`;
+  }
+  return "가진 현금 안에 들어요.";
+}
+
 export { formatMan };
