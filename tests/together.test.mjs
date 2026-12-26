@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { applyUserTypeDefaults, evaluateCandidate } from "../src/calc.ts";
 import { conclusionCode, conclusionHeadline, guideFit, headlineMark, headlineOfCode } from "../src/fit.ts";
+import { togetherNeedText } from "../src/qualSync.ts";
 import { isTogetherHash, parseRoute } from "../src/route.ts";
 import {
   daysSince,
@@ -147,9 +148,13 @@ test("받은 화면은 앱 밖에서 그리고, 기기에 저장된 것을 건�
     assert.doesNotMatch(read(file), /localStorage|sessionStorage|safeSetItem|fetch\(/, file);
 });
 
-test("예시 숫자로 나온 결론은 보낼 수 없다", () => {
+test("줄은 늘 보이고, 예시 숫자면 보내는 창 대신 숫자 넣는 화면으로 간다", () => {
   const app = read("src/App.tsx");
-  assert.match(app, /\{!isExample && \(\s*<button type="button" className="receipt-entry" onClick=\{p\.onOpenTogether\}>/);
+  assert.match(app, /onClick=\{isExample \? p\.onEditConditions : p\.onOpenTogether\}/);
+  assert.equal(app.match(/p\.onOpenTogether/g).length, 1, "보내는 창을 여는 길은 하나뿐");
+  assert.match(togetherNeedText(["cashMan", "incomeMan"]), /^현금과 연소득이 아직 예시/);
+  assert.match(togetherNeedText(["cashMan"]), /^현금이 아직 예시/);
+  assert.match(togetherNeedText(["incomeMan"]), /^연소득이 아직 예시/);
 });
 
 test("제목 밑줄은 결론 문장 안의 말만 고른다", () => {

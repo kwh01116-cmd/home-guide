@@ -122,7 +122,7 @@ export interface SwipeDeckProps {
 export function SwipeDeck(p: SwipeDeckProps) {
   const partnerNote = p.canSendTogether
     ? "고른 집은 이 기기에만 저장돼요. 홈의 둘이 같이 보기로 상대에게 보낼 수 있어요."
-    : "고른 집은 이 기기에만 저장돼요.";
+    : "고른 집은 이 기기에만 저장돼요. 내 현금과 연소득을 넣으면 홈의 둘이 같이 보기로 보낼 수 있어요.";
   const [state, setState] = useState<DeckState>(loadDeckState);
   const [flying, setFlying] = useState<DeckDecision | null>(null);
   const [sheetStack, setSheetStack] = useState<DeckSheet[]>([]);
