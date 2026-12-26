@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { applyUserTypeDefaults, evaluateCandidate, evaluatePaths, recommendPath, resolveConditions } from "../src/calc.ts";
+import { discoverHeadline } from "../src/discoverRange.ts";
 import { guideFit, regionCompare } from "../src/fit.ts";
 import { keptVerdictText } from "../src/homeFocus.ts";
 import { isHomeHash } from "../src/route.ts";
@@ -93,4 +94,19 @@ test("제안 받기: 누른 뒤 결과 위치로 옮긴다", () => {
 
 test("'구간 사유'를 두 번 말하지 않는다", () => {
   assert.doesNotMatch(read("App.tsx"), /구간 사유: \{p\.ceilingRangeNote\}/);
+});
+
+test("단지 제안 제목: 경계를 \"살 수 없다\"로 묶지 않는다", () => {
+  const mixed = discoverHeadline({ shown: 5, affordable: 0, borderline: 2 });
+  assert.equal(mixed.title, "경계 2곳 · 저축하면 닿는 단지 3곳");
+  assert.doesNotMatch(mixed.note, /살 수 있는 곳은 없습니다/);
+  assert.match(mixed.note, /확인이 필요합니다/);
+  assert.equal(
+    discoverHeadline({ shown: 4, affordable: 1, borderline: 1 }).title,
+    "지금 살 수 있는 단지 1곳 · 경계 1곳 · 저축하면 닿는 단지 2곳",
+  );
+  assert.equal(
+    discoverHeadline({ shown: 2, affordable: 1, borderline: 1 }).title,
+    "지금 살 수 있는 단지 1곳 · 경계 1곳",
+  );
 });
