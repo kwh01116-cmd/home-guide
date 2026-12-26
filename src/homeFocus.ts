@@ -3,6 +3,7 @@
 // 후보(주소 미입력 등)는 결론 분모에 넣지 않는다 — 다른 지역 후보로
 // 결론을 내는 것보다 "아직 비교할 집이 없어요"가 정직하다.
 
+import type { AffordabilityVerdict } from "./calc.ts";
 import type { Candidate } from "./data.ts";
 import { candidateMatchesPrefs, type SearchPrefs } from "./find.ts";
 
@@ -62,4 +63,30 @@ export function selectHomeFocus(
     kind: "후보 없음",
     exampleExcludedByRegion: exampleTotal > 0,
   };
+}
+
+/**
+ * 담은 집 목록 위 한 줄. 경계(확인 필요)인 집은 부족액이 0만원일 수
+ * 있어 "현금 부족"으로 묶지 않는다.
+ */
+export function keptVerdictText(verdicts: AffordabilityVerdict[]): {
+  headline: string;
+  sub: string;
+} {
+  const count = (v: AffordabilityVerdict) =>
+    verdicts.filter((x) => x === v).length;
+  const affordable = count("affordable");
+  const borderline = count("borderline");
+  const short = count("unaffordable");
+  if (affordable > 0)
+    return { headline: `살 수 있는 곳이 ${affordable}곳 있어요`, sub: "" };
+  if (borderline > 0)
+    return {
+      headline: `살 수 있는지 확인할 곳이 ${borderline}곳 있어요`,
+      sub:
+        short > 0
+          ? ` · 경계 ${borderline}곳, 현금 부족 ${short}곳`
+          : " · 경계, 확인 필요",
+    };
+  return { headline: "지금 살 수 있는 곳은 없어요", sub: " 모두 현금 부족" };
 }

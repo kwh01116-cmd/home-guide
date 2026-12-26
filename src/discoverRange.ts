@@ -104,9 +104,18 @@ export function discoverHeadline(counts: {
   if (affordable >= shown) {
     return { title: `지금 살 수 있는 단지 ${shown}곳`, note: null };
   }
+  // 경계는 "저축하면 닿는 단지"가 아니다. 지금 살 수 있는지 확인이 남은 곳이라
+  // 따로 센다. 합쳐 부르면 현금이 남는 단지에도 "살 수 없다"고 말하게 된다.
+  const later = shown - affordable - borderline;
   if (affordable > 0) {
     return {
-      title: `지금 살 수 있는 단지 ${affordable}곳 · 저축하면 닿는 단지 ${shown - affordable}곳`,
+      title: [
+        `지금 살 수 있는 단지 ${affordable}곳`,
+        borderline > 0 ? `경계 ${borderline}곳` : "",
+        later > 0 ? `저축하면 닿는 단지 ${later}곳` : "",
+      ]
+        .filter(Boolean)
+        .join(" · "),
       note: null,
     };
   }
@@ -114,6 +123,12 @@ export function discoverHeadline(counts: {
     return {
       title: `빠듯한 단지 ${shown}곳`,
       note: "현금이 필요현금 구간에 걸쳐 있습니다. 방공제·등기비용 확인 전에는 확정할 수 없습니다.",
+    };
+  }
+  if (borderline > 0) {
+    return {
+      title: `경계 ${borderline}곳 · 저축하면 닿는 단지 ${later}곳`,
+      note: `경계인 곳은 지금 살 수 있는지 확인이 필요합니다. 나머지는 부족액이 월 저축 ${DISCOVER_SAVING_MONTHS}개월분 이내라, 그만큼 모으면 닿습니다.`,
     };
   }
   return {

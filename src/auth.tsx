@@ -37,6 +37,8 @@ export interface UserStatePayload {
   conditions: Conditions;
   /** 예시 조건인지 본인 입력인지. 구버전 payload에는 없을 수 있다. */
   conditionsSource?: ConditionsSource;
+  /** 현금·소득 중 아직 예시인 칸. 구버전 payload에는 없다. */
+  exampleFields?: string[];
   chips: string[];
   customCandidates: Candidate[];
   marks: Record<string, CandidateMark>;
@@ -262,6 +264,9 @@ export function sanitizePayload(value: unknown): UserStatePayload | null {
       value.conditionsSource === "user" || value.conditionsSource === "example"
         ? value.conditionsSource
         : undefined,
+    exampleFields: Array.isArray(value.exampleFields)
+      ? value.exampleFields.filter((f): f is string => typeof f === "string")
+      : undefined,
     chips: Array.isArray(value.chips)
       ? value.chips.filter((c): c is string => typeof c === "string")
       : [],

@@ -46,8 +46,10 @@ import {
   evaluateJeonseLoans,
   JEONSE_EXAMPLE_DEPOSIT_MAN,
   type MarriageStatus,
+  type JeonseMissing,
+  type JeonseProductVerdict,
 } from "./jeonse.ts";
-import type { JeonseCalcInput } from "./jeonseCalc.ts";
+import { evaluateJeonseCalc, todayInKorea, type JeonseCalcInput } from "./jeonseCalc.ts";
 import {
   isHardRestriction,
   verdictWord,
@@ -1700,12 +1702,15 @@ export interface PathVerdict {
     seoulMan: number | null;
     cashMan: number;
   };
+  /** 전세 경로만: 정책대출 자격이 미입력·불가·가능 중 어디인지 */
+  jeonseQual?: JeonseQual;
 }
 
 /** 경로 카드 공통 필드(근거·다음 행동)를 판정에서 도출한다. */
 function pathCardFields(
   id: PathId,
   verdict: VerdictWord,
+  qual: JeonseQual,
 ): { reason: string; nextAction: string } {
   if (id === "now") {
     if (verdict.code === "verdict:possible")
@@ -1775,9 +1780,19 @@ function pathCardFields(
         reason: "보증금에 넣을 현금이 없어요",
         nextAction: "내 정보에서 현금 입력 확인",
       };
+    if (qual.state === "missing")
+      return {
+        reason: `${qual.missing.join("·")} 미입력`,
+        nextAction: "내 정보 자격 정보 채우기",
+      };
+    if (qual.state === "ineligible")
+      return {
+        reason: "넣은 조건으로 되는 정책대출이 없어요",
+        nextAction: "열어서 은행 전세대출 기준 비교",
+      };
     return {
-      reason: "혼인·합산소득·순자산 입력 부족",
-      nextAction: "내 정보 자격 정보 채우기",
+      reason: "넣은 조건으로 정책대출을 볼 수 있어요",
+      nextAction: "열어서 신청 때 확인할 것 보기",
     };
   }
   return {
@@ -1833,6 +1848,13 @@ function userTypeBonus(id: PathId, userType: UserType | undefined): number {
   return 0;
 }
 
+/** 주격 조사 "이"/"가": 마지막 글자의 받침으로 고른다. */
+function withSubjectParticle(word: string): string {
+  const code = word.charCodeAt(word.length - 1);
+  const hangul = code >= 0xac00 && code <= 0xd7a3;
+  return `${word}${hangul && (code - 0xac00) % 28 !== 0 ? "이" : "가"}`;
+}
+
 export function recommendPath(
   paths: PathVerdict[],
   userType?: UserType,
@@ -1856,6 +1878,8 @@ export function recommendPath(
       return 25;
     }
     if (p.verdict.code === "verdict:likely-eligible") return 70;
+    // 정책대출이 안 돼도 은행 전세대출로는 볼 수 있다. 순위는 전과 같다.
+    if (p.verdict.code === "verdict:bank-only") return p.ok ? 70 : 40;
     if (p.verdict.code === "verdict:no-cash") return 5;
     return 40;
   };
@@ -1892,7 +1916,7 @@ export function recommendPath(
       pathId: null,
       tiedIds: tied.map((x) => x.path.id),
       uncertain: true,
-      reason: `${tied.map((x) => x.path.name).join("·")}이(가) 동률이라 하나로 정하지 않았어요`,
+      reason: `${withSubjectParticle(tied.map((x) => x.path.name).join("·"))} 동률이라 하나로 정하지 않았어요`,
     };
   }
   const uncertain = top.score < 60;
@@ -1932,10 +1956,13 @@ export function jeonseInputFromConditions(
     marriageStatus: c.marriageStatus,
     marriageYears: c.marriageYears,
     ageYears: c.ageYears,
-    // 미혼이면 합산이 곧 본인 소득이다.
+    // 미혼이면 합산이 곧 본인 소득이다. 계산기도 같은 값을 쓴다.
     combinedIncomeMan:
-      combinedIncomeOf(c) ??
-      (c.marriageStatus === "unmarried" && c.incomeMan > 0 ? c.incomeMan : undefined),
+      c.marriageStatus === "unmarried"
+        ? c.incomeMan > 0
+          ? c.incomeMan
+          : undefined
+        : combinedIncomeOf(c),
     applicantIncomeMan: c.incomeMan > 0 ? c.incomeMan : undefined,
     childCount: c.childCount,
     netAssetsMan: c.netAssetsMan,
@@ -1943,6 +1970,109 @@ export function jeonseInputFromConditions(
     depositMan: depositOverrideMan ?? c.jeonseDepositMan,
     homePriceMan: c.jeonseHomePriceMan,
     seniorDebtMan: c.jeonseSeniorDebtMan,
+  };
+}
+
+/**
+ * 정책 전세대출(버팀목·서울시 이자지원) 자격의 지금 상태. 홈·방법이 같이 쓴다.
+ * - missing: 안 넣은 칸이 있어 아직 모름
+ * - confirm: 다 넣었지만 신청 때 확인할 것이 남음
+ * - ineligible: 넣은 값으로 되는 정책대출이 없음 (은행은 별개)
+ * - eligible: 되는 정책대출이 있음
+ */
+export type JeonseQualState = "missing" | "confirm" | "ineligible" | "eligible";
+
+export interface JeonseQual {
+  state: JeonseQualState;
+  /** 안 넣은 칸 이름. 화면에 그대로 적는다 */
+  missing: string[];
+  /** 신청 때 확인할 것 */
+  confirm: string[];
+  /** 자격이 되는 정책대출 이름 */
+  eligibleNames: string[];
+  /** 신혼인 건 아는데 신고일 같은 세부만 모르는지 */
+  newlywedKnown: boolean;
+  /** 서울이 아니면 null */
+  seoul: { state: JeonseQualState; missing: string[] } | null;
+  newlywed: { state: JeonseQualState; missing: string[] };
+}
+
+const MISSING_ORDER: JeonseMissing[] = [
+  "marriage",
+  "marriageYears",
+  "income",
+  "combinedIncome",
+  "homeCount",
+  "netAssets",
+  "age",
+  "childCount",
+];
+
+function jeonseQual(conditions: Conditions, rows: JeonseProductVerdict[]): JeonseQual {
+  const c = resolveConditions(conditions);
+  const newlywedKnown = isNewlywedHousehold(c) === true;
+  const labels: Record<JeonseMissing, string> = {
+    marriage: newlywedKnown ? "혼인신고 여부" : "혼인 여부",
+    marriageYears: "혼인기간",
+    income: "연소득",
+    combinedIncome: "배우자 소득",
+    homeCount: "주택 수",
+    netAssets: "순자산",
+    age: "나이",
+    childCount: "자녀 수",
+  };
+  const missingOf = (list: JeonseProductVerdict[]) =>
+    MISSING_ORDER.filter((key) => list.some((r) => r.missing.includes(key))).map(
+      (key) => labels[key],
+    );
+  const stateOf = (r: JeonseProductVerdict): JeonseQualState =>
+    r.status === "ineligible"
+      ? "ineligible"
+      : r.status === "eligible"
+        ? "eligible"
+        : r.missing.length > 0
+          ? "missing"
+          : "confirm";
+  const policies = rows.filter(
+    (r) => r.id !== "bank" && (r.id !== "seoul" || c.region === "seoul"),
+  );
+  const open = policies.filter((r) => r.status === "check");
+  const eligible = policies.filter((r) => r.status === "eligible");
+  const missing = missingOf(open);
+  const confirm = [...new Set(open.flatMap((r) => r.confirmReasons))];
+  let state: JeonseQualState =
+    eligible.length > 0
+      ? "eligible"
+      : missing.length > 0
+        ? "missing"
+        : open.length > 0
+          ? "confirm"
+          : "ineligible";
+  // 신생아 특례는 막내 생년월일을 계산기에서만 받는다. 태어난 날에 따라 될 수
+  // 있으면 "없다"고 닫지 않는다.
+  if (state === "ineligible" && (c.childCount ?? 0) > 0) {
+    const today = todayInKorea();
+    const newborn = evaluateJeonseCalc(
+      { ...jeonseCalcInputFromConditions(c, today), newbornBirthDate: today },
+      today,
+    ).products.find((p) => p.id === "newborn");
+    if (newborn && (newborn.eligible || newborn.needsCheck)) {
+      state = "confirm";
+      confirm.push("막내가 2년 안에 태어났는지 (신생아 특례)");
+    }
+  }
+  const one = (id: "seoul" | "newlywed") => {
+    const row = rows.find((r) => r.id === id)!;
+    return { state: stateOf(row), missing: missingOf([row]) };
+  };
+  return {
+    state,
+    missing,
+    confirm,
+    eligibleNames: eligible.map((r) => r.name),
+    newlywedKnown,
+    seoul: c.region === "seoul" ? one("seoul") : null,
+    newlywed: one("newlywed"),
   };
 }
 
@@ -2114,13 +2244,16 @@ export function evaluatePaths(
   const bank = jeonseRows.find((r) => r.id === "bank")!;
   const seoul = jeonseRows.find((r) => r.id === "seoul")!;
   const anyEligible = jeonseRows.some((r) => r.status === "eligible");
+  const qual = jeonseQual(c, jeonseRows);
   const jeonse: Omit<PathVerdict, "reason" | "nextAction"> = {
     id: "jeonse",
     name: "전세·월세",
     verdict: verdictWord(
       effectiveCashMan(c) <= 0
         ? "verdict:no-cash"
-        : anyEligible
+        : qual.state === "ineligible"
+          ? "verdict:bank-only"
+          : anyEligible
           ? "verdict:likely-eligible"
           : "verdict:eligibility-check-needed",
     ),
@@ -2138,7 +2271,9 @@ export function evaluatePaths(
       (c.region === "seoul"
         ? `서울시 이자지원(서울 전용) ${seoul.statusLabel}: 현금 ${formatMan(seoul.requiredCashMan ?? 0)}·월 약 ${seoul.monthlyInterestExampleMan}만. `
         : "서울시 이자지원은 서울 전용이라 이 지역에는 적용하지 않아요. ") +
-      "내 정보 자격 정보에서 혼인기간·합산 소득·순자산·주택 수를 넣으면 개인별 판정이 돼요. " +
+      (qual.state === "missing"
+        ? `내 정보 자격 정보에서 ${qual.missing.join("·")} 값을 넣으면 개인별 판정이 돼요. `
+        : "") +
       "월세 총비용·전세 비교와 청년 월세 지원 간이 판정은 이 경로를 열면 보여요(2026년 신청은 마감, 다음 공고 미확정).",
     jeonseCashMan: {
       newlywedMan:
@@ -2150,12 +2285,13 @@ export function evaluatePaths(
           : null,
       cashMan: effectiveCashMan(c),
     },
+    jeonseQual: qual,
   };
 
   const cheongyak = cheongyakPath(c);
   return [now, save, jeonse, cheongyak].map((path) => ({
     ...path,
-    ...pathCardFields(path.id, path.verdict),
+    ...pathCardFields(path.id, path.verdict, qual),
   }));
 }
 

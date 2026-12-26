@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { BrandLogo } from "./brand/BrandLogo";
 import { Icon } from "./brand/Icon";
 import { TabIcon, type TabIconName } from "./brand/TabIcon";
@@ -22,6 +22,7 @@ import {
   type Conditions,
   type ConditionsSource,
   formatEokMan,
+  type JeonseQual,
   type PathVerdict,
 } from "./calc";
 import {
@@ -62,18 +63,23 @@ import { CandidateCard } from "./candidateCard";
 import {
   conclusionWhyLine,
   exampleBannerText,
-  moneySourceAfterFlow,
   shouldShowFirstFlow,
   type FirstFlowStep,
 } from "./firstFlow";
-import { candidateInChosenRegion, selectHomeFocus } from "./homeFocus";
+import {
+  candidateInChosenRegion,
+  keptVerdictText,
+  selectHomeFocus,
+} from "./homeFocus";
 import { BUYING_STEPS, plainPathText } from "./plainWords";
 import { homeProgress } from "./ontology/stages";
 import { bottleneckWhyCards, loanWaterfall } from "./waterfall";
 import { WhyCardChips } from "./reasonChips";
 import {
+  CASH_SHORT_HEADLINE,
   FIT_STORAGE_KEY,
   guideFit,
+  jeonseCashShort,
   loadFitInput,
   regionCompare,
   type FitAxis,
@@ -82,6 +88,7 @@ import {
 import { AxesList, FitInputsEditor, RegionCompareView, useStations } from "./fitUi";
 import { entriesForSido, queryMonthsCap, SIDO_LABEL } from "./regions";
 import {
+  isHomeHash,
   parseRoute,
   routeHash,
   type CardRoutePath,
@@ -121,12 +128,31 @@ import {
   usePolicyNewsFeed,
 } from "./policyNewsPanel";
 import { PrivacySheet } from "./privacy";
-import { focusInputField, Fold, OpenCardContext, Sheet, type OpenCardOptions } from "./ui";
+import {
+  focusInputField,
+  Fold,
+  OpenCardContext,
+  Sheet,
+  useBackLayer,
+  type OpenCardOptions,
+} from "./ui";
 import { useMediaQuery } from "./useMediaQuery";
 import { ListGroup, ListRow, SheetHead, StatusChip } from "./listUi";
 import { netAssetCapFactId } from "./jeonseCalc";
 import { JeonseLoanSection } from "./jeonsePanel";
 import { JeonseCalcPanel, type JeonseSeed } from "./jeonseCalcPanel";
+import {
+  changedConditions,
+  EXAMPLE_FIELDS,
+  moneySourceLabel,
+  nextExampleFields,
+  parseExampleFields,
+  registeredOf,
+  sourceOf,
+  withMarriage,
+  withRegistered,
+  type ExampleField,
+} from "./qualSync";
 import { AmountField } from "./amountField";
 import { MAX_MONEY_MAN, MAX_MONEY_MESSAGE } from "./inputFx";
 const LoanDashboard = lazy(() =>
@@ -279,6 +305,8 @@ interface SavedState {
   conditions: Conditions;
   /** 예시값인지 본인 입력인지. 첫 로드에서 예시값이 저장돼도 사라지지 않는다. */
   conditionsSource: ConditionsSource;
+  /** 현금·소득 중 아직 예시인 칸. 예전 저장분에는 없다 */
+  exampleFields: ExampleField[];
   chips: string[];
   customCandidates?: Candidate[];
 }
@@ -293,6 +321,12 @@ function inferSource(conditions: Conditions): ConditionsSource {
     ? "example"
     : "user";
 }
+
+/** 혼인신고 "완료"인데 혼인 상태가 비어 있으면 같은 답으로 채운다. */
+const adoptRegistered = (conditions: Conditions, fit: FitInput): Conditions =>
+  conditions.marriageStatus === undefined && fit.marriageRegistered === true
+    ? withRegistered(conditions, true)
+    : conditions;
 
 function loadSaved(): SavedState | null {
   try {
@@ -324,6 +358,7 @@ function loadSaved(): SavedState | null {
     return {
       conditions,
       conditionsSource,
+      exampleFields: parseExampleFields(parsed.exampleFields, conditionsSource),
       chips,
       customCandidates: Array.isArray(parsed.customCandidates) ? parsed.customCandidates : [],
     };
@@ -458,6 +493,7 @@ export default function App() {
       window.scrollTo({ top: newsScrollRef.current }),
     );
   };
+  useBackLayer(newsOpen, closeNews);
   // 탭 아이콘 모션 v2: 탭바/사이드바 버튼을 눌렀을 때만 600ms 장면을 1회 재생한다.
   // 초기 진입·본문 CTA 이동에서는 움직이지 않고, seq가 같은 탭 재탭도 다시 재생한다.
   // 재생이 끝나면(680ms) 클래스를 떼어 활성 상태 그림으로 조용히 남긴다.
@@ -555,23 +591,55 @@ export default function App() {
   }, [themePref]);
 
   const saved = useMemo(loadSaved, []);
-  const [conditions, setConditions] = useState<Conditions>(
-    saved?.conditions ?? DEFAULT_CONDITIONS,
+  const [conditions, setConditions] = useState<Conditions>(() =>
+    // 혼인신고 "완료"만 저장된 예전 상태는 혼인 상태에도 옮겨 적는다
+    adoptRegistered(saved?.conditions ?? DEFAULT_CONDITIONS, loadFitInput()),
   );
-  const [conditionsSource, setConditionsSource] = useState<ConditionsSource>(
-    saved?.conditionsSource ?? "example",
+  // 예시인지는 현금·소득 칸마다 기억한다. 화면 전체 표시는 여기서 나온다.
+  const [exampleFields, setExampleFields] = useState<ExampleField[]>(
+    saved?.exampleFields ?? EXAMPLE_FIELDS,
   );
-  /** 조건 입력은 본인 값으로 바뀐 것으로 표시한다. */
-  const updateConditions = (next: Conditions) => {
+  const conditionsSource = sourceOf(exampleFields);
+  /** 바뀐 칸(또는 직접 넣은 칸)만 본인 값으로 표시한다. */
+  const updateConditions = (next: Conditions, touched: readonly string[] = []) => {
     setConditions(next);
-    setConditionsSource("user");
+    setExampleFields((prev) => nextExampleFields(prev, conditions, next, touched));
   };
   // 상황적합 입력(두 직장역·혼인신고·전세 만기·출산 계획). 조건 초안과
   // 달리 바로 저장·반영한다(테마와 같은 방식).
-  const [fitInput, setFitInput] = useState<FitInput>(loadFitInput);
+  const [storedFit, setFitInput] = useState<FitInput>(loadFitInput);
+  // 혼인신고 여부는 혼인 상태와 같은 답이어야 한다. 상태를 알면 그쪽을 따른다.
+  const fitInput: FitInput = {
+    ...storedFit,
+    marriageRegistered:
+      conditions.marriageStatus === undefined
+        ? storedFit.marriageRegistered
+        : registeredOf(conditions),
+  };
   const updateFitInput = (next: FitInput) => {
     setFitInput(next);
     safeSetItem(FIT_STORAGE_KEY, JSON.stringify(next));
+    if (next.marriageRegistered !== fitInput.marriageRegistered)
+      updateShared(withRegistered(conditions, next.marriageRegistered));
+  };
+  /**
+   * 적용 버튼 없이 바로 바뀌는 자격 값(계산기·혼인신고 여부). 적용 전인 내 정보
+   * 초안에도 같은 칸만 얹어, 초안을 적용할 때 옛 값으로 되돌아가지 않게 한다.
+   */
+  const updateShared = (next: Conditions, touched: readonly string[] = []) => {
+    if (next === conditions && touched.length === 0) return;
+    const changes = changedConditions(conditions, next);
+    updateConditions(next, touched);
+    setCondDraft((draft) =>
+      draft
+        ? { ...draft, conditions: { ...draft.conditions, ...changes } }
+        : draft,
+    );
+  };
+  /** 계산기 되돌리기: 값과 예시 표시를 함께 돌린다. */
+  const restoreShared = (next: Conditions, fields: ExampleField[]) => {
+    updateShared(next);
+    setExampleFields(fields);
   };
   const [chips, setChips] = useState<string[]>(saved?.chips ?? [...CONDITION_CHIPS]);
   // 검색 조건은 칩 문자열로 저장·동기화하고, 화면에서는 구조화된 값으로 편집한다.
@@ -602,13 +670,16 @@ export default function App() {
     setFlowOpen(true);
     window.scrollTo({ top: 0 });
   };
-  /** 3문항 완료(또는 예시로 먼저 보기): 고른 것만 적용하고 결론으로 착지. */
+  /** 공유받은 주소로 처음 온 사람이면 문항 뒤에 그 화면으로 이어 준다. */
+  const flowLandsOnLink = !flowRedo && !isHomeHash(window.location.hash);
+  /** 3문항 완료(또는 예시로 먼저 보기): 고른 것만 적용하고 결론(또는 받은 주소)으로 착지. */
   const finishFlow = (result: FirstFlowResult) => {
     setPrefs(result.prefs);
     setConditions((prev) => {
-      const withMoney = result.moneyTouched
-        ? { ...prev, cashMan: result.cashMan, incomeMan: result.incomeMan }
-        : prev;
+      const withMoney =
+        result.touched.length > 0
+          ? { ...prev, cashMan: result.cashMan, incomeMan: result.incomeMan }
+          : prev;
       const withSituation =
         result.situation === "undecided"
           ? { ...withMoney, userType: undefined }
@@ -619,19 +690,18 @@ export default function App() {
         result.prefs.districts,
       );
     });
-    setConditionsSource(
-      moneySourceAfterFlow({
-        moneyTouched: result.moneyTouched,
-        wasExample: conditionsSource === "example",
-      }),
-    );
+    setExampleFields((prev) => prev.filter((f) => !result.touched.includes(f)));
+    if (flowLandsOnLink) {
+      markRegionChosen();
+      return;
+    }
     setTab("home");
     setCardId(null);
     setCardPath(null);
     setMeSheet(null);
     setMeField(null);
     setCandidateField(null);
-    if (window.location.hash !== routeHash("home")) {
+    if (!isHomeHash(window.location.hash)) {
       window.location.hash = routeHash("home");
     }
     markRegionChosen();
@@ -773,6 +843,7 @@ export default function App() {
   const [condDraft, setCondDraft] = useState<{
     conditions: Conditions;
     prefs: SearchPrefs;
+    touched?: ExampleField[];
   } | null>(null);
   const [marks, setMarks] = useState<Record<string, CandidateMark>>(() => loadMarks());
   const visibleCandidates = useMemo(
@@ -823,9 +894,9 @@ export default function App() {
     if (flowOpen && !flowRedo) return; // 첫 3문항 전에는 예시 기본값을 저장하지 않는다
     safeSetItem(
       STORAGE_KEY,
-      JSON.stringify({ conditions, conditionsSource, chips, customCandidates }),
+      JSON.stringify({ conditions, conditionsSource, exampleFields, chips, customCandidates }),
     );
-  }, [conditions, conditionsSource, chips, customCandidates, flowOpen, flowRedo]);
+  }, [conditions, conditionsSource, exampleFields, chips, customCandidates, flowOpen, flowRedo]);
 
   // 로그인·동기화. 게스트면 localStorage만으로 동작한다.
   const auth = useAuthSync({
@@ -833,6 +904,7 @@ export default function App() {
       v: 1,
       conditions,
       conditionsSource,
+      exampleFields,
       chips,
       customCandidates,
       marks,
@@ -841,17 +913,18 @@ export default function App() {
     applyPayload: (payload) => {
       // 동기화 payload가 왔다는 이유만으로 3문항을 닫지 않는다. 다른
       // 기기에서 지역을 골랐거나 자기 숫자가 함께 왔을 때만 닫는다.
-      setConditions(payload.conditions);
       // 구버전 payload에는 source가 없어 값으로 추론한다(예시값과 같으면 예시).
       const payloadSource =
         payload.conditionsSource ?? inferSource(payload.conditions);
-      setConditionsSource(payloadSource);
+      setExampleFields(parseExampleFields(payload.exampleFields, payloadSource));
       setChips(payload.chips);
       setCustomCandidates(payload.customCandidates);
       setMarks(payload.marks);
       safeSetItem("home-guide:marks", JSON.stringify(payload.marks));
       applyExtra(payload.extra);
-      setFitInput(loadFitInput());
+      const payloadFit = loadFitInput();
+      setFitInput(payloadFit);
+      setConditions(adoptRegistered(payload.conditions, payloadFit));
       if (loadRegionChosen() || payloadSource === "user") {
         setFlowOpen(false);
       } else {
@@ -865,6 +938,7 @@ export default function App() {
     watchKey: JSON.stringify({
       conditions,
       conditionsSource,
+      exampleFields,
       chips,
       customCandidates,
       marks,
@@ -1306,7 +1380,7 @@ export default function App() {
     );
   };
   const applySimulator = (patch: SimulatorApplyPatch) => {
-    applySettings({ ...resolveConditions(conditions), ...patch }, prefs, "시뮬레이터 조건");
+    applySettings({ ...resolveConditions(conditions), ...patch }, prefs, "시뮬레이터 조건", Object.keys(patch));
   };
 
   /* ---------- 조건 적용: 초안 → 적용 → 무엇이 달라졌는지 ---------- */
@@ -1352,10 +1426,11 @@ export default function App() {
     nextConditions: Conditions,
     nextPrefs: SearchPrefs,
     label = "새 조건",
+    touched: readonly string[] = [],
   ) {
     const before = statsFor(conditions, prefs);
     const after = statsFor(nextConditions, nextPrefs);
-    updateConditions(nextConditions);
+    updateConditions(nextConditions, touched);
     setPrefs(nextPrefs);
     setCondDraft(null);
     // 조건을 명시적으로 적용했으면 지역도 고른 것으로 본다.
@@ -1397,6 +1472,25 @@ export default function App() {
       });
     }
   };
+  // 제안 결과는 누른 버튼보다 위에 생긴다. 직접 눌러 받았을 때만 결과로
+  // 화면을 옮겨, 아무 일도 없는 것처럼 보이지 않게 한다.
+  const discoverTopRef = useRef<HTMLDivElement | null>(null);
+  const discoverAskedRef = useRef(false);
+  const askDiscover = () => {
+    discoverAskedRef.current = true;
+    setShowDiscover(true);
+    void runDiscover();
+  };
+  useEffect(() => {
+    if (discover.status !== "done" || !discoverAskedRef.current) return;
+    discoverAskedRef.current = false;
+    requestAnimationFrame(() => {
+      discoverTopRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    });
+  }, [discover.status, discover.result]);
   /** 검색 조건 적용: 목록·지도·실거래 제안이 같이 바뀐다. */
   const applyFindPrefs = (next: SearchPrefs) => {
     setPrefsWithPremise(next);
@@ -1630,7 +1724,10 @@ export default function App() {
     setCustomCandidates((prev) =>
       prev.some((c) => c.id === candidate.id) ? prev : [...prev, candidate],
     );
-    openCandidate(candidate.id);
+    // 좌표를 찾는 사이 다른 탭으로 옮겼으면 담기만 하고 보던 화면을 둔다.
+    if (parseRoute(window.location.hash).tab === "find") {
+      openCandidate(candidate.id);
+    }
   };
 
   const deleteCandidate = (candidate: Candidate) => {
@@ -1732,6 +1829,7 @@ export default function App() {
     ...exampleEntries.filter((e) => marks[e.candidate.id] === "saved"),
   ];
   const keptGroupCount = groupCandidateEntries(keptEntries).length;
+  const keptVerdict = keptVerdictText(keptEntries.map((e) => e.eval.verdict));
   const remainingExampleEntries = exampleEntries.filter(
     (e) => marks[e.candidate.id] !== "saved",
   );
@@ -2287,8 +2385,9 @@ export default function App() {
             initialPrefs={prefs}
             initialCashMan={resolveConditions(conditions).cashMan}
             initialIncomeMan={resolveConditions(conditions).incomeMan}
-            isExample={conditionsSource === "example"}
+            exampleFields={exampleFields}
             isRedo={flowRedo}
+            finishLabel={flowLandsOnLink ? "이어서 보기" : undefined}
             onFinish={finishFlow}
             onCancel={() => setFlowOpen(false)}
           />
@@ -2307,6 +2406,7 @@ export default function App() {
             ceiling={ceiling}
             conditions={conditions}
             conditionsSource={conditionsSource}
+            exampleFields={exampleFields}
             affordableCount={affordableCount}
             borderlineCount={borderlineCount}
             ceilingRangeNote={diagnosis.ceilingRange.note}
@@ -2359,9 +2459,11 @@ export default function App() {
         {!flowOpen && !newsOpen && tab === "ways" && (
           <div ref={guidePanelRef}>
             <WaysTab
-              key={currentSettingKey}
               conditions={conditions}
               conditionsSource={conditionsSource}
+              exampleFields={exampleFields}
+              onQualChange={updateShared}
+              onQualRestore={restoreShared}
               marriageRegistered={fitInput.marriageRegistered}
               prefs={prefs}
               candidatePricesMan={focusCandidates.map((c) => c.priceMan)}
@@ -2523,15 +2625,11 @@ export default function App() {
             {keptCount > 0 && keptEntries.length > 0 && (
               <>
                 <h2 className="find-verdict">
-                  {keptEntries.some((e) => e.eval.affordable)
-                    ? `살 수 있는 곳이 ${keptEntries.filter((e) => e.eval.affordable).length}곳 있어요`
-                    : "지금 살 수 있는 곳은 없어요"}
+                  {keptVerdict.headline}
                 </h2>
                 <p className="find-verdict-sub" role="status">
                   상한 {formatMan(ceiling)} · 담은 집 {keptGroupCount}곳
-                  {keptEntries.some((e) => e.eval.affordable)
-                    ? ""
-                    : " 모두 현금 부족"}
+                  {keptVerdict.sub}
                   {prefs.budgetMan > ceiling
                     ? ` · 찾기 예산 ${formatMan(prefs.budgetMan)}이 상한보다 높아 조건을 충족해도 못 살 수 있어요`
                     : ""}
@@ -2584,10 +2682,7 @@ export default function App() {
                   className="discover-entry"
                   aria-expanded={showDiscover}
                   disabled={discover.status === "loading"}
-                  onClick={() => {
-                    setShowDiscover(true);
-                    void runDiscover();
-                  }}
+                  onClick={askDiscover}
                 >
                   <span className="discover-entry-main">
                     <span className="discover-entry-title">
@@ -2620,10 +2715,7 @@ export default function App() {
                     type="button"
                     className="btn primary"
                     disabled={discover.status === "loading"}
-                    onClick={() => {
-                      setShowDiscover(true);
-                      void runDiscover();
-                    }}
+                    onClick={askDiscover}
                   >
                     {discover.status === "loading"
                       ? "실거래 조회 중…"
@@ -2716,6 +2808,7 @@ export default function App() {
                   </div>
                 )}
                 {showDiscover && discover.status === "done" && discover.result && !discoverStale ? (
+                  <div ref={discoverTopRef} className="discover-anchor">
                   <DiscoverPanel
                     result={discover.result}
                     conditions={conditions}
@@ -2728,16 +2821,14 @@ export default function App() {
                     }}
                     onAdd={addDiscoverCandidate}
                   />
+                  </div>
                 ) : (
                   <button
                     type="button"
                     className="discover-entry"
                     aria-expanded={showDiscover}
                     disabled={discover.status === "loading"}
-                    onClick={() => {
-                      setShowDiscover(true);
-                      void runDiscover();
-                    }}
+                    onClick={askDiscover}
                   >
                     <span className="discover-entry-main">
                       <span className="discover-entry-title">
@@ -2867,9 +2958,9 @@ export default function App() {
 
         {!flowOpen && !newsOpen && tab === "me" && (
           <ConditionsTab
-            key={currentSettingKey + conditionsSource}
             conditions={conditions}
             conditionsSource={conditionsSource}
+            exampleFields={exampleFields}
             prefs={prefs}
             ceiling={ceiling}
             guideHeadline={guide.headline}
@@ -2892,8 +2983,8 @@ export default function App() {
             stations={stations}
             onFitChange={updateFitInput}
             onDraftChange={setCondDraft}
-            onApply={(nextConditions, nextPrefs) =>
-              applySettings(nextConditions, nextPrefs)
+            onApply={(nextConditions, nextPrefs, touched) =>
+              applySettings(nextConditions, nextPrefs, undefined, touched)
             }
             onConsult={() => setMeToolSheet("consult")}
             onOpenRegion={() => {
@@ -2913,7 +3004,9 @@ export default function App() {
             <SheetHead title="전세대출 한도 계산" onClose={() => setMeToolSheet(null)} />
             <JeonseCalcPanel
               conditions={conditions}
-              isExample={conditionsSource === "example"}
+              exampleFields={exampleFields}
+              onQualChange={updateShared}
+              onQualRestore={restoreShared}
               seed={jeonseSeed}
               hideTitle
             />
@@ -3096,6 +3189,7 @@ export default function App() {
       {sheetCandidate && (
         <Sheet
           label={`${sheetCandidate.name} 상세`}
+          ownHistory
           onClose={closeCandidate}
           inactive={Boolean(cardId)}
         >
@@ -3208,6 +3302,7 @@ interface TodayProps {
   ceiling: number;
   conditions: Conditions;
   conditionsSource: ConditionsSource;
+  exampleFields: ExampleField[];
   affordableCount: number;
   borderlineCount: number;
   ceilingRangeNote: string;
@@ -3431,26 +3526,76 @@ function scrollToJeonseCalc() {
     ?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-/** 방법 탭 전세 결론: 대출마다 필요한 내 현금을 한 줄에 하나씩 */
+/** 정책대출 자격이 미입력·불가·가능 중 어디인지 한 줄로 */
+function qualSummary(qual: JeonseQual): { word: string; notes: string[] } {
+  if (qual.state === "missing") return { word: "미입력", notes: qual.missing };
+  if (qual.state === "ineligible")
+    return { word: "불가", notes: ["넣은 조건으로 되는 상품 없음"] };
+  if (qual.state === "confirm") return { word: "확인 필요", notes: qual.confirm };
+  return { word: "가능", notes: qual.eligibleNames };
+}
+
+/** "A · B · C"를 항목 사이에서만 줄바꿈한다. 긴 문장은 그대로 접힌다 */
+function DotList({ items }: { items: string[] }) {
+  return items.map((item, i) => (
+    <Fragment key={item}>
+      {i > 0 && " "}
+      <span className={item.length <= 14 ? "nowrap" : undefined}>
+        {item}
+        {i < items.length - 1 ? " ·" : ""}
+      </span>
+    </Fragment>
+  ));
+}
+
+/** 방법 탭 전세 결론: 자격 상태와, 대출마다 필요한 내 현금을 한 줄에 하나씩 */
 function JeonseCashRows({
   cash,
+  qual,
 }: {
   cash: NonNullable<PathVerdict["jeonseCashMan"]>;
+  qual?: JeonseQual;
 }) {
-  const rows: [string, number | null][] = [
-    ["서울시 이자지원", cash.seoulMan],
-    ["신혼 버팀목", cash.newlywedMan],
-    ["은행 전세대출", cash.bankMan],
+  const summary = qual && qualSummary(qual);
+  const rows: [string, number | null, JeonseQual["newlywed"] | null | undefined][] = [
+    ["서울시 이자지원", cash.seoulMan, qual?.seoul],
+    ["신혼 버팀목", cash.newlywedMan, qual?.newlywed],
+    ["은행 전세대출", cash.bankMan, undefined],
   ];
+  /** 현금은 되지만 자격을 모르면 "충분"이라고만 하지 않는다 */
+  const enough = (name: string, state: JeonseQual["state"] | undefined) => {
+    const items = [name === "신혼 버팀목" ? "HUG 보증이면 현금 충분" : "현금 충분"];
+    if (state === "missing") items.push("자격 미입력");
+    if (state === "confirm") items.push("자격 확인 필요");
+    return <DotList items={items} />;
+  };
   return (
     <>
+      {summary && (
+        <dl className="ways-cash ways-qual">
+          <div>
+            <dt>정책대출 자격</dt>
+            <dd>
+              {summary.word}
+              <span className="ways-cash-gap"><DotList items={summary.notes} /></span>
+            </dd>
+          </div>
+        </dl>
+      )}
       <p className="ways-cash-title">
         대출별로 필요한 내 현금
         <span>가진 현금 {formatEokMan(cash.cashMan)}</span>
       </p>
       <dl className="ways-cash">
-        {rows.map(([name, need]) =>
-          need === null ? null : (
+        {rows.map(([name, need, own]) =>
+          need === null ? (
+            own?.state === "ineligible" && (
+              <div key={name}>
+                <dt>{name}</dt>
+                <dd className="ways-cash-none">불가</dd>
+              </div>
+            )
+          ) : (
             <div key={name}>
               <dt>{name}</dt>
               <dd>
@@ -3459,13 +3604,11 @@ function JeonseCashRows({
                   {name === "신혼 버팀목" ? "부터" : ""}
                 </span>
                 <span className="ways-cash-gap">
-                  {name !== "신혼 버팀목"
-                    ? need > cash.cashMan
-                      ? `${formatEokMan(need - cash.cashMan)} 부족`
-                      : "충분"
-                    : need > cash.cashMan
+                  {need <= cash.cashMan
+                    ? enough(name, own?.state)
+                    : name === "신혼 버팀목"
                       ? `최소 ${formatEokMan(need - cash.cashMan)} 부족`
-                      : "HUG 보증이면 충분"}
+                      : `${formatEokMan(need - cash.cashMan)} 부족`}
                 </span>
               </dd>
             </div>
@@ -3479,6 +3622,9 @@ function JeonseCashRows({
 function WaysTab(p: {
   conditions: Conditions;
   conditionsSource: ConditionsSource;
+  exampleFields: ExampleField[];
+  onQualChange: (next: Conditions, touched: ExampleField[]) => void;
+  onQualRestore: (conditions: Conditions, exampleFields: ExampleField[]) => void;
   marriageRegistered?: boolean;
   prefs: SearchPrefs;
   candidatePricesMan: number[];
@@ -3500,6 +3646,14 @@ function WaysTab(p: {
   const paths = evaluatePaths(p.conditions, p.candidatePricesMan);
   const recommendation = recommendPath(paths, c.userType);
   const recommended = paths.find((path) => path.id === recommendation.pathId);
+  // 계산기에 숫자를 치는 동안 추천이 바뀌어도 계산기가 자리를 옮기거나
+  // 사라지지 않게, 들어올 때의 자리를 이 화면에 있는 동안 지킨다.
+  const [calcStart] = useState(recommended?.id === "jeonse" ? "top" : "detail");
+  const calcInDetail =
+    calcStart === "detail" &&
+    (recommended?.id !== "jeonse" || p.activePath === "jeonse");
+  const calcOnTop =
+    !calcInDetail && (calcStart === "top" || recommended?.id === "jeonse");
   const ordered = [
     ...(recommended ? [recommended] : []),
     ...orderPathsByUserType(
@@ -3514,16 +3668,18 @@ function WaysTab(p: {
     <div id="jeonse-calc" className="ways-calc">
       <JeonseCalcPanel
         conditions={p.conditions}
-        isExample={isExample}
+        exampleFields={p.exampleFields}
+        onQualChange={p.onQualChange}
+        onQualRestore={p.onQualRestore}
       />
     </div>
   );
 
   // 청약 대시보드·공공임대·청년안심은 청약 탭으로 옮겼다. 방법 탭 청약
   // 경로에는 탭으로 가는 링크와 가이드 카드만 남긴다(중복 조회 방지).
-  const detailFor = (pathId: GuidePath) => (
+  const detailFor = (pathId: GuidePath, withCalc = false) => (
     <div className="way-detail">
-      {pathId === "jeonse" && recommended?.id !== "jeonse" && jeonseCalc}
+      {pathId === "jeonse" && withCalc && jeonseCalc}
       {pathId === "now" && (
         <div className="card" style={{ marginBottom: 12 }}>
           <p className="field-label" style={{ marginTop: 0 }}>
@@ -3568,10 +3724,18 @@ function WaysTab(p: {
     </div>
   );
 
-  const others = ordered.filter((path) => path.id !== recommended?.id);
+  const others = ordered.filter(
+    (path) =>
+      path.id !== recommended?.id || (path.id === "jeonse" && calcInDetail),
+  );
   const recPlain = recommended ? plainPathText(recommended) : null;
   // 다음 행동 하나: 자격이 비어 잠정 추천이면 자격 채우기, 아니면 경로별 입구.
-  const cta = recommendation.uncertain
+  // 자격을 다 넣었으면 채우라고 하지 않는다(불가여도 마찬가지).
+  const qual = paths.find((path) => path.id === "jeonse")?.jeonseQual;
+  const needsQual =
+    qual?.state === "missing" &&
+    (recommendation.uncertain || recommended?.id === "jeonse");
+  const cta = needsQual
     ? { label: "자격 정보 채우기", onClick: p.onGoMe }
     : recommended?.id === "now"
       ? { label: "후보 집 보기", onClick: p.onGoFind }
@@ -3581,7 +3745,7 @@ function WaysTab(p: {
           ? { label: "저축 계획 넣기", onClick: p.onGoSavingField }
           : recommended?.id === "cheongyak"
             ? { label: "청약 공고 보기", onClick: p.onGoCheongyak }
-            : { label: "자격 정보 채우기", onClick: p.onGoMe };
+            : { label: "내 정보 보기", onClick: p.onGoMe };
   const particle = (name: string) =>
     /[가-힣]$/.test(name) && (name.charCodeAt(name.length - 1) - 0xac00) % 28 !== 0
       ? "이"
@@ -3596,7 +3760,7 @@ function WaysTab(p: {
       >
         {cta.label}
       </button>
-      {recommendation.uncertain && recommended?.id === "jeonse" && (
+      {needsQual && recommended?.id === "jeonse" && (
         <button
           type="button"
           className="text-btn"
@@ -3635,18 +3799,12 @@ function WaysTab(p: {
       {/* 대시보드 스타일 시도: 홈과 같은 딥그린 히어로 패널(문구·순서 그대로) */}
       <div className="verdict-head ways-head">
         <p className="hero-label">
-          네 가지 방법 중, {isExample ? "예시 숫자" : "내 숫자"} 기준
+          네 가지 방법 중, {moneySourceLabel(p.exampleFields)} 기준
         </p>
         <p className="fit-verdict ways-verdict">
           {recommended
-            ? recommended.id === "jeonse" &&
-              recommended.jeonseCashMan &&
-              Math.min(
-                recommended.jeonseCashMan.newlywedMan ?? Number.POSITIVE_INFINITY,
-                recommended.jeonseCashMan.bankMan,
-                recommended.jeonseCashMan.seoulMan ?? Number.POSITIVE_INFINITY,
-              ) > recommended.jeonseCashMan.cashMan
-              ? "매수도 전세도 현금이 더 필요해요"
+            ? recommended.id === "jeonse" && jeonseCashShort(recommended.jeonseCashMan)
+              ? CASH_SHORT_HEADLINE
               : `${recommended.name}${particle(recommended.name)} 맞아요`
             : "아직 하나로 정하지 않았어요"}
         </p>
@@ -3657,7 +3815,7 @@ function WaysTab(p: {
               <span className="way-key-num">{recPlain.numberLabel}</span>
             </div>
             {recommended.jeonseCashMan ? (
-              <JeonseCashRows cash={recommended.jeonseCashMan} />
+              <JeonseCashRows cash={recommended.jeonseCashMan} qual={recommended.jeonseQual} />
             ) : (
               <p className="fit-decisive">
                 <Paragraphs text={recPlain.reason} />
@@ -3668,7 +3826,7 @@ function WaysTab(p: {
                 {recommended.jeonseCashMan ? (
                   <>
                     앱 계산 기준입니다.
-                    {recommendation.uncertain && (
+                    {(qual?.state === "missing" || qual?.state === "confirm") && (
                       <>
                         <br />
                         자격 확인 전이라 확정 추천이 아닙니다.
@@ -3694,7 +3852,7 @@ function WaysTab(p: {
         nextStep
       )}
 
-      {recommended?.id === "jeonse" && jeonseCalc}
+      {calcOnTop && jeonseCalc}
 
       <Fold
         key={`others-${p.activePath ?? "none"}`}
@@ -3705,7 +3863,10 @@ function WaysTab(p: {
           .join(" · ")}
         defaultOpen={
           isDesktop ||
-          Boolean(p.activePath && p.activePath !== recommended?.id)
+          Boolean(
+            p.activePath &&
+              (p.activePath !== recommended?.id || calcInDetail),
+          )
         }
       >
         {others.map((path) => {
@@ -3731,7 +3892,7 @@ function WaysTab(p: {
                   다음: {path.nextAction} {open ? "· 접기" : "›"}
                 </span>
               </button>
-              {open && detailFor(path.id)}
+              {open && detailFor(path.id, calcInDetail)}
             </div>
           );
         })}
@@ -3849,7 +4010,9 @@ function TodayTab(p: TodayProps) {
       ? "혼인신고 완료"
       : p.fitInput.marriageRegistered === false
         ? "혼인신고 전"
-        : "혼인신고 미입력";
+        : c.marriageStatus === "unmarried"
+          ? "미혼"
+          : "혼인신고 미입력";
   const sub = [
     `최대 ${formatMan(p.ceiling)}까지`,
     p.candidateCount > 0
@@ -3967,13 +4130,15 @@ function TodayTab(p: TodayProps) {
         <p className="hero-label">
           {c.userType === "newlywed-buy"
             ? isExample
-              ? "예시 숫자 기준, 두 분 상황에선"
+              ? `${moneySourceLabel(p.exampleFields)} 기준, 두 분 상황에선`
               : "두 분 상황에선"
             : c.userType
               ? isExample
-                ? "예시 숫자 기준, 지금 상황에선"
+                ? `${moneySourceLabel(p.exampleFields)} 기준, 지금 상황에선`
                 : "지금 상황에선"
-              : "상황을 정하지 않은 예시 기준에선"}
+              : isExample
+                ? "상황을 정하지 않은 예시 기준에선"
+                : "상황을 정하지 않은 기준에선"}
         </p>
         <p className="fit-verdict">
           {guide.headlinePath === "jeonse" ? (
@@ -4033,7 +4198,7 @@ function TodayTab(p: TodayProps) {
       <Fold title="판정 근거 보기" summary={axesSummary(guide.axes)} defaultOpen={isDesktop}>
         {isExample && (
           <p className="example-banner" role="status">
-            {exampleBannerText(c.cashMan, c.incomeMan)}
+            {exampleBannerText(c.cashMan, c.incomeMan, p.exampleFields)}
           </p>
         )}
         <p className="conclusion-basis">
@@ -4071,7 +4236,7 @@ function TodayTab(p: TodayProps) {
 
       <h3 className="find-title">산출 근거 보기</h3>
         <p className="card-meta">
-          {isExample ? "예시 숫자" : "내 숫자"}: 본인 연소득{" "}
+          {moneySourceLabel(p.exampleFields)}: 본인 연소득{" "}
           {formatMan(c.incomeMan)}
           {combinedIncomeOf(c) !== undefined
             ? ` · 합산 ${formatMan(combinedIncomeOf(c) as number)}`
@@ -4101,7 +4266,7 @@ function TodayTab(p: TodayProps) {
             <p>
               ※ 확인이 끝나기 전에는 {formatMan(p.ceilingRangeLow)}까지만 확실합니다.
             </p>
-            <p>구간 사유: {p.ceilingRangeNote}</p>
+            <p>{p.ceilingRangeNote}</p>
           </div>
         )}
         <div className="ceiling-links">
@@ -4211,6 +4376,7 @@ function CandidateGroupCard({
 interface ConditionsProps {
   conditions: Conditions;
   conditionsSource: ConditionsSource;
+  exampleFields: ExampleField[];
   prefs: SearchPrefs;
   ceiling: number;
   /** 데스크톱 오른쪽 결론 카드용 홈 결론 문장(guide 그대로, 표시만) */
@@ -4222,7 +4388,7 @@ interface ConditionsProps {
   borderlineCount: number;
   candidateCount: number;
   candidateKind: string;
-  draft: { conditions: Conditions; prefs: SearchPrefs } | null;
+  draft: { conditions: Conditions; prefs: SearchPrefs; touched?: ExampleField[] } | null;
   /** 주소(#/me/<시트>/<필드>)가 정하는 열린 시트와 포커스 필드 (④) */
   sheet: MeSheet | null;
   field: string | null;
@@ -4233,9 +4399,13 @@ interface ConditionsProps {
   stations?: StationTuple[];
   onFitChange: (next: FitInput) => void;
   onDraftChange: (
-    next: { conditions: Conditions; prefs: SearchPrefs } | null,
+    next: { conditions: Conditions; prefs: SearchPrefs; touched?: ExampleField[] } | null,
   ) => void;
-  onApply: (nextConditions: Conditions, nextPrefs: SearchPrefs) => void;
+  onApply: (
+    nextConditions: Conditions,
+    nextPrefs: SearchPrefs,
+    touched: ExampleField[],
+  ) => void;
   /** 맨 아래 '한 문장으로 한 번에 넣기' → consult 시트 */
   onConsult: () => void;
   /** '찾는 지역' 줄 → 검색 조건 시트 */
@@ -4270,20 +4440,28 @@ function ConditionsTab(p: ConditionsProps) {
   const isDesktop = useMediaQuery();
   const draft = p.draft?.conditions ?? resolveConditions(p.conditions);
   const draftPrefs = p.draft?.prefs ?? p.prefs;
+  // 예시와 같은 숫자를 직접 넣어도 내 숫자로 적용할 수 있게, 넣은 칸을 기억한다
+  const touched = p.draft?.touched ?? [];
   const setDraft = (
     next: Conditions | ((prev: Conditions) => Conditions),
+    key?: ExampleField,
   ) => {
     const value =
       typeof next === "function"
         ? (next as (prev: Conditions) => Conditions)(resolveConditions(draft))
         : next;
-    p.onDraftChange({ conditions: value, prefs: draftPrefs });
+    p.onDraftChange({
+      conditions: value,
+      prefs: draftPrefs,
+      touched: key && !touched.includes(key) ? [...touched, key] : touched,
+    });
   };
   const c = resolveConditions(draft);
   const isExample = p.conditionsSource === "example";
   const dirty =
     JSON.stringify(c) !== JSON.stringify(resolveConditions(p.conditions)) ||
-    JSON.stringify(draftPrefs) !== JSON.stringify(p.prefs);
+    JSON.stringify(draftPrefs) !== JSON.stringify(p.prefs) ||
+    touched.some((key) => p.exampleFields.includes(key));
   const draftDiagnosis = diagnose(c);
   // 입력 오류가 있는 칸들 — 적용 바(④)를 비활성으로 막는다.
   const [fieldErrors, setFieldErrors] = useState<ReadonlySet<string>>(
@@ -4368,7 +4546,12 @@ function ConditionsTab(p: ConditionsProps) {
       maxMessage={MAX_MONEY_MESSAGE}
       integerMessage="만원 단위 정수만 입력할 수 있어요."
       eokText={c[key] >= 10_000 ? formatMan(c[key]) : undefined}
-      onChange={(value) => setDraft({ ...c, [key]: value ?? 0 })}
+      onChange={(value) =>
+        setDraft(
+          { ...c, [key]: value ?? 0 },
+          key === "cashMan" || key === "incomeMan" ? key : undefined,
+        )
+      }
       onValidityChange={onFieldValidity}
       className="fx-row"
     />
@@ -4420,7 +4603,8 @@ function ConditionsTab(p: ConditionsProps) {
   const qualEmpty = [
     c.marriageStatus,
     c.ageYears,
-    combined,
+    // 미혼은 부부 소득이 없다. 본인 소득이 곧 합산이다
+    c.marriageStatus === "unmarried" ? c.incomeMan : combined,
     c.netAssetsMan,
     c.homeCount,
     c.newlywed,
@@ -4441,7 +4625,7 @@ function ConditionsTab(p: ConditionsProps) {
           className="btn primary"
           disabled={hasFieldError}
           onClick={() => {
-            p.onApply(c, draftPrefs);
+            p.onApply(c, draftPrefs, touched);
             setMeSheet(null);
           }}
         >
@@ -4473,6 +4657,10 @@ function ConditionsTab(p: ConditionsProps) {
   const savingAssumed =
     (isExample || p.conditions.monthlySavingMan === undefined) &&
     !changed("monthlySavingMan");
+  const exampleTag = (key: ExampleField) =>
+    p.exampleFields.includes(key) && !touched.includes(key) && !changed(key) ? (
+      <StatusChip tone="warn">예시</StatusChip>
+    ) : undefined;
   const workValue =
     p.fitInput.workMine && p.fitInput.workSpouse
       ? `${stationDisplayName(p.fitInput.workMine.name)} · ${stationDisplayName(p.fitInput.workSpouse.name)}`
@@ -4487,7 +4675,7 @@ function ConditionsTab(p: ConditionsProps) {
       <h2 className="me-title-big">내 정보</h2>
       <p className="me-sub-line">
         두 분 숫자와 상황 입력. 바꾸면 결론이 바로 다시 계산돼요.
-        {isExample ? " 예시 숫자 적용 중." : ""}
+        {isExample ? ` ${moneySourceLabel(p.exampleFields)} 적용 중.` : ""}
       </p>
 
       <div className="me-grid">
@@ -4496,12 +4684,14 @@ function ConditionsTab(p: ConditionsProps) {
         <ListRow
           name="모아둔 현금"
           value={formatMan(c.cashMan)}
+          tag={exampleTag("cashMan")}
           changed={changed("cashMan")}
           onClick={() => goField("money", "cashMan")}
         />
         <ListRow
           name="한 해 소득"
           value={formatMan(c.incomeMan)}
+          tag={exampleTag("incomeMan")}
           changed={changed("incomeMan")}
           onClick={() => goField("money", "incomeMan")}
         />
@@ -4549,9 +4739,14 @@ function ConditionsTab(p: ConditionsProps) {
               ? "신고 완료"
               : p.fitInput.marriageRegistered === false
                 ? "아직 전"
-                : "비어 있음"
+                : p.conditions.marriageStatus === "unmarried"
+                  ? "미혼"
+                  : "비어 있음"
           }
-          empty={p.fitInput.marriageRegistered === undefined}
+          empty={
+            p.fitInput.marriageRegistered === undefined &&
+            p.conditions.marriageStatus !== "unmarried"
+          }
           onClick={() => goField("qual", "marriageRegistered")}
         />
       </ListGroup>
@@ -4608,7 +4803,7 @@ function ConditionsTab(p: ConditionsProps) {
       </div>
 
       {meSheet === "money" && (
-        <Sheet label="내 돈 바꾸기" onClose={() => setMeSheet(null)}>
+        <Sheet label="내 돈 바꾸기" ownHistory onClose={() => setMeSheet(null)}>
           <SheetHead title="내 돈" onClose={() => setMeSheet(null)} />
       <div className="hero compact">
         <p className="hero-label">
@@ -4963,7 +5158,7 @@ function ConditionsTab(p: ConditionsProps) {
         </Sheet>
       )}
       {meSheet === "situation" && (
-        <Sheet label="상황 바꾸기" onClose={() => setMeSheet(null)}>
+        <Sheet label="상황 바꾸기" ownHistory onClose={() => setMeSheet(null)}>
           <SheetHead title="상황" onClose={() => setMeSheet(null)} />
             <div className="card">
         <div className="chip-row" role="group" aria-label="사용자 유형" style={{ marginBottom: 0 }} data-input-field="userType">
@@ -4989,7 +5184,7 @@ function ConditionsTab(p: ConditionsProps) {
         </Sheet>
       )}
       {meSheet === "qual" && (
-        <Sheet label="자격 정보 채우기" onClose={() => setMeSheet(null)}>
+        <Sheet label="자격 정보 채우기" ownHistory onClose={() => setMeSheet(null)}>
           <SheetHead title="자격 정보" onClose={() => setMeSheet(null)} />
             <p className="section-note">
         전세대출·정책대출·청년월세 판정이 이 값을 함께 써요.
@@ -5018,7 +5213,10 @@ function ConditionsTab(p: ConditionsProps) {
               type="button"
               className={c.marriageStatus === chip.value ? "chip on" : "chip"}
               aria-pressed={c.marriageStatus === chip.value}
-              onClick={() => setDraft({ ...c, marriageStatus: chip.value })}
+              onClick={() => {
+                if (c.marriageStatus !== chip.value)
+                  setDraft(withMarriage(c, chip.value));
+              }}
             >
               {chip.label}
             </button>

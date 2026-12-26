@@ -1,13 +1,22 @@
 // 전세대출 계산기 — 방법 탭 전세 경로. 정책상품과 은행을 한 번에 비교한다.
 // 규칙·숫자는 src/jeonseCalc.ts 순수 함수가 단일 원천이고 여기서는
-// 입력을 받고 결과를 보여주기만 한다. 첫 값은 내 정보(또는 단지 상세의
-// 보증금)에서 가져오고, 바꾼 값은 앱을 닫을 때까지만 들고 있는다.
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+// 입력을 받고 결과를 보여주기만 한다. 현금·소득·자격은 내 정보와 같은 값을
+// 읽고 쓰고, 보증금·집 위치·우대는 이 계산에만 쓴다(src/qualSync.ts).
+import { useId, useRef, useState, type ReactNode } from "react";
+import { resolveConditions, type Conditions } from "./calc";
 import {
-  jeonseCalcInputFromConditions,
-  resolveConditions,
-  type Conditions,
-} from "./calc";
+  calcInputOf,
+  cashParts,
+  changedConditions,
+  conditionsWithQual,
+  emptyCalcEdits,
+  marriageYearsFrom,
+  type CalcEdits,
+  type ExampleField,
+  type HouseEdit,
+  type LoanEdit,
+  type QualPatch,
+} from "./qualSync";
 import {
   evaluateJeonseCalc,
   formatManWon,
@@ -546,66 +555,109 @@ function ProductRow({ p }: { p: JeonseProductResult }) {
   );
 }
 
-// 바꾼 값은 다른 화면에 다녀와도 남아야 해서 화면 밖에 둔다. 첫 값
-// (내 정보·단지)이 달라지면 key가 달라져 새로 시작한다. 저장소에는 쓰지 않는다.
-const drafts = new Map<string, { input: JeonseCalcInput; marriedPicked: boolean }>();
+// 보증금·우대처럼 이 계산에만 쓰는 값. 다른 화면이나 다른 단지에 다녀와도
+// 남아야 해서 화면 밖에 둔다. 자격 값은 여기가 아니라 conditions에 적는다.
+let savedEdits: CalcEdits = emptyCalcEdits();
+/** 계산기에서 처음 고치기 직전의 자격 값. 되돌리기에 쓴다 */
+let origin: { conditions: Conditions; exampleFields: ExampleField[]; written: Conditions } | null =
+  null;
 
-/** 내 정보나 단지가 바뀌면 값이 새로 시작하게 key로 다시 만든다 */
-export function JeonseCalcPanel(props: {
+export type JeonseCalcPanelProps = {
   conditions: Conditions;
-  isExample: boolean;
+  /** 현금·소득 중 아직 예시인 칸 */
+  exampleFields: ExampleField[];
+  /** 자격 값을 바꾸면 내 정보에도 바로 적는다. touched는 직접 넣은 칸 */
+  onQualChange: (next: Conditions, touched: ExampleField[]) => void;
+  /** 되돌리기: 자격 값과 예시 표시를 함께 돌린다 */
+  onQualRestore: (conditions: Conditions, exampleFields: ExampleField[]) => void;
   /** 단지·예산에서 열었을 때의 보증금 */
   seed?: JeonseSeed;
   /** 시트처럼 제목이 이미 있는 곳에서는 뺀다 */
   hideTitle?: boolean;
-}) {
-  const key = JSON.stringify([props.conditions, props.seed ?? null]);
-  return <Panel key={key} draftKey={key} {...props} />;
+};
+
+/** 단지가 바뀌면 접힘 상태만 새로 시작한다. 넣은 값은 이어진다 */
+export function JeonseCalcPanel(props: JeonseCalcPanelProps) {
+  const houseKey = JSON.stringify(props.seed ?? null);
+  return <Panel key={houseKey} houseKey={houseKey} {...props} />;
 }
 
 function Panel({
   conditions,
-  isExample,
+  exampleFields,
+  onQualChange,
+  onQualRestore,
   seed,
   hideTitle = false,
-  draftKey,
-}: {
-  conditions: Conditions;
-  isExample: boolean;
-  seed?: JeonseSeed;
-  hideTitle?: boolean;
-  draftKey: string;
-}) {
+  houseKey,
+}: JeonseCalcPanelProps & { houseKey: string }) {
   const today = todayInKorea();
   const c = resolveConditions(conditions);
-  const [first] = useState<JeonseCalcInput>(() => {
-    const base = jeonseCalcInputFromConditions(conditions, today);
-    return seed
-      ? {
-          ...base,
-          depositMan: seed.depositMan,
-          exclusiveAreaM2: seed.areaM2 ?? base.exclusiveAreaM2,
-          region: seed.region,
-        }
-      : base;
-  });
-  const saved = drafts.get(draftKey);
-  const [input, setInput] = useState<JeonseCalcInput>(saved?.input ?? first);
-  // 기혼·미혼을 아직 안 골랐을 때와 "기혼인데 신고일 모름"은 둘 다
-  // marriageDate undefined라 선택 여부를 따로 기억한다.
-  const [marriedPicked, setMarriedPicked] = useState(
-    saved?.marriedPicked ?? input.marriageYears !== undefined,
-  );
-  const changed = input !== first;
-  useEffect(() => {
-    if (changed) drafts.set(draftKey, { input, marriedPicked });
-    else drafts.delete(draftKey);
-  }, [changed, draftKey, input, marriedPicked]);
-  const patch = (next: Partial<JeonseCalcInput>) =>
-    setInput((prev) => ({ ...prev, ...next }));
+  const [edits, setEditsState] = useState<CalcEdits>(savedEdits);
+  const setEdits = (next: CalcEdits) => {
+    savedEdits = next;
+    setEditsState(next);
+  };
+  const input = calcInputOf(conditions, edits, houseKey, seed, today);
+  const house = edits.house[houseKey] ?? {};
+  const qualChanged = origin !== null && origin.written === conditions;
+  const changed =
+    qualChanged ||
+    Object.keys(house).length > 0 ||
+    Object.keys(edits.loan).length > 0 ||
+    Object.keys(edits.blank).length > 0;
+
+  /** 이 계산에만 쓰는 값 */
+  const patchHouse = (next: HouseEdit) =>
+    setEdits({ ...edits, house: { ...edits.house, [houseKey]: { ...house, ...next } } });
+  const patchLoan = (next: LoanEdit) =>
+    setEdits({ ...edits, loan: { ...edits.loan, ...next } });
+  /** 자격 값: 내 정보·홈·방법이 같이 쓰는 conditions에 적는다 */
+  const patchQual = (next: QualPatch, loan: LoanEdit = {}) => {
+    const after = conditionsWithQual(conditions, next, today);
+    const touched: ExampleField[] = [];
+    const blank = { ...edits.blank };
+    if (next.heldCashMan !== undefined) {
+      delete blank.cashMan;
+      if (next.heldCashMan === null) blank.cashMan = { value: null, base: c.cashMan };
+      else touched.push("cashMan");
+    }
+    if (next.applicantIncomeMan !== undefined) {
+      delete blank.incomeMan;
+      // conditions의 소득 0은 "모름"과 같아서, 직접 넣은 0은 따로 둔다
+      if (next.applicantIncomeMan === null) blank.incomeMan = { value: null, base: c.incomeMan };
+      else {
+        touched.push("incomeMan");
+        if (next.applicantIncomeMan === 0) blank.incomeMan = { value: 0, base: 0 };
+      }
+    }
+    const marriage =
+      next.marriageDate !== undefined
+        ? next.marriageDate
+          ? { date: next.marriageDate, years: marriageYearsFrom(next.marriageDate, today) }
+          : undefined
+        : next.marital !== undefined && next.marital !== marital
+          ? undefined
+          : edits.marriage;
+    setEdits({ ...edits, blank, marriage, loan: { ...edits.loan, ...loan } });
+    if (Object.keys(changedConditions(conditions, after)).length === 0 && touched.length === 0)
+      return;
+    origin =
+      origin && origin.written === conditions
+        ? { ...origin, written: after }
+        : { conditions, exampleFields, written: after };
+    onQualChange(after, touched);
+  };
+  const reset = () => {
+    const { [houseKey]: _dropped, ...rest } = edits.house;
+    setEdits({ ...emptyCalcEdits(), house: rest });
+    if (qualChanged && origin) onQualRestore(origin.conditions, origin.exampleFields);
+    origin = null;
+  };
+
   const pref = input.preferential ?? {};
   const patchPref = (next: Partial<JeonsePreferentialInput>) =>
-    patch({ preferential: { ...pref, ...next } });
+    patchLoan({ preferential: { ...pref, ...next } });
   // 빈칸이 있으면 입력 조건을 펼친 채로 시작한다
   const [inputOpen, setInputOpen] = useState(
     () => evaluateJeonseCalc(input, today).status === "inputError",
@@ -627,20 +679,10 @@ function Panel({
     setTimeout(() => setFlash(false), 1500);
   };
 
-  const planned = input.marriagePlannedWithin3Months === true;
-  const single = input.marriageDate === null && !planned;
-  const marital = single ? "single" : planned ? "planned" : marriedPicked ? "married" : undefined;
-  const pickMarital = (value: "single" | "planned" | "married") => {
-    setMarriedPicked(value === "married");
-    patch({
-      marriagePlannedWithin3Months: value === "planned",
-      marriageDate: value === "married" ? undefined : null,
-      marriageYears: undefined,
-      spouseIncomeMan:
-        value === "single" ? 0 : single ? null : input.spouseIncomeMan,
-      youthSingleHousehold: null,
-    });
-  };
+  const single = c.marriageStatus === "unmarried";
+  const marital = c.marriageStatus === "unmarried" ? "single" : c.marriageStatus;
+  const pickMarital = (value: "single" | "planned" | "married") =>
+    patchQual({ marital: value }, { youthSingleHousehold: null });
 
   const hasChild = (input.childrenCount ?? 0) > 0;
   const askSingleHousehold =
@@ -680,10 +722,7 @@ function Panel({
         <button
           type="button"
           className="text-btn"
-          onClick={() => {
-            setInput(first);
-            setMarriedPicked(first.marriageYears !== undefined);
-          }}
+          onClick={reset}
         >
           처음 값으로 되돌리기
         </button>
@@ -709,21 +748,27 @@ function Panel({
     </label>
   );
 
+  /** 라벨 옆 표시: 아직 예시인 칸과 단지에서 온 칸 */
+  const tag = (text: string | null) =>
+    text ? <span className="flow-example-tag">{text}</span> : undefined;
   const money = (
     label: string,
-    key: "depositMan" | "cashMan" | "applicantIncomeMan" | "spouseIncomeMan" | "netAssetsMan",
+    value: number | null | undefined,
+    onChange: (v: number | null) => void,
     hint?: string,
+    note: string | null = null,
   ) => (
     <AmountField
       variant="fixed"
       label={label}
+      labelExtra={tag(note)}
       hint={hint}
       unit="만원"
-      value={input[key] ?? undefined}
+      value={value ?? undefined}
       max={MAX_MONEY_MAN}
       maxMessage={MAX_MONEY_MESSAGE}
-      eokText={(input[key] ?? 0) >= 10_000 ? formatManWon(input[key] as number) : undefined}
-      onChange={(v) => patch({ [key]: v ?? null })}
+      eokText={(value ?? 0) >= 10_000 ? formatManWon(value as number) : undefined}
+      onChange={(v) => onChange(v ?? null)}
       className="fx-row"
     />
   );
@@ -748,26 +793,35 @@ function Panel({
     />
   );
 
-  // 보증금이 내가 넣은 값이 아니면 결과에도 그렇게 적는다
+  // 보증금이 어디서 온 값인지. 내가 넣었거나 내 정보에 있으면 표시하지 않는다
   const depositNote =
-    input.depositMan !== first.depositMan
+    house.depositMan !== undefined
       ? null
       : seed
         ? seed.name
           ? "단지 중앙값"
           : "내 예산"
-        : isExample || !c.jeonseDepositMan
-          ? "예시"
-          : null;
-  const from = isExample
-    ? "현금·소득·보증금은 예시 숫자예요"
-    : depositNote === "예시"
-      ? "보증금은 예시이고, 나머지는 내 정보에서 가져왔어요"
-      : depositNote === "단지 중앙값"
-        ? `보증금은 ${seed?.name} 최근 전세 중앙값이에요`
-        : depositNote === "내 예산"
-          ? "보증금은 집 찾기에 넣은 예산이에요"
-          : "첫 값은 내 정보에서 가져왔어요";
+        : c.jeonseDepositMan
+          ? null
+          : "예시";
+  const cashNote = exampleFields.includes("cashMan") ? "예시" : null;
+  const incomeNote = exampleFields.includes("incomeMan") ? "예시" : null;
+  const { extraMan } = cashParts(conditions);
+  // 칸마다 따로 본다. 하나를 바꿔도 나머지가 예시면 계속 알린다
+  const examples = [
+    cashNote && "현금",
+    incomeNote && "소득",
+    depositNote === "예시" && "보증금",
+  ].filter(Boolean);
+  const from = [
+    examples.length > 0 ? `${examples.join("·")}은 예시 숫자예요` : null,
+    depositNote === "단지 중앙값"
+      ? `보증금은 ${seed?.name} 최근 전세 중앙값이에요`
+      : depositNote === "내 예산"
+        ? "보증금은 집 찾기에 넣은 예산이에요"
+        : null,
+  ].filter((line): line is string => line !== null);
+  if (from.length === 0) from.push("내 숫자로 계산했어요");
   const detailSummary = [
     input.netAssetsMan === null || input.netAssetsMan === undefined
       ? "순자산 모름"
@@ -780,7 +834,9 @@ function Panel({
     <section className="jcalc" aria-label="전세대출 계산기">
       <div className="jcalc-head">
         {!hideTitle && <h3>전세대출 한도 계산</h3>}
-        <p>{changed ? "바꾼 값으로 계산했어요" : from}</p>
+        {from.map((line) => (
+          <p key={line}>{line}</p>
+        ))}
       </div>
 
       <div className={`jcalc-anchor ${flash ? "flash" : ""}`} ref={resultRef}>
@@ -802,9 +858,27 @@ function Panel({
         open={inputOpen}
         onOpenChange={setInputOpen}
       >
-        <p className="jcalc-text">바꾼 값은 이 계산에만 쓰여요</p>
-        {money("전세 보증금", "depositMan")}
-        {money("내 현금", "cashMan", "돌려받을 전세 보증금 포함")}
+        <p className="jcalc-text">
+          현금·소득·자격은 내 정보에도 같이 적혀요
+          <br />
+          보증금과 집 위치는 이 계산에만 쓰여요
+        </p>
+        {money(
+          "전세 보증금",
+          input.depositMan,
+          (v) => patchHouse({ depositMan: v }),
+          undefined,
+          depositNote,
+        )}
+        {money(
+          "내 현금",
+          input.cashMan === null ? null : input.cashMan - extraMan,
+          (v) => patchQual({ heldCashMan: v }),
+          extraMan > 0
+            ? `돌려받을 돈 ${formatManWon(extraMan)}은 따로 더해서 계산해요`
+            : "돌려받을 전세 보증금 포함",
+          cashNote,
+        )}
         <Choice
           label="집이 있는 곳"
           options={[
@@ -813,9 +887,15 @@ function Panel({
             { label: "그 외", value: "local" },
           ]}
           value={input.region}
-          onChange={(region) => patch({ region })}
+          onChange={(region) => patchHouse({ region })}
         />
-        {money("내 연소득 (세전)", "applicantIncomeMan")}
+        {money(
+          "내 연소득 (세전)",
+          input.applicantIncomeMan,
+          (v) => patchQual({ applicantIncomeMan: v }),
+          undefined,
+          incomeNote,
+        )}
         <Choice
           label="결혼 여부"
           options={[
@@ -835,14 +915,20 @@ function Panel({
                 : "7년 이내면 신혼 기준이 돼요"
             }
             value={input.marriageDate ?? ""}
-            onChange={(v) => patch({ marriageDate: v || undefined })}
+            onChange={(v) => patchQual({ marriageDate: v || null })}
           />
         )}
-        {!single && money("배우자 연소득 (세전)", "spouseIncomeMan", "소득이 없으면 0")}
+        {!single &&
+          money(
+            "배우자 연소득 (세전)",
+            input.spouseIncomeMan,
+            (v) => patchQual({ spouseIncomeMan: v }),
+            "소득이 없으면 0",
+          )}
         <div className="jcalc-pair">
-          {count("만 나이", "세", 120, input.ageYears, (v) => patch({ ageYears: v }))}
+          {count("만 나이", "세", 120, input.ageYears, (v) => patchQual({ ageYears: v }))}
           {count("자녀 수", "명", 10, input.childrenCount, (v) =>
-            patch({ childrenCount: v, ...(v ? {} : { newbornBirthDate: null }) }),
+            patchQual({ childrenCount: v }, v ? {} : { newbornBirthDate: null }),
           )}
         </div>
         {hasChild && (
@@ -850,7 +936,7 @@ function Panel({
             label="막내 생년월일"
             hint="2년 안에 태어났으면 신생아 특례를 볼 수 있어요"
             value={input.newbornBirthDate ?? ""}
-            onChange={(v) => patch({ newbornBirthDate: v || null })}
+            onChange={(v) => patchLoan({ newbornBirthDate: v || null })}
           />
         )}
         <Choice
@@ -861,7 +947,7 @@ function Panel({
             { label: "주택 있음", value: "own" },
           ]}
           value={input.homeless === null ? undefined : input.homeless ? "none" : "own"}
-          onChange={(v) => patch({ homeless: v === "none" })}
+          onChange={(v) => patchQual({ homeless: v === "none" })}
         />
         {askSingleHousehold && (
           <Choice
@@ -886,7 +972,7 @@ function Panel({
                   : "unknown"
             }
             onChange={(v) =>
-              patch({ youthSingleHousehold: v === "unknown" ? null : v === "yes" })
+              patchLoan({ youthSingleHousehold: v === "unknown" ? null : v === "yes" })
             }
           />
         )}
@@ -900,8 +986,13 @@ function Panel({
         onOpenChange={setDetailOpen}
       >
         <p className="jcalc-text">모르는 값은 그대로 둬도 계산돼요</p>
-        {money("순자산", "netAssetsMan", "부동산·자동차·예금에서 빚을 뺀 부부 합산액")}
-        {count("전용면적", "㎡", 300, input.exclusiveAreaM2, (v) => patch({ exclusiveAreaM2: v }), "버팀목은 85㎡까지")}
+        {money(
+          "순자산",
+          input.netAssetsMan,
+          (v) => patchQual({ netAssetsMan: v }),
+          "부동산·자동차·예금에서 빚을 뺀 부부 합산액",
+        )}
+        {count("전용면적", "㎡", 300, input.exclusiveAreaM2, (v) => patchHouse({ exclusiveAreaM2: v }), "버팀목은 85㎡까지")}
         <Choice
           label="보증기관"
           hint={
@@ -922,7 +1013,7 @@ function Panel({
             { label: "HF", value: "HF" },
           ]}
           value={input.guaranteeType}
-          onChange={(guaranteeType) => patch({ guaranteeType })}
+          onChange={(guaranteeType) => patchLoan({ guaranteeType })}
         />
         <DateField
           label="접수 예정일"
@@ -935,7 +1026,7 @@ function Panel({
           }
           value={input.applicationDate ?? ""}
           min={today}
-          onChange={(v) => patch({ applicationDate: v || null })}
+          onChange={(v) => patchLoan({ applicationDate: v || null })}
         />
         {submit}
       </Fold>
@@ -958,7 +1049,7 @@ function Panel({
         {PREFERENTIAL.filter((p) => p.group === "add").map(prefRow)}
         {askMilitary &&
           count("병역 복무기간", "개월", 60, input.militaryServiceMonths, (v) =>
-            patch({ militaryServiceMonths: v }),
+            patchLoan({ militaryServiceMonths: v }),
           )}
         {input.newbornBirthDate && (
           <>

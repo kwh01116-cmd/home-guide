@@ -80,6 +80,17 @@ export interface JeonseInput {
 
 export type JeonseProductId = "general" | "youth" | "newlywed" | "bank" | "seoul";
 
+/** 아직 안 넣어서 판정을 못 하는 칸 */
+export type JeonseMissing =
+  | "marriage"
+  | "marriageYears"
+  | "combinedIncome"
+  | "income"
+  | "homeCount"
+  | "netAssets"
+  | "age"
+  | "childCount";
+
 export interface JeonseProductVerdict {
   id: JeonseProductId;
   name: string;
@@ -89,6 +100,12 @@ export interface JeonseProductVerdict {
   statusLabel: string;
   /** 가능권/확인 필요/불가 이유 */
   reasons: string[];
+  /** 불가 이유만 */
+  failReasons: string[];
+  /** 안 넣은 칸 때문이 아니라, 넣었는데도 남는 확인 */
+  confirmReasons: string[];
+  /** 안 넣은 칸 */
+  missing: JeonseMissing[];
   /** 보증금 상한(만원). 상한이 없거나 별도면 null */
   depositCapMan: number | null;
   /** 대출 최대액(만원) */
@@ -245,6 +262,28 @@ export function evaluateJeonseLoans(
     const fails: string[] = [];
     const checks: string[] = [];
     const oks: string[] = [];
+    const missing: JeonseMissing[] = [];
+    const unanswered: string[] = [];
+    /** 안 넣은 칸이라 생긴 확인: 문구는 그대로 두고 어느 칸인지 함께 남긴다 */
+    const need = (key: JeonseMissing, text: string) => {
+      checks.push(text);
+      unanswered.push(text);
+      missing.push(key);
+    };
+
+    /** 혼인·자녀를 넣으면 상한이 올라갈 수 있는 확인 */
+    const needRelaxing = (text: string) => {
+      checks.push(text);
+      const keys: JeonseMissing[] = [];
+      if (input.marriageStatus === undefined) keys.push("marriage");
+      else if (input.marriageStatus === "married" && !valid(input.marriageYears))
+        keys.push("marriageYears");
+      if (childCount === undefined) keys.push("childCount");
+      if (keys.length > 0) {
+        unanswered.push(text);
+        missing.push(...keys);
+      }
+    };
 
     // 공통: 보증금
     if (!positive(input.depositMan)) {
@@ -255,7 +294,7 @@ export function evaluateJeonseLoans(
       input.depositMan > (spec.depositCapMan ?? 0) &&
       input.depositMan <= jeonsePolicyTerms("general", capital, true).depositCapMan
     ) {
-      checks.push(
+      needRelaxing(
         `보증금 상한 ${fmtMan(spec.depositCapMan ?? 0)} 초과 — 신혼·2자녀 이상이면 ${fmtMan(jeonsePolicyTerms("general", capital, true).depositCapMan)}까지`,
       );
     } else if (spec.depositCapMan !== null && input.depositMan > spec.depositCapMan) {
@@ -268,7 +307,7 @@ export function evaluateJeonseLoans(
 
     if (spec.policy) {
       // 무주택
-      if (!valid(input.homeCount)) checks.push("주택 수 미입력(무주택 요건)");
+      if (!valid(input.homeCount)) need("homeCount", "주택 수 미입력(무주택 요건)");
       else if (input.homeCount > 0) fails.push(`주택 ${input.homeCount}채 보유 — 무주택 요건 탈락`);
       else oks.push("무주택");
       // 순자산 (상한 사실에 유효기한이 있어 만료 시 표시가 붙는다)
@@ -279,7 +318,7 @@ export function evaluateJeonseLoans(
           [netAssetFactId],
           today,
         );
-      if (!valid(input.netAssetsMan)) checks.push(netAssetLine(`순자산 미입력(상한 ${netAssetCapText})`));
+      if (!valid(input.netAssetsMan)) need("netAssets", netAssetLine(`순자산 미입력(상한 ${netAssetCapText})`));
       else if (input.netAssetsMan > netAssetCapMan)
         fails.push(netAssetLine(`순자산 ${fmtMan(input.netAssetsMan)}이 상한 ${netAssetCapText} 초과`));
       else oks.push(netAssetLine(`순자산 ${netAssetCapText} 이하`));
@@ -294,12 +333,12 @@ export function evaluateJeonseLoans(
             `신청인 소득 ${fmtMan(input.applicantIncomeMan)}만으로 합산 상한 ${fmtMan(maxCapMan)} 초과`,
           );
         } else {
-          checks.push(`부부합산 소득 미입력(상한 ${fmtMan(capMan)})`);
+          need("combinedIncome", `부부합산 소득 미입력(상한 ${fmtMan(capMan)})`);
         }
       } else if (input.combinedIncomeMan > maxCapMan) {
         fails.push(`부부합산 ${fmtMan(input.combinedIncomeMan)}이 상한 ${fmtMan(maxCapMan)} 초과`);
       } else if (input.combinedIncomeMan > capMan) {
-        checks.push(
+        needRelaxing(
           `부부합산 ${fmtMan(input.combinedIncomeMan)} — 신혼은 ${fmtMan(policyIncomeCapMan(true, 0))}, 2자녀 이상은 ${fmtMan(policyIncomeCapMan(false, 2))}까지라 혼인·자녀 입력 필요`,
         );
       } else {
@@ -315,7 +354,7 @@ export function evaluateJeonseLoans(
     }
 
     if (spec.id === "youth") {
-      if (!valid(input.ageYears)) checks.push("나이 미입력(만 19~34세 요건)");
+      if (!valid(input.ageYears)) need("age", "나이 미입력(만 19~34세 요건)");
       else if (input.ageYears < 19 || input.ageYears > 34)
         fails.push(`만 ${input.ageYears}세 — 만 19~34세 요건 밖`);
       else {
@@ -328,13 +367,13 @@ export function evaluateJeonseLoans(
     if (spec.id === "newlywed") {
       // 혼인 7년 이내 또는 결혼 예정
       if (input.marriageStatus === undefined) {
-        checks.push("혼인기간·결혼예정 여부 미입력(혼인 7년 이내 요건)");
+        need("marriage", "혼인기간·결혼예정 여부 미입력(혼인 7년 이내 요건)");
       } else if (input.marriageStatus === "unmarried") {
         fails.push("미혼 — 신혼부부전용 대상 아님");
       } else if (input.marriageStatus === "planned") {
         oks.push("결혼 예정(3개월 이내 예정인지 신청 시 확인)");
       } else if (!valid(input.marriageYears)) {
-        checks.push("혼인기간(년) 미입력(7년 이내 요건)");
+        need("marriageYears", "혼인기간(년) 미입력(7년 이내 요건)");
       } else if (input.marriageYears > 7) {
         fails.push(`혼인 ${input.marriageYears}년 — 7년 이내 요건 초과`);
       } else if (input.marriageYears === 7) {
@@ -354,7 +393,7 @@ export function evaluateJeonseLoans(
         valid(applicant) &&
         input.marriageStatus !== "unmarried" &&
         combined - applicant <= NEWLYWED_APPLICANT_INCOME_CAP_MAN &&
-        combined > applicant
+        combined >= applicant
       ) {
         checks.push("배우자가 신청하면 가능할 수 있음 — 배우자가 임대차계약의 계약자인지 은행 확인 필요");
       } else if (valid(combined) && valid(applicant)) {
@@ -364,13 +403,13 @@ export function evaluateJeonseLoans(
       } else if (valid(combined)) {
         checks.push("합산 7,500만원 초과 — 신청인 소득 5,000만원 이하인지 확인 필요");
       } else {
-        checks.push("부부합산 소득 미입력(상한 7,500만원, 신청인 5,000만원 이하 예외)");
+        need("combinedIncome", "부부합산 소득 미입력(상한 7,500만원, 신청인 5,000만원 이하 예외)");
       }
     }
 
     if (spec.id === "bank") {
-      if (!valid(input.applicantIncomeMan)) checks.push("신청인 소득 미입력(상환능력 심사)");
-      if (!valid(input.homeCount)) checks.push("주택 수 미입력(보유 시 한도 축소 가능)");
+      if (!valid(input.applicantIncomeMan)) need("income", "신청인 소득 미입력(상환능력 심사)");
+      if (!valid(input.homeCount)) need("homeCount", "주택 수 미입력(보유 시 한도 축소 가능)");
       oks.push("보증기관 보증·소득 상환능력 심사 결과로 한도 확정");
       if (valid(input.homeCount) && input.homeCount > 0) {
         checks.push("주택 보유 시 보증한도 축소 가능(수도권·규제지역 대출 2억 수준)");
@@ -392,7 +431,7 @@ export function evaluateJeonseLoans(
         fails.push("서울 전용 제도 — 선택 지역에는 적용 안 됨");
       }
       if (input.marriageStatus === undefined) {
-        checks.push("신혼 요건(혼인기간 등) 미입력 — 자격 확인 필요");
+        need("marriage", "신혼 요건(혼인기간 등) 미입력 — 자격 확인 필요");
       } else if (input.marriageStatus === "unmarried") {
         fails.push("미혼 — 신혼부부 대상 아님");
       } else if (
@@ -402,13 +441,13 @@ export function evaluateJeonseLoans(
       ) {
         fails.push(`혼인 ${input.marriageYears}년 — 7년 이내 요건 초과`);
       } else if (input.marriageStatus === "married" && !valid(input.marriageYears)) {
-        checks.push("혼인기간(년) 미입력(7년 이내 요건)");
+        need("marriageYears", "혼인기간(년) 미입력(7년 이내 요건)");
       } else if (input.marriageStatus === "married" && input.marriageYears === 7) {
         checks.push("혼인 7년째 — 혼인신고일 기준 7년 이내인지 확인 필요");
       } else {
         oks.push("신혼·결혼예정 입력");
       }
-      if (!valid(input.homeCount)) checks.push("주택 수 미입력(무주택 요건)");
+      if (!valid(input.homeCount)) need("homeCount", "주택 수 미입력(무주택 요건)");
       else if (input.homeCount > 0)
         fails.push(`주택 ${input.homeCount}채 보유 — 무주택 요건 탈락`);
       if (!valid(input.combinedIncomeMan)) {
@@ -417,7 +456,7 @@ export function evaluateJeonseLoans(
             fillFactPlaceholders(`신청인 소득 ${fmtMan(input.applicantIncomeMan)}만으로 합산 상한 {fact:seoul-newlywed-interest.income-cap.combined} 초과`),
           );
         } else {
-          checks.push(fillFactPlaceholders("부부합산 소득 미입력(상한 {fact:seoul-newlywed-interest.income-cap.combined})"));
+          need("combinedIncome", fillFactPlaceholders("부부합산 소득 미입력(상한 {fact:seoul-newlywed-interest.income-cap.combined})"));
         }
       } else if (input.combinedIncomeMan > FACTS["fact:seoul-newlywed-interest.income-cap.combined"].value) {
         fails.push(fillFactPlaceholders(`부부합산 ${fmtMan(input.combinedIncomeMan)}이 상한 {fact:seoul-newlywed-interest.income-cap.combined} 초과`));
@@ -487,6 +526,9 @@ export function evaluateJeonseLoans(
       status: finalStatus,
       statusLabel: JEONSE_STATUS_LABEL[finalStatus],
       reasons: [...fails, ...checks, ...oks],
+      failReasons: fails,
+      confirmReasons: checks.filter((text) => !unanswered.includes(text)),
+      missing: [...new Set(missing)],
       depositCapMan: spec.depositCapMan,
       loanCapMan,
       loanRatio: spec.loanRatio,

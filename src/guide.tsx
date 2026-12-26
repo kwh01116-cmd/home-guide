@@ -983,7 +983,7 @@ export function GuideCardSheet({
   }, [raw, cardId, onUnknownCard]);
   if (!raw) {
     return (
-      <Sheet label="카드를 찾을 수 없습니다" onClose={onClose}>
+      <Sheet label="카드를 찾을 수 없습니다" ownHistory onClose={onClose}>
         <p className="section-note" role="status">
           링크의 카드를 찾을 수 없습니다. 방법 화면으로 돌아갑니다.
         </p>
@@ -1002,7 +1002,7 @@ export function GuideCardSheet({
     limit: 3 - crossNextCount,
   });
   return (
-    <Sheet label={c.title} onClose={onClose}>
+    <Sheet label={c.title} ownHistory onClose={onClose}>
       <div className="sheet-head">
         <button type="button" className="chip-btn" onClick={onBack}>
           ← {backLabel}

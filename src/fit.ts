@@ -12,7 +12,9 @@ import {
   formatMan,
   recommendPath,
   resolveConditions,
+  type AffordabilityVerdict,
   type Conditions,
+  type JeonseQual,
   type PathId,
   type PathRecommendation,
   type PathVerdict,
@@ -294,6 +296,9 @@ function timingAxis(conditions: Conditions, fit: FitInput, now: Date): FitAxis {
       };
     }
   }
+  if (c.marriageStatus === "unmarried") {
+    return { ...base, mark: "ok", line: "미혼 기준 — 혼인신고 시점과 무관" };
+  }
   const registered =
     fit.marriageRegistered ??
     (c.marriageStatus === "married"
@@ -334,21 +339,46 @@ const PATH_HEADLINE: Record<PathId, string> = {
   cheongyak: "청약을 병행하는 게 맞아요",
 };
 
+/** 되는 전세대출을 다 봐도 가진 현금이 모자랄 때. 홈과 방법 탭이 같은 제목을 쓴다 */
+export const CASH_SHORT_HEADLINE = "매수도 전세도 현금이 더 필요해요";
+
+export function jeonseCashShort(cash: PathVerdict["jeonseCashMan"]): boolean {
+  if (!cash) return false;
+  const needs = [cash.newlywedMan, cash.bankMan, cash.seoulMan];
+  return needs.every((man) => man === null || man > cash.cashMan);
+}
+
 /**
  * 전세 추천일 때 붙는 현금 문장. 가진 현금으로 되는 대출이 하나라도 있으면
- * 부족하다고 말하지 않는다. 서울시 이자지원은 자격 확인 전이라 조건부로만.
+ * 부족하다고 말하지 않는다. 자격을 알면 단정하고, 모르면 무엇을 모르는지 적는다.
  */
 export function jeonseCashSentence(
   cash: NonNullable<PathVerdict["jeonseCashMan"]>,
+  qual?: JeonseQual,
 ): string {
   const { newlywedMan, bankMan, seoulMan, cashMan } = cash;
   const loanMan = Math.min(newlywedMan ?? Number.POSITIVE_INFINITY, bankMan);
   const loanName = loanMan === newlywedMan ? "신혼 대출" : "은행 대출";
+  const none =
+    qual?.state === "ineligible" ? "넣은 조건으로 되는 정책대출은 없어요. " : "";
+  const unknown = (missing: string[] | undefined) =>
+    missing && missing.length > 0 ? ` ${missing.join("·")} 입력이 아직 없어요.` : "";
   if (loanMan <= cashMan)
-    return `전세는 ${loanName} 기준으로 현금 ${formatMan(loanMan)}이 필요해요. 가진 현금 ${formatMan(cashMan)} 안에 들어요.`;
-  if (seoulMan !== null && seoulMan <= cashMan)
-    return `전세는 서울시 신혼 이자지원 자격이 되면 현금 ${formatMan(seoulMan)}으로 닿아요. ${loanName}만으로는 현금 ${formatMan(loanMan)}이 필요해서 부족해요.`;
-  return `전세도 지금 현금으로는 부족해요. 필요현금이 최소 ${formatMan(Math.min(loanMan, seoulMan ?? loanMan))}인데 가진 현금은 ${formatMan(cashMan)}이에요.`;
+    return (
+      `${none}전세는 ${loanName} 기준으로 현금 ${formatMan(loanMan)}이 필요해요. 가진 현금 ${formatMan(cashMan)} 안에 들어요.` +
+      (loanName === "신혼 대출" ? unknown(qual?.newlywed.missing) : "")
+    );
+  if (seoulMan !== null && seoulMan <= cashMan) {
+    const seoul = qual?.seoul;
+    const reach =
+      seoul?.state === "eligible"
+        ? `전세는 서울시 신혼 이자지원 기준으로 현금 ${formatMan(seoulMan)}이 필요해요. 가진 현금 ${formatMan(cashMan)} 안에 들어요.`
+        : seoul?.state === "missing" && qual?.newlywedKnown
+          ? `신혼이라 서울시 전세 이자지원을 볼 수 있어요. 현금 ${formatMan(seoulMan)}으로 닿아요.${unknown(seoul.missing)}`
+          : `전세는 서울시 신혼 이자지원 자격이 되면 현금 ${formatMan(seoulMan)}으로 닿아요.${unknown(seoul?.missing)}`;
+    return `${reach} ${loanName}만으로는 현금 ${formatMan(loanMan)}이 필요해서 부족해요.`;
+  }
+  return `${none}전세도 지금 현금으로는 부족해요. 필요현금이 최소 ${formatMan(Math.min(loanMan, seoulMan ?? loanMan))}인데 가진 현금은 ${formatMan(cashMan)}이에요.`;
 }
 
 export interface GuideFit {
@@ -456,12 +486,19 @@ export function guideFit(args: GuideFitArgs): GuideFit {
             mark: "ok",
             line: `${args.regionLabel} · ${args.candidateKind} ${evals.length}곳 중 ${affordable.length}곳 가능`,
           }
-        : {
-            id: "region",
-            name: "지역",
-            mark: "no",
-            line: `${args.regionLabel} 후보는 상한을 넘어요`,
-          };
+        : borderline.length > 0
+          ? {
+              id: "region",
+              name: "지역",
+              mark: "q",
+              line: `${args.regionLabel} · ${args.candidateKind} ${evals.length}곳 중 경계 ${borderline.length}곳, 확인 필요`,
+            }
+          : {
+              id: "region",
+              name: "지역",
+              mark: "no",
+              line: `${args.regionLabel} 후보는 상한을 넘어요`,
+            };
 
   const headlinePath = recommendation.pathId;
   // 부족액은 가격-상한이 아니라 필요현금-보유현금이다. 가격과 상한을
@@ -472,7 +509,9 @@ export function guideFit(args: GuideFitArgs): GuideFit {
   // 밝힌다. 서울시 이자지원으로 닿는 경우와 버팀목·은행만으로는
   // 부족한 경우를 구분해 말한다(자격 확인 전 확정 금지).
   const jeonseCash = recommended?.id === "jeonse" ? recommended.jeonseCashMan : undefined;
-  const jeonseCashLine = jeonseCash ? ` ${jeonseCashSentence(jeonseCash)}` : "";
+  const jeonseCashLine = jeonseCash
+    ? ` ${jeonseCashSentence(jeonseCash, recommended?.jeonseQual)}`
+    : "";
   const decisive = !recommended
     ? `${recommendation.reason}. 상한 ${ceiling}.`
     : recommended.id === "now"
@@ -486,7 +525,9 @@ export function guideFit(args: GuideFitArgs): GuideFit {
   return {
     decisive: decisive + jeonseCashLine,
     headline: headlinePath
-      ? PATH_HEADLINE[headlinePath]
+      ? jeonseCashShort(jeonseCash)
+        ? CASH_SHORT_HEADLINE
+        : PATH_HEADLINE[headlinePath]
       : "아직 한 경로로 정하기 어려워요",
     headlinePath,
     axes: [
@@ -767,9 +808,10 @@ export function regionCompare(args: GuideFitArgs): RegionCompare | null {
   const moneyText = (entry: (typeof focus)[number]): string =>
     entry.ev.affordable
       ? `${formatMan(entry.candidate.priceMan)} · 지금 가능`
-      : `${formatMan(entry.candidate.priceMan)} · ${formatMan(entry.ev.shortfallMan)} 부족`;
+      : entry.ev.verdict === "borderline"
+        ? `${formatMan(entry.candidate.priceMan)} · 경계, 확인 필요`
+        : `${formatMan(entry.candidate.priceMan)} · ${formatMan(entry.ev.shortfallMan)} 부족`;
 
-  const bothShort = a.ev.shortfallMan > 0 && b.ev.shortfallMan > 0;
   return {
     columns: [
       { label: a.candidate.name, sub: a.candidate.address },
@@ -782,12 +824,30 @@ export function regionCompare(args: GuideFitArgs): RegionCompare | null {
       { label: "배우자 직장", cells: [legText(a, "배우자"), legText(b, "배우자")] },
       { label: "포기하는 것", cells: [giveUp(a), giveUp(b)] },
     ],
-    conclusion: bothShort
-      ? "어느 쪽도 지금 돈으론 닿지 않아요."
-      : a.ev.affordable && !b.ev.affordable
-        ? `${a.candidate.name} 쪽만 지금 돈으로 닿아요.`
-        : b.ev.affordable && !a.ev.affordable
-          ? `${b.candidate.name} 쪽만 지금 돈으로 닿아요.`
-          : "둘 다 현금 범위 안. 두 직장 거리로 구분.",
+    conclusion: compareConclusion(a, b),
   };
+}
+
+/** 두 집 비교 한 줄. 판정(가능·경계·부족)이 다르면 그 차이를 그대로 말한다. */
+function compareConclusion(
+  a: { candidate: { name: string }; ev: { verdict: AffordabilityVerdict } },
+  b: { candidate: { name: string }; ev: { verdict: AffordabilityVerdict } },
+): string {
+  const va = a.ev.verdict;
+  const vb = b.ev.verdict;
+  if (va === "affordable" && vb === "affordable")
+    return "둘 다 현금 범위 안. 두 직장 거리로 구분.";
+  if (va === "unaffordable" && vb === "unaffordable")
+    return "어느 쪽도 지금 돈으론 닿지 않아요.";
+  if (va === "borderline" && vb === "borderline")
+    return "둘 다 경계예요. 자격과 비용 확인이 먼저예요.";
+  if (va === "affordable" || vb === "affordable") {
+    const ok = va === "affordable" ? a : b;
+    const other = ok === a ? b : a;
+    return other.ev.verdict === "borderline"
+      ? `${ok.candidate.name} 쪽은 지금 돈으로 닿고, ${other.candidate.name} 쪽은 경계라 확인이 필요해요.`
+      : `${ok.candidate.name} 쪽만 지금 돈으로 닿아요.`;
+  }
+  const near = va === "borderline" ? a : b;
+  return `${near.candidate.name} 쪽은 경계라 확인이 필요하고, 다른 쪽은 현금이 모자라요.`;
 }

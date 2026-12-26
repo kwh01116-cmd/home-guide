@@ -3,11 +3,12 @@
 
 import { useState } from "react";
 import { formatMan, type UserType } from "./calc";
+import type { ExampleField } from "./qualSync";
 import type { SearchPrefs } from "./find";
 import { districtLabel } from "./find";
 import { entriesForSido, SIDO_GROUPS, SIDO_LABEL } from "./regions";
 import { SITUATION_OPTIONS, type FirstFlowStep } from "./firstFlow";
-import { Fold } from "./ui";
+import { Fold, useBackLayer } from "./ui";
 import { AmountField } from "./amountField";
 import { MAX_MONEY_MAN, MAX_MONEY_MESSAGE } from "./inputFx";
 
@@ -16,8 +17,8 @@ export interface FirstFlowResult {
   prefs: SearchPrefs;
   cashMan: number;
   incomeMan: number;
-  /** 돈 입력을 실제로 건드렸는지. 안 건드리면 예시/기존 숫자를 그대로 쓴다. */
-  moneyTouched: boolean;
+  /** 직접 넣은 돈 칸. 안 건드린 칸은 예시/기존 숫자를 그대로 쓴다. */
+  touched: ExampleField[];
 }
 
 interface FirstFlowProps {
@@ -26,16 +27,22 @@ interface FirstFlowProps {
   initialPrefs: SearchPrefs;
   initialCashMan: number;
   initialIncomeMan: number;
-  /** 지금 숫자가 예시인지. 돈 문항 안내 문구가 달라진다. */
-  isExample: boolean;
+  /** 지금 예시인 칸. 돈 문항 안내 문구와 칸별 표시가 달라진다. */
+  exampleFields: ExampleField[];
   /** 다시 하기(재방문자)면 건너뛰기 대신 그만두기를 보여준다. */
   isRedo: boolean;
+  /** 마지막 버튼 문구. 공유받은 화면으로 돌아갈 때만 바꾼다. */
+  finishLabel?: string;
   onFinish: (result: FirstFlowResult) => void;
   onCancel: () => void;
 }
 
 export function FirstFlow(p: FirstFlowProps) {
   const [step, setStep] = useState<FirstFlowStep>(p.initialStep);
+  // 뒤로가기는 앱을 나가지 않고 앞 문항으로 돌아간다(다시 하기면 그만두기).
+  useBackLayer(p.isRedo, p.onCancel);
+  useBackLayer(step >= 2, () => setStep(1));
+  useBackLayer(step >= 3, () => setStep(2));
   // 기본 선택을 두지 않는다. 무심코 다음을 눌러 엉뚱한 전제로
   // 시작하지 않게, 상황을 골라야 다음으로 넘어간다.
   const [situation, setSituation] = useState<UserType | "undecided" | null>(
@@ -48,7 +55,7 @@ export function FirstFlow(p: FirstFlowProps) {
     p.initialIncomeMan,
   );
   const [moneyValid, setMoneyValid] = useState({ cash: true, income: true });
-  const [moneyTouched, setMoneyTouched] = useState(false);
+  const [touched, setTouched] = useState<ExampleField[]>([]);
   const [districtQuery, setDistrictQuery] = useState("");
 
   const moneyReady =
@@ -56,15 +63,18 @@ export function FirstFlow(p: FirstFlowProps) {
     incomeMan !== undefined &&
     moneyValid.cash &&
     moneyValid.income;
-  const result = (touched: boolean): FirstFlowResult => ({
+  const result = (fields: ExampleField[]): FirstFlowResult => ({
     situation: situation ?? "undecided",
     prefs,
     // 오류·빈 값인 채로 예시 보기를 눌러도 그 값이 적용되지 않게
     // 처음 숫자로 되돌린다.
-    cashMan: touched && cashMan !== undefined ? cashMan : p.initialCashMan,
+    cashMan:
+      fields.includes("cashMan") && cashMan !== undefined ? cashMan : p.initialCashMan,
     incomeMan:
-      touched && incomeMan !== undefined ? incomeMan : p.initialIncomeMan,
-    moneyTouched: touched,
+      fields.includes("incomeMan") && incomeMan !== undefined
+        ? incomeMan
+        : p.initialIncomeMan,
+    touched: fields,
   });
 
   const sido = prefs.sido ?? "seoul";
@@ -90,6 +100,7 @@ export function FirstFlow(p: FirstFlowProps) {
     hint: string,
     value: number | undefined,
     setValue: (v: number | undefined) => void,
+    key: ExampleField = fieldId === "cash" ? "cashMan" : "incomeMan",
   ) => (
     <AmountField
       fieldId={fieldId}
@@ -102,7 +113,7 @@ export function FirstFlow(p: FirstFlowProps) {
       maxMessage={MAX_MONEY_MESSAGE}
       ariaLabel={`${label} 만원`}
       labelExtra={
-        p.isExample && !moneyTouched ? (
+        p.exampleFields.includes(key) && !touched.includes(key) ? (
           <span className="flow-example-tag">예시</span>
         ) : undefined
       }
@@ -111,7 +122,7 @@ export function FirstFlow(p: FirstFlowProps) {
       }
       onChange={(v) => {
         setValue(v);
-        setMoneyTouched(true);
+        setTouched((prev) => (prev.includes(key) ? prev : [...prev, key]));
       }}
       onValidityChange={(id, valid) =>
         setMoneyValid((prev) =>
@@ -254,7 +265,7 @@ export function FirstFlow(p: FirstFlowProps) {
           <h2 className="flow-question">모아둔 돈이 얼마예요?</h2>
           <p className="flow-sub">
             현금과 연소득으로 살 수 있는 집 값을 계산합니다.{" "}
-            {p.isExample
+            {p.exampleFields.length > 0
               ? `미입력 시 예시 숫자(현금 ${formatMan(p.initialCashMan)} · 연소득 ${formatMan(p.initialIncomeMan)})로 계산합니다.`
               : "미변경 시 지금 숫자로 계산합니다."}
           </p>
@@ -317,7 +328,7 @@ export function FirstFlow(p: FirstFlowProps) {
               setStep((step + 1) as FirstFlowStep);
               window.scrollTo({ top: 0 });
             } else {
-              p.onFinish(result(moneyTouched));
+              p.onFinish(result(touched));
             }
           }}
         >
@@ -325,7 +336,7 @@ export function FirstFlow(p: FirstFlowProps) {
             ? "상황 선택 필요"
             : step === 3
               ? moneyReady
-                ? "결론 보기"
+                ? (p.finishLabel ?? "결론 보기")
                 : "현금·소득 입력 필요"
               : "다음으로"}
         </button>
@@ -353,7 +364,7 @@ export function FirstFlow(p: FirstFlowProps) {
             <button
               type="button"
               className="flow-text-btn"
-              onClick={() => p.onFinish(result(false))}
+              onClick={() => p.onFinish(result([]))}
             >
               예시 숫자로 먼저 보기
             </button>

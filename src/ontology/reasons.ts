@@ -170,6 +170,7 @@ export type PathVerdictCode =
   | "verdict:long-term"
   | "verdict:reconsider"
   | "verdict:likely-eligible"
+  | "verdict:bank-only"
   | "verdict:eligibility-check-needed"
   | "verdict:no-cash"
   | "verdict:eligibility-check";
@@ -190,6 +191,7 @@ export const PATH_VERDICT_TEXT: Record<PathVerdictCode, string> = {
   "verdict:long-term": "장기",
   "verdict:reconsider": "재검토",
   "verdict:likely-eligible": "가능권 있음",
+  "verdict:bank-only": "정책대출 불가",
   "verdict:eligibility-check-needed": "자격 확인 필요",
   "verdict:no-cash": "현금 없음",
   "verdict:eligibility-check": "자격 확인",

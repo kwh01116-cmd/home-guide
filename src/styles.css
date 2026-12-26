@@ -1035,6 +1035,7 @@ body { text-wrap: pretty; }
 .find-links .section-note { margin: 0; }
 .jeonse-progress { height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; margin: 0 0 12px; }
 .jeonse-progress > span { display: block; height: 100%; background: var(--green, #1d5c3f); border-radius: 999px; transition: width 0.4s ease; }
+.discover-anchor { scroll-margin-top: 76px; }
 .jeonse-results-anchor { scroll-margin-top: 76px; margin-top: var(--space-4); }
 .jeonse-results-anchor > .jeonse-card-list { margin: var(--space-3) 0; }
 .jeonse-card-list .jeonse-card-title { margin: 0; }
@@ -3557,6 +3558,10 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 .ways-cash dd { margin: 0; min-width: 0; text-align: right; font-size: var(--text-m2); line-height: 1.45; font-weight: 800; color: var(--hero-ink); }
 .ways-cash > div:last-child { padding-bottom: 0; border-bottom: none; }
 .ways-cash-gap { display: block; font-size: var(--text-s); font-weight: 600; color: var(--hero-sub); }
+/* 자격 상태(미입력·불가·가능) 한 줄 */
+.ways-qual { margin-top: var(--space-4); }
+.ways-qual .ways-cash-gap { word-break: keep-all; }
+.ways-cash dd.ways-cash-none { color: var(--hero-sub); }
 .ways-notice { margin: var(--space-4) 0 0; font-size: var(--text-xs); line-height: 1.6; color: var(--hero-sub); word-break: keep-all; }
 
 /* 긴 결론 설명은 문장마다 문단으로 */

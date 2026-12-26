@@ -5,10 +5,10 @@ import {
   SITUATION_OPTIONS,
   conclusionWhyLine,
   exampleBannerText,
-  moneySourceAfterFlow,
   shouldShowFirstFlow,
 } from '../src/firstFlow.ts';
 import { USER_TYPES } from '../src/calc.ts';
+import { EXAMPLE_FIELDS, sourceOf } from '../src/qualSync.ts';
 
 test('처음 온 사람은 상황·지역·돈 3문항을 본다', () => {
   assert.equal(
@@ -30,11 +30,15 @@ test('재방문자는 3문항을 건너뛰고 바로 결론으로 간다', () =>
   );
 });
 
-test('돈을 안 건드리면 예시는 예시로 남고, 건드리면 내 숫자가 된다', () => {
-  assert.equal(moneySourceAfterFlow({ moneyTouched: false, wasExample: true }), 'example');
-  assert.equal(moneySourceAfterFlow({ moneyTouched: true, wasExample: true }), 'user');
+test('돈을 안 건드린 칸은 예시로 남고, 건드린 칸만 내 숫자가 된다', () => {
+  const after = (fields, touched) => fields.filter((f) => !touched.includes(f));
+  assert.equal(sourceOf(after(EXAMPLE_FIELDS, [])), 'example');
+  assert.equal(sourceOf(after(EXAMPLE_FIELDS, ['cashMan', 'incomeMan'])), 'user');
+  // 현금만 고치면 소득은 계속 예시다
+  assert.deepEqual(after(EXAMPLE_FIELDS, ['cashMan']), ['incomeMan']);
+  assert.equal(sourceOf(['incomeMan']), 'example');
   // 다시 하기에서 안 건드리면 내 숫자가 예시로 강등되지 않는다
-  assert.equal(moneySourceAfterFlow({ moneyTouched: false, wasExample: false }), 'user');
+  assert.equal(sourceOf(after([], [])), 'user');
 });
 
 test('예시 경고는 예시임과 기준 금액을 함께 말한다', () => {
@@ -43,6 +47,7 @@ test('예시 경고는 예시임과 기준 금액을 함께 말한다', () => {
   assert.match(text, /내 숫자 아님/);
   assert.match(text, /5,000만원/);
   assert.match(text, /6,000만원/);
+  assert.match(exampleBannerText(5500, 6000, ['incomeMan']), /^연소득은 아직 예시 숫자예요/);
 });
 
 test('상황 선택지는 기존 사용자 유형과 1:1이고 미정 선택지가 있다', () => {
