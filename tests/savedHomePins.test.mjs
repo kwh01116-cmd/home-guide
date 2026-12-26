@@ -33,6 +33,10 @@ test("담은 집이 하나라도 있으면 지도가 없다고 말하지 않는�
     assert.doesNotMatch(mapPinNote({ ...none, examples: 4, [key]: 2 }), /없음|없어요/, key);
   assert.match(mapPinNote({ ...none, examples: 4 }), /담은 집은 아직 없어요/);
   assert.equal(mapPinNote({ ...none, pinned: 2 }), null);
+  assert.match(
+    read("src/mapTab.tsx"),
+    /missingHomeCount > 0\s*\? "담은 집의 위치를 못 찾았어요"\s*: "지도에 찍을 집이 아직 없어요"/,
+  );
 });
 
 test("찾는 중, 못 찾음, 조건에 안 맞음을 구분해 말한다", () => {

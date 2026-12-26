@@ -937,11 +937,15 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
           <h3>
             {findingHomes.length > 0
               ? "담은 집의 위치를 찾고 있어요"
-              : "지도에 찍을 집이 아직 없어요"}
+              : missingHomeCount > 0
+                ? "담은 집의 위치를 못 찾았어요"
+                : "지도에 찍을 집이 아직 없어요"}
           </h3>
           <p className="card-meta">
             {findingHomes.length > 0
               ? "찾는 대로 지도에 보여요."
+              : missingHomeCount > 0
+              ? "집은 그대로 담겨 있어요. 아래 목록에서 다시 찾을 수 있어요."
               : suggestions.length > 0
               ? "제안 단지는 있으나 위치 미확인으로 핀 미표시. 아래 위치 미확인 목록 확인 필요."
               : candidates.length === 0
