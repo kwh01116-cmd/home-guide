@@ -108,10 +108,10 @@ import {
   withExpiredFactNotice,
 } from "./ontology/facts";
 const GuideCards = lazy(() =>
-  loadChunk(() => import("./guide")).then((m) => ({ default: m.GuideCards })),
+  loadChunk(sheetChunks.guide).then((m) => ({ default: m.GuideCards })),
 );
 const GuideCardSheet = lazy(() =>
-  loadChunk(() => import("./guide")).then((m) => ({ default: m.GuideCardSheet })),
+  loadChunk(sheetChunks.guide).then((m) => ({ default: m.GuideCardSheet })),
 );
 const JeonseSupplyPanel = lazy(() =>
   loadChunk(() => import("./supplyPanels")).then((m) => ({ default: m.JeonseSupplyPanel })),

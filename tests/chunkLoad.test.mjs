@@ -90,16 +90,16 @@ test("App의 나눠 받는 화면은 모두 loadChunk를 거친다", () => {
   assert.equal(app.match(/loadChunk\((\(\) => import\(|sheetChunks\.)/g).length, lazies);
 });
 
-test("주소가 없는 창은 미리 받아 둔다", () => {
+test("새로고침하면 자리를 잃는 창은 미리 받아 둔다", () => {
   const app = read("src/App.tsx");
   const chunks = read("src/sheetChunks.ts");
-  // 주소로 열리지 않는 창 안에서 쓰는 나눠 받는 화면
   const inSheets = {
     FindPanel: "find",
     LoanDashboard: "loan",
     Consult: "consult",
     FactorLibrary: "factors",
     Simulator: "simulator",
+    GuideCardSheet: "guide",
   };
   for (const [name, key] of Object.entries(inSheets)) {
     assert.match(app, new RegExp(`const ${name} = lazy\\(\\(\\) =>\\s*loadChunk\\(sheetChunks\\.${key}\\)`), name);
