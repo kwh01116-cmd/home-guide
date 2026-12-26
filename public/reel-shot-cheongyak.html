@@ -40,8 +40,10 @@ addEventListener("keydown", (e) => { if (/^\d$/.test(e.key)) { y = +e.key * STEP
     await until(() => d().querySelector(".cheongyak-kpi"));
     await sleep(1500);
     for (const step of (q.get("do") || "").split(";").filter(Boolean)) { const [n, v] = step.split(":"); act[n](v); await sleep(500); }
+    // 화면에 들어온 줄만 시세를 견주므로, 전체가 보이게 잠깐 줄였다가 되돌린다
+    f.style.transform = `scale(${innerHeight / H})`; await sleep(800);
     await until(() => !all(".cheongyak-row").some((e) => e.textContent.includes("견주는 중")), 20000).catch(() => {});
-    await d().fonts.ready; await sleep(400);
+    place(); await d().fonts.ready; await sleep(400);
     document.title = "준비됨";
   } catch (e) { document.title = "오류 " + e.message; }
   if (q.get("info")) info();
