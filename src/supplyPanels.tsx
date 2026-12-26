@@ -59,6 +59,8 @@ import {
   fetchApplyhome,
   fetchPublicRental,
   fetchRents,
+  isRenewalOnly,
+  jeonseMedianLabel,
   mergeRentResults,
   formatWonShort,
   filterApplyhomeNotices,
@@ -649,9 +651,13 @@ export function JeonseSupplyPanel({
                   const cls = classifyHousingType(s.name, s.areaSqm);
                   const guarantee = evaluateReturnGuarantee({ depositMan: s.medianDepositMan });
                   const ratioPct = ratioByVariant[variantKey(s)];
-                  const conclusion =
-                    s.jeonseCount < 3
-                      ? `최근 ${result.months}개월 전세 계약이 ${s.jeonseCount}건뿐이라 중앙값 ${formatMan(s.medianDepositMan)}이 흔들릴 수 있습니다. 계약 범위 ${formatMan(s.minDepositMan)}~${formatMan(s.maxDepositMan)} 병기.`
+                  const renewalOnly = isRenewalOnly(s);
+                  const conclusion = s.rentalLikely
+                    ? `공공임대 단지로 보여요. 갱신 보증금 중앙값 ${formatMan(s.medianDepositMan)}은 일반 전세 시세가 아니에요.`
+                    : renewalOnly
+                      ? `갱신 계약 ${s.jeonseCount}건만 있어요. 보증금 중앙값 ${formatMan(s.medianDepositMan)}은 현재 시세보다 낮을 수 있어요.`
+                      : s.jeonseCount < 3
+                        ? `최근 ${result.months}개월 전세 계약이 ${s.jeonseCount}건뿐이라 ${s.jeonseCount === 1 ? "그 계약 보증금" : `중앙값 ${formatMan(s.medianDepositMan)}`}이 흔들릴 수 있어요. 계약 범위 ${formatMan(s.minDepositMan)}~${formatMan(s.maxDepositMan)} 병기.`
                       : ratioPct !== undefined && ratioPct >= 80
                       ? `※ 전세가율 ${ratioPct}%. 집값 하락 시 보증금 회수가 어려울 수 있습니다. 반환보증 가입 가능 여부를 먼저 확인하시기 바랍니다.`
                       : budgetMan > 0 && s.medianDepositMan <= budgetMan
@@ -662,6 +668,11 @@ export function JeonseSupplyPanel({
                       <div className="card-title-row">
                         <h3 className="jeonse-card-title">{s.name}</h3>
                         <span className="spec-type-chip">{housingTypeChipText(cls)}</span>
+                        {s.rentalLikely ? (
+                          <span className="spec-type-chip">공공임대 추정</span>
+                        ) : renewalOnly ? (
+                          <span className="spec-type-chip">갱신 계약만</span>
+                        ) : null}
                       </div>
                       <ComplexSpecRows
                         location={`${s.district} ${s.dong}`.trim()}
@@ -686,15 +697,22 @@ export function JeonseSupplyPanel({
                         </div>
                       )}
                       <p
-                        className={`jeonse-card-conclusion${ratioPct !== undefined && ratioPct >= 80 ? " warn" : ""}`}
+                        className={`jeonse-card-conclusion${s.rentalLikely || renewalOnly || (ratioPct !== undefined && ratioPct >= 80) ? " warn" : ""}`}
                       >
                         {conclusion}
                       </p>
                       <div className="stat-3col">
                         <div>
-                          <p className="stat-label">전세 중앙값</p>
+                          <p className="stat-label">{jeonseMedianLabel(s)}</p>
                           <p className="stat-num">{formatMan(s.medianDepositMan)}</p>
-                          <p className="stat-note">{formatMan(s.minDepositMan)}~{formatMan(s.maxDepositMan)}</p>
+                          <p className="stat-note">
+                            계약 {s.jeonseCount}건
+                            {s.jeonseNewCount !== undefined
+                              ? ` · 신규 ${s.jeonseNewCount}건`
+                              : ""}
+                            {" · "}
+                            {formatMan(s.minDepositMan)}~{formatMan(s.maxDepositMan)}
+                          </p>
                         </div>
                         <div>
                           <p className="stat-label">전세가율(보증금÷집값)</p>

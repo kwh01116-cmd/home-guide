@@ -1891,7 +1891,18 @@ export interface RentSuggestion {
   /** 월세 계약의 보증금·월세 중앙값. 월세 표본이 없으면 null */
   medianWolseDepositMan: number | null;
   medianMonthlyRentMan: number | null;
+  /** 중앙값 기준 전세 계약 중 신규 건수 */
+  jeonseNewCount: number;
+  /** 같은 단지·면적형 전세 갱신 계약 건수 (중앙값에서 제외된 것 포함) */
+  jeonseRenewalCount: number;
+  /** new: 신규 계약 중앙값 / renewal-only: 갱신 계약만 있어 그 중앙값 */
+  medianBasis: "new" | "renewal-only";
+  /** 공공임대 추정 — 전량 갱신 + 같은 보증금 반복 등. 추정임을 화면에 밝힌다 */
+  rentalLikely: boolean;
 }
+
+/** 이름에 임대 표기가 있는 단지는 일반 전세 시장 제안에서 제외한다. */
+const RENTAL_NAME_PATTERN = /임대|장기전세|행복주택|영구임대|국민임대|공공임대/;
 
 function medianOf(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
@@ -1904,7 +1915,8 @@ function medianOf(values: number[]): number {
 /**
  * 구 단위 전월세를 단지·면적형별로 묶어 전세 보증금 중앙값이 예산권인
  * 단지를 제안한다. 갱신 계약은 보증금이 과거 수준일 수 있어, 신규 계약이
- * 있으면 신규만으로 중앙값을 낸다(없으면 전체 사용 — 건수로 드러난다).
+ * 있으면 신규만으로 중앙값을 낸다. 갱신만 있으면 medianBasis로 드러내고
+ * 뒤로 정렬한다. 이름에 임대 표기가 있는 단지는 제외한다.
  */
 export function aggregateRentSuggestions(
   rows: { district: string; rents: MolitRent[] }[],
@@ -1926,8 +1938,19 @@ export function aggregateRentSuggestions(
   for (const group of groups.values()) {
     const jeonseAll = group.rents.filter((r) => r.monthlyRentMan === 0);
     if (jeonseAll.length === 0) continue;
+    // 임대 단지는 보증금 수준이 시장 전세와 달라 제안 목록에서 제외한다.
+    if (RENTAL_NAME_PATTERN.test(jeonseAll[0]?.aptNm ?? "")) continue;
     const jeonseNew = jeonseAll.filter((r) => r.contractType !== "갱신");
-    const jeonse = jeonseNew.length > 0 ? jeonseNew : jeonseAll;
+    const jeonseRenewal = jeonseAll.filter((r) => r.contractType === "갱신");
+    const renewalOnly = jeonseNew.length === 0;
+    const jeonse = renewalOnly ? jeonseAll : jeonseNew;
+    // 공공임대 추정: 갱신만 있고 같은 보증금이 절반 이상 반복되는 표준화 패턴.
+    const depositFreq = new Map<number, number>();
+    for (const r of jeonse) depositFreq.set(r.depositMan, (depositFreq.get(r.depositMan) ?? 0) + 1);
+    const modeShare = jeonse.length
+      ? Math.max(...depositFreq.values()) / jeonse.length
+      : 0;
+    const rentalLikely = renewalOnly && jeonse.length >= 5 && modeShare >= 0.5;
     const sorted = [...jeonse].sort(
       (a, b) => b.date.localeCompare(a.date) || b.depositMan - a.depositMan,
     );
@@ -1935,7 +1958,9 @@ export function aggregateRentSuggestions(
     const deposits = jeonse.map((r) => r.depositMan);
     const medianDepositMan = medianOf(deposits);
     if (budgetMan > 0 && medianDepositMan > budgetMan) continue;
-    const wolse = group.rents.filter((r) => r.monthlyRentMan > 0);
+    const wolseAll = group.rents.filter((r) => r.monthlyRentMan > 0);
+    const wolseNew = wolseAll.filter((r) => r.contractType !== "갱신");
+    const wolse = wolseNew.length > 0 ? wolseNew : wolseAll;
     suggestions.push({
       name: latest.aptNm,
       district: group.district,
@@ -1945,7 +1970,11 @@ export function aggregateRentSuggestions(
       // 지번은 최신 전세 계약 값을 우선하고, 비어 있으면 같은 그룹에서 찾는다.
       jibun: latest.jibun || group.rents.find((r) => r.jibun)?.jibun || "",
       jeonseCount: jeonse.length,
-      wolseCount: wolse.length,
+      wolseCount: wolseAll.length,
+      jeonseNewCount: jeonseNew.length,
+      jeonseRenewalCount: jeonseRenewal.length,
+      medianBasis: renewalOnly ? "renewal-only" : "new",
+      rentalLikely,
       latestDate: latest.date,
       latestDepositMan: latest.depositMan,
       medianDepositMan,
@@ -1959,10 +1988,14 @@ export function aggregateRentSuggestions(
         : null,
     });
   }
-  // 전세 표본이 많고 최근인 단지 먼저. 예산 적합 정렬은 클라이언트가 다시 한다.
+  // 신규 계약 중앙값 단지를 먼저, 갱신만·임대 추정 단지는 뒤로.
+  // 그 안에서는 전세 표본이 많고 최근인 단지 먼저.
+  const trustRank = (s: RentSuggestion) =>
+    s.rentalLikely ? 2 : s.medianBasis === "renewal-only" ? 1 : 0;
   return suggestions
     .sort(
       (a, b) =>
+        trustRank(a) - trustRank(b) ||
         b.jeonseCount - a.jeonseCount ||
         b.latestDate.localeCompare(a.latestDate) ||
         a.medianDepositMan - b.medianDepositMan,
