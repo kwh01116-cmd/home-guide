@@ -42,7 +42,7 @@ function HomeRows({ homes, brief = false }: { homes: TogetherHome[]; brief?: boo
                 <span className="suggest-meta">
                   {[
                     h.place,
-                    h.areaSqm > 0 ? `${h.areaSqm}㎡` : "",
+                    h.areaSqm > 0 ? `${Number(h.areaSqm.toFixed(2))}㎡` : "",
                     h.builtYear > 0 ? `${h.builtYear}년` : "",
                   ]
                     .filter(Boolean)
