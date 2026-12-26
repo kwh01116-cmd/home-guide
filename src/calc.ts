@@ -2641,6 +2641,16 @@ export function formatMan(man: number): string {
   return `${sign}${abs.toLocaleString("ko-KR")}만원`;
 }
 
+/** 15,000 → "1억 5,000만원". 억과 만 사이는 줄바꿈되지 않게 붙임 공백 */
+export function formatEokMan(man: number): string {
+  if (!Number.isFinite(man)) return "-";
+  const abs = Math.abs(Math.round(man));
+  const eok = Math.floor(abs / 10_000);
+  const rest = abs % 10_000;
+  const parts = [eok ? `${eok}억` : "", rest || !eok ? `${rest.toLocaleString("ko-KR")}만` : ""];
+  return `${man < 0 ? "-" : ""}${parts.filter(Boolean).join("\u00a0")}원`;
+}
+
 /** 70,000 → "70,000만원" (입력값 옆 환산 표기용 보조) */
 export function formatManFull(man: number): string {
   if (!Number.isFinite(man)) return "-";

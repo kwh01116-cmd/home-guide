@@ -3,7 +3,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { DEFAULT_CONDITIONS, evaluatePaths, jeonseCalcInputFromConditions } from "../src/calc.ts";
+import {
+  DEFAULT_CONDITIONS,
+  evaluatePaths,
+  formatEokMan,
+  jeonseCalcInputFromConditions,
+} from "../src/calc.ts";
 import { jeonseCashSentence } from "../src/fit.ts";
 import { evaluateJeonseLoans } from "../src/jeonse.ts";
 import { evaluateJeonseCalc, seoulInterestSupport } from "../src/jeonseCalc.ts";
@@ -138,4 +143,15 @@ test("화면 문구: 심사 전 숫자를 확정처럼 쓰지 않는다", () => 
   assert.match(panel, /기존 대출에 따라 줄어들 수 있어요/);
   assert.doesNotMatch(panel, /p\.eligible \? "가능"/);
   assert.doesNotMatch(panel, /저장되지 않아요/);
+});
+
+test("금액 표기: 1억을 넘으면 억과 만으로 나눠 적는다", () => {
+  assert.equal(formatEokMan(15_000), "1억\u00a05,000만원");
+  assert.equal(formatEokMan(30_000), "3억원");
+  assert.equal(formatEokMan(8_000), "8,000만원");
+  assert.equal(formatEokMan(0), "0만원");
+  assert.equal(formatEokMan(-12_345), "-1억\u00a02,345만원");
+  // 방법 탭 첫 카드가 "15,000만원"이라고 적던 것
+  const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(app, /formatManFull/);
 });

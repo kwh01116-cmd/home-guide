@@ -21,7 +21,7 @@ import {
   type Bottleneck,
   type Conditions,
   type ConditionsSource,
-  formatManFull,
+  formatEokMan,
   type PathVerdict,
 } from "./calc";
 import {
@@ -3446,7 +3446,7 @@ function JeonseCashRows({
     <>
       <p className="ways-cash-title">
         대출별로 필요한 내 현금
-        <span>가진 현금 {formatManFull(cash.cashMan)}</span>
+        <span>가진 현금 {formatEokMan(cash.cashMan)}</span>
       </p>
       <dl className="ways-cash">
         {rows.map(([name, need]) =>
@@ -3455,16 +3455,16 @@ function JeonseCashRows({
               <dt>{name}</dt>
               <dd>
                 <span className="nowrap">
-                  {formatManFull(need)}
+                  {formatEokMan(need)}
                   {name === "신혼 버팀목" ? "부터" : ""}
                 </span>
                 <span className="ways-cash-gap">
                   {name !== "신혼 버팀목"
                     ? need > cash.cashMan
-                      ? `${formatManFull(need - cash.cashMan)} 부족`
+                      ? `${formatEokMan(need - cash.cashMan)} 부족`
                       : "충분"
                     : need > cash.cashMan
-                      ? `최소 ${formatManFull(need - cash.cashMan)} 부족`
+                      ? `최소 ${formatEokMan(need - cash.cashMan)} 부족`
                       : "HUG 보증이면 충분"}
                 </span>
               </dd>
