@@ -1,0 +1,26 @@
+# home-guide 청약 수집 Worker — 30분마다 청약홈 분양정보를 모아
+# 앱과 같은 D1(home-guide)의 applyhome_* 테이블에 쌓을 설정.
+# PR #52 선별 이식 A블록(2026-12-26): 파일 뼈대만 들여왔다.
+# 수집 함수 연결(B블록)과 운영 D1 마이그레이션 적용(C블록) 전까지
+# 배포하면 안 된다. 그래서 Cron은 주석 처리해 두었다.
+# 이 파일만으로는 아무것도 배포되지 않는다.
+name = "home-guide-applyhome-collector"
+main = "src/index.ts"
+compatibility_date = "2026-12-14"
+
+# 30분마다 수집. B블록 연결 후 주석을 푼다.
+# 무료 한도: 실행당 서브리퀘스트 최대 35회(목록 15 + 주택형 20),
+# D1 쓰기는 batch() — applyhomeStore.ts APPLYHOME_COLLECT_BUDGET 참고.
+# [triggers]
+# crons = ["*/30 * * * *"]
+
+# 앱과 같은 D1. binding 이름 DB는 functions/_lib/api.ts의 env.DB와 같다.
+# database_id는 루트 wrangler.toml과 같은 값이다(비밀값 아님).
+[[d1_databases]]
+binding = "DB"
+database_name = "home-guide"
+database_id = "869317f2-b427-4e4d-89c1-de40eb7d8807"
+
+# 비밀값은 여기에 적지 않는다. 대시보드 Settings → Variables and Secrets에
+# MOLIT_SERVICE_KEY(공공데이터포털 일반 인증키)를 Secret으로 넣는다.
+# ADMIN_TOKEN은 앱(Pages) 쪽 secret이라 이 Worker에는 필요 없다.

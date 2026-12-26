@@ -73,11 +73,19 @@ import { handleKosisIndicators } from "./kosisNews.ts";
 export interface D1PreparedStatementLike {
   bind(...values: unknown[]): D1PreparedStatementLike;
   first<T = Record<string, unknown>>(): Promise<T | null>;
+  all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
   run(): Promise<unknown>;
 }
 
 export interface D1DatabaseLike {
   prepare(query: string): D1PreparedStatementLike;
+  /**
+   * 여러 문장을 한 번에 실행한다. Cloudflare D1에서는 batch() 1회가
+   * 실행당 쿼리 한도에서 1개로 세어져, 무료 한도(50개) 안에서
+   * 공고 수백 건을 동기화할 때 쓴다. 없는 환경(일부 테스트)에서는
+   * 호출부가 순차 run()으로 대체한다.
+   */
+  batch?(statements: D1PreparedStatementLike[]): Promise<unknown[]>;
 }
 
 export interface Env {
@@ -4309,6 +4317,13 @@ const APPLYHOME_PRICE_LIMIT_NATIONWIDE = 36;
 const APPLYHOME_PRICE_LIMIT_SIDO = 16;
 const APPLYHOME_PRICE_CONCURRENCY = 6;
 
+/** 구분별 접수 일정 한 구간(특별공급·1순위 등). 수집 저장소 이식(A블록)용. */
+export interface ApplyhomeReceiptPhase {
+  label: string;
+  begin: string | null;
+  end: string | null;
+}
+
 export interface ApplyhomeNotice {
   houseManageNo: string;
   pblancNo: string;
@@ -4341,6 +4356,18 @@ export interface ApplyhomeNotice {
   houseTypes: string[];
   /** 주택형별 공급세대·분양최고금액(기관 제공값). 없으면 빈 배열. */
   houseTypeDetails: ApplyhomeHouseTypeDetail[];
+  /**
+   * 구분별 접수 일정. 수집 저장소(PR #52 선별 이식)에서만 채워지며,
+   * 변경이 감지돼 운영자 확인 전이면 null로 숨긴다.
+   * 지금 라이브 조회 경로는 채우지 않으므로 optional이다.
+   */
+  receiptPhases?: ApplyhomeReceiptPhase[] | null;
+  /** 변경 감지로 숨긴 필드 이름. 수집 저장소 공개 응답에만 붙는다. */
+  hiddenFields?: string[];
+  /** 청약홈 목록에서 사라진 시각. 일반 목록에는 나오지 않는다. */
+  missingSince?: string | null;
+  /** 운영자가 원문 확인을 마친 변경 이력만. */
+  changeHistory?: { field: string; detectedAt: string; confirmedAt: string }[];
 }
 
 export interface ApplyhomeHouseTypeDetail {

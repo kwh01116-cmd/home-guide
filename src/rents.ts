@@ -423,6 +423,13 @@ export interface ApplyhomeHouseTypeDetail {
   topAmountMan: number | null;
 }
 
+/** 구분별 접수 일정 한 구간(특별공급·1순위 등). 수집 저장소 이식(A블록)용. */
+export interface ApplyhomeReceiptPhase {
+  label: string;
+  begin: string | null;
+  end: string | null;
+}
+
 export interface ApplyhomeNotice {
   houseManageNo: string;
   pblancNo: string;
@@ -449,6 +456,17 @@ export interface ApplyhomeNotice {
   houseTypes: string[];
   /** 주택형별 세대·분양최고금액. 구버전 캐시에는 없을 수 있다. */
   houseTypeDetails?: ApplyhomeHouseTypeDetail[];
+  /**
+   * 구분별 접수 일정. 수집 저장소(PR #52 선별 이식)에서만 채워지며,
+   * 변경 확인 전이면 null로 숨긴다. 지금 라이브 응답에는 없다.
+   */
+  receiptPhases?: ApplyhomeReceiptPhase[] | null;
+  /** 변경 감지로 숨긴 필드 이름. 수집 저장소 공개 응답에만 붙는다. */
+  hiddenFields?: string[];
+  /** 청약홈 목록에서 사라진 시각. */
+  missingSince?: string | null;
+  /** 운영자가 원문 확인을 마친 변경 이력만. */
+  changeHistory?: { field: string; detectedAt: string; confirmedAt: string }[];
 }
 
 /** 담은 공고·목록 키. 관리번호가 없으면 유형+이름+주소로 구분한다. */
