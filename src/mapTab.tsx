@@ -16,6 +16,7 @@ import {
   canFindHome,
   homeQuery,
   isKeptHome,
+  isRoughPin,
   lookUpHome,
   mapPinNote,
   placeRoughly,
@@ -258,8 +259,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
   const missingHomeCount = unlocated.filter(
     (c) => !isExample(c.id) && !findingIds.has(c.id),
   ).length;
-  const roughHomeCount =
-    unsure.filter((c) => !isExample(c.id) && !findingIds.has(c.id)).length - missingHomeCount;
+  const roughHomeCount = located.filter((c) => !isExample(c.id) && isRoughPin(c)).length;
   const nextHome = findingHomes[0];
   useEffect(() => {
     if (!nextHome || !onLocate) return;
@@ -468,7 +468,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
         item.kind === "candidate" && isExample(item.candidate.id);
       const singleHtml =
         item.kind === "candidate"
-          ? `<div class="price-pin${examplePin ? " example" : ""}${selected ? " selected" : ""}" aria-label="${examplePin ? "예시 후보 " : ""}${escapeHtml(item.candidate.name)} ${formatEok(item.priceMan)}"><span class="price-pin-price">${formatEok(item.priceMan)}</span><span class="price-pin-meta">${examplePin ? `예시 · ${gapText(item.candidate)}` : `담음${item.candidate.coordApprox ? "(대략)" : ""} · ${escapeHtml(item.candidate.name)}`}</span></div>`
+          ? `<div class="price-pin${examplePin ? " example" : ""}${selected ? " selected" : ""}" aria-label="${examplePin ? "예시 후보 " : ""}${escapeHtml(item.candidate.name)} ${formatEok(item.priceMan)}"><span class="price-pin-price">${formatEok(item.priceMan)}</span><span class="price-pin-meta">${examplePin ? `예시 · ${gapText(item.candidate)}` : `담음${isRoughPin(item.candidate) ? "(대략)" : ""} · ${escapeHtml(item.candidate.name)}`}</span></div>`
           : `<div class="price-pin suggestion${selected ? " selected" : ""}" aria-label="제안 단지 ${escapeHtml(item.item.name)} 최근 실거래 ${formatEok(item.priceMan)}${item.item.coord.status === "located" && item.item.coord.precision === "dong" ? ", 동 중심 대략 위치" : ""}"><span class="price-pin-price">${formatEok(item.priceMan)}</span><span class="price-pin-meta">제안${item.item.coord.status === "located" && item.item.coord.precision === "dong" ? "(대략)" : ""} · ${escapeHtml(item.item.name)}</span></div>`;
       const clusterExampleCount = group.filter(
         (g) => g.kind === "candidate" && isExample(g.candidate.id),

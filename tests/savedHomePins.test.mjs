@@ -14,6 +14,7 @@ import {
   findHome,
   homeQuery,
   isKeptHome,
+  isRoughPin,
   lookUpHome,
   mapHomes,
   mapPinNote,
@@ -56,6 +57,22 @@ test("찾는 중, 못 찾음, 조건에 안 맞음을 구분해 말한다", () =
   assert.doesNotMatch(mapPinNote({ ...none, examples: 4, pinned: 1, missing: 1 }), /예시/);
   assert.match(mapPinNote({ ...none, hidden: 2 }), /지금 조건에 안 맞아/);
   assert.match(mapPinNote({ ...none, pinned: 3, rough: 2 }), /2곳은 동네에 대략 찍었어요/);
+  // 동네에만 찍히는 집은 계속 그럴 수 있다. 빠진 집이 있다는 말을 가리지 않는다.
+  assert.match(mapPinNote({ ...none, pinned: 3, rough: 2, hidden: 1 }), /1곳은 지금 조건에/);
+});
+
+test("단지를 찾은 핀에는 대략이라고 적지 않는다", () => {
+  const at = (coordPrecision, coordApprox = true) =>
+    isRoughPin({ lat: 37.5, lng: 127, coordApprox, coordPrecision });
+  assert.deepEqual(
+    [at("dong"), at("district"), at("unknown"), at(undefined)],
+    [true, true, true, true],
+  );
+  assert.deepEqual(
+    [at("exact", false), at("address"), at("manual"), at(undefined, false)],
+    [false, false, false, false],
+  );
+  assert.equal(isRoughPin({}), false);
 });
 
 test("담은 집이 있으면 예시는 지도에서 빠진다", () => {

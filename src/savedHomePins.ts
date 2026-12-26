@@ -9,6 +9,7 @@ import { isDiscoverCandidateId, isExampleCandidateId, type Candidate } from "./d
 import { dongCenter, dongCenterIn, type DongTable } from "./dongCenters.ts";
 import { askGeocoder, type GeocodeResult } from "./find.ts";
 import { entryFromAddress } from "./regions.ts";
+import { canComputeStationDistance, resolveCoordPrecision } from "./transport.ts";
 
 type Home = Pick<Candidate, "id" | "name" | "address">;
 
@@ -43,6 +44,17 @@ export function placeRoughly<T extends Pick<Candidate, "lat" | "lng" | "address"
     const center = dongCenterIn(table, home.address);
     return center ? { ...home, ...center, coordApprox: true, coordPrecision: "dong" } : home;
   });
+}
+
+/**
+ * 핀이 단지가 아니라 동네(또는 등급을 모르는) 위치인가. 단지를 찾은 핀까지
+ * "대략"이라고 적으면 두 핀을 구분할 수 없다.
+ */
+export function isRoughPin(
+  home: Pick<Candidate, "lat" | "lng" | "coordApprox" | "coordPrecision">,
+): boolean {
+  const precision = resolveCoordPrecision(home);
+  return precision !== null && !canComputeStationDistance(precision);
 }
 
 /**
@@ -135,7 +147,7 @@ export function mapPinNote(count: {
   finding: number;
   /** 위치를 못 찾아 핀이 없는 담은 집 */
   missing: number;
-  /** 정확한 위치를 못 받아 동네에 찍은 담은 집 */
+  /** 단지 위치를 몰라 동네에 찍은 담은 집 */
   rough: number;
   /** 지금 검색 조건에 안 맞아 빠진 담은 집 */
   hidden: number;
@@ -144,7 +156,7 @@ export function mapPinNote(count: {
   if (finding > 0) return `담은 집 ${finding}곳의 정확한 위치를 찾고 있어요.`;
   const onlyExamples = pinned === 0 && examples > 0 ? `핀 ${examples}곳은 예시예요. ` : "";
   if (missing > 0) return `${onlyExamples}담은 집 ${missing}곳은 위치를 못 찾았어요.`;
-  if (rough > 0) return `담은 집 ${rough}곳은 동네에 대략 찍었어요.`;
   if (hidden > 0) return `${onlyExamples}담은 집 ${hidden}곳은 지금 조건에 안 맞아 빠졌어요.`;
+  if (rough > 0) return `담은 집 ${rough}곳은 동네에 대략 찍었어요.`;
   return examples > 0 ? `핀 ${examples}곳은 예시예요. 담은 집은 아직 없어요.` : null;
 }
