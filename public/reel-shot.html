@@ -63,8 +63,9 @@ async function play(f, st) {
 }
 (async () => {
   // v가 있으면: 상태를 모두 띄워 두고, 창 크기가 바뀔 때마다 다음 장면을 보여 준다(한 번 열고 여러 장 찍기).
-  // v=<상태 번호>@<기준><+css px>,<상태 번호>@...;;다음 장면   기준: h=계산기 제목, f=입력 조건 상자, 0=화면 맨 위
-  const views = q.get("v") ? q.get("v").split(";;").map((v) => v.split(",").map((x) => { const m = x.match(/^(\d+)@(h|f|0)(\d*)$/); return { i: +m[1], base: m[2], off: +(m[3] || 0) }; })) : null;
+  // v=<상태 번호>@<기준><css px>x<높이>,...;;다음 장면   칸은 위에서 아래로 쌓인다. 기준: h=계산기 제목, f=입력 조건 상자, 0=화면 맨 위
+  // 창은 960x992로 두고(저장 사진이 줄지 않는 크기), 너비를 961과 960으로 번갈아 바꾼다. y와 높이는 13의 배수면 픽셀이 딱 맞는다
+  const views = q.get("v") ? q.get("v").split(";;").map((v) => v.split(",").map((x) => { const m = x.match(/^(\d+)@(h|f|0)(\d*)x(\d+)$/); return { i: +m[1], base: m[2], off: +(m[3] || 0), h: +m[4] }; })) : null;
   const cols = Math.max(1, Math.floor((innerWidth + 1) / (CW * S)));
   const frames = [];
   for (const [i, c] of cells.entries()) {
@@ -85,11 +86,12 @@ async function play(f, st) {
     const show = () => {
       k = (k + 1) % views.length;
       frames.forEach((f) => (f.parentElement.style.visibility = "hidden"));
-      views[k].forEach((v, n) => {
+      let y = 0;
+      views[k].forEach((v) => {
         const f = frames[v.i], d = f.contentDocument;
         const top = v.base === "0" ? 0 : (v.base === "h" ? d.querySelector(".jcalc-head") : fold(d, "입력 조건").closest(".fold")).getBoundingClientRect().top;
         f.style.transform = `translate(0,${-(top + v.off) * S}px) scale(${S})`;
-        f.parentElement.style.left = Math.round(n * CW * S) + "px"; f.parentElement.style.visibility = "visible";
+        const b = f.parentElement.style; b.top = y + "px"; b.height = Math.round(v.h * S) + "px"; b.visibility = "visible"; y += Math.round(v.h * S);
       });
       document.title = "장면 " + k;
     };
