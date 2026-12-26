@@ -124,6 +124,7 @@ import { useMediaQuery } from "./useMediaQuery";
 import { ListGroup, ListRow, SheetHead, StatusChip } from "./listUi";
 import { netAssetCapFactId } from "./jeonseCalc";
 import { JeonseLoanSection } from "./jeonsePanel";
+import { JeonseCalcPanel } from "./jeonseCalcPanel";
 import { AmountField } from "./amountField";
 import { MAX_MONEY_MAN, MAX_MONEY_MESSAGE } from "./inputFx";
 const LoanDashboard = lazy(() =>
@@ -2320,6 +2321,10 @@ export default function App() {
             fitInput={fitInput}
             onSeeCandidates={() => navigate("find", null, { findView: "list" })}
             onGoJeonse={() => navigate("find", null, { findView: "jeonse" })}
+            onGoJeonseCalc={() => {
+              navigate("ways", null, { waysPath: "jeonse" });
+              window.setTimeout(scrollToJeonseCalc, 450);
+            }}
             onSeeWays={() => navigate("ways")}
             onEditConditions={() => navigate("me")}
             onFitAction={onFitAxisAction}
@@ -3208,6 +3213,8 @@ interface TodayProps {
   activePath: GuidePath | null;
   /** 내 후보들의 진행 상태(예시 후보 제외). 홈 진행바 계산용. */
   candidateStages: string[];
+  /** '전세 먼저' 결론을 누르면 방법 탭 전세대출 계산기로 */
+  onGoJeonseCalc: () => void;
 }
 
 /** 대출 waterfall: 각 항이 허용하는 대출액, 가장 작은 항(병목)만 강조.
@@ -3371,6 +3378,12 @@ function CheongyakTab(p: { prefs: SearchPrefs; conditions: Conditions }) {
 
 /* ---------- 방법 ---------- */
 
+function scrollToJeonseCalc() {
+  document
+    .getElementById("jeonse-calc")
+    ?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
 function WaysTab(p: {
   conditions: Conditions;
   conditionsSource: ConditionsSource;
@@ -3403,10 +3416,23 @@ function WaysTab(p: {
     ),
   ];
 
+  // 전세대출 계산기는 접힘 안에 두면 찾을 수 없어, 전세가 추천이면 다음
+  // 행동 바로 아래에, 아니면 '다른 방법'의 전세를 열자마자 보여준다.
+  const jeonseCalc = (
+    <div id="jeonse-calc" className="ways-calc">
+      <JeonseCalcPanel
+        key={JSON.stringify(p.conditions)}
+        conditions={p.conditions}
+        isExample={isExample}
+      />
+    </div>
+  );
+
   // 청약 대시보드·공공임대·청년안심은 청약 탭으로 옮겼다. 방법 탭 청약
   // 경로에는 탭으로 가는 링크와 가이드 카드만 남긴다(중복 조회 방지).
   const detailFor = (pathId: GuidePath) => (
     <div className="way-detail">
+      {pathId === "jeonse" && recommended?.id !== "jeonse" && jeonseCalc}
       {pathId === "now" && (
         <div className="card" style={{ marginBottom: 12 }}>
           <p className="field-label" style={{ marginTop: 0 }}>
@@ -3525,7 +3551,19 @@ function WaysTab(p: {
             전세 단지 먼저 보기 ›
           </button>
         )}
+        {recommended?.id === "jeonse" && (
+          <button
+            type="button"
+            className="text-btn"
+            style={{ display: "block", margin: "8px auto 0" }}
+            onClick={scrollToJeonseCalc}
+          >
+            전세대출 계산해 보기 ↓
+          </button>
+        )}
       </div>
+
+      {recommended?.id === "jeonse" && jeonseCalc}
 
       <Fold
         key={`others-${p.activePath ?? "none"}`}
@@ -3818,7 +3856,14 @@ function TodayTab(p: TodayProps) {
               : "상황을 정하지 않은 예시 기준에선"}
         </p>
         <p className="fit-verdict">
-          <MarkedHeadline headline={guide.headline} path={guide.headlinePath} />
+          {guide.headlinePath === "jeonse" ? (
+            <button type="button" className="verdict-go" onClick={p.onGoJeonseCalc}>
+              <MarkedHeadline headline={guide.headline} path={guide.headlinePath} />
+              <span className="verdict-go-chip">전세대출 계산해 보기 ›</span>
+            </button>
+          ) : (
+            <MarkedHeadline headline={guide.headline} path={guide.headlinePath} />
+          )}
         </p>
         <div className="ceiling-row">
           <span className="ceiling-label">살 수 있는 상한</span>

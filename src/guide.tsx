@@ -42,7 +42,6 @@ import {
   STAGE_LABEL as INTEGRATED_STAGE_LABEL,
   type IntegratedStageKey,
 } from "./ontology/stages";
-import { JeonseCalcPanel } from "./jeonseCalcPanel";
 import { WolsePanel } from "./wolsePanel";
 
 export type { GuidePath };
@@ -881,13 +880,6 @@ export function GuideCards({
           {cond.region !== "seoul" ? " · 서울 전용 카드는 선택 지역에 적용되지 않습니다" : ""}
         </p>
       </Fold>
-      {path === "jeonse" && !searching && (
-        <JeonseCalcPanel
-          key={JSON.stringify(jeonseInputFromConditions(conditions)) + cond.cashMan}
-          conditions={conditions}
-          isExample={isExample}
-        />
-      )}
       {path === "jeonse" && !searching && (
         <div id="wolse-panel">
           <WolsePanel conditions={conditions} />

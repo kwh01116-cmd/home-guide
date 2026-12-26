@@ -703,14 +703,21 @@
     grid-row: 2;
     margin-bottom: 0;
   }
-  .ways-tab > .fold.ways-compare {
+  .ways-tab > .ways-calc {
     grid-column: 1 / -1;
     grid-row: 3;
+    width: 100%;
+    max-width: 640px;
+  }
+  .ways-tab > .fold.ways-compare {
+    grid-column: 1 / -1;
+    grid-row: 4;
     margin-bottom: 0;
   }
   /* 추천 경로가 없어 전제 접힘이 없을 때는 빈 행을 만들지 않는다. */
   .ways-tab:not(:has(.ways-premise)) > .verdict-head.ways-head { grid-row: 1; }
-  .ways-tab:not(:has(.ways-premise)) > .fold.ways-compare { grid-row: 2; }
+  .ways-tab:not(:has(.ways-premise)) > .ways-calc { grid-row: 2; }
+  .ways-tab:not(:has(.ways-premise)) > .fold.ways-compare { grid-row: 3; }
 
   /* 비교 카드 3열: 경로별 래퍼 div는 투명하게 두고 카드와 열린
      상세가 그리드 칸을 직접 차지한다. 상세는 전체 폭으로 편다. */

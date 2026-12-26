@@ -3498,3 +3498,10 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 .jcalc-basis summary { min-height: 44px; display: flex; align-items: center; font-weight: 700; cursor: pointer; }
 .jcalc-basis p { margin: 0 0 var(--space-1); }
 .jcalc-checks { margin: 0; padding-left: var(--space-5); font-size: 14px; line-height: 1.6; word-break: keep-all; }
+
+/* 홈 '전세 먼저' 결론: 눌러서 계산기로. 처음 한 번만 흔들어 알려준다. */
+.verdict-go { display: block; width: 100%; padding: 0; border: none; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; cursor: pointer; }
+.verdict-go-chip { display: flex; width: fit-content; align-items: center; min-height: 44px; margin-top: var(--space-3); padding: 0 var(--space-4); border-radius: 999px; background: var(--hero-ink); color: var(--hero-bg); font-size: 15px; font-weight: 800; letter-spacing: 0; animation: verdict-nudge 0.7s ease-in-out 1s 1; }
+@keyframes verdict-nudge { 0%, 100% { transform: none; } 20% { transform: translateX(-8px); } 40% { transform: translateX(7px); } 60% { transform: translateX(-5px); } 80% { transform: translateX(3px); } }
+@media (prefers-reduced-motion: reduce) { .verdict-go-chip { animation: none; } }
+.ways-calc { scroll-margin-top: var(--space-3); min-width: 0; }
