@@ -47,6 +47,7 @@ import {
   JEONSE_EXAMPLE_DEPOSIT_MAN,
   type MarriageStatus,
 } from "./jeonse.ts";
+import type { JeonseCalcInput } from "./jeonseCalc.ts";
 import {
   isHardRestriction,
   verdictWord,
@@ -1929,13 +1930,55 @@ export function jeonseInputFromConditions(
     marriageStatus: c.marriageStatus,
     marriageYears: c.marriageYears,
     ageYears: c.ageYears,
-    combinedIncomeMan: combinedIncomeOf(c),
+    // 미혼이면 합산이 곧 본인 소득이다.
+    combinedIncomeMan:
+      combinedIncomeOf(c) ??
+      (c.marriageStatus === "unmarried" && c.incomeMan > 0 ? c.incomeMan : undefined),
     applicantIncomeMan: c.incomeMan > 0 ? c.incomeMan : undefined,
+    childCount: c.childCount,
     netAssetsMan: c.netAssetsMan,
     homeCount: c.homeCount,
     depositMan: depositOverrideMan ?? c.jeonseDepositMan,
     homePriceMan: c.jeonseHomePriceMan,
     seniorDebtMan: c.jeonseSeniorDebtMan,
+  };
+}
+
+/** 조건 → 전세대출 계산기 첫 입력. 안 넣은 값은 0이 아니라 빈칸(null)이다. */
+export function jeonseCalcInputFromConditions(
+  conditions: Conditions,
+  today: string,
+): JeonseCalcInput {
+  const c = resolveConditions(conditions);
+  const combined = combinedIncomeOf(c);
+  const single = c.marriageStatus === "unmarried";
+  const spouse =
+    c.spouseIncomeMan ??
+    (combined !== undefined && combined >= c.incomeMan
+      ? combined - c.incomeMan
+      : null);
+  return {
+    applicationDate: today,
+    depositMan: c.jeonseDepositMan || JEONSE_EXAMPLE_DEPOSIT_MAN,
+    cashMan: c.cashMan,
+    applicantIncomeMan: c.incomeMan > 0 ? c.incomeMan : null,
+    spouseIncomeMan: single ? 0 : spouse,
+    // 신고일은 저장하지 않으므로 기혼이면 혼인기간으로 먼저 본다.
+    marriageDate:
+      single || c.marriageStatus === "planned" ? null : undefined,
+    marriageYears: c.marriageStatus === "married" ? c.marriageYears : undefined,
+    marriagePlannedWithin3Months: c.marriageStatus === "planned",
+    ageYears: c.ageYears ?? null,
+    homeless: c.homeCount === undefined ? null : c.homeCount === 0,
+    region: c.region === "other" ? "local" : "capital",
+    guaranteeType: "unknown",
+    exclusiveAreaM2: 59,
+    childrenCount: c.childCount ?? null,
+    newbornBirthDate: null,
+    netAssetsMan: c.netAssetsMan ?? null,
+    youthSingleHousehold: null,
+    militaryServiceMonths: null,
+    preferential: {},
   };
 }
 

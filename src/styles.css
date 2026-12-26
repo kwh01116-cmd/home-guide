@@ -3476,3 +3476,25 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 .remndr-basis-line { margin: 8px 0 0; font-size: 15px; line-height: 1.55; word-break: keep-all; }
 .remndr-basis-meta { margin: 8px 0 0; font-size: 13px; line-height: 1.55; color: var(--muted); word-break: keep-all; }
 .remndr-notice { margin: 12px 0 0; font-size: 12px; line-height: 1.55; color: var(--faint); word-break: keep-all; }
+
+/* 전세대출 계산기 (방법 탭 전세) */
+.jcalc-result { padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface); }
+.jcalc-title { margin: 0; font-size: 20px; line-height: 1.4; font-weight: 800; word-break: keep-all; }
+.jcalc-text { margin: var(--space-2) 0 0; font-size: 14px; line-height: 1.55; color: var(--muted); word-break: keep-all; }
+.jcalc-alt { margin: var(--space-3) 0 0; padding-top: var(--space-3); border-top: 1px solid var(--line); font-size: 14px; line-height: 1.55; word-break: keep-all; }
+.jcalc-amounts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4) var(--space-3); margin-top: var(--space-4); }
+.jcalc .jcalc-note { margin: var(--box-gap) 0; font-size: 12px; line-height: 1.55; }
+.jcalc-field { padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
+.jcalc-field .fx-fixed-label { display: block; margin-top: 0; }
+.jcalc-field .chip-row { margin: var(--space-2) 0 0; }
+.jcalc-date { display: block; width: 100%; min-height: 44px; margin-top: var(--space-2); padding: 0 var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--surface); color: var(--ink); font-size: 16px; font-family: inherit; }
+.jcalc-check { display: flex; align-items: center; gap: var(--space-3); min-height: 44px; padding: var(--space-2) 0; font-size: 15px; font-weight: 600; word-break: keep-all; }
+.jcalc-check input { flex: none; width: 20px; height: 20px; accent-color: var(--primary-bg); }
+.jcalc-products { margin: 0; padding: 0; list-style: none; }
+.jcalc-product { padding: var(--space-4) 0; border-bottom: 1px solid var(--line); }
+.jcalc-product:last-child { border-bottom: none; padding-bottom: 0; }
+.jcalc-line { margin: var(--space-2) 0 0; font-size: 15px; font-weight: 700; line-height: 1.5; }
+.jcalc-basis { margin-top: var(--space-2); font-size: 13px; line-height: 1.55; color: var(--muted); word-break: keep-all; }
+.jcalc-basis summary { min-height: 44px; display: flex; align-items: center; font-weight: 700; cursor: pointer; }
+.jcalc-basis p { margin: 0 0 var(--space-1); }
+.jcalc-checks { margin: 0; padding-left: var(--space-5); font-size: 14px; line-height: 1.6; word-break: keep-all; }

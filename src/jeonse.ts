@@ -1,13 +1,11 @@
 // 전세대출 개인별 자격·숫자 판정 — 순수 함수만 둔다(단위: 만원).
 //
 // 기준: seoul-home-intel/jeonse-loan-research.md (2026-12-15 조사)
-// - 버팀목(일반·청년·신혼): 주택도시기금 안내(2026-12-22 원문 대조, 청년
-//   FP05020301·신혼 FP05020401). 순자산 3.45억 이하(2026년, 2027-01-01
-//   접수분부터 3.74억),
+// - 버팀목(일반·청년·신혼)과 은행 한도·소득 상한·금리표는
+//   src/jeonseCalc.ts 값을 쓴다. 숫자를 여기 다시 적지 않는다.
 //   세대원 전원 무주택, 전용 85㎡ 이하 등 공통 요건 중 입력으로 받는 것만
 //   판정하고, 면적·계약 시점 등은 "별도 확인" 사유로 남긴다.
-// - 은행 전세대출: 보증금 80%·최대 4억, 금리는 예시 구간(연 4.4~4.9%,
-//   예시값 4.6%). 보증기관·소득 심사로 실제 한도는 달라진다.
+// - 은행 금리 구간(연 4.4~4.9%)은 예시다. 실제 한도는 심사로 달라진다.
 // - 서울시 신혼 임차보증금 이자지원: 서울 전용 별도 상품(보증금 90%·
 //   최대 3억·부부합산 1.3억 이하). 버팀목·은행 숫자와 섞지 않는다.
 // - 반환보증(HUG): 보증금+선순위채권 ≤ 주택가격 90%. 보증료 추정 연
@@ -21,8 +19,17 @@ import {
   fillFactPlaceholders,
   withExpiredFactNotice,
 } from "./ontology/facts.ts";
+import {
+  JEONSE_BANK,
+  jeonsePolicyRatePct,
+  jeonsePolicyTerms,
+  netAssetCapFactId,
+  NEWLYWED_APPLICANT_INCOME_CAP_MAN,
+  NEWLYWED_INCOME_CAP_MAN,
+  policyIncomeCapMan,
+} from "./jeonseCalc.ts";
 
-export const JEONSE_AS_OF = "2026-12-22";
+export const JEONSE_AS_OF = "2026-12-25";
 /**
  * 전세 예시 보증금 단일 소스(만원). 방법 탭 경로 판정·전세 패널 예시·
  * 가이드 예시가 전부 이 값을 쓴다. 화면마다 다른 예시 보증금을
@@ -54,6 +61,8 @@ export interface JeonseInput {
   combinedIncomeMan?: number;
   /** 신청인 본인 연소득(만원) */
   applicantIncomeMan?: number;
+  /** 자녀 수. 2명 이상이면 소득 상한과 한도가 올라간다 */
+  childCount?: number;
   /** 순자산(만원) */
   netAssetsMan?: number;
   /** 보유 주택 수 */
@@ -87,6 +96,8 @@ export interface JeonseProductVerdict {
   rateHighPct: number;
   /** 대표 예시 금리(%). 구간만 있는 상품은 null */
   exampleRatePct: number | null;
+  /** exampleRatePct가 입력한 소득·보증금으로 고른 금리표 값인지 */
+  rateFromIncome: boolean;
   /** 보증금 입력 시 대출액(만원) = min(보증금×비율, 최대액). 미입력이면 null */
   loanMan: number | null;
   /** 필요현금 = 보증금 − 대출액. 중개보수·이사비·보증료 제외 */
@@ -103,7 +114,6 @@ export interface JeonseProductVerdict {
   jeonseRatioPct: number | null;
 }
 
-const NET_ASSET_LIMIT_MAN = FACTS["fact:beotimmok.net-asset-cap"].value;
 const HUG_FEE_LOW_PCT = 0.097;
 const HUG_FEE_HIGH_PCT = 0.211;
 
@@ -132,56 +142,56 @@ interface ProductSpec {
   policy: boolean;
 }
 
-function specsFor(region: JeonseRegion): ProductSpec[] {
+function specsFor(region: JeonseRegion, relaxed: boolean): ProductSpec[] {
   const capital = region !== "other";
+  // 지방은 기본금리에서 0.2%p를 뺀다.
+  const local = (pct: number) => (capital ? pct : Math.round((pct - 0.2) * 10) / 10);
+  const policy = (id: "general" | "youth" | "newlywed") => {
+    const { depositCapMan, loanCapMan, loanRatio } = jeonsePolicyTerms(id, capital, relaxed);
+    return { depositCapMan, loanCapMan, loanRatio, policy: true };
+  };
+  const regionLabel = capital ? "수도권 기준" : "비수도권 기준";
+  const hugLabel = capital ? `${regionLabel} · HUG 보증 한도` : regionLabel;
+  const seoulRatePct = FACTS["fact:seoul-newlywed-interest.example-rate"].value;
   return [
     {
       id: "general",
       name: "일반 버팀목",
-      scopeLabel: capital ? "수도권 기준" : "비수도권 기준",
-      depositCapMan: capital ? 30_000 : 20_000,
-      loanCapMan: capital ? 12_000 : 8_000,
-      loanRatio: 0.7,
-      rateLowPct: 2.5,
-      rateHighPct: 3.5,
+      scopeLabel: relaxed ? hugLabel : regionLabel,
+      ...policy("general"),
+      rateLowPct: local(2.5),
+      rateHighPct: local(3.5),
       exampleRatePct: null,
-      policy: true,
     },
     {
       id: "youth",
       name: "청년전용 버팀목",
       scopeLabel: "만 19~34세 · 전국",
-      depositCapMan: 30_000,
-      loanCapMan: 15_000,
-      loanRatio: 0.8,
-      rateLowPct: 2.2,
-      rateHighPct: 3.3,
+      ...policy("youth"),
+      rateLowPct: local(2.2),
+      rateHighPct: local(3.3),
       exampleRatePct: null,
-      policy: true,
     },
     {
       id: "newlywed",
       name: "신혼부부전용 버팀목",
-      scopeLabel: capital ? "수도권 기준" : "비수도권 기준",
-      depositCapMan: capital ? 40_000 : 30_000,
-      loanCapMan: capital ? 25_000 : 16_000,
-      loanRatio: 0.8,
-      rateLowPct: 1.9,
-      rateHighPct: 3.3,
+      scopeLabel: hugLabel,
+      ...policy("newlywed"),
+      rateLowPct: local(1.9),
+      rateHighPct: local(3.3),
       // 합산 4,000만 초과~6,000만 이하·보증금 1.5억 초과 구간 예시
-      exampleRatePct: 2.9,
-      policy: true,
+      exampleRatePct: local(2.9),
     },
     {
       id: "bank",
       name: "은행 전세대출",
       scopeLabel: "보증기관 보증 전제 · 금리 예시 구간",
       depositCapMan: null,
-      loanCapMan: 40_000,
-      loanRatio: 0.8,
+      loanCapMan: JEONSE_BANK.loanCapMan,
+      loanRatio: JEONSE_BANK.loanRatio,
       rateLowPct: 4.4,
       rateHighPct: 4.9,
-      exampleRatePct: 4.6,
+      exampleRatePct: JEONSE_BANK.exampleRatePct,
       policy: false,
     },
     {
@@ -192,19 +202,28 @@ function specsFor(region: JeonseRegion): ProductSpec[] {
       loanCapMan: FACTS["fact:seoul-newlywed-interest.loan-cap"].value,
       loanRatio: FACTS["fact:seoul-newlywed-interest.loan-ratio"].value / 100,
       // 본인부담 예시 금리(사실 레지스트리). 실제 부담은 소득·지원 구간별
-      rateLowPct: FACTS["fact:seoul-newlywed-interest.example-rate"].value,
-      rateHighPct: FACTS["fact:seoul-newlywed-interest.example-rate"].value,
-      exampleRatePct: FACTS["fact:seoul-newlywed-interest.example-rate"].value,
+      rateLowPct: seoulRatePct,
+      rateHighPct: seoulRatePct,
+      exampleRatePct: seoulRatePct,
       policy: false,
     },
   ];
 }
 
+/** 신혼(혼인 7년 이내·결혼 예정) 여부. 입력이 모자라면 undefined. */
+function newlywedOf(input: JeonseInput): boolean | undefined {
+  if (input.marriageStatus === "planned") return true;
+  if (input.marriageStatus === "unmarried") return false;
+  if (input.marriageStatus === "married" && valid(input.marriageYears))
+    return input.marriageYears <= 7;
+  return undefined;
+}
+
 /**
  * 상품별 자격 판정 + 대출액·필요현금·월이자·보증료 추정.
- * today는 만료 사실 표시 판정용 시계다(기본 오늘). 순자산 상한처럼
- * 유효기한이 있는 사실을 쓰는 판정 줄에는 기한이 지나면
- * '2026년 기준 · 재확인 필요'가 붙는다(⑧). 계산값은 바뀌지 않는다.
+ * today는 규칙 날짜 판정용 시계다(기본 한국 시간 오늘). 순자산 상한은
+ * 그날 유효한 값을 고르고, 아는 값의 기한이 모두 지나면
+ * '2027년 기준 · 재확인 필요'가 붙는다(⑧).
  */
 export function evaluateJeonseLoans(
   input: JeonseInput,
@@ -212,7 +231,14 @@ export function evaluateJeonseLoans(
 ): JeonseProductVerdict[] {
   const region = input.region ?? "seoul";
   const capital = region !== "other";
-  return specsFor(region).map((spec) => {
+  const newlywed = newlywedOf(input);
+  const childCount = valid(input.childCount) ? input.childCount : undefined;
+  const relaxed = newlywed === true || (childCount ?? 0) >= 2;
+  // 혼인·자녀 입력이 비어 있으면 완화될 수도 있어 바로 불가로 두지 않는다.
+  const mayRelax = !relaxed && (newlywed === undefined || childCount === undefined);
+  const netAssetFactId = netAssetCapFactId(today);
+  const netAssetCapMan = FACTS[netAssetFactId].value;
+  return specsFor(region, relaxed).map((spec) => {
     const fails: string[] = [];
     const checks: string[] = [];
     const oks: string[] = [];
@@ -220,6 +246,15 @@ export function evaluateJeonseLoans(
     // 공통: 보증금
     if (!positive(input.depositMan)) {
       checks.push("보증금 미입력");
+    } else if (
+      spec.id === "general" &&
+      mayRelax &&
+      input.depositMan > (spec.depositCapMan ?? 0) &&
+      input.depositMan <= jeonsePolicyTerms("general", capital, true).depositCapMan
+    ) {
+      checks.push(
+        `보증금 상한 ${fmtMan(spec.depositCapMan ?? 0)} 초과 — 신혼·2자녀 이상이면 ${fmtMan(jeonsePolicyTerms("general", capital, true).depositCapMan)}까지`,
+      );
     } else if (spec.depositCapMan !== null && input.depositMan > spec.depositCapMan) {
       fails.push(
         `보증금 ${fmtMan(input.depositMan)}이 상한 ${fmtMan(spec.depositCapMan)} 초과`,
@@ -234,33 +269,46 @@ export function evaluateJeonseLoans(
       else if (input.homeCount > 0) fails.push(`주택 ${input.homeCount}채 보유 — 무주택 요건 탈락`);
       else oks.push("무주택");
       // 순자산 (상한 사실에 유효기한이 있어 만료 시 표시가 붙는다)
+      const netAssetCapText = `{${netAssetFactId}}`;
       const netAssetLine = (text: string) =>
         withExpiredFactNotice(
           fillFactPlaceholders(text),
-          ["fact:beotimmok.net-asset-cap"],
+          [netAssetFactId],
           today,
         );
-      if (!valid(input.netAssetsMan)) checks.push(netAssetLine("순자산 미입력(상한 {fact:beotimmok.net-asset-cap})"));
-      else if (input.netAssetsMan > NET_ASSET_LIMIT_MAN)
-        fails.push(netAssetLine(`순자산 ${fmtMan(input.netAssetsMan)}이 상한 {fact:beotimmok.net-asset-cap} 초과`));
-      else oks.push(netAssetLine("순자산 {fact:beotimmok.net-asset-cap} 이하"));
+      if (!valid(input.netAssetsMan)) checks.push(netAssetLine(`순자산 미입력(상한 ${netAssetCapText})`));
+      else if (input.netAssetsMan > netAssetCapMan)
+        fails.push(netAssetLine(`순자산 ${fmtMan(input.netAssetsMan)}이 상한 ${netAssetCapText} 초과`));
+      else oks.push(netAssetLine(`순자산 ${netAssetCapText} 이하`));
     }
 
     if (spec.id === "general" || spec.id === "youth") {
-      // 부부합산 5,000만 이하
+      const capMan = policyIncomeCapMan(newlywed === true, childCount ?? 0);
+      const maxCapMan = policyIncomeCapMan(newlywed !== false, childCount ?? 2);
       if (!valid(input.combinedIncomeMan)) {
-        if (valid(input.applicantIncomeMan) && input.applicantIncomeMan > 5_000) {
+        if (valid(input.applicantIncomeMan) && input.applicantIncomeMan > maxCapMan) {
           fails.push(
-            `신청인 소득 ${fmtMan(input.applicantIncomeMan)}만으로 합산 상한 5,000만원 초과`,
+            `신청인 소득 ${fmtMan(input.applicantIncomeMan)}만으로 합산 상한 ${fmtMan(maxCapMan)} 초과`,
           );
         } else {
-          checks.push("부부합산 소득 미입력(상한 5,000만원)");
+          checks.push(`부부합산 소득 미입력(상한 ${fmtMan(capMan)})`);
         }
-      } else if (input.combinedIncomeMan > 5_000) {
-        fails.push(`부부합산 ${fmtMan(input.combinedIncomeMan)}이 상한 5,000만원 초과`);
+      } else if (input.combinedIncomeMan > maxCapMan) {
+        fails.push(`부부합산 ${fmtMan(input.combinedIncomeMan)}이 상한 ${fmtMan(maxCapMan)} 초과`);
+      } else if (input.combinedIncomeMan > capMan) {
+        checks.push(
+          `부부합산 ${fmtMan(input.combinedIncomeMan)} — 신혼은 ${fmtMan(policyIncomeCapMan(true, 0))}, 2자녀 이상은 ${fmtMan(policyIncomeCapMan(false, 2))}까지라 혼인·자녀 입력 필요`,
+        );
       } else {
-        oks.push("부부합산 5,000만원 이하");
+        oks.push(`부부합산 ${fmtMan(capMan)} 이하`);
       }
+      if (
+        input.marriageYears === 7 &&
+        input.marriageStatus === "married" &&
+        ((spec.id === "general" && (childCount ?? 0) < 2) ||
+          (input.combinedIncomeMan ?? 0) > policyIncomeCapMan(false, childCount ?? 0))
+      )
+        checks.push("혼인 7년째 — 혼인신고일 기준 7년 이내인지 확인 필요");
     }
 
     if (spec.id === "youth") {
@@ -269,8 +317,8 @@ export function evaluateJeonseLoans(
         fails.push(`만 ${input.ageYears}세 — 만 19~34세 요건 밖`);
       else {
         oks.push(`만 ${input.ageYears}세`);
-        if (input.ageYears < 25)
-          oks.push("만 25세 미만 단독세대주는 한도 1.2억·전용 60㎡ 이하로 축소");
+        if (input.ageYears < 25 && newlywed !== true && !childCount)
+          checks.push("만 25세 미만 단독세대주면 한도 1.2억·전용 60㎡ 이하 — 단독세대주 여부 확인 필요");
       }
     }
 
@@ -286,16 +334,26 @@ export function evaluateJeonseLoans(
         checks.push("혼인기간(년) 미입력(7년 이내 요건)");
       } else if (input.marriageYears > 7) {
         fails.push(`혼인 ${input.marriageYears}년 — 7년 이내 요건 초과`);
+      } else if (input.marriageYears === 7) {
+        checks.push("혼인 7년째 — 혼인신고일 기준 7년 이내인지 확인 필요");
       } else {
         oks.push(`혼인 ${input.marriageYears}년`);
       }
       // 합산 7,500만 이하, 초과해도 신청인 5,000만 이하면 가능
       const combined = input.combinedIncomeMan;
       const applicant = input.applicantIncomeMan;
-      if (valid(combined) && combined <= 7_500) {
+      if (valid(combined) && combined <= NEWLYWED_INCOME_CAP_MAN) {
         oks.push("부부합산 7,500만원 이하");
-      } else if (valid(applicant) && applicant <= 5_000) {
+      } else if (valid(applicant) && applicant <= NEWLYWED_APPLICANT_INCOME_CAP_MAN) {
         oks.push("신청인 소득 5,000만원 이하(합산 초과 시 예외)");
+      } else if (
+        valid(combined) &&
+        valid(applicant) &&
+        input.marriageStatus !== "unmarried" &&
+        combined - applicant <= NEWLYWED_APPLICANT_INCOME_CAP_MAN &&
+        combined > applicant
+      ) {
+        checks.push("배우자가 신청하면 가능할 수 있음 — 배우자가 임대차계약의 계약자인지 은행 확인 필요");
       } else if (valid(combined) && valid(applicant)) {
         fails.push(
           `부부합산 ${fmtMan(combined)}이 7,500만원 초과이고 신청인 ${fmtMan(applicant)}도 5,000만원 초과`,
@@ -315,7 +373,9 @@ export function evaluateJeonseLoans(
         checks.push("주택 보유 시 보증한도 축소 가능(수도권·규제지역 대출 2억 수준)");
       }
       if (positive(input.depositMan)) {
-        const guaranteeCap = capital ? 70_000 : 50_000;
+        const guaranteeCap = capital
+          ? JEONSE_BANK.depositCapCapitalMan
+          : JEONSE_BANK.depositCapLocalMan;
         if (input.depositMan > guaranteeCap) {
           checks.push(
             `보증금 ${fmtMan(input.depositMan)}은 공공 보증기관 요건(${fmtMan(guaranteeCap)} 이하) 밖 — SGI 등 별도 심사`,
@@ -357,12 +417,32 @@ export function evaluateJeonseLoans(
     }
 
     if (spec.policy) {
+      if (spec.id !== "youth") {
+        const terms = jeonsePolicyTerms(
+          spec.id === "general" ? "general" : "newlywed",
+          capital,
+          relaxed || spec.id === "newlywed",
+        );
+        if (terms.loanCapHfMan < terms.loanCapMan)
+          oks.push(`HF 보증이면 한도 ${fmtMan(terms.loanCapHfMan)}`);
+      }
       oks.push("전용면적 85㎡ 이하·계약 후 신청 기한 등 공통 요건은 신청 전 확인");
     }
 
     const status: JeonseStatus =
       fails.length > 0 ? "ineligible" : checks.length > 0 ? "check" : "eligible";
     const finalStatus: JeonseStatus = status;
+    // 소득과 보증금을 알면 예시 대신 금리표 값을 쓴다(우대 적용 전).
+    const rateFromIncome =
+      spec.policy && valid(input.combinedIncomeMan) && positive(input.depositMan);
+    const exampleRatePct = rateFromIncome
+      ? jeonsePolicyRatePct(
+          spec.id as "general" | "youth" | "newlywed",
+          capital,
+          input.combinedIncomeMan as number,
+          input.depositMan as number,
+        )
+      : spec.exampleRatePct;
 
     const deposit = positive(input.depositMan) ? input.depositMan : null;
     const loanMan =
@@ -386,13 +466,14 @@ export function evaluateJeonseLoans(
       loanRatio: spec.loanRatio,
       rateLowPct: spec.rateLowPct,
       rateHighPct: spec.rateHighPct,
-      exampleRatePct: spec.exampleRatePct,
+      exampleRatePct,
+      rateFromIncome,
       loanMan,
       requiredCashMan: deposit === null || loanMan === null ? null : deposit - loanMan,
       monthlyInterestLowMan: monthly(spec.rateLowPct),
       monthlyInterestHighMan: monthly(spec.rateHighPct),
       monthlyInterestExampleMan:
-        spec.exampleRatePct === null ? null : monthly(spec.exampleRatePct),
+        exampleRatePct === null ? null : monthly(exampleRatePct),
       guaranteeFee2yLowMan: fee(HUG_FEE_LOW_PCT),
       guaranteeFee2yHighMan: fee(HUG_FEE_HIGH_PCT),
       jeonseRatioPct:
@@ -485,7 +566,7 @@ export function evaluateReturnGuarantee(input: {
 /**
  * 전세 3.3억 예시 분리 숫자 — 상품을 섞지 않는다.
  * 서울시 이자지원(90%·최대 3억) / 신혼 버팀목(80%·최대 2.5억, 예시 2.9%) /
- * 은행(80%·최대 4억, 예시 4.6%).
+ * 은행(80%·최대 4억, 예시 4.63%).
  */
 export function jeonseDepositExample(depositMan = JEONSE_EXAMPLE_DEPOSIT_MAN) {
   const rows = evaluateJeonseLoans({

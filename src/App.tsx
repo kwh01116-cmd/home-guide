@@ -122,6 +122,7 @@ import { PrivacySheet } from "./privacy";
 import { focusInputField, Fold, OpenCardContext, Sheet, type OpenCardOptions } from "./ui";
 import { useMediaQuery } from "./useMediaQuery";
 import { ListGroup, ListRow, SheetHead, StatusChip } from "./listUi";
+import { netAssetCapFactId } from "./jeonseCalc";
 import { JeonseLoanSection } from "./jeonsePanel";
 import { AmountField } from "./amountField";
 import { MAX_MONEY_MAN, MAX_MONEY_MESSAGE } from "./inputFx";
@@ -4854,7 +4855,7 @@ function ConditionsTab(p: ConditionsProps) {
             ? `비우면 본인+배우자 ${formatMan(combined as number)} 자동 계산을 써요`
             : "정책·전세대출 판정 기준 · 비우면 본인+배우자 자동 계산",
         )}
-        {optField("netAssetsMan", "순자산", withExpiredFactNotice(fillFactPlaceholders("버팀목 상한 {fact:beotimmok.net-asset-cap} · 청년월세 자산 요건"), ["fact:beotimmok.net-asset-cap"]), "만원")}
+        {optField("netAssetsMan", "순자산", withExpiredFactNotice(fillFactPlaceholders(`버팀목 상한 {${netAssetCapFactId()}} · 청년월세 자산 요건`), [netAssetCapFactId()]), "만원")}
         {optField("homeCount", "주택 수", "1채 이상이면 정책 전세대출 불가 쪽", "채", false)}
         <p className="field-label" style={{ marginTop: 12 }}>
           정책대출 소득 상향 요건

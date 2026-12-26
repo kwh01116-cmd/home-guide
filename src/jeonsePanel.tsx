@@ -197,7 +197,7 @@ export function JeonseLoanSection({
             {example.newlywed.monthlyInterestExampleMan}만원
           </li>
           <li>
-            은행 전세대출(예시 금리 4.6%): 현금{" "}
+            은행 전세대출(예시 금리 {example.bank.exampleRatePct}%): 현금{" "}
             {formatMan(example.bank.requiredCashMan ?? 0)} · 월{" "}
             {example.bank.monthlyInterestExampleMan}만원
           </li>
@@ -253,7 +253,9 @@ export function JeonseLoanSection({
                       : ""}
                     <br />
                     금리 연 {r.rateLowPct}~{r.rateHighPct}%
-                    {r.exampleRatePct !== null ? ` (예시 ${r.exampleRatePct}%)` : ""}
+                    {r.exampleRatePct !== null
+                      ? ` (${r.rateFromIncome ? "내 소득 기준" : "예시"} ${r.exampleRatePct}%)`
+                      : ""}
                   </div>
                 </td>
                 <td style={td}>
@@ -279,7 +281,9 @@ export function JeonseLoanSection({
                     <>
                       {r.monthlyInterestLowMan}~{r.monthlyInterestHighMan}만원
                       {r.monthlyInterestExampleMan !== null && (
-                        <div style={small}>예시 {r.monthlyInterestExampleMan}만원</div>
+                        <div style={small}>
+                          {r.rateFromIncome ? "내 소득 기준" : "예시"} {r.monthlyInterestExampleMan}만원
+                        </div>
                       )}
                     </>
                   ) : (

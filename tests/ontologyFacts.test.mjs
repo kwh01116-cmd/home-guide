@@ -270,8 +270,11 @@ test('⑧ 만료 표시는 카드 밖 판정·패널·안내 줄에도 붙는다
     '2026년 기준 · 재확인 필요',
   );
   assert.equal(expiredFactNotice(['fact:beotimmok.net-asset-cap'], alive), '');
+  // 2027년 상한(validUntil 2027-12-31)은 공지로 이미 알고 있다.
+  assert.equal(expiredFactNotice(['fact:beotimmok.net-asset-cap-2027'], expired), '');
 
-  // jeonse.ts 판정 줄
+  // jeonse.ts 판정 줄: 2027년에는 3.74억으로 바뀌고, 아는 값의 기한이
+  // 모두 지난 2028년에 재확인 표시가 붙는다.
   const input = {
     region: 'seoul',
     marriageStatus: 'married',
@@ -282,9 +285,12 @@ test('⑧ 만료 표시는 카드 밖 판정·패널·안내 줄에도 붙는다
     depositMan: 30000,
   };
   const after = evaluateJeonseLoans(input, expired).find((r) => r.id === 'newlywed');
+  assert.ok(after.reasons.some((r) => r.includes('순자산 3.74억 이하')), after.reasons.join(' / '));
+  assert.ok(!after.reasons.some((r) => r.includes('재확인 필요')));
+  const unknownYear = evaluateJeonseLoans(input, '2028-01-02').find((r) => r.id === 'newlywed');
   assert.ok(
-    after.reasons.some((r) => r.includes('2026년 기준 · 재확인 필요')),
-    after.reasons.join(' / '),
+    unknownYear.reasons.some((r) => r.includes('2027년 기준 · 재확인 필요')),
+    unknownYear.reasons.join(' / '),
   );
   const before = evaluateJeonseLoans(input, alive).find((r) => r.id === 'newlywed');
   assert.ok(!before.reasons.some((r) => r.includes('재확인 필요')));
@@ -302,7 +308,7 @@ test('⑧ 만료 표시는 카드 밖 판정·패널·안내 줄에도 붙는다
 
   // App.tsx 순자산 안내 줄도 같은 표시를 쓴다.
   const app = read('src/App.tsx');
-  assert.match(app, /withExpiredFactNotice\(fillFactPlaceholders\("버팀목 상한/);
+  assert.match(app, /withExpiredFactNotice\(fillFactPlaceholders\(`버팀목 상한 \{\$\{netAssetCapFactId\(\)\}\}/);
   const panel = read('src/wolsePanel.tsx');
   assert.match(panel, /r\.expiredNotice/);
 });

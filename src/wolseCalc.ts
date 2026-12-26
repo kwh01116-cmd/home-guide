@@ -16,6 +16,7 @@
 //   기존 계약 전환에만 적용된다. 신규 계약 비교에서는 참고선일 뿐이다.
 
 import { FACTS, expiredFactNotice } from "./ontology/facts.ts";
+import { JEONSE_BANK } from "./jeonseCalc.ts";
 
 export const WOLSE_AS_OF = "2026-12-22";
 export const WOLSE_SOURCE =
@@ -91,8 +92,8 @@ export function compareWolseJeonse(input: WolseCompareInput): WolseCompareResult
   const wolseDepositCostMan = (wd * rate) / 12;
   const wolseMonthlyTotalMan = rent + wolseDepositCostMan;
 
-  // 은행 전세대출 예시 기준(jeonse.ts와 동일: 보증금 80%·최대 4억).
-  const jeonseLoanMan = Math.min(jd * 0.8, 40_000);
+  // 은행 전세대출 예시 기준(보증금 80%·최대 4억).
+  const jeonseLoanMan = Math.min(jd * JEONSE_BANK.loanRatio, JEONSE_BANK.loanCapMan);
   const jeonseCashMan = jd - jeonseLoanMan;
   const jeonseLoanInterestMan = (jeonseLoanMan * rate) / 12;
   const jeonseCashCostMan = (jeonseCashMan * rate) / 12;

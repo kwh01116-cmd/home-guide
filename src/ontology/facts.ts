@@ -681,6 +681,20 @@ export const FACTS = {
     checkedAt: "2026-12-22",
     validUntil: "2026-12-31",
   },
+  // 상한은 해마다 바뀌어 2027년 말까지만 쓰고, 그 뒤에는 재확인 표시가 붙는다.
+  "fact:beotimmok.net-asset-cap-2027": {
+    id: "fact:beotimmok.net-asset-cap-2027",
+    value: 37_400,
+    unit: "만원",
+    about: ["concept:beotimmok", "concept:net-assets"],
+    scope: {
+      product: "product:jeonse.beotimmok",
+      when: "2027-01-01 신규 접수분부터 적용하는 순자산 상한(주택도시기금 공지 2026-12-15)",
+    },
+    source: ["source:nhuf.net-asset-2027"],
+    checkedAt: "2026-12-22",
+    validUntil: "2027-12-31",
+  },
   "fact:wolse-support.national.monthly-cap": {
     id: "fact:wolse-support.national.monthly-cap",
     value: 20,
