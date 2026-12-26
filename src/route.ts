@@ -157,6 +157,14 @@ export function parseRoute(hash: string): Route {
   return base("home");
 }
 
+/**
+ * 둘이 같이 보기로 받은 주소(#/together/<내용>)인가. 이 주소는 앱 탭이 아니라
+ * 따로 그리는 읽기 전용 화면이라(main.tsx) parseRoute가 다루지 않는다.
+ */
+export function isTogetherHash(hash: string): boolean {
+  return /^#\/?together(\/|$)/.test(hash);
+}
+
 /** 홈 결론 화면 주소인가. 빈 주소도 홈이고, 영수증처럼 홈 위에 뜨는 주소는 아니다. */
 export function isHomeHash(hash: string): boolean {
   const route = parseRoute(hash);

@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { backLayers } from "./backLayers";
+import { headlineMark } from "./fit";
 import type { CardRoutePath } from "./route";
 
 /**
@@ -26,6 +27,23 @@ export type OpenCard = (cardId: string, opts?: OpenCardOptions) => void;
 export const OpenCardContext = createContext<OpenCard>(() => {});
 export function useOpenCard(): OpenCard {
   return useContext(OpenCardContext);
+}
+
+/**
+ * 결론 문장에서 핵심 구절만 하이라이트 밑줄 (표시 전용, 판정 문구는 그대로).
+ * 홈 히어로·내 정보 결론 카드·둘이 같이 보기가 같은 구절·같은 표시를 쓴다.
+ */
+export function MarkedHeadline({ headline }: { headline: string }) {
+  const mark = headlineMark(headline);
+  if (!mark) return <>{headline}</>;
+  const at = headline.indexOf(mark);
+  return (
+    <>
+      {headline.slice(0, at)}
+      <mark className="verdict-mark">{mark}</mark>
+      {headline.slice(at + mark.length)}
+    </>
+  );
 }
 
 /**

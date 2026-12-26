@@ -1,6 +1,8 @@
-import { StrictMode } from "react";
+import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import { isTogetherHash } from "./route";
+import { TogetherPage } from "./together";
 import { ErrorBoundary } from "./ui";
 import "./brand.css";
 import "./styles.css";
@@ -9,10 +11,32 @@ import "./desktop.css";
 const rootEl = document.getElementById("root");
 if (!rootEl) throw new Error("root element not found");
 
+/** 둘이 같이 보기로 받은 링크면 앱 대신 읽기 전용 화면을 띄운다. */
+function Root() {
+  const receivedHash = () =>
+    isTogetherHash(window.location.hash) ? window.location.hash : null;
+  const [received, setReceived] = useState(receivedHash);
+  useEffect(() => {
+    const onHash = () => setReceived(receivedHash());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  if (received === null) return <App />;
+  return (
+    <TogetherPage
+      key={received}
+      hash={received}
+      onStart={() => {
+        window.location.hash = "#/home";
+      }}
+    />
+  );
+}
+
 createRoot(rootEl).render(
   <StrictMode>
     <ErrorBoundary>
-      <App />
+      <Root />
     </ErrorBoundary>
   </StrictMode>,
 );

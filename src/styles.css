@@ -3433,3 +3433,89 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 /* 접힘과 맞닿던 자리(방법·홈·청약): 앞 상자에 아래 여백이 없었다 */
 .ways-tab > .ways-calc { margin-bottom: var(--section-gap); }
 .receipt-entry + .fold, .card-actions + .fold { margin-top: var(--box-gap); }
+
+/* ---------- 둘이 같이 보기: 보내는 창과 받은 화면 (2026-12-26) ----------
+   Revert: 이 섹션과 together.tsx·togetherLink.ts, main.tsx의 Root,
+   App.tsx의 togetherOpen·togetherEntries를 되돌리면 된다. */
+.together-top { display: flex; padding: 20px 20px 8px; }
+.together-page .list-group, .together-preview .list-group { margin: 0; }
+.together-page .section-note { margin: var(--space-3) 0 var(--space-4); }
+.together-old {
+  margin: 0 0 var(--space-3); padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-m); background: var(--surface-2);
+  font-size: var(--text-m); line-height: 1.5; word-break: keep-all;
+}
+.together-homes { margin: 0; padding: 0; list-style: none; }
+.together-home {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--space-3); padding: var(--space-4);
+}
+.together-home + .together-home { border-top: 1px solid var(--line); }
+.together-home-main { display: grid; gap: var(--space-1); min-width: 0; }
+.together-home-side {
+  flex: none; display: flex; flex-direction: column; align-items: flex-end;
+  gap: var(--space-1);
+}
+.together-homes.brief .together-home { padding: var(--space-3) var(--space-4); }
+.together-homes.brief .together-home-side {
+  flex-direction: row; align-items: center; gap: var(--space-2);
+}
+.together-lead { margin: var(--space-3) 0; color: var(--muted); font-size: var(--text-m); }
+.together-preview {
+  display: grid; gap: var(--space-3);
+  padding: var(--space-3); border: 1px dashed var(--faint); border-radius: var(--radius-m);
+}
+.together-preview-verdict {
+  padding: var(--space-4); border-radius: var(--radius-m);
+  background: var(--hero-bg); color: var(--hero-ink);
+  font-size: 20px; font-weight: 800; line-height: 1.4; word-break: keep-all;
+}
+.together-preview-verdict p { margin: 0; }
+.together-preview-verdict .together-preview-ceiling {
+  margin-top: var(--space-1); color: var(--hero-sub);
+  font-size: var(--text-m); font-weight: 700;
+}
+.together-empty {
+  margin: 0; padding: 0 var(--space-1);
+  color: var(--muted); font-size: var(--text-s); line-height: 1.5; word-break: keep-all;
+}
+.together-hidden {
+  margin-top: var(--space-4); padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-m); background: var(--surface-2);
+  font-size: var(--text-m); line-height: 1.5; word-break: keep-all;
+}
+.together-hidden p { margin: 0; }
+.together-hidden .together-hidden-note {
+  margin-top: var(--space-1); color: var(--muted); font-size: var(--text-s);
+}
+.together-option {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-4);
+  width: 100%; min-height: 44px; padding: var(--space-4) 0;
+  border: none; background: none; color: inherit; text-align: left;
+}
+.together-option-main { display: grid; gap: var(--space-1); }
+.together-option-title { font-size: var(--text-m); font-weight: 700; }
+.together-option-sub {
+  color: var(--muted); font-size: var(--text-s); line-height: 1.5; word-break: keep-all;
+}
+.together-switch {
+  flex: none; box-sizing: border-box; width: 52px; height: 32px; padding: 3px;
+  border-radius: 999px; background: var(--faint); transition: background 0.15s;
+}
+.together-switch span {
+  display: block; width: 26px; height: 26px; border-radius: 50%;
+  background: #fffdf6; transition: transform 0.15s;
+}
+.together-option[aria-checked="true"] .together-switch { background: var(--blue); }
+.together-option[aria-checked="true"] .together-switch span { transform: translateX(20px); }
+.together-actions { margin-top: 0; }
+.together-status {
+  margin: var(--space-3) 0 0; color: var(--muted);
+  font-size: var(--text-s); line-height: 1.5; text-align: center; word-break: keep-all;
+}
+.together-url {
+  width: 100%; margin-top: var(--space-2); padding: var(--space-3);
+  border: 1px solid var(--line); border-radius: var(--radius-m);
+  background: var(--surface); color: var(--ink);
+  font-size: var(--text-m2); word-break: break-all; resize: none;
+}

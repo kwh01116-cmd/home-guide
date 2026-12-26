@@ -79,13 +79,13 @@ import { bottleneckWhyCards, loanWaterfall } from "./waterfall";
 import { WhyCardChips } from "./reasonChips";
 import {
   CASH_SHORT_HEADLINE,
+  conclusionCode,
   conclusionHeadline,
   FIT_STORAGE_KEY,
   guideFit,
   jeonseCashShort,
   loadFitInput,
   regionCompare,
-  TIE_MARK,
   tieConclusion,
   type FitAxis,
   type FitInput,
@@ -94,6 +94,7 @@ import { AxesList, FitInputsEditor, RegionCompareView, useStations } from "./fit
 import { entriesForSido, queryMonthsCap, SIDO_LABEL } from "./regions";
 import {
   isHomeHash,
+  isTogetherHash,
   parseRoute,
   routeHash,
   type CardRoutePath,
@@ -132,9 +133,11 @@ import {
   usePolicyNewsFeed,
 } from "./policyNewsPanel";
 import { PrivacySheet } from "./privacy";
+import { TogetherSheet } from "./together";
 import {
   focusInputField,
   Fold,
+  MarkedHeadline,
   OpenCardContext,
   Sheet,
   useBackLayer,
@@ -739,6 +742,7 @@ export default function App() {
     setMeToolSheet("jeonse");
   };
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [togetherOpen, setTogetherOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
   /** 조건 적용 직후 무엇이 달라졌는지 보여주는 요약. 닫을 때까지 남는다. */
   const [appliedNotice, setAppliedNotice] = useState<string[] | null>(null);
@@ -1238,6 +1242,8 @@ export default function App() {
   }, [tab, cardId, expandedId]);
   useEffect(() => {
     const applyRoute = () => {
+      // 받은 링크를 앱을 켜 둔 창에서 열면 main.tsx가 읽기 전용 화면으로 바꾼다.
+      if (isTogetherHash(window.location.hash)) return;
       // 주소가 바뀌면(뒤로가기 포함) 주소에 없는 로컬 시트는 닫는다.
       // 검색 조건 시트를 연 채 뒤로가기하면 시트만 남던 문제 방지.
       setShowFind(false);
@@ -1818,6 +1824,11 @@ export default function App() {
     (c) => isExampleCandidateId(c.id) && marks[c.id] === "saved",
   ).length;
   const keptCount = myCandidateCount + savedExampleCount;
+  // 둘이 같이 보기로 보낼 집: 담은 집 중 만료·끝난 집을 뺀 것. 목록 거르기는 따르지 않는다.
+  const togetherEntries = evaluated.filter(
+    (e) =>
+      e.candidate.id.startsWith("custom-") || marks[e.candidate.id] === "saved",
+  );
   const exampleEntries: CandidateEntry[] = [
     ...exampleList,
     ...listExpired.map((candidate) => ({
@@ -2504,6 +2515,8 @@ export default function App() {
             onChangeSituation={() => openFlow(1)}
             onChangeRegion={() => openFlow(2)}
             onOpenReceipt={() => openReceipt()}
+            togetherCount={togetherEntries.length}
+            onOpenTogether={() => setTogetherOpen(true)}
             onOpenLoan={() => setMeToolSheet("loan")}
             onOpenSimulator={() => setMeToolSheet("simulator")}
             onPath={(path) =>
@@ -2679,6 +2692,7 @@ export default function App() {
                 onMarkChange={() => setMarks(loadMarks())}
                 renderDetail={renderDeckDetail}
                 onGoList={() => navigate("find", null, { findView: "list" })}
+                canSendTogether={conditionsSource !== "example"}
               />
             </Suspense>
           </>
@@ -2916,7 +2930,6 @@ export default function App() {
             prefs={prefs}
             ceiling={ceiling}
             guideHeadline={guide.headline}
-            guideHeadlinePath={guide.headlinePath}
             guideDecisive={guide.decisive}
             affordableCount={affordableCount}
             borderlineCount={borderlineCount}
@@ -3207,6 +3220,16 @@ export default function App() {
         </Suspense>
       )}
 
+      {togetherOpen && (
+        <TogetherSheet
+          code={conclusionCode(guide.paths, guide.recommendation)}
+          ceilingMan={ceiling}
+          entries={togetherEntries}
+          conditions={conditions}
+          onClose={() => setTogetherOpen(false)}
+        />
+      )}
+
       {receipt && (
         <Suspense fallback={<LazyFallback />}>
           <ReceiptSheet
@@ -3259,6 +3282,9 @@ interface TodayProps {
   onChangeRegion: () => void;
   /** 영수증 시트 열기(홈 진입점) */
   onOpenReceipt: () => void;
+  /** 둘이 같이 보기로 보낼 담은 집 수 */
+  togetherCount: number;
+  onOpenTogether: () => void;
   /** '산출 근거 보기' 아래 링크: 금리 유형별 한도 비교(loan 시트) */
   onOpenLoan: () => void;
   /** 저축액 바꿔 보기·숫자 바꿔 보기(simulator 시트) */
@@ -3907,34 +3933,6 @@ function axesSummary(axes: FitAxis[]): string {
   return parts.length ? parts.join(" · ") : "다섯 축 모두 통과했어요";
 }
 
-/**
- * 결론 문장에서 핵심 구절만 하이라이트 밑줄 (표시 전용, 판정 문구는 그대로).
- * 홈 히어로와 내 정보 오른쪽 결론 카드가 같은 구절·같은 표시를 쓴다.
- */
-function MarkedHeadline(p: { headline: string; path: GuidePath | null }) {
-  const mark =
-    p.path === "now"
-      ? "지금 사도"
-      : p.path === "save"
-        ? "저축 후 사기"
-        : p.path === "jeonse"
-          ? "전세 먼저"
-          : p.path === "cheongyak"
-            ? "청약을 병행"
-            : p.headline.includes(TIE_MARK)
-              ? TIE_MARK
-              : null;
-  const at = mark ? p.headline.indexOf(mark) : -1;
-  if (!mark || at < 0) return <>{p.headline}</>;
-  return (
-    <>
-      {p.headline.slice(0, at)}
-      <mark className="verdict-mark">{mark}</mark>
-      {p.headline.slice(at + mark.length)}
-    </>
-  );
-}
-
 function TodayTab(p: TodayProps) {
   const isDesktop = useMediaQuery();
   const c = resolveConditions(p.conditions);
@@ -4089,11 +4087,11 @@ function TodayTab(p: TodayProps) {
         <p className="fit-verdict">
           {guide.headlinePath === "jeonse" ? (
             <button type="button" className="verdict-go" onClick={p.onGoJeonseCalc}>
-              <MarkedHeadline headline={guide.headline} path={guide.headlinePath} />
+              <MarkedHeadline headline={guide.headline} />
               <span className="verdict-go-chip">전세대출 한도 보기 ›</span>
             </button>
           ) : (
-            <MarkedHeadline headline={guide.headline} path={guide.headlinePath} />
+            <MarkedHeadline headline={guide.headline} />
           )}
         </p>
         <div className="ceiling-row">
@@ -4117,6 +4115,22 @@ function TodayTab(p: TodayProps) {
           <p className="primary-hint">{primary.hint}</p>
         )}
       </div>
+
+      {/* 예시 숫자로 나온 결론은 상대에게 내 결론처럼 보이므로 보내지 않는다. */}
+      {!isExample && (
+        <button type="button" className="receipt-entry" onClick={p.onOpenTogether}>
+          <span className="receipt-entry-main">
+            <span className="receipt-entry-title">둘이 같이 보기</span>
+            <span className="receipt-entry-sub">
+              {p.togetherCount > 0
+                ? `결론과 담은 집 ${p.togetherCount}곳을 링크로 보내요.`
+                : "결론을 링크로 보내요."}{" "}
+              내 현금과 소득은 안 보여요.
+            </span>
+          </span>
+          <span className="receipt-entry-go">보내기 ›</span>
+        </button>
+      )}
 
       <button type="button" className="receipt-entry" onClick={p.onOpenReceipt}>
         <span className="receipt-entry-main">
@@ -4328,7 +4342,6 @@ interface ConditionsProps {
   /** 데스크톱 오른쪽 결론 카드용 홈 결론 문장(guide 그대로, 표시만) */
   guideHeadline: string;
   /** 결론 문장 핵심 구절 하이라이트용(홈 히어로와 같은 MarkedHeadline) */
-  guideHeadlinePath: GuidePath | null;
   guideDecisive: string;
   affordableCount: number;
   borderlineCount: number;
@@ -4737,7 +4750,7 @@ function ConditionsTab(p: ConditionsProps) {
             지금 숫자로 본 결론{isExample ? " · 예시 숫자 기준" : ""}
           </p>
           <p className="me-aside-headline">
-            <MarkedHeadline headline={p.guideHeadline} path={p.guideHeadlinePath} />
+            <MarkedHeadline headline={p.guideHeadline} />
           </p>
           <div className="me-aside-ceiling">
             <span className="me-aside-ceiling-label">살 수 있는 상한</span>

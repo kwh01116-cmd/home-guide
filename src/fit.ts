@@ -413,19 +413,44 @@ export function tieConclusion(
     : null;
 }
 
-/** 홈·방법·영수증 도장이 같이 쓰는 결론 한 문장 */
-export function conclusionHeadline(
+/** 결론 한 문장의 종류. 둘이 같이 보기 링크는 문장 대신 이 이름만 싣는다. */
+export type ConclusionCode = PathId | "check" | "short" | "none";
+
+export function conclusionCode(
   paths: PathVerdict[],
   recommendation: PathRecommendation,
-): string {
+): ConclusionCode {
   const id = recommendation.pathId;
   if (
     id === "jeonse" &&
     jeonseCashShort(paths.find((p) => p.id === "jeonse")?.jeonseCashMan)
   )
-    return CASH_SHORT_HEADLINE;
-  if (id) return PATH_HEADLINE[id];
-  return tieConclusion(recommendation)?.headline ?? "아직 한 경로로 정하기 어려워요";
+    return "short";
+  return id ?? (tieConclusion(recommendation) ? "check" : "none");
+}
+
+export function headlineOfCode(code: ConclusionCode): string {
+  if (code === "check") return CHECK_NOW.headline;
+  if (code === "short") return CASH_SHORT_HEADLINE;
+  if (code === "none") return "아직 한 경로로 정하기 어려워요";
+  return PATH_HEADLINE[code];
+}
+
+/** 제목에서 밑줄 칠 말. 없으면 null */
+export function headlineMark(headline: string): string | null {
+  return (
+    ["지금 사도", "저축 후 사기", "전세 먼저", "청약을 병행", TIE_MARK].find((m) =>
+      headline.includes(m),
+    ) ?? null
+  );
+}
+
+/** 홈·방법·영수증 도장이 같이 쓰는 결론 한 문장 */
+export function conclusionHeadline(
+  paths: PathVerdict[],
+  recommendation: PathRecommendation,
+): string {
+  return headlineOfCode(conclusionCode(paths, recommendation));
 }
 
 /** 결론의 기준 집 하나. 홈·영수증·저축 계산이 모두 이 집값에서 시작한다. */
