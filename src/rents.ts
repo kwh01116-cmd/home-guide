@@ -425,6 +425,8 @@ export interface ApplyhomeHouseTypeDetail {
 
 /** 구분별 접수 일정 한 구간(특별공급·1순위 등). 수집 저장소 이식(A블록)용. */
 export interface ApplyhomeReceiptPhase {
+  /** 수집 저장소에서만 채운다. 옛 저장 데이터에는 없을 수 있다. */
+  id?: string;
   label: string;
   begin: string | null;
   end: string | null;

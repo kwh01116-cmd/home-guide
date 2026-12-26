@@ -1,12 +1,16 @@
 /**
- * 청약 수집 Worker — Cron(30분)마다 청약홈 분양정보를 모아 D1에 쌓을
- * 진입점. PR #52 선별 이식 A블록(2026-12-26)에서는 파일 뼈대만
- * 들여왔다.
+ * 청약 수집 Worker — Cron(30분)마다 청약홈 분양정보를 모아 D1에 쌓는
+ * 진입점. PR #52 선별 이식 B블록(2026-12-26)에서 수집 함수를
+ * 연결했다.
  *
- * 실제 수집·동기화 로직(collectApplyhome)은 B블록에서
- * functions/_lib/api.ts에 이식한 뒤 여기서 연결한다. 그 전까지
- * scheduled()는 아무것도 수집하지 않으므로 **배포하면 안 된다**
- * (wrangler.toml의 Cron도 주석 처리해 두었다).
+ * 실제 수집·동기화 로직은 functions/_lib/api.ts의
+ * collectApplyhome()이다. 파서를 따로 복제하지 않는다.
+ * 변경 숨김·격리·사라진 공고 규칙은
+ * functions/_lib/applyhomeStore.ts에 있다.
+ *
+ * **아직 배포하면 안 된다.** 운영 D1 마이그레이션 0006 적용과
+ * Worker Secret(MOLIT_SERVICE_KEY) 등록, Cron 활성화는 C블록에서
+ * 순서대로 한다. 그 전까지 wrangler.toml의 Cron은 주석 처리돼 있다.
  *
  * 무료 한도 설계는 functions/_lib/applyhomeStore.ts의
  * APPLYHOME_COLLECT_BUDGET 참고: 목록 최대 15회 + 주택형 20건
@@ -14,7 +18,7 @@
  * 이 Worker는 HTTP 요청을 받지 않는다(fetch는 404).
  */
 
-import type { Env } from "../../../functions/_lib/api.ts";
+import { collectApplyhome, type Env } from "../../../functions/_lib/api.ts";
 
 interface ScheduledControllerLike {
   scheduledTime: number;
@@ -28,11 +32,26 @@ interface ExecutionContextLike {
 export default {
   async scheduled(
     _controller: ScheduledControllerLike,
-    _env: Env,
-    _ctx: ExecutionContextLike,
+    env: Env,
+    ctx: ExecutionContextLike,
   ): Promise<void> {
-    // B블록에서 collectApplyhome(env) 연결. 지금은 수집하지 않는다.
-    console.log("applyhome collect: not wired yet (port block B)");
+    ctx.waitUntil(
+      (async () => {
+        const result = await collectApplyhome(env);
+        // 키·토큰은 로그에 넣지 않는다. 결과 요약만 남긴다.
+        console.log("applyhome collect", {
+          status: result.status,
+          apiCalls: result.apiCalls,
+          inserted: result.inserted,
+          updated: result.updated,
+          changedFields: result.changedFields,
+          quarantined: result.quarantined,
+          missingMarked: result.missingMarked,
+          mdlDeferred: result.mdlDeferred,
+          failedOps: result.failedOps,
+        });
+      })(),
+    );
   },
 
   fetch(): Response {
