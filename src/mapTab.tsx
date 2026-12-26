@@ -10,8 +10,8 @@ import {
   isExampleCandidateId,
   type Candidate,
 } from "./data";
-import { geocodeAddress, type GeocodeResult } from "./find";
-import { canFindHome, findHome, homeQuery, isKeptHome, mapPinNote } from "./savedHomePins";
+import { geocodeAddress } from "./find";
+import { canFindHome, homeQuery, isKeptHome, lookUpHome, mapPinNote } from "./savedHomePins";
 import { SIDO_MAP_VIEW, type Sido } from "./regions";
 import {
   canComputeStationDistance,
@@ -128,8 +128,6 @@ function escapeHtml(value: string): string {
 
 const NO_IDS: ReadonlySet<string> = new Set();
 
-/** 담은 집 위치 조회. 화면을 나갔다 와도 같은 집을 두 번 묻지 않는다. */
-const homeLookups = new Map<string, Promise<GeocodeResult | null>>();
 /** 이번에 앱을 연 동안 못 찾은 집. 다시 묻는 것은 "다시 찾기"를 누를 때뿐이다. */
 const missedHomes = new Set<string>();
 
@@ -232,10 +230,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
     if (!nextHome || !onLocate) return;
     let shown = true;
     const { id } = nextHome;
-    const lookup = homeLookups.get(id) ?? findHome(nextHome);
-    homeLookups.set(id, lookup);
-    void lookup.then((found) => {
-      homeLookups.delete(id);
+    void lookUpHome(nextHome).then((found) => {
       if (found) onLocate(id, found.lat, found.lng, found.precision);
       else missedHomes.add(id);
       if (shown) setMissedTick((v) => v + 1);
@@ -760,7 +755,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
     setLocateFailedId(null);
     const query = homeQuery(c);
     const result = canFindHome(c)
-      ? await findHome(c)
+      ? await lookUpHome(c)
       : query
         ? await geocodeAddress(query).catch(() => null)
         : null;

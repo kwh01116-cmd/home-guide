@@ -61,6 +61,23 @@ export async function findHome(
   return found.displayName.includes(place) ? found : null;
 }
 
+const lookups = new Map<string, Promise<GeocodeResult | null>>();
+
+/**
+ * 담은 집 위치 조회. 담을 때와 지도를 열 때 같은 것을 쓴다. 찾는 중에 화면을
+ * 옮겨 다녀도 같은 집을 두 번 묻지 않는다.
+ */
+export function lookUpHome(
+  home: Home,
+  geocode: typeof geocodeAddress = geocodeAddress,
+): Promise<GeocodeResult | null> {
+  const asked = lookups.get(home.id);
+  if (asked) return asked;
+  const lookup = findHome(home, geocode).finally(() => lookups.delete(home.id));
+  lookups.set(home.id, lookup);
+  return lookup;
+}
+
 /** 지도 왼쪽 위 한 줄. 담은 집이 있는데 "없음"이라고 하지 않는다. */
 export function mapPinNote(count: {
   /** 예시 후보 핀 */

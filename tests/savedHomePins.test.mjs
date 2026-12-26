@@ -12,6 +12,7 @@ import {
   findHome,
   homeQuery,
   isKeptHome,
+  lookUpHome,
   mapHomes,
   mapPinNote,
 } from "../src/savedHomePins.ts";
@@ -107,4 +108,26 @@ test("한 장씩에서 담을 때 이미 찾은 위치를 같이 담고, 두 단
   assert.match(app, /suggestionToCandidate\(\s*deckRepresentative\(group\),\s*coord\?\.status/);
   assert.match(app, /isDiscoverCandidateId\(c\.id\)\) return c\.id\.replace\(/);
   assert.match(read("src/privacy.tsx"), /담은 집의 위치를\s+찾을 때는.*OpenStreetMap/s);
+});
+
+test("북마크를 누르면 위치를 기다리지 않고 바로 담고, 위치는 한 번만 묻는다", async () => {
+  // 전에는 위치를 다 찾아야 담겨서, 그 사이 앱을 닫으면 집이 사라졌다.
+  assert.doesNotMatch(read("src/discover.tsx"), /geocodeAddress/);
+  assert.match(read("src/App.tsx"), /\[\.\.\.prev, candidate\],\s*\);[^}]*lookUpHome\(candidate\)/);
+  let asked = 0;
+  let answer;
+  const geocode = () => {
+    asked += 1;
+    return new Promise((resolve) => {
+      answer = resolve;
+    });
+  };
+  const whenSaved = lookUpHome(seowon, geocode);
+  const onMap = lookUpHome(seowon, geocode);
+  assert.equal(asked, 1);
+  answer(found());
+  assert.equal((await whenSaved).lat, (await onMap).lat);
+  void lookUpHome(seowon, geocode);
+  assert.equal(asked, 2);
+  answer(null);
 });

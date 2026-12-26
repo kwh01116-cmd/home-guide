@@ -104,7 +104,7 @@ import {
   type MeSheet,
   type Tab,
 } from "./route";
-import { isKeptHome, mapHomes } from "./savedHomePins";
+import { isKeptHome, lookUpHome, mapHomes } from "./savedHomePins";
 import { inputTarget } from "./ontology/inputs";
 import {
   fillFactPlaceholders,
@@ -1742,10 +1742,13 @@ export default function App() {
     setCustomCandidates((prev) =>
       prev.some((c) => c.id === candidate.id) ? prev : [...prev, candidate],
     );
-    // 좌표를 찾는 사이 다른 탭으로 옮겼으면 담기만 하고 보던 화면을 둔다.
-    if (parseRoute(window.location.hash).tab === "find") {
-      openCandidate(candidate.id);
+    // 위치는 담은 뒤에 찾는다. 못 찾으면 지도를 열 때 다시 찾는다.
+    if (!candidate.lat || !candidate.lng) {
+      void lookUpHome(candidate).then((found) => {
+        if (found) updateCandidateCoords(candidate.id, found.lat, found.lng, found.precision);
+      });
     }
+    openCandidate(candidate.id);
   };
 
   const deleteCandidate = (candidate: Candidate) => {

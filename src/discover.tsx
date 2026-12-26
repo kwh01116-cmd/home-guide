@@ -5,7 +5,7 @@ import { useState } from "react";
 import { evaluateCandidate, formatMan, type Conditions } from "./calc";
 import type { Candidate } from "./data";
 import { DiscoverDetail } from "./discoverDetail";
-import { districtLabel, geocodeAddress, type SearchPrefs } from "./find";
+import { districtLabel, type SearchPrefs } from "./find";
 import {
   classifyHousingType,
   housingTypeMatches,
@@ -274,24 +274,11 @@ export function DiscoverPanel({
   // 기본 거르기: 작은 평형·유형 미확인 단지는 숨기고 끝에 한 줄로 알린다.
   const [minAreaOn, setMinAreaOn] = useState(true);
   const [knownTypeOn, setKnownTypeOn] = useState(true);
-  const [addingKey, setAddingKey] = useState<string | null>(null);
-  // 지도 핀용으로 이미 찾은 좌표가 있으면 재사용하고, 없을 때만
-  // 추가 시점에 한 번 지오코딩한다. 실패하면 좌표 없이 추가되고
-  // 지도 위치 미확인 목록에 남는다.
-  const addSuggestion = async (s: DiscoverSuggestion, groupKey?: string) => {
-    const key = suggestionKey(s);
-    if (addingKey) return;
+  // 누르면 바로 담는다. 위치를 찾는 동안 기다리게 하면 그 사이 앱을 닫은
+  // 사람의 집이 사라진다. 위치를 모르는 집은 App이 담은 뒤에 찾는다.
+  const addSuggestion = (s: DiscoverSuggestion, groupKey?: string) => {
     const known = groupKey ? coordStates?.[groupKey] : undefined;
-    if (known?.status === "located") {
-      onAdd(suggestionToCandidate(s, known));
-      return;
-    }
-    setAddingKey(key);
-    const coord = await geocodeAddress(suggestionGeocodeQuery(s)).catch(
-      () => null,
-    );
-    setAddingKey(null);
-    onAdd(suggestionToCandidate(s, coord));
+    onAdd(suggestionToCandidate(s, known?.status === "located" ? known : null));
   };
   // 지도 핀과 같은 그룹핑(suggestionGroups)을 쓴다.
   const {
@@ -350,8 +337,8 @@ export function DiscoverPanel({
             aria-label={
               added ? `${s.name} 이미 후보에 있음` : `${s.name} 후보로 담기`
             }
-            disabled={added || addingKey !== null}
-            onClick={() => void addSuggestion(s, group.key)}
+            disabled={added}
+            onClick={() => addSuggestion(s, group.key)}
           >
             <Icon name="bookmark" size={22} />
           </button>
