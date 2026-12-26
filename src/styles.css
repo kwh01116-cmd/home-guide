@@ -3504,9 +3504,27 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 .jcalc-field { padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
 .jcalc-field .fx-fixed-label { display: block; margin-top: 0; }
 .jcalc-field .chip-row { margin: var(--space-2) 0 0; }
+.jcalc-field .field-hint { line-height: 1.6; }
+.jcalc-hint-data { display: block; margin-top: var(--space-2); }
 .jcalc-date { display: block; width: 100%; min-height: 44px; margin-top: var(--space-2); padding: 0 var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--surface); color: var(--ink); font-size: 16px; font-family: inherit; }
-.jcalc-check { display: flex; align-items: center; gap: var(--space-3); min-height: 44px; padding: var(--space-2) 0; font-size: 15px; font-weight: 600; word-break: keep-all; }
-.jcalc-check input { flex: none; width: 20px; height: 20px; accent-color: var(--primary-bg); }
+/* iOS Safari의 날짜 칸은 고유 폭 때문에 width:100%를 무시하고 카드 밖으로 넘친다 */
+.jcalc-date { -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; }
+.jcalc-date::-webkit-date-and-time-value { margin: 0; text-align: left; }
+.jcalc-check { display: flex; align-items: flex-start; gap: var(--space-3); min-height: 44px; padding: var(--space-4) 0; border-bottom: 1px solid var(--line); word-break: keep-all; }
+.jcalc-check input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--primary-bg); }
+.jcalc-check-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.jcalc-check-head { display: flex; justify-content: space-between; gap: var(--space-3); font-size: var(--text-m); line-height: 1.4; font-weight: 800; }
+.jcalc-check-head > span:last-child { flex: none; color: var(--ok); }
+.jcalc-check-explain { font-size: var(--text-s2); line-height: 1.6; }
+.jcalc-check-body .field-hint { margin: 0; line-height: 1.5; }
+.jcalc-group { margin: var(--space-6) 0 0; padding-bottom: var(--space-2); border-bottom: 1px solid var(--line); font-size: var(--text-s); color: var(--muted); }
+.jcalc-submit { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-4); }
+.jcalc-submit .btn { flex: none; width: 100%; }
+.jcalc-submit p { margin: 0; font-size: var(--text-s); line-height: 1.6; color: var(--muted); word-break: keep-all; }
+.jcalc-anchor { scroll-margin-top: var(--space-3); }
+.jcalc-anchor.flash .jcalc-result { animation: jcalc-flash 1.4s ease-out; }
+@keyframes jcalc-flash { 0%, 50% { box-shadow: 0 0 0 3px var(--ok); } 100% { box-shadow: 0 0 0 3px transparent; } }
+@media (prefers-reduced-motion: reduce) { .jcalc-anchor.flash .jcalc-result { animation: none; } }
 .jcalc-products { margin: 0; padding: 0; list-style: none; }
 .jcalc-product { padding: var(--space-5) 0; border-bottom: 1px solid var(--line); }
 .jcalc-product:last-child { border-bottom: none; padding-bottom: 0; }
@@ -3529,3 +3547,7 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 /* 계산기는 새 묶음이라 위를 section-gap으로 띄운다 */
 .ways-tab > .ways-calc { margin-top: var(--section-gap); }
 .way-detail > .ways-calc { margin-bottom: var(--section-gap); }
+
+/* 접힘과 맞닿던 자리(방법·홈·청약): 앞 상자에 아래 여백이 없었다 */
+.ways-tab > .ways-calc { margin-bottom: var(--section-gap); }
+.receipt-entry + .fold, .card-actions + .fold { margin-top: var(--box-gap); }

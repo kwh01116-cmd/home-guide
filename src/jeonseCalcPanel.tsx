@@ -2,7 +2,7 @@
 // 규칙·숫자는 src/jeonseCalc.ts 순수 함수가 단일 원천이고 여기서는
 // 입력을 받고 결과를 보여주기만 한다. 첫 값은 내 정보에서 가져오고,
 // 여기서 바꾼 값은 저장하지 않는다.
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { jeonseCalcInputFromConditions, type Conditions } from "./calc";
 import {
   evaluateJeonseCalc,
@@ -46,7 +46,7 @@ function Choice<T extends string>({
   onChange,
 }: {
   label: string;
-  hint?: string;
+  hint?: ReactNode;
   options: { label: string; value: T }[];
   value: T | undefined;
   onChange: (value: T) => void;
@@ -83,7 +83,7 @@ function DateField({
   onChange,
 }: {
   label: string;
-  hint?: string;
+  hint?: ReactNode;
   value: string;
   min?: string;
   onChange: (value: string) => void;
@@ -116,15 +116,85 @@ type PrefFlag =
   | "applyAtMost30Percent"
   | "youthSmeWorker";
 
-const PREFERENTIAL: { key: PrefFlag; label: string; hint: string }[] = [
-  { key: "electronicContract", label: "부동산 전자계약", hint: "0.1%p 할인 · 2026년 12월 31일 접수까지" },
-  { key: "basicLivingOrNearPoor", label: "기초·차상위계층", hint: "1.0%p 할인 · 소득 4,000만원 이하" },
-  { key: "singleParent", label: "한부모가구", hint: "1.0%p 할인 · 소득 5,000만원 이하" },
-  { key: "vulnerableHousehold", label: "장애인·노인부양·다문화·고령자", hint: "0.2%p 할인" },
-  { key: "wolseStablePayer", label: "월세대출 성실납부자", hint: "0.2%p 할인 · 일반·청년" },
-  { key: "applyAtMost30Percent", label: "가능 금액의 30% 이하 대출", hint: "0.2%p 할인 · 대출액도 30%로 감소" },
-  { key: "youthSmeWorker", label: "중소기업 취업·창업 청년", hint: "0.3%p 할인 · 만 35~39세는 병역기간만큼 연장" },
+/** "전자계약·30%"처럼 붙여 쓴 "·"는 뒤에서만 줄이 바뀌게 한다 */
+const dot = (text: string) => text.replace(/(\S)·(?=\S)/g, "$1\u2060·\u200b");
+
+/** 우대금리 조건. explain은 뜻(해요체 한 줄), terms·note는 조건과 확인 필요 사항 */
+type Preferential = {
+  key: PrefFlag;
+  /** one: 여럿이어도 가장 큰 하나만, add: 더해짐 */
+  group: "one" | "add";
+  label: string;
+  explain: string;
+  terms: string;
+  note?: string;
+};
+
+const PREFERENTIAL: Preferential[] = [
+  {
+    key: "basicLivingOrNearPoor",
+    group: "one",
+    label: "기초·차상위계층",
+    explain: "기초생활 수급자이거나 차상위계층 확인서를 받는 가구예요",
+    terms: "부부합산 소득 4,000만원 이하 · 일반·청년 상품",
+  },
+  {
+    key: "singleParent",
+    group: "one",
+    label: "한부모가구",
+    explain: "한부모가족 확인서를 받은 가구예요",
+    terms: "소득 5,000만원 이하 · 일반·청년 상품",
+    note: "확인서가 없어도 만 6세 이하 자녀와 6개월 이상 같이 사는 부자·모자가구는 해당됩니다.",
+  },
+  {
+    key: "vulnerableHousehold",
+    group: "one",
+    label: "장애인·노인부양·다문화·고령자",
+    explain: "넷 중 하나에 해당하는 가구예요",
+    terms: "장애인증명서·가족관계증명서 등 · 일반·청년 상품",
+    note: "나이 등 세부 기준은 은행 확인이 필요합니다.",
+  },
+  {
+    key: "electronicContract",
+    group: "add",
+    label: "부동산 전자계약",
+    explain: "종이 대신 국토교통부 전자계약 시스템으로 임대차계약을 한 경우예요",
+    terms: "2026년 12월 31일 접수까지 · 첫 대출 기간만",
+  },
+  {
+    key: "wolseStablePayer",
+    group: "add",
+    label: "월세대출 성실납부자",
+    explain: "주택도시기금의 주거안정 월세대출을 성실하게 갚아 온 경우예요",
+    terms: "일반·청년 상품",
+    note: "인정 기준은 은행 확인이 필요합니다.",
+  },
+  {
+    key: "applyAtMost30Percent",
+    group: "add",
+    label: "가능 금액의 30% 이하 대출",
+    explain: "심사에서 나온 대출 가능액의 30%까지만 빌리는 경우예요",
+    terms: "대출액 30%로 감소 · 필요한 현금 증가 · 4년간",
+  },
+  {
+    key: "youthSmeWorker",
+    group: "add",
+    label: "중소기업 취업·창업 청년",
+    explain: "중소·중견기업에 다니거나 정책기관의 창업 지원을 받는 청년이에요",
+    terms: "만 34세 이하(병역 이행 시 최대 39세) · 청년 상품 · 최대 4년",
+    note: "공무원·공기업·사행성 업종 재직은 제외됩니다.",
+  },
 ];
+
+const PREF_PCT: Record<PrefFlag, string> = {
+  basicLivingOrNearPoor: "1.0%p",
+  singleParent: "1.0%p",
+  vulnerableHousehold: "0.2%p",
+  electronicContract: "0.1%p",
+  wolseStablePayer: "0.2%p",
+  applyAtMost30Percent: "0.2%p",
+  youthSmeWorker: "0.3%p",
+};
 
 const PENDING_LABELS: [string, string][] = [
   ["순자산", "순자산"],
@@ -361,6 +431,24 @@ export function JeonseCalcPanel({
   const pref = input.preferential ?? {};
   const patchPref = (next: Partial<JeonsePreferentialInput>) =>
     patch({ preferential: { ...pref, ...next } });
+  // 빈칸이 있으면 입력 조건을 펼친 채로 시작한다
+  const [inputOpen, setInputOpen] = useState(
+    () => evaluateJeonseCalc(input, today).status === "inputError",
+  );
+  const [prefOpen, setPrefOpen] = useState(false);
+  const [flash, setFlash] = useState(false);
+  const resultRef = useRef<HTMLDivElement>(null);
+  /** 접힘을 닫고 결과 카드로 올라가 한 번 표시한다 */
+  const showResult = () => {
+    setInputOpen(false);
+    setPrefOpen(false);
+    setFlash(true);
+    setTimeout(
+      () => resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      50,
+    );
+    setTimeout(() => setFlash(false), 1500);
+  };
 
   const planned = input.marriagePlannedWithin3Months === true;
   const single = input.marriageDate === null && !planned;
@@ -398,6 +486,42 @@ export function JeonseCalcPanel({
           inputIssues: evaluated.inputIssues.map((i) => i.replace("혼인신고일", "결혼 여부")),
         }
       : evaluated;
+
+  const missing =
+    result.status === "inputError"
+      ? result.inputIssues.map((i) => i.replace(/^입력이 필요해요: /, ""))
+      : [];
+  const submit = (
+    <div className="jcalc-submit">
+      {missing.length > 0 && <p>남은 항목 · {missing.join(" · ")}</p>}
+      <button
+        type="button"
+        className="btn primary"
+        disabled={missing.length > 0}
+        onClick={showResult}
+      >
+        대출 한도 계산하기
+      </button>
+    </div>
+  );
+  const prefRow = ({ key, label, explain, terms, note }: Preferential) => (
+    <label className="jcalc-check" key={key}>
+      <input
+        type="checkbox"
+        checked={pref[key] === true}
+        onChange={(e) => patchPref({ [key]: e.target.checked })}
+      />
+      <span className="jcalc-check-body">
+        <span className="jcalc-check-head">
+          <span>{dot(label)}</span>
+          <span>{PREF_PCT[key]} 할인</span>
+        </span>
+        <span className="jcalc-check-explain">{dot(explain)}</span>
+        <span className="field-hint">{dot(terms)}</span>
+        {note && <span className="field-hint">{dot(note)}</span>}
+      </span>
+    </label>
+  );
 
   const money = (
     label: string,
@@ -445,7 +569,9 @@ export function JeonseCalcPanel({
         <p>{isExample ? "현금·소득은 예시 숫자예요" : "첫 값은 내 정보에서 가져왔어요"}</p>
       </div>
 
-      <Conclusion result={result} />
+      <div className={`jcalc-anchor ${flash ? "flash" : ""}`} ref={resultRef}>
+        <Conclusion result={result} />
+      </div>
 
       <Fold
         title="입력 조건"
@@ -454,7 +580,8 @@ export function JeonseCalcPanel({
             ? "빈칸을 채우면 바로 계산돼요"
             : `보증금 ${formatManWon(input.depositMan ?? 0)} · 현금 ${formatManWon(input.cashMan ?? 0)}`
         }
-        defaultOpen={result.status === "inputError"}
+        open={inputOpen}
+        onOpenChange={setInputOpen}
       >
         <p className="jcalc-text">여기서 바꾼 값은 저장되지 않아요</p>
         {money("전세 보증금", "depositMan")}
@@ -506,7 +633,7 @@ export function JeonseCalcPanel({
             onChange={(v) => patch({ newbornBirthDate: v || null })}
           />
         )}
-        {money("순자산", "netAssetsMan", "부부 합산. 모르면 비워도 돼요")}
+        {money("순자산", "netAssetsMan", "부동산·자동차·예금에서 빚을 뺀 부부 합산액이에요. 모르면 비워도 돼요")}
         <Choice
           label="지역"
           options={[
@@ -519,7 +646,18 @@ export function JeonseCalcPanel({
         {count("전용면적", "㎡", 300, input.exclusiveAreaM2, (v) => patch({ exclusiveAreaM2: v }), "정책대출은 85㎡까지")}
         <Choice
           label="보증기관"
-          hint="신혼 한도: HUG 2억 5,000만원 · HF 2억 2,200만원"
+          hint={
+            <>
+              대출 보증을 서 주는 곳이에요
+              <span className="jcalc-hint-data">
+                HUG 주택도시보증공사 · {"신혼\u00a0한도\u00a02억\u00a05,000만원"}
+                <br />
+                HF 한국주택금융공사 · {"신혼\u00a0한도\u00a02억\u00a02,200만원"}
+                <br />
+                모름: 두 한도를 범위로 표시
+              </span>
+            </>
+          }
           options={[
             { label: "모름", value: "unknown" },
             { label: "HUG", value: "HUG" },
@@ -530,7 +668,13 @@ export function JeonseCalcPanel({
         />
         <DateField
           label="접수 예정일"
-          hint="2027년부터 순자산 기준과 전자계약 우대가 달라집니다"
+          hint={
+            <>
+              은행에 대출을 신청하는 날짜예요
+              <br />
+              2027년부터 순자산 기준과 전자계약 우대가 달라집니다.
+            </>
+          }
           value={input.applicationDate ?? ""}
           min={today}
           onChange={(v) => patch({ applicationDate: v || null })}
@@ -538,7 +682,13 @@ export function JeonseCalcPanel({
         {askSingleHousehold && (
           <Choice
             label="단독세대주 여부"
-            hint="만 25세 미만 단독세대주의 청년 한도: 1억 2,000만원"
+            hint={
+              <>
+                세대원 없이 혼자인 세대의 세대주예요
+                <br />
+                만 25세 미만 단독세대주의 청년 한도 1억 2,000만원
+              </>
+            }
             options={[
               { label: "예", value: "yes" },
               { label: "아니요", value: "no" },
@@ -556,22 +706,25 @@ export function JeonseCalcPanel({
             }
           />
         )}
+        {submit}
       </Fold>
 
-      <Fold title="우대금리 조건" summary="해당하는 항목만 선택">
-        {PREFERENTIAL.map(({ key, label, hint }) => (
-          <label className="jcalc-check" key={key}>
-            <input
-              type="checkbox"
-              checked={pref[key] === true}
-              onChange={(e) => patchPref({ [key]: e.target.checked })}
-            />
-            <span>
-              {label}
-              <span className="field-hint">{hint}</span>
-            </span>
-          </label>
-        ))}
+      <Fold
+        title="우대금리 조건"
+        summary="해당하는 항목만 선택"
+        open={prefOpen}
+        onOpenChange={setPrefOpen}
+      >
+        <p className="jcalc-text">우대금리는 해당하면 금리를 깎아 주는 조건이에요</p>
+        {!single && (
+          <p className="jcalc-text">
+            {dot("신혼부부 전용 상품에는 자녀·전자계약·30% 이하 우대만 적용됩니다.")}
+          </p>
+        )}
+        <h4 className="jcalc-group">하나만 적용 · 자녀 우대 포함</h4>
+        {PREFERENTIAL.filter((p) => p.group === "one").map(prefRow)}
+        <h4 className="jcalc-group">더해서 적용</h4>
+        {PREFERENTIAL.filter((p) => p.group === "add").map(prefRow)}
         {askMilitary &&
           count("병역 복무기간", "개월", 60, input.militaryServiceMonths, (v) =>
             patch({ militaryServiceMonths: v }),
@@ -588,6 +741,12 @@ export function JeonseCalcPanel({
             )}
           </>
         )}
+        <p className="jcalc-text">
+          자녀 우대는 자녀 수로 자동 반영돼요
+          <br />
+          합계 상한 0.5%p · 기초·차상위·한부모 1.0%p · 다자녀 0.7%p
+        </p>
+        {submit}
       </Fold>
 
       {result.products.length > 0 && (

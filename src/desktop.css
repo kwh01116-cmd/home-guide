@@ -708,7 +708,8 @@
   .ways-tab > .ways-calc {
     grid-column: 1;
     grid-row: 3;
-    margin-top: 0;
+    /* 격자 간격이 이미 있어서 위아래 여백을 더하지 않는다 */
+    margin-block: 0;
   }
   .ways-tab > .fold.ways-compare {
     grid-column: 1 / -1;
