@@ -104,6 +104,7 @@ import {
   type MeSheet,
   type Tab,
 } from "./route";
+import { dongCenter } from "./dongCenters";
 import { isKeptHome, lookUpHome, mapHomes } from "./savedHomePins";
 import { inputTarget } from "./ontology/inputs";
 import {
@@ -1603,12 +1604,9 @@ export default function App() {
       // 한 번만 묻고 캐시), 2단계에서 단지 좌표로 업그레이드한다.
       // 전에는 단지마다 단지 질의+동 질의를 순차로 해서 핀이 1~2분
       // 걸려 다 찍혔다.
-      let asked = false;
-      const ask = async (query: string) => {
-        if (asked) await new Promise((r) => setTimeout(r, 1_100));
-        asked = true;
-        return geocodeAddress(query, { addressOnly: true }).catch(() => null);
-      };
+      // 1초 간격은 geocodeAddress가 지킨다. 답이 없으면 스스로 묻기를 쉰다.
+      const ask = (query: string) =>
+        geocodeAddress(query, { addressOnly: true, auto: true }).catch(() => null);
       const usable = (c: CachedCoord | null | undefined): c is CachedCoord =>
         !!c &&
         Number.isFinite(c.lat) &&
@@ -1653,7 +1651,14 @@ export default function App() {
       }
       for (const [dongKey, list] of dongJobs) {
         if (cancelled) return;
-        let dongCoord = usable(cache[dongKey]) ? cache[dongKey] : null;
+        // 동네 위치표에 있으면 묻지 않는다. 서비스가 답이 없어도 바로 찍힌다.
+        const center = await dongCenter(list[0]!.dongQuery);
+        if (cancelled) return;
+        let dongCoord: CachedCoord | null = center
+          ? { ...center, precision: "dong" }
+          : usable(cache[dongKey])
+            ? cache[dongKey]
+            : null;
         if (!dongCoord) {
           const found = await ask(list[0]!.dongQuery);
           if (cancelled) return;
@@ -2657,7 +2662,7 @@ export default function App() {
           <>
             <Suspense fallback={<LazyFallback />}>
               <MapTab
-                candidates={mapHomes(listCandidates, keptExampleIds, showExamples)}
+                candidates={mapHomes(listCandidates, keptExampleIds)}
                 keptExampleIds={keptExampleIds}
                 conditions={conditions}
                 sido={prefs.sido ?? "seoul"}
