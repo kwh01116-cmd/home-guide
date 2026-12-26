@@ -28,6 +28,7 @@ import {
 import {
   CONDITION_CHIPS,
   isCandidateExpired,
+  isDiscoverCandidateId,
   isExampleCandidateId,
   SEED_CANDIDATES,
   type Candidate,
@@ -1521,6 +1522,9 @@ export default function App() {
     discover.status !== "idle" && discover.forKey !== currentSettingKey;
   const existingSuggestionKeys = new Set(
     candidates.map((c) => {
+      // 제안에서 담은 집은 id에 키가 있다. 주소를 띄어쓰기로 자르면
+      // "성남 분당구 정자동"처럼 두 단어인 지역에서 어긋난다.
+      if (isDiscoverCandidateId(c.id)) return c.id.replace(/^custom-discover-/, "");
       const parts = c.address.split(/\s+/);
       return suggestionKey({
         name: c.name,
@@ -1972,7 +1976,12 @@ export default function App() {
           discoverGrouping.byShortfall,
         ) ?? discoverGrouping.representativeOf(group));
   const discoverDeckEntries = discoverDeckGroups.map((group) => {
-    const candidate = suggestionToCandidate(deckRepresentative(group));
+    // 이미 찾아 둔 위치가 있으면 같이 담아 지도에 바로 보이게 한다.
+    const coord = suggestionCoords[group.key];
+    const candidate = suggestionToCandidate(
+      deckRepresentative(group),
+      coord?.status === "located" ? coord : null,
+    );
     return {
       candidate,
       eval: evaluateCandidate(candidate.priceMan, conditions, {
@@ -2621,6 +2630,11 @@ export default function App() {
                 sido={prefs.sido ?? "seoul"}
                 onOpen={openCandidate}
                 onLocate={updateCandidateCoords}
+                hiddenSavedCount={
+                  visibleCandidates.filter(
+                    (c) => !isExampleCandidateId(c.id) && !listCandidates.includes(c),
+                  ).length
+                }
                 regionLabel={districtLabel(prefs.districts, prefs.sido ?? "seoul")}
                 suggestions={suggestionMapItems}
                 focusSuggestionKey={focusSuggestionKey}

@@ -3,8 +3,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { evaluateCandidate, formatMan, type Conditions } from "./calc";
-import { isCandidateExpired, isExampleCandidateId, type Candidate } from "./data";
-import { geocodeAddress } from "./find";
+import {
+  hasKnownGap,
+  isCandidateExpired,
+  isDiscoverCandidateId,
+  isExampleCandidateId,
+  type Candidate,
+} from "./data";
+import { geocodeAddress, type GeocodeResult } from "./find";
+import { canFindHome, findHome, homeQuery, mapPinNote } from "./savedHomePins";
 import { SIDO_MAP_VIEW, type Sido } from "./regions";
 import {
   canComputeStationDistance,
@@ -41,6 +48,8 @@ interface MapProps {
   onOpen: (id: string) => void;
   /** 위치 미확인 후보의 좌표를 찾았을 때 후보에 저장한다. */
   onLocate?: (id: string, lat: number, lng: number, precision: CoordPrecision) => void;
+  /** 담았지만 지금 검색 조건·단계 필터에 걸려 지도에서 빠진 집 수 */
+  hiddenSavedCount?: number;
   /** 핀이 0개일 때 다음 행동(실거래 단지 제안 받기 등) */
   onEmptyAction?: () => void;
   regionLabel?: string;
@@ -115,7 +124,18 @@ function escapeHtml(value: string): string {
   );
 }
 
-export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocate, onEmptyAction, regionLabel, suggestions = [], focusSuggestionKey, onAddSuggestion, onShowSuggestions, fitInput, onCompare, compareCount }: MapProps) {
+/** 담은 집 위치 조회. 화면을 나갔다 와도 같은 집을 두 번 묻지 않는다. */
+const homeLookups = new Map<string, Promise<GeocodeResult | null>>();
+/** 이번에 앱을 연 동안 못 찾은 집. 다시 묻는 것은 "다시 찾기"를 누를 때뿐이다. */
+const missedHomes = new Set<string>();
+
+/** 호가를 모르는 집은 괴리 0%가 아니라 미확인이다(data.ts hasKnownGap). */
+function gapText(c: Candidate): string {
+  if (hasKnownGap(c)) return `괴리 ${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%`;
+  return isDiscoverCandidateId(c.id) ? "괴리 미확인" : "괴리 미입력";
+}
+
+export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocate, hiddenSavedCount = 0, onEmptyAction, regionLabel, suggestions = [], focusSuggestionKey, onAddSuggestion, onShowSuggestions, fitInput, onCompare, compareCount }: MapProps) {
   const located = useMemo(
     () =>
       candidates.filter(
@@ -123,7 +143,10 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
       ),
     [candidates],
   );
-  const unlocated = candidates.filter((c) => c.lat === undefined || c.lng === undefined);
+  // 위치를 모르는 집. 담은 집을 예시 후보보다 먼저 보여준다.
+  const unlocated = candidates
+    .filter((c) => c.lat === undefined || c.lng === undefined)
+    .sort((a, b) => Number(isExampleCandidateId(a.id)) - Number(isExampleCandidateId(b.id)));
   const locatedSuggestions = suggestions.filter(
     (item) => item.coord.status === "located",
   );
@@ -186,6 +209,35 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
   };
   const [locatingId, setLocatingId] = useState<string | null>(null);
   const [locateFailedId, setLocateFailedId] = useState<string | null>(null);
+  // 담은 집 위치는 지도를 열면 한 곳씩 스스로 찾는다. 찾으면 후보에 저장돼
+  // 다음부터는 묻지 않는다.
+  const [, setMissedTick] = useState(0);
+  const findingHomes = onLocate
+    ? unlocated.filter((c) => canFindHome(c) && !missedHomes.has(c.id))
+    : [];
+  const findingIds = new Set(findingHomes.map((c) => c.id));
+  const missingHomeCount = unlocated.filter(
+    (c) => !isExampleCandidateId(c.id) && !findingIds.has(c.id),
+  ).length;
+  const nextHome = findingHomes[0];
+  useEffect(() => {
+    if (!nextHome || !onLocate) return;
+    let shown = true;
+    const { id } = nextHome;
+    const lookup = homeLookups.get(id) ?? findHome(nextHome);
+    homeLookups.set(id, lookup);
+    void lookup.then((found) => {
+      homeLookups.delete(id);
+      if (found) onLocate(id, found.lat, found.lng, found.precision);
+      else missedHomes.add(id);
+      if (shown) setMissedTick((v) => v + 1);
+    });
+    return () => {
+      shown = false;
+    };
+    // 다음 집으로 넘어갈 때만 다시 돈다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nextHome?.id]);
   const [showRest, setShowRest] = useState(false);
   const [tileFailed, setTileFailed] = useState(false);
   const [tileRetry, setTileRetry] = useState(0);
@@ -371,7 +423,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
         item.kind === "candidate" && isExampleCandidateId(item.candidate.id);
       const singleHtml =
         item.kind === "candidate"
-          ? `<div class="price-pin${examplePin ? " example" : ""}${selected ? " selected" : ""}" aria-label="${examplePin ? "예시 후보 " : ""}${escapeHtml(item.candidate.name)} ${formatEok(item.priceMan)}"><span class="price-pin-price">${formatEok(item.priceMan)}</span><span class="price-pin-meta">${examplePin ? "예시 · " : ""}${item.candidate.lastTradeMan > 0 ? `괴리 ${item.candidate.gapPct >= 0 ? "+" : ""}${item.candidate.gapPct}%` : "괴리 미입력"}${examplePin ? "" : ` · 역 ${item.candidate.stationWalkMin > 0 ? `${item.candidate.stationWalkMin}분` : "도보 미입력"}${item.candidate.coordApprox ? " (대략)" : ""}`}</span></div>`
+          ? `<div class="price-pin${examplePin ? " example" : ""}${selected ? " selected" : ""}" aria-label="${examplePin ? "예시 후보 " : ""}${escapeHtml(item.candidate.name)} ${formatEok(item.priceMan)}"><span class="price-pin-price">${formatEok(item.priceMan)}</span><span class="price-pin-meta">${examplePin ? `예시 · ${gapText(item.candidate)}` : `담음${item.candidate.coordApprox ? "(대략)" : ""} · ${escapeHtml(item.candidate.name)}`}</span></div>`
           : `<div class="price-pin suggestion${selected ? " selected" : ""}" aria-label="제안 단지 ${escapeHtml(item.item.name)} 최근 실거래 ${formatEok(item.priceMan)}${item.item.coord.status === "located" && item.item.coord.precision === "dong" ? ", 동 중심 대략 위치" : ""}"><span class="price-pin-price">${formatEok(item.priceMan)}</span><span class="price-pin-meta">제안${item.item.coord.status === "located" && item.item.coord.precision === "dong" ? "(대략)" : ""} · ${escapeHtml(item.item.name)}</span></div>`;
       const clusterExampleCount = group.filter(
         (g) => g.kind === "candidate" && isExampleCandidateId(g.candidate.id),
@@ -690,8 +742,12 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
     if (locatingId) return;
     setLocatingId(c.id);
     setLocateFailedId(null);
-    const query = [c.address, c.name].filter(Boolean).join(" ").trim();
-    const result = query ? await geocodeAddress(query).catch(() => null) : null;
+    const query = homeQuery(c);
+    const result = canFindHome(c)
+      ? await findHome(c)
+      : query
+        ? await geocodeAddress(query).catch(() => null)
+        : null;
     setLocatingId(null);
     if (result && onLocate) {
       onLocate(c.id, result.lat, result.lng, result.precision);
@@ -707,6 +763,14 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
     if (map) map.setView([c.lat, c.lng], Math.max(map.getZoom(), 15), { animate: !prefersReducedMotion() });
   };
 
+  const pinNote = mapPinNote({
+    examples: examplePinCount,
+    pinned: myPinCount,
+    finding: findingHomes.length,
+    missing: missingHomeCount,
+    hidden: hiddenSavedCount,
+  });
+
   return (
     <section aria-label="후보 지도" className="map-section">
       <div className="map-box">
@@ -714,11 +778,9 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
         <button type="button" className="map-fit-btn" onClick={fitAll}>
           전체 보기
         </button>
-        {examplePinCount > 0 && (
+        {pinNote && (
           <p className="map-example-note" role="status">
-            {myPinCount === 0
-              ? `핀 ${examplePinCount}곳은 예시 후보 · 담은 집 없음.`
-              : `예시 후보 핀 ${examplePinCount}곳도 함께 보여요.`}
+            {pinNote}
           </p>
         )}
         {tileFailed && (
@@ -861,13 +923,19 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
           role="status"
           style={isDesktop ? undefined : { margin: "12px 20px" }}
         >
-          <h3>지도에 찍을 집이 아직 없어요</h3>
+          <h3>
+            {findingHomes.length > 0
+              ? "담은 집의 위치를 찾고 있어요"
+              : "지도에 찍을 집이 아직 없어요"}
+          </h3>
           <p className="card-meta">
-            {suggestions.length > 0
+            {findingHomes.length > 0
+              ? "찾는 대로 지도에 보여요."
+              : suggestions.length > 0
               ? "제안 단지는 있으나 위치 미확인으로 핀 미표시. 아래 위치 미확인 목록 확인 필요."
               : candidates.length === 0
                 ? `${regionLabel ?? "이 지역"}에서 비교할 집을 먼저 모을 수 있습니다. 지금 살 수 있거나 저축으로 닿는 범위의 단지를 제안합니다.`
-                : "후보 좌표 없음 · 핀 미표시. 아래 위치 미확인 목록에서 좌표를 찾을 수 있습니다."}
+                : "위치를 못 찾았어요. 아래 목록에서 다시 찾을 수 있어요."}
           </p>
           {candidates.length === 0 && suggestions.length === 0 && onEmptyAction && (
             <div className="card-actions">
@@ -1026,7 +1094,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
               {isSel && (
                 <p className="pin-selected-note">
                   {isCandidateExpired(c) ? "매물 만료 · " : ""}
-                  {c.lastTradeMan > 0 ? `괴리 ${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : "괴리 미입력"} · 부족 {formatMan(ev.shortfallMan)}
+                  {gapText(c)} · 부족 {formatMan(ev.shortfallMan)}
                 </p>
               )}
             </li>
@@ -1065,7 +1133,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
               <>
                 <p className="unlocated-note">
                   <span className="unverified-badge">위치 미확인</span>{" "}
-                  좌표가 없어 핀을 못 찍은{" "}
+                  위치를 몰라 핀을 못 찍은{" "}
                   {exampleUnlocatedCount === unlocated.length
                     ? `예시 후보 ${unlocated.length}곳`
                     : `후보 ${unlocated.length}곳${exampleUnlocatedCount > 0 ? ` (예시 후보 ${exampleUnlocatedCount}곳 포함)` : ""}`}
@@ -1084,7 +1152,9 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
                             <span className="pin-approx">
                               {" "}
                               {c.address || "주소 미입력"}
-                              {locateFailedId === c.id ? " · 좌표 미확인" : ""}
+                              {locateFailedId === c.id || missedHomes.has(c.id)
+                                ? " · 위치를 못 찾았어요"
+                                : ""}
                             </span>
                           </span>
                           <span className="pin-price">{formatMan(c.priceMan)}</span>
@@ -1092,10 +1162,14 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
                         <button
                           type="button"
                           className="pin-detail"
-                          disabled={locatingId !== null}
+                          disabled={locatingId !== null || findingIds.has(c.id)}
                           onClick={() => void locateCandidate(c)}
                         >
-                          {locatingId === c.id ? "찾는 중…" : "좌표 찾기"}
+                          {locatingId === c.id || findingIds.has(c.id)
+                            ? "찾는 중…"
+                            : missedHomes.has(c.id)
+                              ? "다시 찾기"
+                              : "위치 찾기"}
                         </button>
                       </div>
                     </li>

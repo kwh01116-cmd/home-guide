@@ -956,17 +956,29 @@ export function classifyGeocodePrecision(
 }
 
 /**
+ * Nominatim에 묻는 순서표. 제안 단지·담은 집·추가 화면이 함께 물어도
+ * 앱 전체에서 1.1초에 한 번만 나가게 한다(이용 정책: 초당 1회 이하).
+ */
+let nextAskAt = 0;
+async function waitMyTurn(): Promise<void> {
+  const now = Date.now();
+  const at = Math.max(now, nextAskAt);
+  nextAskAt = at + 1_100;
+  if (at > now) await new Promise((r) => setTimeout(r, at - now));
+}
+
+/**
  * 주소를 좌표로 바꾼다. 실패·타임아웃·범위 밖 좌표면 null.
  *
- * 호출 규칙: 반드시 사용자가 버튼을 눌렀을 때만 호출한다.
+ * 호출 규칙: 사용자가 버튼을 누르거나 지도를 열었을 때만 호출한다.
  * 입력 중 자동완성·주기 호출 금지 (Nominatim 이용 정책: 초당 1회 이하).
- * 제안 단지 지도 핀처럼 여러 건을 찾을 때도 순차 호출 + 1.1초 간격 +
- * 로컬 캐시로 같은 주소는 다시 묻지 않는다 (App의 제안 좌표 조회).
+ * 간격은 waitMyTurn이 지킨다. 찾은 좌표는 저장해 다시 묻지 않는다
+ * (제안 단지는 App의 로컬 캐시, 담은 집은 후보에 저장).
  * 매물 페이지를 읽어오는 스크래핑과는 무관하며, 주소 문자열만 질의한다.
  */
 export async function geocodeAddress(
   address: string,
-  options?: { timeoutMs?: number; addressOnly?: boolean },
+  options?: { timeoutMs?: number; addressOnly?: boolean; skipDistrict?: boolean },
 ): Promise<GeocodeResult | null> {
   const raw = (address ?? "").replace(/\s+/g, " ").trim();
   if (!raw) return null;
@@ -1000,11 +1012,13 @@ export async function geocodeAddress(
       // addressOnly: 동·구 중심점 폴백 없이 주소 단위만 (지도 핀용).
       // 중심점 좌표로 핀을 찍으면 단지 위치인 것처럼 보인다.
       (!options?.addressOnly || a.kind === "address") &&
+      // skipDistrict: 구 중심점은 핀으로 쓰지 않으므로 묻지도 않는다.
+      (!options?.skipDistrict || a.kind !== "district") &&
       arr.findIndex((b) => b.query === a.query) === i,
   );
 
   for (let i = 0; i < attempts.length; i++) {
-    if (i > 0) await new Promise((r) => setTimeout(r, 1_100)); // 정책: 초당 1회 이하
+    await waitMyTurn();
     const params = new URLSearchParams({
       q: attempts[i].query,
       format: "jsonv2",
