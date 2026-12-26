@@ -3,7 +3,9 @@
 <style>html,body{margin:0;background:#777;overflow:clip}.cell{position:absolute;overflow:clip;background:#fff}iframe{border:0;position:absolute;transform-origin:0 0}#info{position:absolute;inset:0;margin:0;overflow:auto;background:#fff;font:12px/1.4 monospace;z-index:9;white-space:pre-wrap}</style></head>
 <body><script>
 // 실제 앱을 iframe으로 띄워 정해진 순서로 누르고, 크게 확대해 보여 주는 촬영대.
-// ?c=<상태>,<x>,<y>;... &s=<배율> &h=<앱 화면 높이> &w=<칸 너비(앱 px)> &ch=<칸 높이(앱 px)> &info=1
+// ?c=<상태>;<상태>;...  상태 = in:<보증금>/<현금>/<g|>, result, list, home, do:hash=..|click=선택자@@글자|type=라벨@@값|wait=ms (do:가 있으면 ;;로 나눈다)
+//  &v=<상태 번호>@<h|f|0><시작 높이>x<칸 높이>,...;;<다음 장면>   h=계산기 맨 위부터, f=입력 조건 칸부터, 0=화면 맨 위부터. 칸은 위에서 아래로 쌓인다
+//  &h=<앱 화면 높이> &via=ways &info=1(각 상태의 위치 표) . 창 크기를 바꿀 때마다 다음 장면으로 넘어간다
 const q = new URLSearchParams(location.search);
 const S = +(q.get("s") || 960 / 390), H = +(q.get("h") || 2600), CW = +(q.get("w") || 390), CH = +(q.get("ch") || 403);
 const cells = (q.get("c") || "result,0,0").split(";;").flatMap((v) => (v.startsWith("do:") ? [v] : v.split(";"))).map((v) => { const [st, x, y] = v.split(","); return { st, x: +x || 0, y: +y || 0 }; });
