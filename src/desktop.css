@@ -600,10 +600,10 @@
   .verdict-home {
     display: grid;
     grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-    /* 왼쪽은 결론·다음 행동·영수증·계산기·근거 다섯 줄. 오른쪽 카드가
+    /* 왼쪽은 결론·다음 행동·같이 보기·영수증·계산기·근거 여섯 줄. 오른쪽 카드가
        전부 걸치므로, 남는 높이는 마지막 행이 흡수해 왼쪽 열 중간에
        빈 간격이 생기지 않게 한다. */
-    grid-template-rows: repeat(4, auto) minmax(0, 1fr);
+    grid-template-rows: repeat(5, auto) minmax(0, 1fr);
     gap: 24px;
     align-items: start;
   }

@@ -6,7 +6,7 @@
 // /api/discover 제안과 App이 이미 계산한 판정을 재사용하고, 비교는
 // 기존 CompareTable을 그대로 쓴다. 실거래 제안 카드는 기준가가 최근
 // 실거래가라 "실거래 기준 · 호가 미확인"으로 표시하고 괴리 숫자를
-// 만들지 않는다. 배우자 공유는 범위 밖이라 자리만 명시한다.
+// 만들지 않는다. 배우자에게 보내기는 홈의 둘이 같이 보기가 맡는다.
 //
 // 화면은 전체화면 레이어다(모바일 fixed inset 0, 데스크톱 가운데 기둥).
 // 상세는 덱 안 바텀시트로 열고 history에 한 칸 쌓아 뒤로가기가 시트만
@@ -104,6 +104,8 @@ export interface SwipeDeckProps {
   /** 덱 닫기 (App이 history back / #/find replace를 정한다) */
   onCloseDeck: () => void;
   onGoList: () => void;
+  /** 내 숫자를 넣어 홈에서 둘이 같이 보기를 보낼 수 있는가 */
+  canSendTogether: boolean;
   /** 남기기=담은 집 반영 후 App의 marks 상태를 다시 읽게 한다. */
   onMarkChange?: () => void;
   /**
@@ -118,6 +120,9 @@ export interface SwipeDeckProps {
 }
 
 export function SwipeDeck(p: SwipeDeckProps) {
+  const partnerNote = p.canSendTogether
+    ? "고른 집은 이 기기에만 저장돼요. 홈의 둘이 같이 보기로 상대에게 보낼 수 있어요."
+    : "고른 집은 이 기기에만 저장돼요.";
   const [state, setState] = useState<DeckState>(loadDeckState);
   const [flying, setFlying] = useState<DeckDecision | null>(null);
   const [sheetStack, setSheetStack] = useState<DeckSheet[]>([]);
@@ -782,7 +787,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
             </ul>
           )}
           <p className="deck-partner-note">
-            배우자 공유 준비 중 · 고른 집은 이 기기에만 표시
+            {partnerNote}
           </p>
         </Sheet>
       )}
@@ -963,8 +968,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
                 </button>
               </div>
               <p className="deck-partner-note">
-                배우자 공유 준비 중 · 고른 집은 이 기기에만
-                보여요.
+                {partnerNote}
               </p>
               {savedEntries.length >= 2 && (
                 <div className="deck-compare">

@@ -140,9 +140,10 @@ test("괴리 표시: 구간·마커·부호", () => {
   assert.ok(gapMarkerPct(-100) >= 4);
 });
 
-test("덱 화면: 배우자 공유는 준비 중 자리만, 가짜 판정 없음", () => {
+test("덱 화면: 보내기는 홈의 둘이 같이 보기로 안내, 가짜 배우자 판정 없음", () => {
   const src = readFileSync(new URL("../src/swipeDeck.tsx", import.meta.url), "utf8");
-  assert.match(src, /배우자 공유 준비 중/);
+  assert.match(src, /홈의 둘이 같이 보기로 상대에게 보낼 수 있어요/);
+  assert.ok(!src.includes("준비 중"), "이미 있는 기능을 준비 중이라고 하면 안 됨");
   assert.ok(!src.includes("둘 다 담음"), "배우자 판정을 지어내면 안 됨");
   assert.ok(!src.includes("배우자도 담음"), "배우자 판정을 지어내면 안 됨");
   // 기존 상세·비교 재사용 (상세는 덱 안 시트로 App이 본문을 넘긴다)
