@@ -1,10 +1,10 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>청약 릴스 촬영대</title>
-<style>html,body{margin:0;background:#777;overflow:hidden}iframe{border:0;position:absolute;left:0;top:0;transform-origin:0 0}#info{position:absolute;inset:0;margin:0;overflow:auto;background:#fff;font:12px/1.4 monospace;z-index:9;white-space:pre-wrap}</style></head>
+<style>html,body{margin:0;background:#777;overflow:hidden}#info{position:absolute;inset:0;margin:0;overflow:auto;background:#fff;font:12px/1.4 monospace;z-index:9;white-space:pre-wrap}</style></head>
 <body><div id="box" aria-hidden="true"></div><script>
 // 실제 앱(청약 탭)을 iframe으로 크게 띄우고 정해진 순서로 누르는 촬영대. 시험판에서만 쓰고 main에는 합치지 않는다.
 // ?do=<동작;동작> &s=<배율> &h=<앱 화면 높이> &y=<앱 px> · 키 0~9: 330px씩 내려 보기 · 키 i: 좌표
-const q = new URLSearchParams(location.search), S = +(q.get("s") || 3), H = +(q.get("h") || 3200), STEP = +(q.get("step") || 330);
+const q = new URLSearchParams(location.search), S = +(q.get("s") || 3), H = +(q.get("h") || 5200), STEP = +(q.get("step") || 330);
 let y = +(q.get("y") || 0);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(f, ms = 25000) { const t = Date.now(); for (;;) { const v = f(); if (v) return v; if (Date.now() - t > ms) throw new Error("못 찾음: " + f); await sleep(80); } }
@@ -13,9 +13,9 @@ localStorage.setItem("home-guide:theme", "light");
 localStorage.setItem("home-guide:region-chosen:v1", "1");
 // 화면의 "필요한 현금"은 아래 예시 조건으로 계산된다(전세대출 릴스와 같은 예시).
 localStorage.setItem("home-guide:v1", JSON.stringify({ conditions: { cashMan: 8000, incomeMan: 3500, spouseIncomeMan: 2500, existingDebtMan: 0, marriageStatus: "married", marriageYears: 2, newlywed: true, newlywedOrMultiChild: true, ageYears: 33, childCount: 0, homeCount: 0, netAssetsMan: 15000, userType: "newlywed", region: "seoul" }, conditionsSource: "user", exampleFields: [] }));
-const f = document.createElement("iframe"); f.width = 390; f.height = H;
+const f = document.createElement("iframe"); f.width = 390; f.height = H; f.style.cssText = "border:0;position:absolute;left:0;top:0;transform-origin:0 0";
 const place = () => { f.style.transform = `scale(${S}) translate(0,${-y}px)`; };
-place(); document.getElementById("box").append(f);
+place(); document.getElementById("box").attachShadow({ mode: "closed" }).append(f); // 닫힌 그림자 안에 두면 브라우저의 글자 읽기가 가벼워진다
 const d = () => f.contentDocument, all = (s) => [...d().querySelectorAll(s)], T = (s, t) => all(s).find((e) => e.textContent.replace(/\s+/g, "").includes(t.replace(/\s+/g, "")));
 const act = {
   day: (v) => T(".cheongyak-day", v).click(),
