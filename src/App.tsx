@@ -47,7 +47,7 @@ import {
   type StationTuple,
 } from "./transport";
 const FindPanel = lazy(() =>
-  import("./addCandidate").then((m) => ({ default: m.FindPanel })),
+  loadChunk(() => import("./addCandidate")).then((m) => ({ default: m.FindPanel })),
 );
 import {
   candidateMatchesPrefs,
@@ -60,6 +60,7 @@ import {
 import { FirstFlow, type FirstFlowResult } from "./firstFlow.tsx";
 import { SearchPrefsEditor } from "./searchPrefs";
 import { CandidateCard } from "./candidateCard";
+import { loadChunk } from "./chunkLoad";
 import {
   conclusionWhyLine,
   exampleBannerText,
@@ -106,22 +107,22 @@ import {
   withExpiredFactNotice,
 } from "./ontology/facts";
 const GuideCards = lazy(() =>
-  import("./guide").then((m) => ({ default: m.GuideCards })),
+  loadChunk(() => import("./guide")).then((m) => ({ default: m.GuideCards })),
 );
 const GuideCardSheet = lazy(() =>
-  import("./guide").then((m) => ({ default: m.GuideCardSheet })),
+  loadChunk(() => import("./guide")).then((m) => ({ default: m.GuideCardSheet })),
 );
 const JeonseSupplyPanel = lazy(() =>
-  import("./supplyPanels").then((m) => ({ default: m.JeonseSupplyPanel })),
+  loadChunk(() => import("./supplyPanels")).then((m) => ({ default: m.JeonseSupplyPanel })),
 );
 const ApplyhomePanel = lazy(() =>
-  import("./supplyPanels").then((m) => ({ default: m.ApplyhomePanel })),
+  loadChunk(() => import("./supplyPanels")).then((m) => ({ default: m.ApplyhomePanel })),
 );
 const PublicRentalPanel = lazy(() =>
-  import("./supplyPanels").then((m) => ({ default: m.PublicRentalPanel })),
+  loadChunk(() => import("./supplyPanels")).then((m) => ({ default: m.PublicRentalPanel })),
 );
 const YouthHousingPanel = lazy(() =>
-  import("./supplyPanels").then((m) => ({ default: m.YouthHousingPanel })),
+  loadChunk(() => import("./supplyPanels")).then((m) => ({ default: m.YouthHousingPanel })),
 );
 import {
   NewsEntryButton,
@@ -158,20 +159,20 @@ import {
 import { AmountField } from "./amountField";
 import { MAX_MONEY_MAN, MAX_MONEY_MESSAGE } from "./inputFx";
 const LoanDashboard = lazy(() =>
-  import("./loan").then((m) => ({ default: m.LoanDashboard })),
+  loadChunk(() => import("./loan")).then((m) => ({ default: m.LoanDashboard })),
 );
 const CandidateDetail = lazy(() =>
-  import("./detail").then((m) => ({ default: m.CandidateDetail })),
+  loadChunk(() => import("./detail")).then((m) => ({ default: m.CandidateDetail })),
 );
 import "./receipt.css";
 const ReceiptSheet = lazy(() =>
-  import("./receiptSheet").then((m) => ({ default: m.ReceiptSheet })),
+  loadChunk(() => import("./receiptSheet")).then((m) => ({ default: m.ReceiptSheet })),
 );
 const MapTab = lazy(() =>
-  import("./mapTab").then((m) => ({ default: m.MapTab })),
+  loadChunk(() => import("./mapTab")).then((m) => ({ default: m.MapTab })),
 );
 const SwipeDeck = lazy(() =>
-  import("./swipeDeck.tsx").then((m) => ({ default: m.SwipeDeck })),
+  loadChunk(() => import("./swipeDeck.tsx")).then((m) => ({ default: m.SwipeDeck })),
 );
 import {
   pickReferenceTrade,
@@ -191,13 +192,13 @@ import {
 import type { ConsultApplyPatch } from "./consult";
 import type { SimulatorApplyPatch } from "./simulate";
 const Consult = lazy(() =>
-  import("./consult").then((m) => ({ default: m.Consult })),
+  loadChunk(() => import("./consult")).then((m) => ({ default: m.Consult })),
 );
 const FactorLibrary = lazy(() =>
-  import("./factors").then((m) => ({ default: m.FactorLibrary })),
+  loadChunk(() => import("./factors")).then((m) => ({ default: m.FactorLibrary })),
 );
 const Simulator = lazy(() =>
-  import("./simulate").then((m) => ({ default: m.Simulator })),
+  loadChunk(() => import("./simulate")).then((m) => ({ default: m.Simulator })),
 );
 import {
   classifyHousingType,
