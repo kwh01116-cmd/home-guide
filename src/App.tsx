@@ -2133,6 +2133,19 @@ export default function App() {
     );
   };
 
+  // 새 핵심 소식 한 줄: 떠 있지 않고 본문에 놓인다. 홈은 아래 부동산 소식
+  // 코너가 맡는다. 집 찾기는 보기 버튼(목록·지도·전세·한 장씩)이 위아래로
+  // 움직이지 않게 그 아래에 두고, 지도·한 장씩은 화면을 꽉 쓰므로 뺀다.
+  // 시트가 열려도 그대로 둔다: 뺐다 넣으면 뒤 화면이 움직인다.
+  const newsLine = (
+    <NewsLine
+      key={tab}
+      item={newsFeed.bannerItem}
+      onOpen={openNews}
+      onDismiss={newsFeed.dismissBanner}
+    />
+  );
+
   return (
     <OpenCardContext.Provider value={openCard}>
     <div className="app" data-tab={tab}>
@@ -2380,20 +2393,7 @@ export default function App() {
             </div>
           </div>
         )}
-        {/* 새 핵심 소식 한 줄: 떠 있지 않고 본문 맨 위에 놓인다. 홈은 아래
-            부동산 소식 코너가 맡고, 한 장씩·지도는 화면을 꽉 쓰므로 뺀다.
-            시트가 열려도 그대로 둔다: 뺐다 넣으면 뒤 화면이 움직인다. */}
-        {!flowOpen &&
-          !newsOpen &&
-          tab !== "home" &&
-          !(tab === "find" && (findView === "deck" || findView === "map")) && (
-            <NewsLine
-              key={tab}
-              item={newsFeed.bannerItem}
-              onOpen={openNews}
-              onDismiss={newsFeed.dismissBanner}
-            />
-          )}
+        {!flowOpen && !newsOpen && tab !== "home" && tab !== "find" && newsLine}
         {flowOpen && (
           <FirstFlow
             key={flowSession}
@@ -2552,6 +2552,11 @@ export default function App() {
             </div>
           </div>
         )}
+        {!flowOpen &&
+          !newsOpen &&
+          tab === "find" &&
+          (findView === "list" || findView === "jeonse") &&
+          newsLine}
         {!flowOpen && !newsOpen && tab === "find" && findView === "map" && (
           <>
             <Suspense fallback={<LazyFallback />}>

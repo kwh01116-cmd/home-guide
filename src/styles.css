@@ -2821,6 +2821,7 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 
 /* 내 정보: 제목-설명 8, 그룹 제목 위 24·아래 8 */
 .me-title-big { margin: var(--space-2) var(--space-1) var(--space-2); }
+.news-line + section > .me-title-big { margin-top: var(--space-5); }
 .me-sub-line { margin: 0 var(--space-1); }
 .list-group { margin-top: var(--section-gap); }
 .list-group-label { margin: 0 var(--space-1) var(--space-2); }
