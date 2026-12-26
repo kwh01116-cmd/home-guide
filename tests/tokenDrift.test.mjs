@@ -17,7 +17,7 @@ const supply = read("src/supplyPanels.tsx");
 const brand = read("src/brand.css");
 
 const EXCLUDE_SELECTOR =
-  /tab-count|badge|status-chip|fit-action-chip|reason-chip|fit-path-badge|news-banner-label|leaflet|price-pin|fold-head|cheongyak-kpi|\.verdict(?![\w-])|example-tag|discover-tag|spec-value|spec-label|cheongyak-day/;
+  /tab-count|badge|status-chip|fit-action-chip|reason-chip|fit-path-badge|news-line-label|leaflet|price-pin|fold-head|cheongyak-kpi|\.verdict(?![\w-])|example-tag|discover-tag|spec-value|spec-label|cheongyak-day/;
 
 function halfStepFindings(css, file) {
   const found = [];

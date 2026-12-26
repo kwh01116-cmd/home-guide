@@ -124,9 +124,9 @@ const YouthHousingPanel = lazy(() =>
   import("./supplyPanels").then((m) => ({ default: m.YouthHousingPanel })),
 );
 import {
-  NewsBanner,
   NewsEntryButton,
   NewsHomeCorner,
+  NewsLine,
   PolicyNewsScreen,
   usePolicyNewsFeed,
 } from "./policyNewsPanel";
@@ -2380,6 +2380,20 @@ export default function App() {
             </div>
           </div>
         )}
+        {/* 새 핵심 소식 한 줄: 떠 있지 않고 본문 맨 위에 놓인다. 홈은 아래
+            부동산 소식 코너가 맡고, 한 장씩·지도는 화면을 꽉 쓰므로 뺀다.
+            시트가 열려도 그대로 둔다: 뺐다 넣으면 뒤 화면이 움직인다. */}
+        {!flowOpen &&
+          !newsOpen &&
+          tab !== "home" &&
+          !(tab === "find" && (findView === "deck" || findView === "map")) && (
+            <NewsLine
+              key={tab}
+              item={newsFeed.bannerItem}
+              onOpen={openNews}
+              onDismiss={newsFeed.dismissBanner}
+            />
+          )}
         {flowOpen && (
           <FirstFlow
             key={flowSession}
@@ -3165,28 +3179,6 @@ export default function App() {
           </Sheet>
         )}
       </main>
-
-      {/* 소식 배너 절충: 새 핵심이 있을 때만 탭바 위 한 줄.
-          덱·시트·모달·지도·전용 화면이 열리면 숨겨 겹치지 않는다. */}
-      {!flowOpen &&
-        !newsOpen &&
-        newsFeed.bannerItem &&
-        !settingsOpen &&
-        !meToolSheet &&
-        !filterSheet &&
-        !sortSheet &&
-        !compareSheet &&
-        !showFind &&
-        !expandedId &&
-        !cardId &&
-        !meSheet &&
-        !(tab === "find" && (findView === "deck" || findView === "map")) && (
-          <NewsBanner
-            item={newsFeed.bannerItem}
-            onOpen={openNews}
-            onDismiss={newsFeed.dismissBanner}
-          />
-        )}
 
       {/* 상세 시트는 카드 시트보다 먼저 그린다: 카드가 위에 뜨고,
           카드가 떠 있는 동안 상세는 비활성으로 남아 상태가 보존된다. */}

@@ -2561,65 +2561,39 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 .news-date-group { display: flex; flex-direction: column; gap: var(--box-gap); }
 .news-date-label { margin: var(--box-gap) 4px 0; font-size: 15px; color: var(--muted); }
 
-/* 하단 한 줄 배너: 새 핵심 있을 때만, 탭바 위. 절제된 카드 한 줄이라
-   광고 바처럼 보이지 않게 배경은 surface, 강조는 '핵심 소식' 라벨뿐. */
-.news-banner {
-  position: fixed; left: 50%; transform: translateX(-50%);
-  bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + var(--box-gap));
-  z-index: 900; width: min(720px, calc(100% - 40px));
-  display: flex; align-items: stretch; gap: 4px;
-  padding: 8px 8px 8px 16px;
+/* 새 핵심 소식 한 줄: 홈 말고 다른 탭의 본문 맨 위. 떠 있지 않아서
+   버튼을 덮지 않는다. 강조는 '핵심 소식' 라벨뿐. */
+.news-line {
+  display: flex; align-items: stretch;
+  margin-bottom: var(--box-gap); padding: 4px 4px 4px 12px;
   background: var(--surface); border: 1px solid var(--line);
   border-radius: var(--radius);
-  box-shadow: 0 8px 28px rgb(0 0 0 / 0.18);
 }
-.news-banner-main {
+.news-line-main {
   flex: 1; min-width: 0; min-height: 44px; padding: 0;
-  display: flex; align-items: center; gap: 12px;
+  display: flex; align-items: center; gap: 8px;
   background: none; border: none; text-align: left; color: var(--ink);
 }
-.news-banner-label {
-  flex: none; font-size: 13px; font-weight: 800; color: var(--blue);
-  background: var(--blue-soft); border-radius: 999px; padding: 5px 10px;
+.news-line-label {
+  flex: none; font-size: 12px; font-weight: 800; color: var(--blue);
+  background: var(--blue-soft); border-radius: 999px; padding: 4px 8px;
   font-family: var(--font-title); white-space: nowrap;
 }
-.news-banner-title {
-  flex: 1; min-width: 0; font-size: 15px; font-weight: 600;
+.news-line-title {
+  flex: 1; min-width: 0; font-size: 14px; font-weight: 600;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.news-banner-close {
+.news-line-close {
   flex: none; width: 44px; min-height: 44px;
   display: flex; align-items: center; justify-content: center;
   background: none; border: none; border-radius: 999px;
   color: var(--muted); font-size: 15px;
 }
-/* 축소 상태: 오른쪽 아래 알약만 남겨 본문 글자를 가리지 않는다.
-   제목은 숨기고 라벨·닫기만 둔다(눌러서 소식 열기는 그대로). */
-.news-banner { transition: opacity 0.2s ease; }
-.news-banner.collapsed {
-  left: auto; right: 20px; transform: none; width: auto;
-  padding: 4px 4px 4px 12px;
-}
-.news-banner.collapsed .news-banner-title { display: none; }
-.news-banner.collapsed .news-banner-main { flex: none; gap: 4px; }
-@media (min-width: 1024px) {
-  .news-banner.collapsed { right: 24px; transform: none; }
-}
-/* 배너가 본문 끝을 가리지 않게 아래 여백을 배너 높이만큼 늘린다 */
-.app:has(.news-banner) .main {
-  padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 96px);
-}
 
 @media (min-width: 1024px) {
   /* 데스크톱은 page-head가 제목을 맡아 날짜 제목은 접고 메타만 남긴다 */
   .news-date-title { display: none; }
-  /* 데스크톱은 탭바가 사이드바라 배너를 본문 열 가운데 아래에 둔다 */
-  .news-banner {
-    bottom: 24px;
-    width: min(720px, calc(100vw - var(--sidebar-w) - 96px));
-    transform: translateX(calc(-50% + var(--sidebar-w) / 2));
-  }
-  .app:has(.news-banner) .main { padding-bottom: 120px; }
+  .news-line { margin-bottom: 24px; }
 }
 
 /* ============================================================

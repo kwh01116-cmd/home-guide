@@ -6,7 +6,7 @@
 // 가격 지표 → 영상 독립 블록 → 고지·출처 안내.
 // 요약 카드 건은 아래 목록에서 빼 중복을 없앤다. 필터는 목록에만
 // 적용되므로 히어로 아래가 아니라 목록 가까이에 둔다.
-// 홈 코너 숏텐츠 배너와 하단 한 줄 배너는 유지한다 — 홈 진입점
+// 홈 코너 숏텐츠 배너와 다른 탭 맨 위 소식 한 줄은 유지한다 — 진입점
 // 역할이라 전용 화면 구조와 무관하고, 자동 넘김(4초, 진행 막대
 // 비표시)·크로스페이드 규칙도 그대로다. 전용 화면 숏텐츠 카드는
 // 결론 히어로와 겹치고 목록 중복의 원인이라 걷어냈다.
@@ -743,60 +743,43 @@ export function NewsHomeCorner(p: {
 }
 
 /**
- * 하단 한 줄 배너 절충: 새 핵심이 있을 때만 탭바 위에 뜬다.
- * 헤더 점은 '있다'는 신호만 주고 제목을 못 보여주므로, 배너가 제목 한 줄을
- * 맡는다. 대신 같은 핵심은 닫으면 다시 뜨지 않고, 덱·시트·모달이 열리면
- * 숨겨 광고처럼 따라다니지 않는다(App에서 suppressed로 제어).
- * 본문을 가리지 않게: 아래로 스크롤하거나 8초가 지나면 오른쪽 아래
- * '핵심 소식' 알약으로 축소된다(2026-12-22 감사 P1 — 스크롤 중 본문
- * 글자를 한 줄씩 가렸다). 맨 위로 돌아오면 다시 펼쳐지고, 알약을
- * 눌러도 소식 화면이 열리며, 닫기(✕)는 축소 상태에서도 된다.
+ * 새 핵심 소식 한 줄 (2026-12-26 진단 뒤 하단 배너를 대신한다).
+ * 전에는 탭바 위에 떠서 영수증 뽑아보기, 대출 자격, 전세 찾기의 버튼을
+ * 덮었다. 이제 본문 맨 위에 자리를 차지하고 놓여 무엇도 덮지 않고,
+ * 스크롤하면 본문과 함께 올라간다.
+ * - 홈에는 두지 않는다: 바로 아래 부동산 소식 코너가 같은 소식을 맡는다.
+ * - 화면에 들어온 순간 소식이 없었으면 그 화면에서는 끼워 넣지 않는다.
+ *   늦게 온 소식이 누르려던 버튼을 밀어 내리지 않게 하기 위해서다.
+ *   (다음 화면부터 보이고, 그동안은 헤더의 점이 알린다)
  */
-export function NewsBanner(p: {
-  item: PolicyNewsItem;
+export function NewsLine(p: {
+  item: PolicyNewsItem | null;
   onOpen: () => void;
   onDismiss: () => void;
 }) {
-  const [collapsed, setCollapsed] = useState(false);
-  useEffect(() => {
-    let lastY = window.scrollY;
-    const onScroll = () => {
-      const y = window.scrollY;
-      if (y < 40) setCollapsed(false);
-      else if (y > lastY + 4) setCollapsed(true);
-      lastY = y;
-    };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    const timer = window.setTimeout(() => setCollapsed(true), 8000);
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-      window.clearTimeout(timer);
-    };
-  }, []);
+  const [readyOnEnter] = useState(() => p.item !== null);
+  if (!readyOnEnter || !p.item) return null;
   return (
-    <div
-      className={collapsed ? "news-banner collapsed" : "news-banner"}
-      role="status"
-    >
+    <section className="news-line" aria-label="새 핵심 소식">
       <button
         type="button"
-        className="news-banner-main"
+        className="news-line-main"
         onClick={p.onOpen}
         aria-label={`새 핵심 소식: ${p.item.title}. 눌러서 소식 화면 열기`}
       >
-        <span className="news-banner-label">핵심 소식</span>
-        <span className="news-banner-title">{p.item.title}</span>
+        <span className="news-line-label">핵심 소식</span>
+        <span className="news-line-title">{p.item.title}</span>
         <span className="news-corner-chevron" aria-hidden="true">›</span>
       </button>
       <button
         type="button"
-        className="news-banner-close"
+        className="news-line-close"
         onClick={p.onDismiss}
-        aria-label="이 소식 배너 닫기"
+        aria-label="이 소식 줄 닫기"
       >
         ✕
       </button>
-    </div>
+    </section>
   );
 }
 
