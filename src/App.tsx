@@ -77,11 +77,14 @@ import { bottleneckWhyCards, loanWaterfall } from "./waterfall";
 import { WhyCardChips } from "./reasonChips";
 import {
   CASH_SHORT_HEADLINE,
+  conclusionHeadline,
   FIT_STORAGE_KEY,
   guideFit,
   jeonseCashShort,
   loadFitInput,
   regionCompare,
+  TIE_MARKS,
+  tieConclusion,
   type FitAxis,
   type FitInput,
 } from "./fit";
@@ -2428,6 +2431,7 @@ export default function App() {
             compare={compare}
             fitInput={fitInput}
             onSeeCandidates={() => navigate("find", null, { findView: "list" })}
+            onSeeBasis={() => guide.basis && openCandidate(guide.basis.candidateId)}
             onGoJeonse={() => navigate("find", null, { findView: "jeonse" })}
             onGoJeonseCalc={() => {
               navigate("ways", null, { waysPath: "jeonse" });
@@ -3015,7 +3019,7 @@ export default function App() {
         {meToolSheet === "simulator" && (
           <Sheet label="조건 시뮬레이터" onClose={() => setMeToolSheet(null)}>
             <SheetHead title="조건 시뮬레이터" onClose={() => setMeToolSheet(null)} />
-            <Suspense fallback={<LazyFallback />}><Simulator conditions={conditions} onApply={applySimulator} /></Suspense>
+            <Suspense fallback={<LazyFallback />}><Simulator conditions={conditions} basis={guide.basis} onApply={applySimulator} /></Suspense>
           </Sheet>
         )}
         {meToolSheet === "consult" && (
@@ -3283,6 +3287,8 @@ export default function App() {
             conditions={conditions}
             conditionsSource={conditionsSource}
             initialPriceMan={receipt.priceMan}
+            basis={guide.basis}
+            homeHeadline={guide.headline}
             label={receipt.label}
             exclusiveAreaSqm={receipt.exclusiveAreaSqm}
             onClose={closeReceipt}
@@ -3316,6 +3322,8 @@ interface TodayProps {
   compare: ReturnType<typeof regionCompare>;
   fitInput: FitInput;
   onSeeCandidates: () => void;
+  /** 결론의 기준 집 상세를 연다 */
+  onSeeBasis: () => void;
   onGoJeonse: () => void;
   onSeeWays: () => void;
   onEditConditions: () => void;
@@ -3806,7 +3814,7 @@ function WaysTab(p: {
             ? recommended.id === "jeonse" && jeonseCashShort(recommended.jeonseCashMan)
               ? CASH_SHORT_HEADLINE
               : `${recommended.name}${particle(recommended.name)} 맞아요`
-            : "아직 하나로 정하지 않았어요"}
+            : conclusionHeadline(paths, recommendation)}
         </p>
         {recommended && recPlain ? (
           <>
@@ -3840,7 +3848,11 @@ function WaysTab(p: {
             )}
           </>
         ) : (
-          <p className="fit-decisive">{recommendation.reason}</p>
+          <p className="fit-decisive">
+            <Paragraphs
+              text={tieConclusion(recommendation)?.reason ?? recommendation.reason}
+            />
+          </p>
         )}
       </div>
       {isDesktop ? (
@@ -3983,7 +3995,7 @@ function MarkedHeadline(p: { headline: string; path: GuidePath | null }) {
           ? "전세 먼저"
           : p.path === "cheongyak"
             ? "청약을 병행"
-            : null;
+            : (TIE_MARKS.find((m) => p.headline.includes(m)) ?? null);
   const at = mark ? p.headline.indexOf(mark) : -1;
   if (!mark || at < 0) return <>{p.headline}</>;
   return (
@@ -4039,7 +4051,13 @@ function TodayTab(p: TodayProps) {
         hint: "넣으면 이 화면이 내 숫자로 바로 바뀌어요.",
         onClick: p.onEditConditions,
       }
-    : guide.headlinePath === "jeonse"
+    : guide.tie?.kind === "check-now"
+      ? {
+          label: "확인할 것 보기",
+          hint: "은행에 대출이 다 나오는지 물어보면 정해져요.",
+          onClick: p.onSeeBasis,
+        }
+      : guide.headlinePath === "jeonse" || guide.tie
       ? {
           label: "전세로 볼 지역부터 좁히기",
           hint: "두 직장 사이에서, 전세금 상한 안으로요.",
@@ -4167,7 +4185,8 @@ function TodayTab(p: TodayProps) {
         >
           {primary.label}
         </button>
-        {guide.headlinePath === "save" && !isExample && (
+        {(guide.headlinePath === "save" || guide.tie?.kind === "check-now") &&
+          !isExample && (
           <p className="primary-hint">{primary.hint}</p>
         )}
       </div>

@@ -12,7 +12,7 @@ import {
 } from "./calc";
 import {
   buildReceipt,
-  clampReceiptPriceMan,
+  boundReceiptPriceMan,
   formatReceiptMan,
   RECEIPT_PRICE_DEFAULT_MAN,
   RECEIPT_PRICE_MAX_MAN,
@@ -56,6 +56,10 @@ export interface ReceiptSheetProps {
   conditionsSource: ConditionsSource;
   /** 상세에서 왔으면 그 가격으로 채운다. 없으면 6억 기본값. */
   initialPriceMan?: number | null;
+  /** 홈 결론의 기준 집. 값을 정하지 않고 열면 이 집값에서 시작한다. */
+  basis?: { priceMan: number; kindLabel: string } | null;
+  /** 홈 결론 문장. 집값을 바꿔 도장이 달라졌을 때 이유를 적는다. */
+  homeHeadline?: string;
   /** 상세에서 온 단지·후보 이름. 영수증 머리에 적는다. */
   label?: string | null;
   exclusiveAreaSqm?: number;
@@ -65,7 +69,9 @@ export interface ReceiptSheetProps {
 
 export function ReceiptSheet(p: ReceiptSheetProps) {
   const [priceMan, setPriceMan] = useState(() =>
-    clampReceiptPriceMan(p.initialPriceMan ?? RECEIPT_PRICE_DEFAULT_MAN),
+    boundReceiptPriceMan(
+      p.initialPriceMan ?? p.basis?.priceMan ?? RECEIPT_PRICE_DEFAULT_MAN,
+    ),
   );
   // 슬라이더를 움직이는 동안은 가격 표시만 따라가고, 멈추면 다시 찍는다.
   const [printedPriceMan, setPrintedPriceMan] = useState(priceMan);
@@ -368,6 +374,24 @@ export function ReceiptSheet(p: ReceiptSheetProps) {
             <span>{formatMan(RECEIPT_PRICE_MIN_MAN)}</span>
             <span>{formatMan(RECEIPT_PRICE_MAX_MAN)}</span>
           </div>
+          {p.basis && (
+            <p className="basis-line">
+              {priceMan === p.basis.priceMan ? (
+                `홈과 같은 집값이에요 · 가장 가까운 ${p.basis.kindLabel}`
+              ) : (
+                <>
+                  홈 결론은 {formatMan(p.basis.priceMan)} 기준이에요{" "}
+                  <button
+                    type="button"
+                    className="text-btn"
+                    onClick={() => setPriceMan(p.basis!.priceMan)}
+                  >
+                    {formatMan(p.basis.priceMan)}으로 되돌리기
+                  </button>
+                </>
+              )}
+            </p>
+          )}
         </div>
 
         <div className="receipt-basis">
@@ -476,6 +500,15 @@ export function ReceiptSheet(p: ReceiptSheetProps) {
                 {receipt.stampText}
               </span>
             </div>
+            {p.basis &&
+              p.homeHeadline &&
+              receipt.priceMan !== p.basis.priceMan &&
+              receipt.stampText !== p.homeHeadline && (
+                <p className="receipt-premise receipt-differs">
+                  집값이 달라서 홈과 결론이 달라요. {formatMan(p.basis.priceMan)}
+                  이면 “{p.homeHeadline}”로 나와요.
+                </p>
+              )}
             {receipt.stampUncertain && (
               <p className="receipt-premise">
                 ※ 자격 확인 전 잠정 판정입니다.

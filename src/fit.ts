@@ -7,6 +7,7 @@
 
 import {
   combinedIncomeOf,
+  effectiveCashMan,
   evaluateCandidate,
   evaluatePaths,
   formatMan,
@@ -381,7 +382,78 @@ export function jeonseCashSentence(
   return `${none}전세도 지금 현금으로는 부족해요. 필요현금이 최소 ${formatMan(Math.min(loanMan, seoulMan ?? loanMan))}인데 가진 현금은 ${formatMan(cashMan)}이에요.`;
 }
 
+/**
+ * 두 길이 비길 때도 결론을 한 문장으로 말한다. 점수는 recommendPath가 그대로
+ * 정하고, 여기는 비긴 두 길을 사람 말로 옮기기만 한다.
+ * - 지금 사기 = 저축 후 사기: 돈은 닿는데 확인이 남은 경우다.
+ * - 저축 후 사기 = 전세: 둘은 같이 갈 수 있는 길이다(살면서 모은다).
+ */
+export interface TieConclusion {
+  kind: "check-now" | "jeonse-while-saving";
+  headline: string;
+  /** 제목에서 밑줄 칠 말 */
+  mark: string;
+  /** 방법 탭에서 쓰는 이유 한 줄 */
+  reason: string;
+}
+
+export const TIE_MARKS = ["확인이 필요", "전세로 살면서"] as const;
+
+export function tieConclusion(
+  recommendation: Pick<PathRecommendation, "tiedIds">,
+): TieConclusion | null {
+  const ids = recommendation.tiedIds;
+  if (ids.length !== 2 || !ids.includes("save")) return null;
+  if (ids.includes("now"))
+    return {
+      kind: "check-now",
+      headline: "지금 살 수 있는지 확인이 필요해요",
+      mark: TIE_MARKS[0],
+      reason:
+        "돈은 닿는데 은행 확인이 남았어요. 대출이 다 나오면 지금 사기, 덜 나오면 저축 후 사기예요.",
+    };
+  if (ids.includes("jeonse"))
+    return {
+      kind: "jeonse-while-saving",
+      headline: "전세로 살면서 모으는 게 맞아요",
+      mark: TIE_MARKS[1],
+      reason:
+        "사려면 몇 년 더 모아야 해서, 그동안 살 전세를 같이 보는 길이에요.",
+    };
+  return null;
+}
+
+/** 홈·방법·영수증 도장이 같이 쓰는 결론 한 문장 */
+export function conclusionHeadline(
+  paths: PathVerdict[],
+  recommendation: PathRecommendation,
+): string {
+  const id = recommendation.pathId;
+  const tie = tieConclusion(recommendation);
+  const jeonseInPlay = id === "jeonse" || tie?.kind === "jeonse-while-saving";
+  if (
+    jeonseInPlay &&
+    jeonseCashShort(paths.find((p) => p.id === "jeonse")?.jeonseCashMan)
+  )
+    return CASH_SHORT_HEADLINE;
+  if (id) return PATH_HEADLINE[id];
+  return tie?.headline ?? "아직 한 경로로 정하기 어려워요";
+}
+
+/** 결론의 기준 집 하나. 홈·영수증·저축 계산이 모두 이 집값에서 시작한다. */
+export interface ConclusionBasis {
+  candidateId: string;
+  name: string;
+  priceMan: number;
+  /** "담은 집" | "예시 후보" */
+  kindLabel: string;
+}
+
 export interface GuideFit {
+  /** 결론의 기준 집. 비교할 집이 없으면 null */
+  basis: ConclusionBasis | null;
+  /** 두 길이 비긴 결론. 비기지 않았으면 null */
+  tie: TieConclusion | null;
   headline: string;
   headlinePath: PathId | null;
   decisive: string;
@@ -501,6 +573,7 @@ export function guideFit(args: GuideFitArgs): GuideFit {
             };
 
   const headlinePath = recommendation.pathId;
+  const tie = tieConclusion(recommendation);
   // 부족액은 가격-상한이 아니라 필요현금-보유현금이다. 가격과 상한을
   // 나란히 놓고 부족액을 붙이면 뺄셈이 안 맞는 문장으로 읽히므로,
   // 필요현금 기준으로 풀어 쓴다(보유현금 = 필요현금 - 부족액).
@@ -508,13 +581,36 @@ export function guideFit(args: GuideFitArgs): GuideFit {
   // 전세 추천이면 전세 필요현금이 가진 현금을 넘는지 결론 문장에서도
   // 밝힌다. 서울시 이자지원으로 닿는 경우와 버팀목·은행만으로는
   // 부족한 경우를 구분해 말한다(자격 확인 전 확정 금지).
-  const jeonseCash = recommended?.id === "jeonse" ? recommended.jeonseCashMan : undefined;
+  const jeonsePath =
+    recommended?.id === "jeonse"
+      ? recommended
+      : tie?.kind === "jeonse-while-saving"
+        ? paths.find((p) => p.id === "jeonse")
+        : undefined;
+  const jeonseCash = jeonsePath?.jeonseCashMan;
   const jeonseCashLine = jeonseCash
-    ? ` ${jeonseCashSentence(jeonseCash, recommended?.jeonseQual)}`
+    ? ` ${jeonseCashSentence(jeonseCash, jeonsePath?.jeonseQual)}`
     : "";
-  const decisive = !recommended
+  const basisEntry = affordable[0] ?? closest;
+  const basis: ConclusionBasis | null = basisEntry
+    ? {
+        candidateId: basisEntry.candidate.id,
+        name: basisEntry.candidate.name,
+        priceMan: basisEntry.candidate.priceMan,
+        kindLabel: args.candidateKind === "예시 후보" ? "예시 후보" : "담은 집",
+      }
+    : null;
+  const cashMan = effectiveCashMan(args.conditions);
+  const decisive = tie?.kind === "check-now" && closest
+    ? checkNowSentence(
+        closest.candidate.priceMan,
+        args.candidateKind === "예시 후보" ? "예시 후보는" : "담은 집은",
+        closest.ev,
+        cashMan,
+      )
+    : !recommended && !tie
     ? `${recommendation.reason}. 상한 ${ceiling}.`
-    : recommended.id === "now"
+    : recommended?.id === "now"
       ? `상한 안에 드는 후보가 ${affordable.length}곳 있어요.`
       : closest && closest.ev.shortfallMan > 0
         ? `가장 가까운 ${closestKind}는 ${formatMan(closest.candidate.priceMan)}이에요. 대출을 받아도 필요현금이 ${formatMan(closest.ev.requiredCashMan)}인데 가진 현금은 ${formatMan(closest.ev.requiredCashMan - closest.ev.shortfallMan)}이라 ${formatMan(closest.ev.shortfallMan)} 모자라요.`
@@ -523,12 +619,10 @@ export function guideFit(args: GuideFitArgs): GuideFit {
           : `상한 ${ceiling}. 비교할 후보부터 모을 수 있어요.`;
 
   return {
+    basis,
+    tie,
     decisive: decisive + jeonseCashLine,
-    headline: headlinePath
-      ? jeonseCashShort(jeonseCash)
-        ? CASH_SHORT_HEADLINE
-        : PATH_HEADLINE[headlinePath]
-      : "아직 한 경로로 정하기 어려워요",
+    headline: conclusionHeadline(paths, recommendation),
     headlinePath,
     axes: [
       money,
@@ -548,6 +642,26 @@ export function guideFit(args: GuideFitArgs): GuideFit {
     paths,
     recommendation,
   };
+}
+
+/**
+ * 경계인 집의 이유 한 줄. 필요한 현금이 두 값인 까닭(대출이 줄 수 있음)을
+ * 같은 자리에서 밝힌다.
+ */
+function checkNowSentence(
+  priceMan: number,
+  kindWithParticle: string,
+  ev: ReturnType<typeof evaluateCandidate>,
+  cashMan: number,
+): string {
+  const { highMan } = ev.requiredCashRangeMan;
+  const gap = highMan - cashMan;
+  return (
+    `가장 가까운 ${kindWithParticle} ${formatMan(priceMan)}이에요. 대출이 다 나오면 현금 ${formatMan(ev.requiredCashMan)}으로 살 수 있어요.` +
+    (gap > 0
+      ? ` 대출이 덜 나오면(방공제) 등기비용까지 최대 ${formatMan(highMan)}이 필요해서 ${formatMan(gap)} 모자라요.`
+      : " 확정 전 확인이 남았어요.")
+  );
 }
 
 /** 해당 상태일 때만 뜨는 한 줄 경고. 전 사용자 상시 노출 금지. */

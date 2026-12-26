@@ -1,7 +1,7 @@
 // 영수증: 가격 하나를 넣으면 필요한 현금·매달 갚을 돈·결론을 한 장으로 찍는다.
 // 계산은 전부 src/calc.ts 재사용이다. 새 결론 로직을 만들지 않는다 —
-// 결론 도장은 evaluatePaths + recommendPath 결과를 fit.ts의 홈 헤드라인과
-// 같은 문구로 표시만 한다.
+// 결론 도장은 evaluatePaths + recommendPath 결과를 fit.ts의 홈 헤드라인
+// 함수로 옮기기만 한다. 같은 집값이면 홈과 도장이 늘 같다.
 
 import {
   ASSUMPTIONS,
@@ -17,6 +17,7 @@ import {
   type ConditionsSource,
   type PathId,
 } from "./calc.ts";
+import { conclusionHeadline } from "./fit.ts";
 
 /** 슬라이더 범위(만원). 기본값은 릴스 영수증과 같은 6억이다. */
 export const RECEIPT_PRICE_MIN_MAN = 10_000;
@@ -31,6 +32,15 @@ export function clampReceiptPriceMan(priceMan: number): number {
   return Math.min(
     RECEIPT_PRICE_MAX_MAN,
     Math.max(RECEIPT_PRICE_MIN_MAN, snapped),
+  );
+}
+
+/** 범위만 맞춘다. 기준 집값(예: 3.843억)을 5백만 단위로 깎지 않는다. */
+export function boundReceiptPriceMan(priceMan: number): number {
+  if (!Number.isFinite(priceMan)) return RECEIPT_PRICE_DEFAULT_MAN;
+  return Math.min(
+    RECEIPT_PRICE_MAX_MAN,
+    Math.max(RECEIPT_PRICE_MIN_MAN, Math.round(priceMan)),
   );
 }
 
@@ -66,7 +76,7 @@ export interface Receipt {
   /** 가진 현금(만원). 화면 전용 — 공유 이미지에는 넣지 않는다. */
   cashMan: number;
   verdictLabel: string;
-  /** 결론 도장 문구. 추천 경로가 없으면 null이 아니라 정하기 어렵다는 문구다. */
+  /** 결론 도장 문구. 홈 제목과 같은 함수에서 나온다. */
   stampText: string;
   stampPathId: PathId | null;
   /** 자격 확인 전 잠정 판정인가 */
@@ -80,14 +90,6 @@ export interface Receipt {
   source: ConditionsSource;
 }
 
-// fit.ts PATH_HEADLINE과 같은 문구(표시 전용). 판정 자체는 recommendPath가 한다.
-const STAMP_TEXT: Record<PathId, string> = {
-  now: "지금 사도 맞아요",
-  save: "저축 후 사기가 맞아요",
-  jeonse: "지금은 전세 먼저가 맞아요",
-  cheongyak: "청약을 병행하는 게 맞아요",
-};
-
 export function buildReceipt(
   priceMan: number,
   conditions: Conditions,
@@ -96,7 +98,7 @@ export function buildReceipt(
     exclusiveAreaSqm?: number;
   },
 ): Receipt {
-  const price = clampReceiptPriceMan(priceMan);
+  const price = boundReceiptPriceMan(priceMan);
   const c = resolveConditions(conditions);
   const ev = evaluateCandidate(price, c, {
     exclusiveAreaSqm: opts.exclusiveAreaSqm,
@@ -161,9 +163,7 @@ export function buildReceipt(
     shortfallMan: ev.shortfallMan,
     cashMan: effectiveCashMan(c),
     verdictLabel: ev.verdictLabel,
-    stampText: stampPathId
-      ? STAMP_TEXT[stampPathId]
-      : "아직 한 경로로 정하기 어려워요",
+    stampText: conclusionHeadline(paths, recommendation),
     stampPathId,
     stampUncertain: recommendation.uncertain,
     lines,

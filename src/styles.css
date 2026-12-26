@@ -392,6 +392,9 @@ button { font: inherit; cursor: pointer; color: inherit; padding: 0; }
 .card { padding: 16px; }
 .card-head h3 { font-size: 17px; }
 .card-meta { font-size: 13px; }
+/* 결론의 기준 집값: 홈·영수증·저축 계산이 같은 줄을 쓴다 */
+.basis-line { margin: 12px 0 0; font-size: 14px; line-height: 1.5; font-weight: 700; color: var(--muted); word-break: keep-all; }
+.basis-line .text-btn { padding: 0 var(--space-1); }
 .stat-3col { margin: 16px 0 12px; gap: 12px; }
 .stat-num { font-size: 21px; }
 .stat-label { font-size: 12px; }
