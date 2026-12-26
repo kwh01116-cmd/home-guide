@@ -234,6 +234,16 @@ export function deckUndoId(
     );
 }
 
+/**
+ * 다 본 뒤의 안내 한 줄. 비교표가 이미 아래에 있으면 거기 있다고 말하고,
+ * 되돌리기는 누를 수 있을 때만 권한다.
+ */
+export function deckEndHint(savedCount: number, canUndo: boolean): string {
+  if (savedCount >= 2) return "아래에서 비교표와 임장 순서를 볼 수 있습니다.";
+  const more = "2곳 이상 담으면 비교표와 임장 순서가 열립니다.";
+  return canUndo ? `${more} 되돌리기로 다시 볼 수 있습니다.` : more;
+}
+
 export function deckIndex(
   entries: DeckEntry[],
   decisions: Record<string, DeckDecision>,

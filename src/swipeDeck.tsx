@@ -36,6 +36,7 @@ import {
 } from "./deckGesture";
 import {
   deckDecisions,
+  deckEndHint,
   deckFrontRisks,
   deckIndex,
   deckRiskItems,
@@ -1022,9 +1023,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
               <p>
                 담은 집 {savedEntries.length}개 · 뺀 집 {passedCount}개
                 <br />
-                {savedEntries.length >= 2
-                  ? "2곳 이상 남기면 비교표와 임장 순서를 볼 수 있습니다."
-                  : "2개 이상 남기면 비교표가 열립니다. 되돌리기로 다시 볼 수 있습니다."}
+                {deckEndHint(savedEntries.length, canUndo)}
               </p>
               <div className="deck-end-actions">
                 {/* 담은 집은 그대로 두고 뺀 집만 다시 보여준다 */}

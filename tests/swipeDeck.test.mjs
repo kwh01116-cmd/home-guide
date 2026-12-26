@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   deckDecisions,
+  deckEndHint,
   deckFrontRisks,
   deckIndex,
   deckUndoId,
@@ -328,4 +329,12 @@ test("상세에서 집을 빼면 시트가 닫히고, 목록 위 상세를 닫�
   assert.match(deck, /if \(sheetGone\) requestCloseSheet\(\);/);
   assert.match(deck, /if \(!closingSheetRef\.current\) return;/);
   assert.match(deck, /const onPopState = \(\) => \{\s*closingSheetRef\.current = false;/);
+});
+
+test("다 본 뒤 안내는 비교표가 이미 보이는지, 되돌리기를 누를 수 있는지에 맞는다", () => {
+  assert.equal(deckEndHint(4, false), "아래에서 비교표와 임장 순서를 볼 수 있습니다.");
+  assert.match(deckEndHint(1, true), /2곳 이상 담으면 .*되돌리기로 다시 볼 수 있습니다/);
+  // 누를 수 없는 되돌리기를 권하지 않는다
+  assert.doesNotMatch(deckEndHint(1, false), /되돌리기/);
+  assert.doesNotMatch(deckEndHint(0, false), /되돌리기/);
 });
