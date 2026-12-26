@@ -67,17 +67,35 @@ import { handlePolicyNews } from "./policyNews.ts";
 import { handleGovBenefits } from "./govBenefits.ts";
 import { handleYoutubeNews } from "./youtubeNews.ts";
 import { handleKosisIndicators } from "./kosisNews.ts";
+import {
+  APPLYHOME_COLLECT_BUDGET,
+  applyhomeStoreKey,
+  finishApplyhomeRun,
+  readApplyhomeStore,
+  startApplyhomeRun,
+  syncApplyhomeStore,
+  trackedFieldHashes,
+  type ApplyhomeSyncInput,
+} from "./applyhomeStore.ts";
 
 // ── D1 최소 인터페이스 (@cloudflare/workers-types 의존성 없이) ──────────────
 
 export interface D1PreparedStatementLike {
   bind(...values: unknown[]): D1PreparedStatementLike;
   first<T = Record<string, unknown>>(): Promise<T | null>;
+  all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
   run(): Promise<unknown>;
 }
 
 export interface D1DatabaseLike {
   prepare(query: string): D1PreparedStatementLike;
+  /**
+   * 여러 문장을 한 번에 실행한다. Cloudflare D1에서는 batch() 1회가
+   * 실행당 쿼리 한도에서 1개로 세어져, 무료 한도(50개) 안에서
+   * 공고 수백 건을 동기화할 때 쓴다. 없는 환경(일부 테스트)에서는
+   * 호출부가 순차 run()으로 대체한다.
+   */
+  batch?(statements: D1PreparedStatementLike[]): Promise<unknown[]>;
 }
 
 export interface Env {
@@ -4309,6 +4327,24 @@ const APPLYHOME_PRICE_LIMIT_NATIONWIDE = 36;
 const APPLYHOME_PRICE_LIMIT_SIDO = 16;
 const APPLYHOME_PRICE_CONCURRENCY = 6;
 
+/** 접수 구분. APT는 특별공급·순위×지역, 무순위·오피스텔은 단일 접수다. */
+export type ApplyhomeReceiptPhaseId =
+  | "special"
+  | "rank1_local"
+  | "rank1_other"
+  | "rank2_local"
+  | "rank2_other"
+  | "remndr";
+
+/** 구분별 접수 일정 한 구간(특별공급·1순위 등). 수집 저장소 이식용. */
+export interface ApplyhomeReceiptPhase {
+  /** 수집 저장소에서만 채운다. 옛 저장 데이터에는 없을 수 있다. */
+  id?: ApplyhomeReceiptPhaseId;
+  label: string;
+  begin: string | null;
+  end: string | null;
+}
+
 export interface ApplyhomeNotice {
   houseManageNo: string;
   pblancNo: string;
@@ -4341,6 +4377,18 @@ export interface ApplyhomeNotice {
   houseTypes: string[];
   /** 주택형별 공급세대·분양최고금액(기관 제공값). 없으면 빈 배열. */
   houseTypeDetails: ApplyhomeHouseTypeDetail[];
+  /**
+   * 구분별 접수 일정. 수집 저장소(PR #52 선별 이식)에서만 채워지며,
+   * 변경이 감지돼 운영자 확인 전이면 null로 숨긴다.
+   * 지금 라이브 조회 경로는 채우지 않으므로 optional이다.
+   */
+  receiptPhases?: ApplyhomeReceiptPhase[] | null;
+  /** 변경 감지로 숨긴 필드 이름. 수집 저장소 공개 응답에만 붙는다. */
+  hiddenFields?: string[];
+  /** 청약홈 목록에서 사라진 시각. 일반 목록에는 나오지 않는다. */
+  missingSince?: string | null;
+  /** 운영자가 원문 확인을 마친 변경 이력만. */
+  changeHistory?: { field: string; detectedAt: string; confirmedAt: string }[];
 }
 
 export interface ApplyhomeHouseTypeDetail {
@@ -4492,6 +4540,76 @@ export function applyhomeNoticeStatus(
     };
   }
   return { status: "open", statusLabel: "접수 중 · 마감일 미확인", receiptDays };
+}
+
+/**
+ * 청약홈 상세 item의 구분별 접수 일정(PR #52 선별 이식 B블록).
+ * APT: SPSPLY(특별공급)·GNRL_RNK1/2_CRSPAREA(해당지역)·
+ * GNRL_RNK1/2_ETC_AREA(기타지역). 무순위·오피스텔은 단일 접수라
+ * SUBSCRPT_RCEPT/GNRL_RCEPT/RCEPT 변형을 합쳐 remndr 구분 하나로 둔다.
+ * 날짜가 하나도 없는 구분은 넣지 않는다.
+ * 수집(collectApplyhome)만 이 값을 저장소에 남긴다. 지금 라이브
+ * 조회 응답은 채우지 않는다(읽기 경로 전환은 E블록).
+ */
+export function applyhomeReceiptPhases(
+  item: Record<string, string>,
+  category: ApplyhomeCategory,
+): ApplyhomeReceiptPhase[] {
+  const phase = (
+    id: ApplyhomeReceiptPhaseId,
+    label: string,
+    begin: string | null,
+    end: string | null,
+  ): ApplyhomeReceiptPhase | null =>
+    begin || end ? { id, label, begin, end } : null;
+  const phases = [
+    phase(
+      "special",
+      "특별공급",
+      odcloudDate(item.SPSPLY_RCEPT_BGNDE),
+      odcloudDate(item.SPSPLY_RCEPT_ENDDE),
+    ),
+    phase(
+      "rank1_local",
+      "1순위 해당지역",
+      odcloudDate(item.GNRL_RNK1_CRSPAREA_RCPTDE),
+      odcloudDate(item.GNRL_RNK1_CRSPAREA_ENDDE),
+    ),
+    phase(
+      "rank1_other",
+      "1순위 기타지역",
+      odcloudDate(item.GNRL_RNK1_ETC_AREA_RCPTDE),
+      odcloudDate(item.GNRL_RNK1_ETC_AREA_ENDDE),
+    ),
+    phase(
+      "rank2_local",
+      "2순위 해당지역",
+      odcloudDate(item.GNRL_RNK2_CRSPAREA_RCPTDE),
+      odcloudDate(item.GNRL_RNK2_CRSPAREA_ENDDE),
+    ),
+    phase(
+      "rank2_other",
+      "2순위 기타지역",
+      odcloudDate(item.GNRL_RNK2_ETC_AREA_RCPTDE),
+      odcloudDate(item.GNRL_RNK2_ETC_AREA_ENDDE),
+    ),
+  ].filter((p): p is ApplyhomeReceiptPhase => p !== null);
+  if (phases.length > 0) return phases;
+  const single = phase(
+    "remndr",
+    category === "remndr" ? "무순위·잔여세대 접수" : "일반 접수",
+    earliestDate([
+      odcloudDate(item.SUBSCRPT_RCEPT_BGNDE),
+      odcloudDate(item.GNRL_RCEPT_BGNDE),
+      odcloudDate(item.RCEPT_BGNDE),
+    ]),
+    latestDate([
+      odcloudDate(item.SUBSCRPT_RCEPT_ENDDE),
+      odcloudDate(item.GNRL_RCEPT_ENDDE),
+      odcloudDate(item.RCEPT_ENDDE),
+    ]),
+  );
+  return single ? [single] : [];
 }
 
 /**
@@ -4679,6 +4797,7 @@ async function fetchOdcloud(
   endpoint: string,
   serviceKey: string,
   params: Record<string, string>,
+  fetchFn: typeof fetch = fetch,
 ): Promise<OdcloudOutcome> {
   const url = new URL(endpoint);
   url.searchParams.set("serviceKey", serviceKey);
@@ -4688,7 +4807,7 @@ async function fetchOdcloud(
   let res: Response;
   let body: string;
   try {
-    res = await fetch(url, {
+    res = await fetchFn(url, {
       headers: { Accept: "application/json" },
       signal: controller.signal,
     });
@@ -4892,8 +5011,8 @@ function isApplyhomePriceCache(value: unknown): value is ApplyhomePriceCache {
   );
 }
 
-function kstDateString(offsetDays = 0): string {
-  return new Date(Date.now() + 9 * 60 * 60 * 1000 + offsetDays * 24 * 60 * 60 * 1000)
+function kstDateString(offsetDays = 0, nowMs: number = Date.now()): string {
+  return new Date(nowMs + 9 * 60 * 60 * 1000 + offsetDays * 24 * 60 * 60 * 1000)
     .toISOString()
     .slice(0, 10);
 }
@@ -4908,6 +5027,7 @@ async function fetchApplyhomeOperation(
   serviceKey: string,
   recruitFrom: string,
   areaNames: string[] | null,
+  opts: { fetchFn?: typeof fetch; counter?: { calls: number } } = {},
 ): Promise<{
   status: OdcloudOutcome["status"];
   items: Record<string, string>[];
@@ -4928,7 +5048,13 @@ async function fetchApplyhomeOperation(
         "cond[RCRIT_PBLANC_DE::GTE]": recruitFrom,
       };
       if (areaName) params["cond[SUBSCRPT_AREA_CODE_NM::EQ]"] = areaName;
-      const outcome = await fetchOdcloud(op.detailEndpoint, serviceKey, params);
+      if (opts.counter) opts.counter.calls += 1;
+      const outcome = await fetchOdcloud(
+        op.detailEndpoint,
+        serviceKey,
+        params,
+        opts.fetchFn,
+      );
       if (outcome.status === "not_registered") {
         sawNotRegistered = true;
         break;
@@ -4959,6 +5085,221 @@ async function fetchApplyhomeOperation(
     partial: partial || (sawOk && sawNotRegistered),
     totalCount,
   };
+}
+
+export interface ApplyhomeCollectResult {
+  status: "ok" | "partial" | "error";
+  apiCalls: number;
+  failedOps: string[];
+  inserted: number;
+  updated: number;
+  changedFields: number;
+  quarantined: number;
+  missingMarked: number;
+  mdlDeferred: number;
+}
+
+/**
+ * 수집 1회(PR #52 선별 이식 B블록): 전국 목록 3개 오퍼레이션 →
+ * 신규·변경 공고만 주택형 조회 → D1 동기화(변경 숨김·격리·사라진
+ * 공고) → 실행 기록. 수집 Worker의 Cron이 부르고, 테스트는
+ * fetchFn을 주입해 검증한다. 키·토큰은 반환값·로그에 넣지 않는다.
+ *
+ * 무료 한도(Kim 결정: 무료로 운영): 목록 최대 15회 + 주택형
+ * 실행당 20건 = 서브리퀘스트 최대 35회(한도 50). 상수는
+ * applyhomeStore.ts의 APPLYHOME_COLLECT_BUDGET 한 곳에서 온다.
+ * 못 받은 주택형은 mdlCheckedAt이 비어 다음 수집에서 이어받는다.
+ * D1 쓰기는 syncApplyhomeStore가 batch()로 묶고, 바뀌지 않은
+ * 공고는 upsert를 생략한다.
+ *
+ * 아직 아무도 부르지 않는다 — Worker 배포(C블록)와 읽기 경로
+ * 전환(E블록) 전까지 라이브 조회 경로는 그대로다.
+ */
+export async function collectApplyhome(
+  env: Env,
+  opts: { now?: Date; fetchFn?: typeof fetch } = {},
+): Promise<ApplyhomeCollectResult> {
+  const now = opts.now ?? new Date();
+  const nowIso = now.toISOString();
+  const fetchFn = opts.fetchFn ?? fetch;
+  const empty: ApplyhomeCollectResult = {
+    status: "error",
+    apiCalls: 0,
+    failedOps: [],
+    inserted: 0,
+    updated: 0,
+    changedFields: 0,
+    quarantined: 0,
+    missingMarked: 0,
+    mdlDeferred: 0,
+  };
+  if (!env.DB) {
+    return { ...empty, failedOps: ["D1 바인딩 없음"] };
+  }
+  const db = env.DB;
+  let runId = 0;
+  try {
+    runId = await startApplyhomeRun(db, nowIso);
+  } catch {
+    // 테이블이 없으면(마이그레이션 0006 미적용) 수집 자체가 불가능하다.
+    return { ...empty, failedOps: ["수집 저장소 테이블 없음(마이그레이션 0006)"] };
+  }
+  const finish = async (
+    result: ApplyhomeCollectResult,
+  ): Promise<ApplyhomeCollectResult> => {
+    try {
+      await finishApplyhomeRun(db, runId, {
+        finishedAt: new Date().toISOString(),
+        status: result.status,
+        apiCalls: result.apiCalls,
+        failedOps: result.failedOps,
+      });
+    } catch {
+      // 기록 실패가 수집 결과를 뒤집지는 않는다.
+    }
+    return result;
+  };
+
+  const serviceKey = env.MOLIT_SERVICE_KEY?.trim();
+  if (!serviceKey) {
+    return finish({ ...empty, failedOps: ["수집 키 미설정"] });
+  }
+  const normalizedKey = normalizeServiceKey(serviceKey);
+  const kstToday = kstDateString(0, now.getTime());
+  const recruitFrom = kstDateString(-APPLYHOME_RECRUIT_WINDOW_DAYS, now.getTime());
+  const counter = { calls: 0 };
+  const failedOps: string[] = [];
+
+  const results = await Promise.all(
+    APPLYHOME_OPERATIONS.map(async (op) => ({
+      op,
+      ...(await fetchApplyhomeOperation(op, normalizedKey, recruitFrom, null, {
+        fetchFn,
+        counter,
+      })),
+    })),
+  );
+  for (const r of results) {
+    if (r.status === "not_registered") {
+      failedOps.push(`${r.op.label} 목록: 활용신청 필요`);
+    } else if (r.status !== "ok") {
+      failedOps.push(`${r.op.label} 목록 조회 실패`);
+    } else if (r.partial) {
+      failedOps.push(`${r.op.label} 목록 일부 조회 실패`);
+    }
+  }
+  const okResults = results.filter((r) => r.status === "ok");
+  if (okResults.length === 0) {
+    // 전부 실패하면 저장소를 건드리지 않는다(사라진 공고로 단정 금지).
+    return finish({ ...empty, apiCalls: counter.calls, failedOps });
+  }
+  const completeCategories = new Set<ApplyhomeCategory>(
+    okResults.filter((r) => !r.partial).map((r) => r.op.category),
+  );
+
+  // 유형 간 중복 제거: 같은 공고가 양쪽에 걸리면 한 번만 남긴다.
+  // 구분별 접수 일정은 원본 item에서 공고 키로 붙인다(라이브 파서는
+  // 합친 기간만 만든다).
+  const phasesByKey = new Map<string, ApplyhomeReceiptPhase[]>();
+  for (const r of okResults) {
+    for (const item of r.items) {
+      const key = `${(item.HOUSE_MANAGE_NO ?? "").trim()}:${(item.PBLANC_NO ?? "").trim()}`;
+      if (!phasesByKey.has(key)) {
+        phasesByKey.set(key, applyhomeReceiptPhases(item, r.op.category));
+      }
+    }
+  }
+  const seen = new Set<string>();
+  const merged = okResults
+    .flatMap((r) => applyhomeNoticesFromItems(r.items, r.op.category, kstToday))
+    .filter((notice) => {
+      const key = applyhomeStoreKey(notice);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      notice.receiptPhases = phasesByKey.get(key) ?? [];
+      return true;
+    });
+
+  // 주택형(Mdl)은 신규·상세 변경·이전 수집에서 못 받은 공고만 조회한다.
+  const existing = new Map(
+    (await readApplyhomeStore(db)).map((row) => [row.noticeKey, row]),
+  );
+  const detailFields = [
+    "receiptPhases",
+    "winnerDate",
+    "contractBegin",
+    "contractEnd",
+    "totalHouseholds",
+  ] as const;
+  const mdlTargets = merged.filter((notice) => {
+    if (!notice.houseManageNo) return false;
+    const prev = existing.get(applyhomeStoreKey(notice));
+    if (!prev) return true;
+    if (!prev.notice.mdlCheckedAt) return true;
+    const hashes = trackedFieldHashes(notice);
+    return detailFields.some(
+      (field) => prev.fieldHashes[field] !== hashes[field],
+    );
+  });
+  // 무료 한도: 실행당 20건까지만. 나머지는 다음 수집으로 이월한다.
+  const mdlNow = mdlTargets.slice(0, APPLYHOME_COLLECT_BUDGET.mdlLimitPerRun);
+  const mdlDeferred = mdlTargets.length - mdlNow.length;
+  const mdlEndpointByCategory = new Map(
+    APPLYHOME_OPERATIONS.map((op) => [op.category, op.mdlEndpoint]),
+  );
+  const mdlFetchedKeys = new Set<string>();
+  let mdlFailed = 0;
+  for (let i = 0; i < mdlNow.length; i += APPLYHOME_PRICE_CONCURRENCY) {
+    await Promise.all(
+      mdlNow.slice(i, i + APPLYHOME_PRICE_CONCURRENCY).map(async (notice) => {
+        counter.calls += 1;
+        const mdl = await fetchOdcloud(
+          mdlEndpointByCategory.get(notice.category) as string,
+          normalizedKey,
+          {
+            page: "1",
+            perPage: "100",
+            "cond[HOUSE_MANAGE_NO::EQ]": notice.houseManageNo,
+          },
+          fetchFn,
+        );
+        if (mdl.status !== "ok") {
+          mdlFailed += 1;
+          return;
+        }
+        const price = applyhomePriceFromMdlItems(mdl.items);
+        notice.minPriceMan = price.minPriceMan;
+        notice.maxPriceMan = price.maxPriceMan;
+        notice.houseTypes = price.houseTypes;
+        notice.houseTypeDetails = price.houseTypeDetails;
+        mdlFetchedKeys.add(applyhomeStoreKey(notice));
+      }),
+    );
+  }
+  if (mdlFailed > 0) failedOps.push(`주택형 조회 ${mdlFailed}건 실패`);
+  if (mdlDeferred > 0) {
+    failedOps.push(`주택형 조회 ${mdlDeferred}건은 다음 수집으로 미룸`);
+  }
+
+  const inputs: ApplyhomeSyncInput[] = merged.map((notice) => ({
+    notice,
+    mdlFetched: mdlFetchedKeys.has(applyhomeStoreKey(notice)),
+  }));
+  const summary = await syncApplyhomeStore(db, inputs, {
+    now: nowIso,
+    completeCategories,
+  });
+  return finish({
+    status: failedOps.length > 0 ? "partial" : "ok",
+    apiCalls: counter.calls,
+    failedOps,
+    inserted: summary.inserted,
+    updated: summary.updated,
+    changedFields: summary.changedFields,
+    quarantined: summary.quarantined,
+    missingMarked: summary.missingMarked,
+    mdlDeferred,
+  });
 }
 
 /**
