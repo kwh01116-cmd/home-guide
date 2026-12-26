@@ -62,22 +62,42 @@ async function play(f, st) {
   await sleep(500);
 }
 (async () => {
+  // v가 있으면: 상태를 모두 띄워 두고, 창 크기가 바뀔 때마다 다음 장면을 보여 준다(한 번 열고 여러 장 찍기).
+  // v=<상태 번호>@<기준><+css px>,<상태 번호>@...;;다음 장면   기준: h=계산기 제목, f=입력 조건 상자, 0=화면 맨 위
+  const views = q.get("v") ? q.get("v").split(";;").map((v) => v.split(",").map((x) => { const m = x.match(/^(\d+)@(h|f|0)(\d*)$/); return { i: +m[1], base: m[2], off: +(m[3] || 0) }; })) : null;
   const cols = Math.max(1, Math.floor((innerWidth + 1) / (CW * S)));
   const frames = [];
   for (const [i, c] of cells.entries()) {
     seed();
-    const box = document.createElement("div"); box.className = "cell"; box.setAttribute("aria-hidden", "true"); // 화면 읽기 목록이 길어지지 않게
+    const box = document.createElement("div"); box.className = "cell";
     box.style.cssText = `left:${Math.round((i % cols) * CW * S)}px;top:${Math.round(Math.floor(i / cols) * CH * S)}px;width:${CW * S}px;height:${CH * S}px`;
+    if (views) box.style.cssText = `left:0;top:0;width:${CW * S}px;height:100%`;
     const f = document.createElement("iframe"); f.width = 390; f.height = H; f.style.transform = `scale(${S}) translate(${-c.x}px,${-c.y}px)`;
     box.append(f); document.body.append(box); f.src = "/#/home";
     await new Promise((r) => (f.onload = r));
-    try { await play(f, c.st); } catch (e) { document.title = "오류 " + e.message; }
+    try { await play(f, c.st); } catch (e) { document.title = "오류 " + c.st + " " + e.message; }
+    f.contentWindow.scrollTo(0, 0); f.contentWindow.onscroll = () => f.contentWindow.scrollTo(0, 0);
     frames.push(f);
   }
   await document.fonts.ready;
+  if (views) {
+    let k = -1;
+    const show = () => {
+      k = (k + 1) % views.length;
+      frames.forEach((f) => (f.parentElement.style.visibility = "hidden"));
+      views[k].forEach((v, n) => {
+        const f = frames[v.i], d = f.contentDocument;
+        const top = v.base === "0" ? 0 : (v.base === "h" ? d.querySelector(".jcalc-head") : fold(d, "입력 조건").closest(".fold")).getBoundingClientRect().top;
+        f.style.transform = `translate(0,${-(top + v.off) * S}px) scale(${S})`;
+        f.parentElement.style.left = Math.round(n * CW * S) + "px"; f.parentElement.style.visibility = "visible";
+      });
+      document.title = "장면 " + k;
+    };
+    show(); addEventListener("resize", show); return;
+  }
   if (q.get("info")) {
     const pre = document.createElement("pre"); pre.id = "info";
-    pre.textContent = frames.map((f, i) => cells[i].st + "\n" + [...f.contentDocument.querySelectorAll(".sheet,.sheet-head,.jcalc-head,.jcalc-result,.jcalc-result *,.jcalc .fold,.jcalc .fx-field,.jcalc .fx-field input,.jcalc-field,.jcalc .chip,.jcalc-submit,.jcalc-submit .btn,.jcalc-product,.jcalc-product *,.receipt-entry,.topbar,.tabbar")].map((e) => { const r = e.getBoundingClientRect(); return `${e.tagName}.${e.className} ${r.left.toFixed(1)},${r.top.toFixed(1)},${r.width.toFixed(1)},${r.height.toFixed(1)} ${e.value ?? ""} ${e.children.length < 3 ? e.textContent.slice(0, 50) : ""}`; }).join("\n")).join("\n\n");
+    pre.textContent = frames.map((f, i) => cells[i].st + "\n" + [...f.contentDocument.querySelectorAll(q.get("info") === "1" ? ".jcalc-head,.jcalc-result,.jcalc .fold,.jcalc .fx-field,.jcalc .chip,.jcalc-submit .btn,.jcalc-product,.jcalc-product .verdict,.jcalc-row dd" : q.get("info"))].map((e) => { const r = e.getBoundingClientRect(); return `${e.className} ${r.left.toFixed(1)},${r.top.toFixed(1)},${r.width.toFixed(1)},${r.height.toFixed(1)} ${e.textContent.slice(0, 24)}`; }).join("\n")).join("\n\n");
     document.body.append(pre);
   }
   if (!document.title.startsWith("오류")) document.title = "준비됨";
