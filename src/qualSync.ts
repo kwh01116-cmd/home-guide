@@ -51,6 +51,17 @@ export function moneySourceLabel(fields: ExampleField[]): string {
   return fields[0] === "cashMan" ? "현금만 예시 숫자" : "소득만 예시 숫자";
 }
 
+/** 둘이 같이 보기 줄: 아직 예시인 칸을 말해 준다. 그 칸을 넣어야 보낼 수 있다. */
+export function togetherNeedText(fields: ExampleField[]): string {
+  const need =
+    fields.length === EXAMPLE_FIELDS.length
+      ? "현금과 연소득이"
+      : fields[0] === "cashMan"
+        ? "현금이"
+        : "연소득이";
+  return `${need} 아직 예시 숫자예요. 내 숫자로 넣으면 결론을 링크로 보낼 수 있어요.`;
+}
+
 /* ---------- 혼인 상태: 관련 칸을 함께 맞춘다 ---------- */
 
 /**

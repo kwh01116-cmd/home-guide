@@ -156,6 +156,7 @@ import {
   parseExampleFields,
   registeredOf,
   sourceOf,
+  togetherNeedText,
   withMarriage,
   withRegistered,
   type ExampleField,
@@ -4116,21 +4117,27 @@ function TodayTab(p: TodayProps) {
         )}
       </div>
 
-      {/* 예시 숫자로 나온 결론은 상대에게 내 결론처럼 보이므로 보내지 않는다. */}
-      {!isExample && (
-        <button type="button" className="receipt-entry" onClick={p.onOpenTogether}>
-          <span className="receipt-entry-main">
-            <span className="receipt-entry-title">둘이 같이 보기</span>
-            <span className="receipt-entry-sub">
-              {p.togetherCount > 0
-                ? `결론과 담은 집 ${p.togetherCount}곳을 링크로 보내요.`
-                : "결론을 링크로 보내요."}{" "}
-              내 현금과 소득은 안 보여요.
-            </span>
+      {/* 줄은 늘 보인다. 예시 숫자로 나온 결론은 상대에게 내 결론처럼 보이므로
+          보내는 창 대신 숫자 넣는 화면으로 간다. */}
+      <button
+        type="button"
+        className="receipt-entry"
+        onClick={isExample ? p.onEditConditions : p.onOpenTogether}
+      >
+        <span className="receipt-entry-main">
+          <span className="receipt-entry-title">둘이 같이 보기</span>
+          <span className="receipt-entry-sub">
+            {isExample
+              ? togetherNeedText(p.exampleFields)
+              : `${
+                  p.togetherCount > 0
+                    ? `결론과 담은 집 ${p.togetherCount}곳을 링크로 보내요.`
+                    : "결론을 링크로 보내요."
+                } 내 현금과 소득은 안 보여요.`}
           </span>
-          <span className="receipt-entry-go">보내기 ›</span>
-        </button>
-      )}
+        </span>
+        <span className="receipt-entry-go">{isExample ? "숫자 넣기 ›" : "보내기 ›"}</span>
+      </button>
 
       <button type="button" className="receipt-entry" onClick={p.onOpenReceipt}>
         <span className="receipt-entry-main">
@@ -4807,7 +4814,7 @@ function ConditionsTab(p: ConditionsProps) {
           {dirty
             ? "바꾼 값은 아래 적용 버튼을 눌러야 반영돼요."
             : isExample
-              ? "예시 숫자 적용 중. 내 숫자로 바꾸면 상한 변화와 적용 버튼이 표시돼요."
+              ? "예시 숫자 적용 중. 내 숫자로 바꾸면 상한 변화와 적용 버튼이 표시돼요. 예시와 금액이 같아도 지우고 다시 넣으면 적용할 수 있어요."
               : "숫자를 바꾸면 아래에 상한 변화와 적용 버튼이 나와요. 눌러야 반영돼요."}
         </p>
         <p className="field-label" style={{ marginTop: 4 }}>
