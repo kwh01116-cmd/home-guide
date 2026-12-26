@@ -2695,8 +2695,8 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
   outline: 2px solid var(--blue); outline-offset: 2px;
 }
 
-/* 홈 축소 배너: 같은 표면·레일. 풀 전체를 한 칸에 겹쳐 크로스페이드
-   하므로 제목 줄 수가 달라도 배너 높이가 고정되고 옛 내용이 즉시
+/* 홈 축소 배너: 같은 표면·레일. 풀 전체를 한 칸에 겹쳐 두고 번갈아
+   보여주므로 제목 줄 수가 달라도 배너 높이가 고정되고 옛 내용이 즉시
    사라지지 않는다. 이동 방향은 순환 방향(--st-dir)을 따른다. */
 .news-home-banner { text-align: left; }
 .hb-main {
@@ -2705,28 +2705,26 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 }
 .hb-stack {
   display: grid; overflow: hidden; align-items: start;
-  transition: height 0.55s cubic-bezier(0.32, 0.72, 0.24, 1);
+  /* 나가는 글이 사라진 뒤(0.15s)에 높이를 바꿔야 글이 잘려 보이지 않는다 */
+  transition: height 0.3s cubic-bezier(0.32, 0.72, 0.24, 1) 0.15s;
 }
-/* 나가는 쪽은 빠르게 옅어지며 진행 방향으로 빠지고, 들어오는 쪽은
-   반대쪽에서 차오른다. 같은 속도로 겹치면 두 제목이 한참 겹쳐 읽힌다. */
+/* 나가는 글이 먼저 사라지고(0.15s), 그다음 들어오는 글이 차오른다.
+   두 글이 겹쳐 읽히지 않는다.
+   전환은 transition 하나로만 한다. 같은 속성에 animation을 함께 걸면
+   iOS Safari가 animation이 끝나는 순간 투명도를 0부터 다시 시작해
+   글이 통째로 깜빡인다(2026-12-26 실기기 녹화로 확인). */
 .hb-body {
   grid-area: 1 / 1;
   display: flex; gap: var(--space-3); align-items: flex-start;
   padding: var(--space-4) var(--space-4) var(--space-2);
   opacity: 0; visibility: hidden;
-  transform: translateY(calc(var(--st-dir, 1) * -8px));
-  transition: opacity 0.22s ease,
-    transform 0.35s cubic-bezier(0.32, 0.72, 0.24, 1),
-    visibility 0s linear 0.35s;
+  transform: translateY(calc(var(--st-dir, 1) * 8px));
+  transition: opacity 0.15s ease, transform 0s linear 0.15s, visibility 0s linear 0.15s;
 }
 .hb-body.on {
   opacity: 1; visibility: visible; transform: none;
-  animation: hb-in 0.55s cubic-bezier(0.32, 0.72, 0.24, 1);
-  transition: opacity 0.45s ease 0.05s, visibility 0s;
-}
-@keyframes hb-in {
-  from { opacity: 0; transform: translateY(calc(var(--st-dir, 1) * 10px)); }
-  to { opacity: 1; transform: none; }
+  transition: opacity 0.3s ease 0.15s,
+    transform 0.3s cubic-bezier(0.32, 0.72, 0.24, 1) 0.15s, visibility 0s;
 }
 .hb-tile {
   flex: none; width: 48px; height: 48px; border-radius: 14px;
@@ -2755,8 +2753,7 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 .hb-foot .st-toggle { width: 40px; height: 40px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .hb-body.on { animation: none; }
-  .news-home-banner, .st-dot i, .hb-stack, .hb-body { transition: none; }
+  .news-home-banner, .st-dot i, .hb-stack, .hb-body, .hb-body.on { transition: none; }
 }
 
 /* ============================================================

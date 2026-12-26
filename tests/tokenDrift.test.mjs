@@ -70,3 +70,12 @@ test("글자 토큰 14·16 정식 정의 + 입력칸 16px 미만 없음 (iOS 확
     }
   }
 });
+
+test("홈 소식 배너: 전환은 transition 하나로만 (iOS Safari 깜빡임)", () => {
+  // animation과 transition을 같은 속성에 함께 걸면 iOS Safari에서
+  // animation이 끝날 때 투명도가 0부터 다시 시작한다.
+  for (const rule of styles.matchAll(/\.hb-body[^{}]*\{([^{}]*)\}/g)) {
+    assert.doesNotMatch(rule[1], /(^|[\s;])animation\s*:/);
+  }
+  assert.match(styles, /\.hb-body\.on \{[^}]*transition: opacity/);
+});
