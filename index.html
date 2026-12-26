@@ -43,6 +43,36 @@
         }
       })();
     </script>
+    <script>
+      // 새 버전을 올린 직후에는 페이지와 파일의 버전이 잠깐 어긋나 앱 파일을
+      // 못 받을 수 있다. 앱이 뜨기 전에 그러면 잠시 뒤 스스로 다시 연다.
+      // 세 번까지만 하고, 기록을 못 남기면 끝없이 돌 수 있어 하지 않는다.
+      (function () {
+        var KEY = "home-guide:boot-retry:v1";
+        var started = false;
+        window.addEventListener("error", function (event) {
+          var el = event.target;
+          var isAppFile =
+            el &&
+            ((el.tagName === "SCRIPT" && el.src) ||
+              (el.tagName === "LINK" && el.rel === "stylesheet"));
+          var msg = document.getElementById("boot-message");
+          if (!isAppFile || !msg || started || navigator.onLine === false) return;
+          var tries = 0;
+          try {
+            var saved = JSON.parse(sessionStorage.getItem(KEY) || "null");
+            if (saved && Date.now() - saved.at < 60000) tries = saved.n;
+            if (tries >= 3) return;
+            sessionStorage.setItem(KEY, JSON.stringify({ n: tries + 1, at: Date.now() }));
+          } catch (e) {
+            return;
+          }
+          started = true;
+          msg.textContent = "새 버전을 받고 있어요. 잠시 뒤 다시 열려요.";
+          setTimeout(function () { window.location.reload(); }, 1500 * (tries + 1));
+        }, true);
+      })();
+    </script>
     <style>
       .boot { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif; background: #16140f; color: #f3ecdd; }
       html[data-theme="light"] .boot { background: #f6f1e7; color: #1c1a16; }

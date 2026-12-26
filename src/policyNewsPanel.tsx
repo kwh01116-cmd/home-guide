@@ -30,7 +30,7 @@ import {
   audiencesForSituation,
   coreNewsKey,
   DEFAULT_POLICY_NEWS_FILTER,
-  fetchPolicyNews,
+  fetchPolicyNewsWithRetry,
   filterPolicyNews,
   groupPolicyNewsByDate,
   newCoreItems,
@@ -97,7 +97,7 @@ export function usePolicyNewsFeed(): PolicyNewsFeed {
   const reload = useCallback(() => {
     if (loadingRef.current) return;
     loadingRef.current = true;
-    fetchPolicyNews()
+    fetchPolicyNewsWithRetry()
       .then((next) => {
         setResult(next);
         setFailed(false);

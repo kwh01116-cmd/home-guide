@@ -525,6 +525,25 @@ export async function fetchPolicyNews(): Promise<PolicyNewsResult> {
 }
 
 /**
+ * 못 받으면 잠시 뒤 한 번만 더 받아 본다. 새 버전을 올린 직후 몇 초 동안
+ * 조회가 한 번 실패하고 바로 다음에는 되는 일이 있었다(2026-12-27 시험판).
+ */
+export async function fetchPolicyNewsWithRetry(
+  load: () => Promise<PolicyNewsResult> = fetchPolicyNews,
+  wait: () => Promise<void> = () =>
+    new Promise((resolve) => setTimeout(resolve, 2_500)),
+): Promise<PolicyNewsResult> {
+  try {
+    const first = await load();
+    if (first.ok) return first;
+  } catch {
+    // 아래에서 한 번 더 받는다.
+  }
+  await wait();
+  return load();
+}
+
+/**
  * 내 정보 상황(userType) → 소식 영향 대상 태그.
  * 제목에 대상이 명시된 발표만 걸린다(분야 기반 보조 매칭은 하지 않음 —
  * 규제·금리처럼 전원에게 중요한 발표가 걸러질 수 있어 화면에서 그 한계를
