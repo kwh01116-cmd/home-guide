@@ -124,7 +124,6 @@ const YouthHousingPanel = lazy(() =>
   import("./supplyPanels").then((m) => ({ default: m.YouthHousingPanel })),
 );
 import {
-  NewsBanner,
   NewsEntryButton,
   NewsHomeCorner,
   PolicyNewsScreen,
@@ -2214,11 +2213,6 @@ export default function App() {
               data-tab-item={t.id}
               className={tab === t.id ? "tab active" : "tab"}
               aria-current={tab === t.id && !newsOpen ? "page" : undefined}
-              aria-label={
-                t.id === "home" && newsFeed.hasNewCore && !newsOpen
-                  ? "홈. 새 핵심 소식이 있어요"
-                  : undefined
-              }
               onClick={() => {
                 setTabMotion((prev) => ({ id: t.id, seq: (prev?.seq ?? 0) + 1 }));
                 navigate(t.id);
@@ -2236,9 +2230,6 @@ export default function App() {
                 {t.label}
                 {t.id === "find" && keptCount > 0 && (
                   <span className="tab-count">{keptCount}</span>
-                )}
-                {t.id === "home" && newsFeed.hasNewCore && !newsOpen && (
-                  <span className="news-dot news-dot-tab" aria-hidden="true" />
                 )}
               </span>
             </button>
@@ -3165,28 +3156,6 @@ export default function App() {
           </Sheet>
         )}
       </main>
-
-      {/* 소식 배너 절충: 새 핵심이 있을 때만 탭바 위 한 줄.
-          덱·시트·모달·지도·전용 화면이 열리면 숨겨 겹치지 않는다. */}
-      {!flowOpen &&
-        !newsOpen &&
-        newsFeed.bannerItem &&
-        !settingsOpen &&
-        !meToolSheet &&
-        !filterSheet &&
-        !sortSheet &&
-        !compareSheet &&
-        !showFind &&
-        !expandedId &&
-        !cardId &&
-        !meSheet &&
-        !(tab === "find" && (findView === "deck" || findView === "map")) && (
-          <NewsBanner
-            item={newsFeed.bannerItem}
-            onOpen={openNews}
-            onDismiss={newsFeed.dismissBanner}
-          />
-        )}
 
       {/* 상세 시트는 카드 시트보다 먼저 그린다: 카드가 위에 뜨고,
           카드가 떠 있는 동안 상세는 비활성으로 남아 상태가 보존된다. */}

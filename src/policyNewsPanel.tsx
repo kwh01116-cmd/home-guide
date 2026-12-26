@@ -6,10 +6,9 @@
 // 가격 지표 → 영상 독립 블록 → 고지·출처 안내.
 // 요약 카드 건은 아래 목록에서 빼 중복을 없앤다. 필터는 목록에만
 // 적용되므로 히어로 아래가 아니라 목록 가까이에 둔다.
-// 홈 코너 숏텐츠 배너와 하단 한 줄 배너는 유지한다 — 홈 진입점
-// 역할이라 전용 화면 구조와 무관하고, 자동 넘김(4초, 진행 막대
-// 비표시)·크로스페이드 규칙도 그대로다. 전용 화면 숏텐츠 카드는
-// 결론 히어로와 겹치고 목록 중복의 원인이라 걷어냈다.
+// 전용 화면 밖에서 소식을 알리는 곳은 두 군데뿐이다(2026-12-26: 같은
+// 소식이 배너·점 두 개·순환 카드 네 군데에 나와 줄였다): 위쪽 "소식"
+// 버튼의 점, 홈 아래 카드 1건. 떠 있는 배너와 자동 넘김은 두지 않는다.
 // 공식(A등급) 보도자료 제목·출처·날짜·원문 링크·태그만 보여주고,
 // 공공누리 제1유형 확인 건만 자체 요약+출처표시를 병기한다.
 // 출처 설명은 한 군데로 모은다(Kim 지시 2026-12-24: "Source 언급하는건
@@ -22,12 +21,10 @@ import {
   useCallback,
   useEffect,
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
-  type PointerEvent as ReactPointerEvent,
 } from "react";
 import {
   audiencesForSituation,
@@ -43,7 +40,6 @@ import {
   type PolicyNewsItem,
   type PolicyNewsResult,
 } from "./policyNews";
-import { selectShorttentsPool } from "./policyNewsPool";
 import {
   buildNewsConclusion,
   closingDetailLine,
@@ -69,8 +65,6 @@ const GRADE_OPTIONS: Array<{ label: string; grades: PolicyNewsGrade[] }> = [
 
 /** 전용 화면에서 본 핵심 키. 여기에 없는 핵심이 생기면 금색 점이 뜬다. */
 const SEEN_KEY = "home-guide:news-seen:v1";
-/** 닫은 배너의 핵심 키. 같은 핵심은 다시 뜨지 않는다. */
-const DISMISSED_KEY = "home-guide:news-banner-dismissed:v1";
 
 function loadKeys(key: string): string[] {
   try {
@@ -87,12 +81,9 @@ export interface PolicyNewsFeed {
   result: PolicyNewsResult | null;
   failed: boolean;
   reload: () => void;
-  /** 마지막 열람 이후 새로 생긴 핵심(점·배너 판단용) */
+  /** 마지막 열람 이후 새로 생긴 핵심(점 판단용) */
   freshCore: PolicyNewsItem[];
   hasNewCore: boolean;
-  /** 배너에 띄울 핵심 1건. 닫은 핵심은 제외하고, 없으면 null */
-  bannerItem: PolicyNewsItem | null;
-  dismissBanner: () => void;
   /** 전용 화면을 열 때 호출: 지금 핵심을 전부 본 것으로 기록해 점을 끈다 */
   markSeen: () => void;
 }
@@ -101,9 +92,6 @@ export function usePolicyNewsFeed(): PolicyNewsFeed {
   const [result, setResult] = useState<PolicyNewsResult | null>(null);
   const [failed, setFailed] = useState(false);
   const [seenKeys, setSeenKeys] = useState<string[]>(() => loadKeys(SEEN_KEY));
-  const [dismissedKeys, setDismissedKeys] = useState<string[]>(() =>
-    loadKeys(DISMISSED_KEY),
-  );
   const loadingRef = useRef(false);
 
   const reload = useCallback(() => {
@@ -128,12 +116,6 @@ export function usePolicyNewsFeed(): PolicyNewsFeed {
     () => (result?.ok ? newCoreItems(result.items, seenKeys, kstToday()) : []),
     [result, seenKeys],
   );
-  const bannerItem = useMemo(
-    () =>
-      freshCore.find((item) => !dismissedKeys.includes(coreNewsKey(item))) ??
-      null,
-    [freshCore, dismissedKeys],
-  );
 
   const markSeen = useCallback(() => {
     setResult((current) => {
@@ -153,26 +135,12 @@ export function usePolicyNewsFeed(): PolicyNewsFeed {
     });
   }, []);
 
-  const dismissBanner = useCallback(() => {
-    if (!bannerItem) return;
-    // 닫으면 지금 새 핵심 묶음 전체가 다시 뜨지 않는다. 하나씩 닫게 하면
-    // 핵심이 여러 건인 날 배너가 연달아 떠 광고처럼 느껴진다. 이후 새로
-    // 생긴 핵심만 다시 배너로 알린다. (헤더 점은 열람 전까지 남는다)
-    const keys = [
-      ...new Set([...dismissedKeys, ...freshCore.map(coreNewsKey)]),
-    ].slice(-100);
-    safeSetItem(DISMISSED_KEY, JSON.stringify(keys));
-    setDismissedKeys(keys);
-  }, [bannerItem, dismissedKeys, freshCore]);
-
   return {
     result,
     failed,
     reload,
     freshCore,
     hasNewCore: freshCore.length > 0,
-    bannerItem,
-    dismissBanner,
     markSeen,
   };
 }
@@ -280,10 +248,7 @@ function NewsCard(p: { item: PolicyNewsItem; summaryCard?: boolean }) {
   );
 }
 
-/* ── 숏텐츠 순환 (홈 축소 배너 · 전용 화면 카드 공용) ── */
-
-const ROTATE_MS = 4000; // 자동 넘김 주기
-const RESUME_AFTER_MS = 12000; // 직접 고른 뒤 자동 넘김 재개까지
+/* ── 홈 소식 카드 ── */
 
 /** 분야 선 아이콘. 썸네일 데이터가 없어 분야 아이콘 타일로 대신한다. */
 const FIELD_ICON_PATHS: Record<PolicyNewsField, string[]> = {
@@ -348,326 +313,32 @@ function railColor(grade: PolicyNewsGrade): string {
   return "var(--taupe)";
 }
 
-interface ShorttentsRotation {
-  index: number;
-  playing: boolean;
-  reduced: boolean;
-  /** 직접 고른 뒤 재개까지 남은 초. 해당 없으면 null */
-  manualLeftSec: number | null;
-  goTo: (next: number, manual: boolean) => void;
-  toggle: () => void;
-  /** 마지막 이동 방향(다음 +1 / 이전 -1). 전환이 흐르는 방향을 맞춘다 */
-  dir: number;
-  handlers: {
-    onPointerEnter: (e: ReactPointerEvent) => void;
-    onPointerLeave: () => void;
-    onPointerDown: (e: ReactPointerEvent) => void;
-    onPointerUp: (e: ReactPointerEvent) => void;
-    onClickCapture: (e: { preventDefault: () => void; stopPropagation: () => void }) => void;
-    onFocus: (e: { target: EventTarget }) => void;
-    onBlur: (e: {
-      currentTarget: HTMLElement;
-      relatedTarget: EventTarget | null;
-    }) => void;
-    onKeyDown: (e: { key: string }) => void;
-  };
-}
-
 /**
- * 순환 시계: 4초가 차면 다음 항목으로 넘어간다. 진행 막대는 보여주지
- * 않는다(Kim 지시 2026-12-24) — 멈춤 여부는 일시정지 버튼 아이콘과
- * 상태 문구(자동 넘김/멈춤/잠시 멈춤)로 읽힌다.
+ * 홈 소식 카드: 가장 중요한 소식 한 건만 보여준다. 넘기는 점·일시정지
+ * 없이 가만히 있고, 누르면 소식 전체 화면으로 간다.
  */
-function useShorttentsRotation(length: number): ShorttentsRotation {
-  const [index, setIndex] = useState(0);
-  const [playing, setPlaying] = useState(true);
-  const [reduced, setReduced] = useState(
-    () =>
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-  );
-  const [manualUntil, setManualUntil] = useState(0);
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  const [dir, setDir] = useState(1);
-  const elapsedRef = useRef(0);
-  const holdRef = useRef(false);
-  const swipeRef = useRef<{ x: number; y: number } | null>(null);
-  const suppressClickUntilRef = useRef(0);
-  const stateRef = useRef({ index, playing, reduced, manualUntil, length });
-  stateRef.current = { index, playing, reduced, manualUntil, length };
-
-  useEffect(() => {
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const onChange = () => setReduced(mq.matches);
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, []);
-
-  // 풀 크기가 줄면 인덱스를 범위 안으로 되돌린다.
-  useEffect(() => {
-    if (index >= length) setIndex(0);
-  }, [index, length]);
-
-  const goTo = useCallback((next: number, manual: boolean) => {
-    const s = stateRef.current;
-    if (s.length === 0) return;
-    if (next !== s.index) setDir(next > s.index ? 1 : -1);
-    setIndex(((next % s.length) + s.length) % s.length);
-    elapsedRef.current = 0;
-    if (manual && s.playing && !s.reduced) {
-      setManualUntil(Date.now() + RESUME_AFTER_MS);
-      setNowMs(Date.now());
-    }
-  }, []);
-
-  const toggle = useCallback(() => {
-    const s = stateRef.current;
-    if (s.reduced) return;
-    setPlaying((v) => !v);
-    setManualUntil(0);
-    elapsedRef.current = 0;
-  }, []);
-
-  useEffect(() => {
-    let last = performance.now();
-    const id = window.setInterval(() => {
-      const now = performance.now();
-      const dt = now - last;
-      last = now;
-      const s = stateRef.current;
-      if (s.manualUntil > Date.now() - 1000) {
-        // 남은 초 문구는 1초 단위로만 다시 그린다. 만료 직후 1초까지
-        // 갱신해야 문구가 '잠시 멈춤 1초 뒤'에 고정되지 않고
-        // '자동 넘김'으로 돌아온다(실제 재개와 표시 일치).
-        setNowMs((prev) =>
-          Math.floor(Date.now() / 1000) !== Math.floor(prev / 1000)
-            ? Date.now()
-            : prev,
-        );
-      }
-      const running =
-        s.playing &&
-        !s.reduced &&
-        s.length > 1 &&
-        !holdRef.current &&
-        !document.hidden &&
-        Date.now() >= s.manualUntil;
-      if (running) {
-        elapsedRef.current += dt / ROTATE_MS;
-        if (elapsedRef.current >= 1) {
-          elapsedRef.current = 0;
-          setDir(1);
-          setIndex((i) => (i + 1) % s.length);
-        }
-      }
-    }, 100);
-    return () => window.clearInterval(id);
-  }, []);
-
-  const manualLeftSec =
-    manualUntil > nowMs ? Math.ceil((manualUntil - nowMs) / 1000) : null;
-
-  return {
-    index: length === 0 ? 0 : Math.min(index, length - 1),
-    playing,
-    reduced,
-    manualLeftSec,
-    goTo,
-    toggle,
-    dir,
-    handlers: {
-      // 마우스가 카드 위에 머무는 동안만 멈춘다. 터치는 탭 뒤에도
-      // pointerenter가 남을 수 있어 제외한다(12초 재개 규칙이 우선).
-      onPointerEnter: (e) => {
-        if (e.pointerType === "mouse") holdRef.current = true;
-      },
-      onPointerLeave: () => {
-        holdRef.current = false;
-        swipeRef.current = null;
-      },
-      onPointerDown: (e) => {
-        swipeRef.current = { x: e.clientX, y: e.clientY };
-      },
-      onPointerUp: (e) => {
-        const start = swipeRef.current;
-        swipeRef.current = null;
-        if (!start) return;
-        const dx = e.clientX - start.x;
-        const dy = e.clientY - start.y;
-        if (Math.abs(dx) > 44 && Math.abs(dx) > Math.abs(dy) * 1.4) {
-          suppressClickUntilRef.current = Date.now() + 350;
-          goTo(stateRef.current.index + (dx < 0 ? 1 : -1), true);
-        }
-      },
-      onClickCapture: (e) => {
-        // 스와이프 직후 따라오는 클릭이 행 선택으로 오인되지 않게 막는다.
-        if (Date.now() < suppressClickUntilRef.current) {
-          e.preventDefault();
-          e.stopPropagation();
-        }
-      },
-      // 키보드 포커스가 카드 안에 있을 때만 멈춘다. 마우스 클릭으로
-      // 생긴 포커스까지 멈추면 12초 뒤 재개가 영영 오지 않는다.
-      onFocus: (e) => {
-        const target = e.target as HTMLElement | null;
-        if (target?.matches?.(":focus-visible")) holdRef.current = true;
-      },
-      onBlur: (e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-          holdRef.current = false;
-        }
-      },
-      onKeyDown: (e) => {
-        if (e.key === "ArrowRight") goTo(stateRef.current.index + 1, true);
-        if (e.key === "ArrowLeft") goTo(stateRef.current.index - 1, true);
-      },
-    },
-  };
-}
-
-function RotationToggle(p: { rotation: ShorttentsRotation }) {
-  const r = p.rotation;
-  const showPause = r.playing && !r.reduced;
+function NewsHomeCard(p: { item: PolicyNewsItem; onOpen: () => void }) {
+  const { item } = p;
   return (
     <button
       type="button"
-      className="st-toggle"
-      onClick={r.toggle}
-      disabled={r.reduced}
-      aria-label={
-        r.reduced
-          ? "자동 넘김 꺼짐 (움직임 줄이기 설정)"
-          : r.playing
-            ? "자동 넘김 멈추기"
-            : "자동 넘김 다시 켜기"
-      }
+      className="news-home-card"
+      style={{ "--st-rail": railColor(item.grade) } as CSSProperties}
+      onClick={p.onOpen}
+      aria-label={`부동산 소식: ${item.title}. 눌러서 소식 전체 보기`}
     >
-      {showPause ? (
-        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-          <rect x="2.5" y="2" width="3.2" height="10" rx="1" fill="currentColor" />
-          <rect x="8.3" y="2" width="3.2" height="10" rx="1" fill="currentColor" />
-        </svg>
-      ) : (
-        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-          <path
-            d="M4 2.2v9.6c0 .8.9 1.3 1.6.9l7-4.8c.6-.4.6-1.4 0-1.8l-7-4.8C4.9.9 4 1.4 4 2.2z"
-            fill="currentColor"
-          />
-        </svg>
-      )}
-    </button>
-  );
-}
-
-function RotationDots(p: {
-  pool: PolicyNewsItem[];
-  rotation: ShorttentsRotation;
-}) {
-  const r = p.rotation;
-  return (
-    <div className="st-dots" role="group" aria-label="소식 순서">
-      {p.pool.map((item, i) => (
-        <button
-          key={item.url}
-          type="button"
-          className={i === r.index ? "st-dot on" : "st-dot"}
-          onClick={() => r.goTo(i, true)}
-          aria-label={`${i + 1}번째 소식: ${item.title}`}
-          aria-current={i === r.index ? "true" : undefined}
-        >
-          <i aria-hidden="true" />
-        </button>
-      ))}
-    </div>
-  );
-}
-
-/**
- * 홈 코너 축소 배너: 한 건만 보여주고 같은 규칙으로 순환한다.
- * 본문을 누르면 소식 전체 화면으로 가고, 점·일시정지는 배너 안에서
- * 바로 쓸 수 있다(버튼 중첩 없이 영역을 나눴다).
- */
-function NewsHomeBanner(p: { pool: PolicyNewsItem[]; onOpen: () => void }) {
-  const r = useShorttentsRotation(p.pool.length);
-  const item = p.pool[r.index];
-  // 겹친 스택 높이는 활성 항목 높이로 맞추고 CSS 전환으로 움직인다.
-  // 가장 긴 항목 높이를 고정하면 짧은 소식에서 빈 공간이 남고, 높이를
-  // 그냥 두면 제목 줄 수만큼 한 프레임에 점프한다.
-  const bodyRefs = useRef<Array<HTMLElement | null>>([]);
-  const [stackH, setStackH] = useState<number | null>(null);
-  useLayoutEffect(() => {
-    const measure = () => {
-      const el = bodyRefs.current[r.index];
-      if (el) setStackH(el.offsetHeight);
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    bodyRefs.current.forEach((el) => el && ro.observe(el));
-    return () => ro.disconnect();
-  }, [r.index, p.pool]);
-  if (!item) return null;
-  const hint = r.reduced
-    ? "눌러서 전체 보기"
-    : !r.playing || r.manualLeftSec !== null
-      ? "잠시 멈춤"
-      : "자동으로 넘어가요";
-  return (
-    <section
-      className="news-home-banner"
-      aria-label="부동산 소식 배너"
-      style={
-        { "--st-rail": railColor(item.grade), "--st-dir": r.dir } as CSSProperties
-      }
-      {...r.handlers}
-    >
-      <button
-        type="button"
-        className="hb-main"
-        onClick={p.onOpen}
-        aria-label={`부동산 소식: ${item.title}. 눌러서 소식 전체 보기`}
-      >
-        {/* 풀 전체를 같은 칸에 겹쳐 두고 투명도·위치만 전환한다.
-            한 건만 갈아 끼우면 옛 내용이 즉시 사라지고 제목 줄 수만큼
-            배너 높이가 점프해 아래 내용이 흔들린다. 겹친 스택은 가장
-            긴 제목 높이를 유지해 높이가 고정되고, 옛/새 내용이
-            크로스페이드한다. 비활성은 aria-hidden이라 중복으로 읽히지
-            않는다(버튼 aria-label이 현재 제목을 말한다). */}
-        <span
-          className="hb-stack"
-          style={stackH === null ? undefined : { height: stackH }}
-          data-ui-audit-allow="child-outside-parent vertical-clip"
-          data-ui-audit-reason="겹친 스택의 비활성 항목은 활성 높이로 잘리는 게 정상(visibility hidden)"
-        >
-          {p.pool.map((entry, i) => (
-            <span
-              key={entry.url}
-              ref={(el) => {
-                bodyRefs.current[i] = el;
-              }}
-              className={i === r.index ? "hb-body on" : "hb-body"}
-              aria-hidden={i !== r.index}
-            >
-              <span className="hb-tile">
-                <FieldIcon field={entry.fields[0]} size={24} />
-              </span>
-              <span className="hb-main-text">
-                <NewsTags item={entry} />
-                <span className="hb-title">{entry.title}</span>
-                <span className="hb-meta">
-                  {entry.source} · {dateLabel(entry.publishedAt)}
-                  {entry.publishedAt ? " 발표" : ""}
-                </span>
-              </span>
-            </span>
-          ))}
+      <span className="hb-tile">
+        <FieldIcon field={item.fields[0]} size={24} />
+      </span>
+      <span className="hb-main-text">
+        <NewsTags item={item} />
+        <span className="hb-title">{item.title}</span>
+        <span className="hb-meta">
+          {item.source} · {dateLabel(item.publishedAt)}
+          {item.publishedAt ? " 발표" : ""}
         </span>
-      </button>
-      <div className="hb-foot">
-        <span className="hb-hint">{hint}</span>
-        <RotationDots pool={p.pool} rotation={r} />
-        <RotationToggle rotation={r} />
-      </div>
-    </section>
+      </span>
+    </button>
   );
 }
 
@@ -695,7 +366,7 @@ export function NewsEntryButton(p: {
 }
 
 /**
- * 홈 코너: 숏텐츠 축소 배너(핵심+주요+참고 최신 6건 순환).
+ * 홈 코너: 소식 카드 1건(소식 화면의 핵심 소식과 같은 건).
  * 보여줄 소식이 없는 날·조회 실패는 한 줄로 접힌다.
  * 조회 실패가 홈 결론·행동을 막지 않게 코너 안에서만 안내한다.
  */
@@ -704,12 +375,12 @@ export function NewsHomeCorner(p: {
   onOpen: () => void;
 }) {
   const { result, failed } = p.feed;
-  const pool = useMemo(
-    () => (result?.ok ? selectShorttentsPool(result.items, undefined, kstToday()) : []),
+  const item = useMemo(
+    () => (result?.ok ? pickCoreNews(result.items, kstToday()) : null),
     [result],
   );
 
-  if (pool.length === 0) {
+  if (!item) {
     const line = !result && !failed
       ? "부동산 소식을 불러오는 중…"
       : failed || (result && !result.ok)
@@ -737,66 +408,8 @@ export function NewsHomeCorner(p: {
           전체 보기 ›
         </button>
       </div>
-      <NewsHomeBanner pool={pool} onOpen={p.onOpen} />
+      <NewsHomeCard item={item} onOpen={p.onOpen} />
     </section>
-  );
-}
-
-/**
- * 하단 한 줄 배너 절충: 새 핵심이 있을 때만 탭바 위에 뜬다.
- * 헤더 점은 '있다'는 신호만 주고 제목을 못 보여주므로, 배너가 제목 한 줄을
- * 맡는다. 대신 같은 핵심은 닫으면 다시 뜨지 않고, 덱·시트·모달이 열리면
- * 숨겨 광고처럼 따라다니지 않는다(App에서 suppressed로 제어).
- * 본문을 가리지 않게: 아래로 스크롤하거나 8초가 지나면 오른쪽 아래
- * '핵심 소식' 알약으로 축소된다(2026-12-22 감사 P1 — 스크롤 중 본문
- * 글자를 한 줄씩 가렸다). 맨 위로 돌아오면 다시 펼쳐지고, 알약을
- * 눌러도 소식 화면이 열리며, 닫기(✕)는 축소 상태에서도 된다.
- */
-export function NewsBanner(p: {
-  item: PolicyNewsItem;
-  onOpen: () => void;
-  onDismiss: () => void;
-}) {
-  const [collapsed, setCollapsed] = useState(false);
-  useEffect(() => {
-    let lastY = window.scrollY;
-    const onScroll = () => {
-      const y = window.scrollY;
-      if (y < 40) setCollapsed(false);
-      else if (y > lastY + 4) setCollapsed(true);
-      lastY = y;
-    };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    const timer = window.setTimeout(() => setCollapsed(true), 8000);
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-      window.clearTimeout(timer);
-    };
-  }, []);
-  return (
-    <div
-      className={collapsed ? "news-banner collapsed" : "news-banner"}
-      role="status"
-    >
-      <button
-        type="button"
-        className="news-banner-main"
-        onClick={p.onOpen}
-        aria-label={`새 핵심 소식: ${p.item.title}. 눌러서 소식 화면 열기`}
-      >
-        <span className="news-banner-label">핵심 소식</span>
-        <span className="news-banner-title">{p.item.title}</span>
-        <span className="news-corner-chevron" aria-hidden="true">›</span>
-      </button>
-      <button
-        type="button"
-        className="news-banner-close"
-        onClick={p.onDismiss}
-        aria-label="이 소식 배너 닫기"
-      >
-        ✕
-      </button>
-    </div>
   );
 }
 

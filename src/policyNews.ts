@@ -382,7 +382,7 @@ export function policyNewsAgeDays(
 
 /**
  * 정렬·풀 선정용 유효 등급 순위(신선도 감쇠, 2026-12-23).
- * 오래된 핵심이 숏텐츠 풀·홈 배너에 고정되지 않게 한다:
+ * 오래된 핵심이 숏텐츠 풀·홈 카드에 고정되지 않게 한다:
  * 핵심은 14일까지 핵심급, 30일까지 주요급, 그 뒤는 참고급으로 내려간다.
  * 주요는 30일까지 주요급. 날짜 미확인은 참고급(신선함을 증명 못 함).
  * 등급 자체(화면 칩)는 바꾸지 않고 순서에만 쓴다.
@@ -584,7 +584,7 @@ export function groupPolicyNewsByDate(
     .map((label) => ({ label, items: groups[label] }));
 }
 
-/** 핵심 소식의 안정 키(추적 파라미터 제거 URL). 본 적 있음/배너 닫음 기록용. */
+/** 핵심 소식의 안정 키(추적 파라미터 제거 URL). 본 적 있음 기록용. */
 export function coreNewsKey(item: PolicyNewsItem): string {
   return normalizeUrlKey(item.url);
 }
