@@ -72,7 +72,7 @@ export function PrivacySheet({ onClose }: { onClose: () => void }) {
           불러오기 위해 지도 제공 서버에 접속합니다.
         </p>
 
-        <p className="privacy-date">시행일: 2026년 12월 24일</p>
+        <p className="privacy-date">시행일: 2026년 12월 27일</p>
       </div>
     </Sheet>
   );
