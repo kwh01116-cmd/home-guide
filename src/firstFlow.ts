@@ -4,9 +4,9 @@
 import {
   formatMan,
   type Bottleneck,
-  type ConditionsSource,
   type UserType,
 } from "./calc.ts";
+import { EXAMPLE_FIELDS, type ExampleField } from "./qualSync.ts";
 
 export type FirstFlowStep = 1 | 2 | 3;
 
@@ -61,21 +61,18 @@ export function shouldShowFirstFlow(input: {
   return !input.regionChosen && !input.hasSavedUserConditions;
 }
 
-/**
- * 돈 문항을 마친 뒤 숫자의 출처. 입력을 건드렸으면 내 숫자,
- * 안 건드렸으면 있던 그대로(예시면 예시, 내 숫자면 내 숫자)다.
- */
-export function moneySourceAfterFlow(input: {
-  moneyTouched: boolean;
-  wasExample: boolean;
-}): ConditionsSource {
-  if (input.moneyTouched) return "user";
-  return input.wasExample ? "example" : "user";
-}
-
 /** 결론 위 예시 경고. 자기 숫자로 오해하지 않게 금액까지 적는다. */
-export function exampleBannerText(cashMan: number, incomeMan: number): string {
-  return `예시 숫자 기준 계산 — 내 숫자 아님. 현금 ${formatMan(cashMan)} · 연소득 ${formatMan(incomeMan)} 기준.`;
+export function exampleBannerText(
+  cashMan: number,
+  incomeMan: number,
+  fields: ExampleField[] = EXAMPLE_FIELDS,
+): string {
+  const values = `현금 ${formatMan(cashMan)} · 연소득 ${formatMan(incomeMan)} 기준.`;
+  if (fields.length === 1)
+    return fields[0] === "cashMan"
+      ? `현금은 아직 예시 숫자예요. ${values}`
+      : `연소득은 아직 예시 숫자예요. ${values}`;
+  return `예시 숫자 기준 계산 — 내 숫자 아님. ${values}`;
 }
 
 /** 결론 아래 "왜" 한 줄. 병목 코드(calc의 diagnose)를 쉬운 말로만 바꾼다. */

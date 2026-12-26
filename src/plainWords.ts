@@ -59,10 +59,17 @@ export function plainPathText(path: PathVerdict): {
           : "") +
         `은행 대출이면 ${formatMan(j.bankMan)}${gap(j.bankMan)} 필요해요.` +
         (j.seoulMan !== null
-          ? ` 서울시 신혼 이자지원 자격이 되면 현금 ${formatMan(j.seoulMan)}으로 닿아요(자격 확인 필요).`
+          ? path.jeonseQual?.seoul?.state === "eligible"
+            ? ` 서울시 신혼 이자지원이면 현금 ${formatMan(j.seoulMan)}이 필요해요.`
+            : path.jeonseQual?.newlywedKnown && path.jeonseQual.seoul?.missing.length
+              ? ` 서울시 신혼 이자지원이면 현금 ${formatMan(j.seoulMan)}으로 닿아요(${path.jeonseQual.seoul.missing.join("·")} 미입력).`
+              : ` 서울시 신혼 이자지원 자격이 되면 현금 ${formatMan(j.seoulMan)}으로 닿아요(자격 확인 필요).`
           : "") +
         (j.newlywedMan !== null && j.newlywedMan > j.bankMan
           ? " 신혼 대출은 빌릴 수 있는 최대 금액이 은행보다 작아서, 보증금이 크면 현금이 더 필요할 수 있어요."
+          : "") +
+        (path.jeonseQual?.state === "ineligible"
+          ? " 넣은 조건으로 되는 정책대출은 없어요."
           : "");
     }
     numberLabel = numberLabel.replace("보증금 ", "전세 보증금 ");
