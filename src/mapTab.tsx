@@ -437,10 +437,18 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
         (g) => g.kind === "candidate" && isExample(g.candidate.id),
       ).length;
       const clusterAllExample = clusterExampleCount === group.length;
+      const clusterAllKept = group.every(
+        (g) => g.kind === "candidate" && !isExample(g.candidate.id),
+      );
+      const clusterName = clusterAllExample
+        ? "예시 "
+        : clusterAllKept
+          ? "담은 집 "
+          : "";
       const icon = L.divIcon({
         className: "price-pin-wrap",
         html: isCluster
-          ? `<div class="price-pin cluster${clusterAllExample ? " example" : ""}${group.some(isSelected) ? " selected" : ""}" aria-label="${clusterAllExample ? "예시 후보 " : clusterExampleCount > 0 ? `예시 후보 ${clusterExampleCount}곳 포함 ` : ""}${group.length}곳 묶음, 최저 ${formatEok(minPrice)}, 눌러서 펼치기"><span class="price-pin-price">${clusterAllExample ? "예시 " : ""}${group.length}곳</span><span class="price-pin-meta">${!clusterAllExample && clusterExampleCount > 0 ? `예시 ${clusterExampleCount}곳 포함 · ` : ""}최저 ${formatEok(minPrice)}</span></div>`
+          ? `<div class="price-pin cluster${clusterAllExample ? " example" : ""}${group.some(isSelected) ? " selected" : ""}" aria-label="${clusterAllExample ? "예시 후보 " : clusterAllKept ? "담은 집 " : clusterExampleCount > 0 ? `예시 후보 ${clusterExampleCount}곳 포함 ` : ""}${group.length}곳 묶음, 최저 ${formatEok(minPrice)}, 눌러서 펼치기"><span class="price-pin-price">${clusterName}${group.length}곳</span><span class="price-pin-meta">${!clusterAllExample && clusterExampleCount > 0 ? `예시 ${clusterExampleCount}곳 포함 · ` : ""}최저 ${formatEok(minPrice)}</span></div>`
           : singleHtml,
         iconSize: selected ? [144, 54] : [132, 48],
         iconAnchor: selected ? [72, 27] : [66, 24],
@@ -814,7 +822,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
       >
       <Fold
         title="지도 정보"
-        summary={`${myPinCount > 0 ? `내 후보 핀 ${myPinCount}곳` : "내 후보 핀 0곳"}${examplePinCount > 0 ? ` · 예시 후보 핀 ${examplePinCount}곳` : ""} · 교통·상권·학교${layers.transport || layers.commerce || layers.school ? " 켜짐" : ""}`}
+        summary={`담은 집 핀 ${myPinCount}곳${examplePinCount > 0 ? ` · 예시 후보 핀 ${examplePinCount}곳` : ""} · 교통·상권·학교${layers.transport || layers.commerce || layers.school ? " 켜짐" : ""}`}
       >
         <div className="chip-row" role="group" aria-label="지도 레이어">
           {(
