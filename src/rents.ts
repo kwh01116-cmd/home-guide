@@ -45,6 +45,22 @@ export interface RentSuggestion {
   maxDepositMan: number;
   medianWolseDepositMan: number | null;
   medianMonthlyRentMan: number | null;
+  /** 구버전 캐시에는 없을 수 있다 */
+  jeonseNewCount?: number;
+  jeonseRenewalCount?: number;
+  medianBasis?: "new" | "renewal-only";
+  rentalLikely?: boolean;
+}
+
+/** 갱신 계약만으로 낸 중앙값인지 (구버전 캐시는 신규 건수 0으로 추정) */
+export function isRenewalOnly(s: RentSuggestion): boolean {
+  return s.medianBasis === "renewal-only" || s.jeonseNewCount === 0;
+}
+
+/** 전세 중앙값 칸 라벨 — 계약 1건은 중앙값이라 부르지 않는다 */
+export function jeonseMedianLabel(s: RentSuggestion): string {
+  if (s.jeonseCount <= 1) return "전세 계약 1건";
+  return `전세 중앙값 · ${s.jeonseCount}건`;
 }
 
 export type SupplyStatus = "ok" | "not_registered" | "key_not_set" | "error";
@@ -196,9 +212,13 @@ export function mergeRentResults(
 ): RentsResult | null {
   const ok = results.filter((r) => r.status === "ok");
   if (ok.length === 0) return results[0] ?? null;
+  const trustRank = (s: RentSuggestion) =>
+    s.rentalLikely ? 2 : isRenewalOnly(s) ? 1 : 0;
   const suggestions = ok
     .flatMap((r) => r.suggestions)
-    .sort((a, b) => b.jeonseCount - a.jeonseCount)
+    .sort(
+      (a, b) => trustRank(a) - trustRank(b) || b.jeonseCount - a.jeonseCount,
+    )
     .slice(0, 30);
   const failedDistricts = [
     ...new Set(ok.flatMap((r) => r.warnings?.failedDistricts ?? [])),
