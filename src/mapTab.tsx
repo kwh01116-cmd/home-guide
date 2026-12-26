@@ -465,7 +465,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
           L.marker(center, {
             icon,
             title: isCluster
-              ? `${clusterAllExample ? "예시 후보 " : ""}${group.length}곳`
+              ? `${clusterName}${group.length}곳`
               : item.kind === "candidate"
                 ? `${examplePin ? "예시 후보 · " : ""}${item.candidate.name}`
                 : `제안 · ${item.item.name}`,
@@ -849,7 +849,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
           )}
         </div>
       <p className="section-note" style={{ margin: 0 }} role="status">
-        내 후보 핀 {myPinCount}곳
+        담은 집 핀 {myPinCount}곳
         {examplePinCount > 0 ? ` · 예시 후보 핀 ${examplePinCount}곳` : ""}
         {suggestions.length > 0
           ? ` · 제안 핀 ${locatedSuggestions.length}곳${locatedSuggestions.some((item) => item.coord.status === "located" && item.coord.precision === "dong") ? ` (동 중심 대략 ${locatedSuggestions.filter((item) => item.coord.status === "located" && item.coord.precision === "dong").length}곳 포함)` : ""}`
