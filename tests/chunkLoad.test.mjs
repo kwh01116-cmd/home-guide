@@ -87,5 +87,23 @@ test("App의 나눠 받는 화면은 모두 loadChunk를 거친다", () => {
   const app = read("src/App.tsx");
   const lazies = app.split("lazy(() =>").length - 1;
   assert.ok(lazies > 0);
-  assert.equal(app.split("loadChunk(() => import(").length - 1, lazies);
+  assert.equal(app.match(/loadChunk\((\(\) => import\(|sheetChunks\.)/g).length, lazies);
+});
+
+test("주소가 없는 창은 미리 받아 둔다", () => {
+  const app = read("src/App.tsx");
+  const chunks = read("src/sheetChunks.ts");
+  // 주소로 열리지 않는 창 안에서 쓰는 나눠 받는 화면
+  const inSheets = {
+    FindPanel: "find",
+    LoanDashboard: "loan",
+    Consult: "consult",
+    FactorLibrary: "factors",
+    Simulator: "simulator",
+  };
+  for (const [name, key] of Object.entries(inSheets)) {
+    assert.match(app, new RegExp(`const ${name} = lazy\\(\\(\\) =>\\s*loadChunk\\(sheetChunks\\.${key}\\)`), name);
+    assert.match(chunks, new RegExp(`\\b${key}: \\(\\) => import\\(`), key);
+  }
+  assert.match(app, /useEffect\(\(\) => warmSheetChunks\(\), \[\]\)/);
 });

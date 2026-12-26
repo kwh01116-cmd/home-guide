@@ -47,7 +47,7 @@ import {
   type StationTuple,
 } from "./transport";
 const FindPanel = lazy(() =>
-  loadChunk(() => import("./addCandidate")).then((m) => ({ default: m.FindPanel })),
+  loadChunk(sheetChunks.find).then((m) => ({ default: m.FindPanel })),
 );
 import {
   candidateMatchesPrefs,
@@ -61,6 +61,7 @@ import { FirstFlow, type FirstFlowResult } from "./firstFlow.tsx";
 import { SearchPrefsEditor } from "./searchPrefs";
 import { CandidateCard } from "./candidateCard";
 import { loadChunk } from "./chunkLoad";
+import { sheetChunks, warmSheetChunks } from "./sheetChunks";
 import {
   conclusionWhyLine,
   exampleBannerText,
@@ -159,7 +160,7 @@ import {
 import { AmountField } from "./amountField";
 import { MAX_MONEY_MAN, MAX_MONEY_MESSAGE } from "./inputFx";
 const LoanDashboard = lazy(() =>
-  loadChunk(() => import("./loan")).then((m) => ({ default: m.LoanDashboard })),
+  loadChunk(sheetChunks.loan).then((m) => ({ default: m.LoanDashboard })),
 );
 const CandidateDetail = lazy(() =>
   loadChunk(() => import("./detail")).then((m) => ({ default: m.CandidateDetail })),
@@ -192,13 +193,13 @@ import {
 import type { ConsultApplyPatch } from "./consult";
 import type { SimulatorApplyPatch } from "./simulate";
 const Consult = lazy(() =>
-  loadChunk(() => import("./consult")).then((m) => ({ default: m.Consult })),
+  loadChunk(sheetChunks.consult).then((m) => ({ default: m.Consult })),
 );
 const FactorLibrary = lazy(() =>
-  loadChunk(() => import("./factors")).then((m) => ({ default: m.FactorLibrary })),
+  loadChunk(sheetChunks.factors).then((m) => ({ default: m.FactorLibrary })),
 );
 const Simulator = lazy(() =>
-  loadChunk(() => import("./simulate")).then((m) => ({ default: m.Simulator })),
+  loadChunk(sheetChunks.simulator).then((m) => ({ default: m.Simulator })),
 );
 import {
   classifyHousingType,
@@ -497,6 +498,7 @@ export default function App() {
     );
   };
   useBackLayer(newsOpen, closeNews);
+  useEffect(() => warmSheetChunks(), []);
   // 탭 아이콘 모션 v2: 탭바/사이드바 버튼을 눌렀을 때만 600ms 장면을 1회 재생한다.
   // 초기 진입·본문 CTA 이동에서는 움직이지 않고, seq가 같은 탭 재탭도 다시 재생한다.
   // 재생이 끝나면(680ms) 클래스를 떼어 활성 상태 그림으로 조용히 남긴다.
