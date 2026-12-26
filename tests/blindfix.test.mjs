@@ -135,6 +135,6 @@ test("공공임대 신혼·청년 먼저, 고령자 뒤로", async () => {
   // publicRentalRank가 보장하고, 화면에는 자격 고지만 남긴다.
   assert.doesNotMatch(src, /신혼·청년 공고를 먼저 표시합니다/);
   // 청약 기본 범위는 전국(Space 이식 2026-12-22), 서울 건수 병기.
-  assert.match(src, /useState<string>\("nationwide"\)/);
+  assert.match(src, /useKeptState<string>\("applyhome\|scope", "nationwide"\)/);
   assert.match(src, /서울 \{seoulCount\}곳/);
 });

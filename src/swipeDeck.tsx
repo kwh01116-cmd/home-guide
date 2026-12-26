@@ -715,6 +715,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
           return (
             <Sheet
               label={`${entry.candidate.name} 상세`}
+              ownHistory
               onClose={requestCloseSheet}
             >
               {p.renderDetail ? (
@@ -746,7 +747,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
           );
         })()}
       {sheet?.kind === "saved" && (
-        <Sheet label="담은 집 목록" onClose={requestCloseSheet}>
+        <Sheet label="담은 집 목록" ownHistory onClose={requestCloseSheet}>
           <div className="sheet-head">
             <h2 className="sheet-title">담은 집 {savedEntries.length}개</h2>
             <button
@@ -789,6 +790,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
         <Sheet
           label="한 장씩 그만하기"
           className="deck-confirm"
+          ownHistory
           onClose={() => setCloseConfirm(false)}
         >
           <div className="sheet-head">

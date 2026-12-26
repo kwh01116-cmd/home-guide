@@ -6,6 +6,7 @@
 //   중복하지 않고 이 패널로 연결만 한다. 청약 카운트는 결론·KPI·건수 병기 칩에 둔다.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { keepValue, useKeptState } from "./keptState";
 import {
   effectiveCashMan,
   formatMan,
@@ -284,14 +285,22 @@ export function JeonseSupplyPanel({
   const capMan = top?.capMan ?? 0;
   // 빈 배열 = 시도 전역(전체). 검색 조건 지역을 처음값으로만 가져오고,
   // 여기서 바꾼 선택은 이 조회에만 쓴다(검색 조건은 그대로).
-  const [selected, setSelected] = useState<string[]>(() =>
-    normalizeDistrictSelection(sido, prefs.districts),
+  // 다른 탭에 다녀와도 찾아 둔 결과·예산이 남는다. 지역이나 내 숫자가
+  // 바뀌면 key가 달라져 새로 시작한다.
+  const prefsDistrictsKey = prefs.districts.join("|");
+  const keepKey = `jeonse|${sido}|${prefsDistrictsKey}|${capMan}`;
+  const [selected, setSelected] = useKeptState<string[]>(
+    `${keepKey}|districts`,
+    () => normalizeDistrictSelection(sido, prefs.districts),
   );
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [budgetText, setBudgetText] = useState(capMan > 0 ? (capMan % 100 === 0 ? formatMan(capMan) : formatManFull(capMan)) : "");
+  const [budgetText, setBudgetText] = useKeptState(
+    `${keepKey}|budget`,
+    capMan > 0 ? (capMan % 100 === 0 ? formatMan(capMan) : formatManFull(capMan)) : "",
+  );
   // 오류인 입력(음수·100억원 초과·해석 불가)은 조회 예산에 반영하지 않고
   // 마지막 유효값을 유지한다.
-  const [lastValidBudgetMan, setLastValidBudgetMan] = useState(() =>
+  const [lastValidBudgetMan, setLastValidBudgetMan] = useKeptState(`${keepKey}|valid`, () =>
     parsePriceMan(capMan > 0 ? (capMan % 100 === 0 ? formatMan(capMan) : formatManFull(capMan)) : ""),
   );
   const handleBudgetText = (text: string) => {
@@ -300,7 +309,11 @@ export function JeonseSupplyPanel({
     if (judged.state === "valid") setLastValidBudgetMan(judged.value);
     else if (judged.state === "empty") setLastValidBudgetMan(0);
   };
-  const [state, setState] = useState<LoadState<RentsResult>>({ kind: "idle" });
+  const [state, setState] = useKeptState<LoadState<RentsResult>>(
+    `${keepKey}|result`,
+    { kind: "idle" },
+    (value) => value.kind === "done",
+  );
   // 나눠 조회 진행 상태: 완료한 구 수/전체 구 수 + 경과 초 + 부분 결과.
   const [progress, setProgress] = useState<{
     doneDistricts: number;
@@ -316,9 +329,13 @@ export function JeonseSupplyPanel({
   const [detailGroupKey, setDetailGroupKey] = useState<string | null>(null);
   const [ratioByVariant, setRatioByVariant] = useState<Record<string, number>>({});
 
-  // 검색 조건의 시도·지역이 바뀌면 처음값으로 다시 맞춘다.
-  const prefsDistrictsKey = prefs.districts.join("|");
+  // 검색 조건의 시도·지역이 바뀌면 처음값으로 다시 맞춘다. 처음 그릴
+  // 때는 남겨 둔 선택을 그대로 쓴다.
+  const regionKeyRef = useRef(`${sido}|${prefsDistrictsKey}`);
   useEffect(() => {
+    const regionKey = `${sido}|${prefsDistrictsKey}`;
+    if (regionKeyRef.current === regionKey) return;
+    regionKeyRef.current = regionKey;
     setSelected(normalizeDistrictSelection(sido, prefsDistrictsKey ? prefsDistrictsKey.split("|") : []));
   }, [sido, prefsDistrictsKey]);
 
@@ -414,6 +431,8 @@ export function JeonseSupplyPanel({
       );
       if (!merged) throw new Error("empty");
       setState({ kind: "done", result: merged });
+      // 조회 중에 다른 탭으로 옮겨도 돌아오면 결과가 보이게 남겨 둔다.
+      keepValue(`${keepKey}|result`, { kind: "done", result: merged });
       // 완료하면 결과로 이동한다. 폼 맨 위에 머물러 결과가 생긴 줄
       // 모르는 문제를 막는다.
       requestAnimationFrame(() => {
@@ -1087,18 +1106,19 @@ export function ApplyhomePanel({
   const mySido = prefs.sido ?? "seoul";
   // 기본은 전국(Space 대시보드 이식). 서울 건수는 히어로·지역 히트에
   // 병기하고, 내 시도만 보기는 범위 칩으로 전환한다.
-  const [scope, setScope] = useState<string>("nationwide");
+  // 고른 거르기는 다른 탭에 다녀와도 남긴다(새로고침하면 처음으로).
+  const [scope, setScope] = useKeptState<string>("applyhome|scope", "nationwide");
   const [state, setState] = useState<LoadState<ApplyhomeResult>>({ kind: "idle" });
-  const [statusFilter, setStatusFilter] = useState<ApplyhomeStatusFilter>("all");
-  const [areaFilter, setAreaFilter] = useState<string>("");
-  const [typeFilter, setTypeFilter] = useState<string>("");
-  const [priceCapMan, setPriceCapMan] = useState<number | null>(null);
-  const [onlyMyDistricts, setOnlyMyDistricts] = useState(false);
-  const [query, setQuery] = useState("");
-  const [sortMode, setSortMode] = useState<ApplyhomeSortMode>("recommended");
-  const [view, setView] = useState<"board" | "card">("board");
-  const [savedOnly, setSavedOnly] = useState(false);
-  const [dayFilter, setDayFilter] = useState<string>("");
+  const [statusFilter, setStatusFilter] = useKeptState<ApplyhomeStatusFilter>("applyhome|status", "all");
+  const [areaFilter, setAreaFilter] = useKeptState<string>("applyhome|area", "");
+  const [typeFilter, setTypeFilter] = useKeptState<string>("applyhome|type", "");
+  const [priceCapMan, setPriceCapMan] = useKeptState<number | null>("applyhome|priceCap", null);
+  const [onlyMyDistricts, setOnlyMyDistricts] = useKeptState("applyhome|mine", false);
+  const [query, setQuery] = useKeptState("applyhome|query", "");
+  const [sortMode, setSortMode] = useKeptState<ApplyhomeSortMode>("applyhome|sort", "recommended");
+  const [view, setView] = useKeptState<"board" | "card">("applyhome|view", "board");
+  const [savedOnly, setSavedOnly] = useKeptState("applyhome|saved", false);
+  const [dayFilter, setDayFilter] = useKeptState<string>("applyhome|day", "");
   const [savedKeys, setSavedKeys] = useState<string[]>(() => {
     try {
       return parseSavedKeys(localStorage.getItem(CHEONGYAK_SAVED_KEY));
@@ -1113,7 +1133,7 @@ export function ApplyhomePanel({
       return [];
     }
   });
-  const [visibleCount, setVisibleCount] = useState(20);
+  const [visibleCount, setVisibleCount] = useKeptState("applyhome|count", 20);
   const [selected, setSelected] = useState<ApplyhomeNotice | null>(null);
   // 상세 패널은 1280px 이상에서만 오른쪽 열로 열고, 1024~1279px는
   // 2열(위젯+목록)이라 상세를 시트로 연다. 가운데 열이 좁아져

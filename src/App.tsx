@@ -66,7 +66,11 @@ import {
   shouldShowFirstFlow,
   type FirstFlowStep,
 } from "./firstFlow";
-import { candidateInChosenRegion, selectHomeFocus } from "./homeFocus";
+import {
+  candidateInChosenRegion,
+  keptVerdictText,
+  selectHomeFocus,
+} from "./homeFocus";
 import { BUYING_STEPS, plainPathText } from "./plainWords";
 import { homeProgress } from "./ontology/stages";
 import { bottleneckWhyCards, loanWaterfall } from "./waterfall";
@@ -84,6 +88,7 @@ import {
 import { AxesList, FitInputsEditor, RegionCompareView, useStations } from "./fitUi";
 import { entriesForSido, queryMonthsCap, SIDO_LABEL } from "./regions";
 import {
+  isHomeHash,
   parseRoute,
   routeHash,
   type CardRoutePath,
@@ -123,7 +128,14 @@ import {
   usePolicyNewsFeed,
 } from "./policyNewsPanel";
 import { PrivacySheet } from "./privacy";
-import { focusInputField, Fold, OpenCardContext, Sheet, type OpenCardOptions } from "./ui";
+import {
+  focusInputField,
+  Fold,
+  OpenCardContext,
+  Sheet,
+  useBackLayer,
+  type OpenCardOptions,
+} from "./ui";
 import { useMediaQuery } from "./useMediaQuery";
 import { ListGroup, ListRow, SheetHead, StatusChip } from "./listUi";
 import { netAssetCapFactId } from "./jeonseCalc";
@@ -481,6 +493,7 @@ export default function App() {
       window.scrollTo({ top: newsScrollRef.current }),
     );
   };
+  useBackLayer(newsOpen, closeNews);
   // 탭 아이콘 모션 v2: 탭바/사이드바 버튼을 눌렀을 때만 600ms 장면을 1회 재생한다.
   // 초기 진입·본문 CTA 이동에서는 움직이지 않고, seq가 같은 탭 재탭도 다시 재생한다.
   // 재생이 끝나면(680ms) 클래스를 떼어 활성 상태 그림으로 조용히 남긴다.
@@ -657,7 +670,9 @@ export default function App() {
     setFlowOpen(true);
     window.scrollTo({ top: 0 });
   };
-  /** 3문항 완료(또는 예시로 먼저 보기): 고른 것만 적용하고 결론으로 착지. */
+  /** 공유받은 주소로 처음 온 사람이면 문항 뒤에 그 화면으로 이어 준다. */
+  const flowLandsOnLink = !flowRedo && !isHomeHash(window.location.hash);
+  /** 3문항 완료(또는 예시로 먼저 보기): 고른 것만 적용하고 결론(또는 받은 주소)으로 착지. */
   const finishFlow = (result: FirstFlowResult) => {
     setPrefs(result.prefs);
     setConditions((prev) => {
@@ -676,13 +691,17 @@ export default function App() {
       );
     });
     setExampleFields((prev) => prev.filter((f) => !result.touched.includes(f)));
+    if (flowLandsOnLink) {
+      markRegionChosen();
+      return;
+    }
     setTab("home");
     setCardId(null);
     setCardPath(null);
     setMeSheet(null);
     setMeField(null);
     setCandidateField(null);
-    if (window.location.hash !== routeHash("home")) {
+    if (!isHomeHash(window.location.hash)) {
       window.location.hash = routeHash("home");
     }
     markRegionChosen();
@@ -1453,6 +1472,25 @@ export default function App() {
       });
     }
   };
+  // 제안 결과는 누른 버튼보다 위에 생긴다. 직접 눌러 받았을 때만 결과로
+  // 화면을 옮겨, 아무 일도 없는 것처럼 보이지 않게 한다.
+  const discoverTopRef = useRef<HTMLDivElement | null>(null);
+  const discoverAskedRef = useRef(false);
+  const askDiscover = () => {
+    discoverAskedRef.current = true;
+    setShowDiscover(true);
+    void runDiscover();
+  };
+  useEffect(() => {
+    if (discover.status !== "done" || !discoverAskedRef.current) return;
+    discoverAskedRef.current = false;
+    requestAnimationFrame(() => {
+      discoverTopRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    });
+  }, [discover.status, discover.result]);
   /** 검색 조건 적용: 목록·지도·실거래 제안이 같이 바뀐다. */
   const applyFindPrefs = (next: SearchPrefs) => {
     setPrefsWithPremise(next);
@@ -1686,7 +1724,10 @@ export default function App() {
     setCustomCandidates((prev) =>
       prev.some((c) => c.id === candidate.id) ? prev : [...prev, candidate],
     );
-    openCandidate(candidate.id);
+    // 좌표를 찾는 사이 다른 탭으로 옮겼으면 담기만 하고 보던 화면을 둔다.
+    if (parseRoute(window.location.hash).tab === "find") {
+      openCandidate(candidate.id);
+    }
   };
 
   const deleteCandidate = (candidate: Candidate) => {
@@ -1788,6 +1829,7 @@ export default function App() {
     ...exampleEntries.filter((e) => marks[e.candidate.id] === "saved"),
   ];
   const keptGroupCount = groupCandidateEntries(keptEntries).length;
+  const keptVerdict = keptVerdictText(keptEntries.map((e) => e.eval.verdict));
   const remainingExampleEntries = exampleEntries.filter(
     (e) => marks[e.candidate.id] !== "saved",
   );
@@ -2345,6 +2387,7 @@ export default function App() {
             initialIncomeMan={resolveConditions(conditions).incomeMan}
             exampleFields={exampleFields}
             isRedo={flowRedo}
+            finishLabel={flowLandsOnLink ? "이어서 보기" : undefined}
             onFinish={finishFlow}
             onCancel={() => setFlowOpen(false)}
           />
@@ -2582,15 +2625,11 @@ export default function App() {
             {keptCount > 0 && keptEntries.length > 0 && (
               <>
                 <h2 className="find-verdict">
-                  {keptEntries.some((e) => e.eval.affordable)
-                    ? `살 수 있는 곳이 ${keptEntries.filter((e) => e.eval.affordable).length}곳 있어요`
-                    : "지금 살 수 있는 곳은 없어요"}
+                  {keptVerdict.headline}
                 </h2>
                 <p className="find-verdict-sub" role="status">
                   상한 {formatMan(ceiling)} · 담은 집 {keptGroupCount}곳
-                  {keptEntries.some((e) => e.eval.affordable)
-                    ? ""
-                    : " 모두 현금 부족"}
+                  {keptVerdict.sub}
                   {prefs.budgetMan > ceiling
                     ? ` · 찾기 예산 ${formatMan(prefs.budgetMan)}이 상한보다 높아 조건을 충족해도 못 살 수 있어요`
                     : ""}
@@ -2643,10 +2682,7 @@ export default function App() {
                   className="discover-entry"
                   aria-expanded={showDiscover}
                   disabled={discover.status === "loading"}
-                  onClick={() => {
-                    setShowDiscover(true);
-                    void runDiscover();
-                  }}
+                  onClick={askDiscover}
                 >
                   <span className="discover-entry-main">
                     <span className="discover-entry-title">
@@ -2679,10 +2715,7 @@ export default function App() {
                     type="button"
                     className="btn primary"
                     disabled={discover.status === "loading"}
-                    onClick={() => {
-                      setShowDiscover(true);
-                      void runDiscover();
-                    }}
+                    onClick={askDiscover}
                   >
                     {discover.status === "loading"
                       ? "실거래 조회 중…"
@@ -2775,6 +2808,7 @@ export default function App() {
                   </div>
                 )}
                 {showDiscover && discover.status === "done" && discover.result && !discoverStale ? (
+                  <div ref={discoverTopRef} className="discover-anchor">
                   <DiscoverPanel
                     result={discover.result}
                     conditions={conditions}
@@ -2787,16 +2821,14 @@ export default function App() {
                     }}
                     onAdd={addDiscoverCandidate}
                   />
+                  </div>
                 ) : (
                   <button
                     type="button"
                     className="discover-entry"
                     aria-expanded={showDiscover}
                     disabled={discover.status === "loading"}
-                    onClick={() => {
-                      setShowDiscover(true);
-                      void runDiscover();
-                    }}
+                    onClick={askDiscover}
                   >
                     <span className="discover-entry-main">
                       <span className="discover-entry-title">
@@ -3157,6 +3189,7 @@ export default function App() {
       {sheetCandidate && (
         <Sheet
           label={`${sheetCandidate.name} 상세`}
+          ownHistory
           onClose={closeCandidate}
           inactive={Boolean(cardId)}
         >
@@ -4233,7 +4266,7 @@ function TodayTab(p: TodayProps) {
             <p>
               ※ 확인이 끝나기 전에는 {formatMan(p.ceilingRangeLow)}까지만 확실합니다.
             </p>
-            <p>구간 사유: {p.ceilingRangeNote}</p>
+            <p>{p.ceilingRangeNote}</p>
           </div>
         )}
         <div className="ceiling-links">
@@ -4770,7 +4803,7 @@ function ConditionsTab(p: ConditionsProps) {
       </div>
 
       {meSheet === "money" && (
-        <Sheet label="내 돈 바꾸기" onClose={() => setMeSheet(null)}>
+        <Sheet label="내 돈 바꾸기" ownHistory onClose={() => setMeSheet(null)}>
           <SheetHead title="내 돈" onClose={() => setMeSheet(null)} />
       <div className="hero compact">
         <p className="hero-label">
@@ -5125,7 +5158,7 @@ function ConditionsTab(p: ConditionsProps) {
         </Sheet>
       )}
       {meSheet === "situation" && (
-        <Sheet label="상황 바꾸기" onClose={() => setMeSheet(null)}>
+        <Sheet label="상황 바꾸기" ownHistory onClose={() => setMeSheet(null)}>
           <SheetHead title="상황" onClose={() => setMeSheet(null)} />
             <div className="card">
         <div className="chip-row" role="group" aria-label="사용자 유형" style={{ marginBottom: 0 }} data-input-field="userType">
@@ -5151,7 +5184,7 @@ function ConditionsTab(p: ConditionsProps) {
         </Sheet>
       )}
       {meSheet === "qual" && (
-        <Sheet label="자격 정보 채우기" onClose={() => setMeSheet(null)}>
+        <Sheet label="자격 정보 채우기" ownHistory onClose={() => setMeSheet(null)}>
           <SheetHead title="자격 정보" onClose={() => setMeSheet(null)} />
             <p className="section-note">
         전세대출·정책대출·청년월세 판정이 이 값을 함께 써요.

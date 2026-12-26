@@ -157,6 +157,12 @@ export function parseRoute(hash: string): Route {
   return base("home");
 }
 
+/** 홈 결론 화면 주소인가. 빈 주소도 홈이고, 영수증처럼 홈 위에 뜨는 주소는 아니다. */
+export function isHomeHash(hash: string): boolean {
+  const route = parseRoute(hash);
+  return routeHash(route.tab, route.candidateId, route) === routeHash("home");
+}
+
 export function routeHash(
   tab: Tab,
   candidateId?: string | null,

@@ -1848,6 +1848,13 @@ function userTypeBonus(id: PathId, userType: UserType | undefined): number {
   return 0;
 }
 
+/** 주격 조사 "이"/"가": 마지막 글자의 받침으로 고른다. */
+function withSubjectParticle(word: string): string {
+  const code = word.charCodeAt(word.length - 1);
+  const hangul = code >= 0xac00 && code <= 0xd7a3;
+  return `${word}${hangul && (code - 0xac00) % 28 !== 0 ? "이" : "가"}`;
+}
+
 export function recommendPath(
   paths: PathVerdict[],
   userType?: UserType,
@@ -1909,7 +1916,7 @@ export function recommendPath(
       pathId: null,
       tiedIds: tied.map((x) => x.path.id),
       uncertain: true,
-      reason: `${tied.map((x) => x.path.name).join("·")}이(가) 동률이라 하나로 정하지 않았어요`,
+      reason: `${withSubjectParticle(tied.map((x) => x.path.name).join("·"))} 동률이라 하나로 정하지 않았어요`,
     };
   }
   const uncertain = top.score < 60;

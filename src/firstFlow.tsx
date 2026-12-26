@@ -8,7 +8,7 @@ import type { SearchPrefs } from "./find";
 import { districtLabel } from "./find";
 import { entriesForSido, SIDO_GROUPS, SIDO_LABEL } from "./regions";
 import { SITUATION_OPTIONS, type FirstFlowStep } from "./firstFlow";
-import { Fold } from "./ui";
+import { Fold, useBackLayer } from "./ui";
 import { AmountField } from "./amountField";
 import { MAX_MONEY_MAN, MAX_MONEY_MESSAGE } from "./inputFx";
 
@@ -31,12 +31,18 @@ interface FirstFlowProps {
   exampleFields: ExampleField[];
   /** 다시 하기(재방문자)면 건너뛰기 대신 그만두기를 보여준다. */
   isRedo: boolean;
+  /** 마지막 버튼 문구. 공유받은 화면으로 돌아갈 때만 바꾼다. */
+  finishLabel?: string;
   onFinish: (result: FirstFlowResult) => void;
   onCancel: () => void;
 }
 
 export function FirstFlow(p: FirstFlowProps) {
   const [step, setStep] = useState<FirstFlowStep>(p.initialStep);
+  // 뒤로가기는 앱을 나가지 않고 앞 문항으로 돌아간다(다시 하기면 그만두기).
+  useBackLayer(p.isRedo, p.onCancel);
+  useBackLayer(step >= 2, () => setStep(1));
+  useBackLayer(step >= 3, () => setStep(2));
   // 기본 선택을 두지 않는다. 무심코 다음을 눌러 엉뚱한 전제로
   // 시작하지 않게, 상황을 골라야 다음으로 넘어간다.
   const [situation, setSituation] = useState<UserType | "undecided" | null>(
@@ -330,7 +336,7 @@ export function FirstFlow(p: FirstFlowProps) {
             ? "상황 선택 필요"
             : step === 3
               ? moneyReady
-                ? "결론 보기"
+                ? (p.finishLabel ?? "결론 보기")
                 : "현금·소득 입력 필요"
               : "다음으로"}
         </button>

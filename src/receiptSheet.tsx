@@ -328,7 +328,7 @@ export function ReceiptSheet(p: ReceiptSheetProps) {
       : "가진 현금 안에 들어요.";
 
   return (
-    <Sheet label="영수증" onClose={p.onClose}>
+    <Sheet label="영수증" ownHistory onClose={p.onClose}>
       <div className="sheet-head">
         <h2 className="sheet-title" style={{ flex: 1 }}>
           영수증

@@ -12,6 +12,7 @@ import {
   formatMan,
   recommendPath,
   resolveConditions,
+  type AffordabilityVerdict,
   type Conditions,
   type JeonseQual,
   type PathId,
@@ -485,12 +486,19 @@ export function guideFit(args: GuideFitArgs): GuideFit {
             mark: "ok",
             line: `${args.regionLabel} · ${args.candidateKind} ${evals.length}곳 중 ${affordable.length}곳 가능`,
           }
-        : {
-            id: "region",
-            name: "지역",
-            mark: "no",
-            line: `${args.regionLabel} 후보는 상한을 넘어요`,
-          };
+        : borderline.length > 0
+          ? {
+              id: "region",
+              name: "지역",
+              mark: "q",
+              line: `${args.regionLabel} · ${args.candidateKind} ${evals.length}곳 중 경계 ${borderline.length}곳, 확인 필요`,
+            }
+          : {
+              id: "region",
+              name: "지역",
+              mark: "no",
+              line: `${args.regionLabel} 후보는 상한을 넘어요`,
+            };
 
   const headlinePath = recommendation.pathId;
   // 부족액은 가격-상한이 아니라 필요현금-보유현금이다. 가격과 상한을
@@ -800,9 +808,10 @@ export function regionCompare(args: GuideFitArgs): RegionCompare | null {
   const moneyText = (entry: (typeof focus)[number]): string =>
     entry.ev.affordable
       ? `${formatMan(entry.candidate.priceMan)} · 지금 가능`
-      : `${formatMan(entry.candidate.priceMan)} · ${formatMan(entry.ev.shortfallMan)} 부족`;
+      : entry.ev.verdict === "borderline"
+        ? `${formatMan(entry.candidate.priceMan)} · 경계, 확인 필요`
+        : `${formatMan(entry.candidate.priceMan)} · ${formatMan(entry.ev.shortfallMan)} 부족`;
 
-  const bothShort = a.ev.shortfallMan > 0 && b.ev.shortfallMan > 0;
   return {
     columns: [
       { label: a.candidate.name, sub: a.candidate.address },
@@ -815,12 +824,30 @@ export function regionCompare(args: GuideFitArgs): RegionCompare | null {
       { label: "배우자 직장", cells: [legText(a, "배우자"), legText(b, "배우자")] },
       { label: "포기하는 것", cells: [giveUp(a), giveUp(b)] },
     ],
-    conclusion: bothShort
-      ? "어느 쪽도 지금 돈으론 닿지 않아요."
-      : a.ev.affordable && !b.ev.affordable
-        ? `${a.candidate.name} 쪽만 지금 돈으로 닿아요.`
-        : b.ev.affordable && !a.ev.affordable
-          ? `${b.candidate.name} 쪽만 지금 돈으로 닿아요.`
-          : "둘 다 현금 범위 안. 두 직장 거리로 구분.",
+    conclusion: compareConclusion(a, b),
   };
+}
+
+/** 두 집 비교 한 줄. 판정(가능·경계·부족)이 다르면 그 차이를 그대로 말한다. */
+function compareConclusion(
+  a: { candidate: { name: string }; ev: { verdict: AffordabilityVerdict } },
+  b: { candidate: { name: string }; ev: { verdict: AffordabilityVerdict } },
+): string {
+  const va = a.ev.verdict;
+  const vb = b.ev.verdict;
+  if (va === "affordable" && vb === "affordable")
+    return "둘 다 현금 범위 안. 두 직장 거리로 구분.";
+  if (va === "unaffordable" && vb === "unaffordable")
+    return "어느 쪽도 지금 돈으론 닿지 않아요.";
+  if (va === "borderline" && vb === "borderline")
+    return "둘 다 경계예요. 자격과 비용 확인이 먼저예요.";
+  if (va === "affordable" || vb === "affordable") {
+    const ok = va === "affordable" ? a : b;
+    const other = ok === a ? b : a;
+    return other.ev.verdict === "borderline"
+      ? `${ok.candidate.name} 쪽은 지금 돈으로 닿고, ${other.candidate.name} 쪽은 경계라 확인이 필요해요.`
+      : `${ok.candidate.name} 쪽만 지금 돈으로 닿아요.`;
+  }
+  const near = va === "borderline" ? a : b;
+  return `${near.candidate.name} 쪽은 경계라 확인이 필요하고, 다른 쪽은 현금이 모자라요.`;
 }

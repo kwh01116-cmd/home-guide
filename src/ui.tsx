@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { backLayers } from "./backLayers";
 import type { CardRoutePath } from "./route";
 
 /**
@@ -121,6 +122,19 @@ const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
+ * 열려 있는 동안 뒤로가기가 앱 밖으로 나가지 않고 이 화면만 닫게 한다.
+ * 주소가 없는 시트·문항·소식 화면에 쓴다.
+ */
+export function useBackLayer(active: boolean, onBack: () => void): void {
+  const backRef = useRef(onBack);
+  backRef.current = onBack;
+  useEffect(() => {
+    if (!active) return;
+    return backLayers().open(() => backRef.current());
+  }, [active]);
+}
+
+/**
  * 모달 시트: 열릴 때 안으로 포커스 이동, Tab 순환(트랩), Esc·배경 클릭 닫기,
  * 닫힐 때 열었던 요소로 포커스 복귀, 배경 스크롤 잠금.
  *
@@ -133,12 +147,15 @@ export function Sheet({
   label,
   onClose,
   inactive = false,
+  ownHistory = false,
   className,
   children,
 }: {
   label: string;
   onClose: () => void;
   inactive?: boolean;
+  /** 주소나 자체 히스토리로 여닫는 시트. 뒤로가기 칸을 따로 쌓지 않는다. */
+  ownHistory?: boolean;
   /** 배경(backdrop)에 붙는 추가 클래스. 데스크톱 대화상자 변형 등. */
   className?: string;
   children: ReactNode;
@@ -146,6 +163,7 @@ export function Sheet({
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  useBackLayer(!ownHistory, onClose);
 
   useEffect(() => {
     const previouslyFocused =
