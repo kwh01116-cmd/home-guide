@@ -1294,7 +1294,9 @@ button.list-row { cursor: pointer; }
 .empty-card .card-meta { margin: 0 0 var(--space-4); font-size: var(--text-m); }
 .empty-actions { display: flex; flex-direction: column; gap: var(--space-2); }
 .empty-actions .btn { min-height: 52px; border-radius: var(--radius-m); }
-.empty-examples-link { margin: var(--space-2) auto 0; }
+/* 제안을 받는 동안: 목록이 들어올 자리를 잡아 화면이 덜 튄다 */
+.find-loading { min-height: 220px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-1); text-align: center; }
+.find-loading p { margin: 0; }
 .dashed-row {
   display: flex; align-items: center; justify-content: space-between;
   gap: var(--space-3); flex-wrap: wrap;

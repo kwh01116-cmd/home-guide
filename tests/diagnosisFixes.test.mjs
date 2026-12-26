@@ -88,7 +88,7 @@ test("공유받은 주소와 홈 주소를 가린다", () => {
 
 test("제안 받기: 누른 뒤 결과 위치로 옮긴다", () => {
   const app = read("App.tsx");
-  assert.equal(app.match(/onClick=\{askDiscover\}/g)?.length, 3);
+  assert.equal(app.match(/onClick=\{askDiscover\}/g)?.length, 2); // 다시 받기, 담은 집이 있을 때의 제안 받기
   assert.match(app, /ref=\{discoverTopRef\} className="discover-anchor"/);
 });
 

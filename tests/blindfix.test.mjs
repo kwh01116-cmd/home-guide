@@ -95,10 +95,21 @@ test("온보딩 선택지는 겹침을 풀어 설명한다", async () => {
   assert.match(jeonse.hint, /신혼이 아니고/);
 });
 
-test("집 찾기 첫 화면은 예시 후보를 바로 보여주고 담은 집 개념이 하나다", () => {
+test("집 찾기 첫 화면은 내 돈에 맞춘 제안이 먼저이고 담은 집 개념이 하나다", () => {
   const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
-  // 예시 기본값 켜짐 (직접 접은 기록만 존중)
-  assert.match(app, /show-examples-v2"\) !== "0"/);
+  // 예시는 접혀 있다 (직접 펼친 기록만 기억). 옛 키는 누구에게나 "1"이라 안 읽는다
+  assert.match(app, /show-examples-v3"\) === "1"/);
+  assert.doesNotMatch(app, /show-examples-v2/);
+  // 담은 집이 없으면 목록도 덱처럼 제안을 스스로 받는다
+  assert.match(app, /const autoDiscover = deckNeedsDiscover \|\| listNeedsDiscover;/);
+  // 첫 화면 순서: 제안 → 담은 집 줄 → 예시. 예시가 제안보다 먼저 오지 않는다
+  const list = app.slice(app.indexOf('aria-label="집 찾기 목록"'));
+  const heading = list.indexOf("내 돈으로 닿는 집부터 찾아요");
+  const panel = list.indexOf("discoverPanel");
+  const row = list.indexOf("{keptRow}");
+  const examples = list.indexOf("{examplesSection}");
+  assert.ok(heading > 0 && heading < panel && panel < row && row < examples);
+  assert.equal(list.split("{examplesSection}").length, 2);
   // 담은 집 = 직접 담은 후보 + 북마크한 예시
   assert.match(app, /const keptCount = myCandidateCount \+ savedExampleCount/);
   const deck = readFileSync(new URL("../src/swipeDeck.tsx", import.meta.url), "utf8");
