@@ -1,9 +1,13 @@
 // 전세대출 계산기 — 방법 탭 전세 경로. 정책상품과 은행을 한 번에 비교한다.
 // 규칙·숫자는 src/jeonseCalc.ts 순수 함수가 단일 원천이고 여기서는
-// 입력을 받고 결과를 보여주기만 한다. 첫 값은 내 정보에서 가져오고,
-// 여기서 바꾼 값은 저장하지 않는다.
-import { useId, useRef, useState, type ReactNode } from "react";
-import { jeonseCalcInputFromConditions, type Conditions } from "./calc";
+// 입력을 받고 결과를 보여주기만 한다. 첫 값은 내 정보(또는 단지 상세의
+// 보증금)에서 가져오고, 바꾼 값은 앱을 닫을 때까지만 들고 있는다.
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import {
+  jeonseCalcInputFromConditions,
+  resolveConditions,
+  type Conditions,
+} from "./calc";
 import {
   evaluateJeonseCalc,
   formatManWon,
@@ -13,12 +17,17 @@ import {
   type JeonseCalcResult,
   type JeonsePreferentialInput,
   type JeonseProductResult,
+  type JeonseRegion,
 } from "./jeonseCalc";
 import { AmountField } from "./amountField";
 import { MAX_MONEY_MAN, MAX_MONEY_MESSAGE } from "./inputFx";
 import { Fold } from "./ui";
 
-const won = (value: number) => `${value.toLocaleString("ko-KR")}원`;
+/** 심사 전 금액이라 원 단위까지 적지 않는다: 611,325원 → "61만원" */
+const won = (value: number) =>
+  value < 10_000
+    ? `${value.toLocaleString("ko-KR")}원`
+    : `${Math.round(value / 10_000).toLocaleString("ko-KR")}만원`;
 /** "3억 4,500만원"이 억과 만 사이에서 줄바꿈되지 않게 */
 const oneLine = (text: string) => text.replace(/(\d억) (?=\d)/g, "$1\u00a0");
 
@@ -209,16 +218,16 @@ const PENDING_LABELS: [string, string][] = [
 ];
 
 function pendingSummary(checks: string[]): string {
-  if (checks.length !== 1) return `${checks.length}가지만 확인되면 가능해요`;
+  if (checks.length !== 1) return `${checks.length}가지만 확인되면 조건이 맞아요`;
   const label = PENDING_LABELS.find(([key]) => checks[0].includes(key))?.[1] ?? "조건";
-  return `${label}만 확인되면 가능해요`;
+  return `${label}만 확인되면 조건이 맞아요`;
 }
 
 function Chip({ p }: { p: JeonseProductResult }) {
   const failed = !p.eligible && !p.needsCheck;
   return (
     <span className={`verdict ${p.eligible ? "ok" : failed ? "danger" : ""}`}>
-      {p.eligible ? "가능" : failed ? "불가" : "확인 필요"}
+      {p.eligible ? "조건 충족" : failed ? "불가" : "확인 필요"}
     </span>
   );
 }
@@ -251,44 +260,163 @@ function Lines({ items }: { items: string[] }) {
 }
 
 /** 결론 카드 맨 아래 책임 고지 */
-function Notice() {
+function Notice({ bank = false }: { bank?: boolean }) {
   return (
     <div className="jcalc-notice">
       <p>앱 계산 기준 · {JEONSE_CALC_AS_OF} 확인</p>
-      <p>은행 승인 한도가 아닙니다.</p>
-      <p>실제 한도와 금리는 심사에서 정해집니다.</p>
+      {bank && <p>금리는 한국은행 2026년 10월 평균입니다.</p>}
+      <p>은행 승인 한도가 아닙니다. 실제 한도와 금리는 심사에서 정해집니다.</p>
     </div>
   );
 }
 
-function Conclusion({ result }: { result: JeonseCalcResult }) {
+/** 큰 숫자 바로 아래: 이 숫자가 줄어드는 이유 */
+function Shrinks({ debtMan }: { debtMan: number }) {
+  return (
+    <p className="jcalc-text">
+      내 소득과 기존 대출에 따라 줄어들 수 있어요
+      {debtMan > 0 && (
+        <>
+          <br />
+          기존 대출 {formatManWon(debtMan)}은 계산에 넣지 않았습니다.
+        </>
+      )}
+    </p>
+  );
+}
+
+function DepositRow({ input, note }: { input: JeonseCalcInput; note: string | null }) {
+  return (
+    <Row label="보증금">
+      {note && <span className="jcalc-tag">{note}</span>}
+      <span className="nowrap">{formatManWon(input.depositMan ?? 0)}</span>
+    </Row>
+  );
+}
+
+/** 보증금이 어디서 온 값인지. 화면에 그대로 붙는다 */
+export type JeonseSeed = {
+  /** 단지 이름. 없으면 예산에서 온 값 */
+  name?: string;
+  depositMan: number;
+  areaM2?: number;
+  region: JeonseRegion;
+};
+
+/**
+ * 내 현금이 필요한 현금을 채우는지. 보증기관을 몰라 한도가 범위면
+ * 한쪽 기준으로만 말하지 않고 기관별로 나눠 보여준다.
+ */
+function CashRow({ p, input }: { p: JeonseProductResult; input: JeonseCalcInput }) {
+  const cash = input.cashMan ?? 0;
+  const [low, high] = p.requiredCashRangeMan.map((need) => Math.max(0, need - cash));
+  const lack = (man: number) => (
+    <span className="nowrap">{formatManWon(man)} 부족</span>
+  );
+  const byGuarantee =
+    low !== high &&
+    input.guaranteeType === "unknown" &&
+    (p.id === "newlywed" || p.id === "general");
+  return (
+    <Row label="내 현금" warn={low > 0}>
+      {high === 0 ? (
+        "충분"
+      ) : byGuarantee ? (
+        <>
+          <span className="jcalc-split">HUG 보증 {low === 0 ? "충분" : lack(low)}</span>
+          <span className="jcalc-split warn">HF 보증 {lack(high)}</span>
+        </>
+      ) : low === high ? (
+        lack(high)
+      ) : (
+        <>최대 {lack(high)}</>
+      )}
+    </Row>
+  );
+}
+
+function LoanRows({ p, input }: { p: JeonseProductResult; input: JeonseCalcInput }) {
+  return (
+    <>
+      <Row label="금리">연 {p.finalRatePct.toFixed(2)}%</Row>
+      <Row label="매달 이자">
+        약 <Range value={p.monthlyInterestRangeWon} format={won} />
+      </Row>
+      <Row label="필요한 현금">
+        <Range value={p.requiredCashRangeMan} format={formatManWon} />
+      </Row>
+      <CashRow p={p} input={input} />
+    </>
+  );
+}
+
+/** 자격이 안 될 때 가장 가까웠던 정책상품: 걸린 조건이 가장 적은 것 */
+function nearestPolicy(products: JeonseProductResult[]): JeonseProductResult | undefined {
+  const order = ["newlywed", "seoul", "general", "youth", "newborn"];
+  return products
+    .filter((p) => p.id !== "bank")
+    .sort(
+      (a, b) =>
+        a.failReasons.length - b.failReasons.length ||
+        order.indexOf(a.id) - order.indexOf(b.id),
+    )[0];
+}
+
+function Conclusion({
+  result,
+  input,
+  depositNote,
+  debtMan,
+}: {
+  result: JeonseCalcResult;
+  input: JeonseCalcInput;
+  /** 보증금이 내가 넣은 값이 아닐 때 붙는 말 */
+  depositNote: string | null;
+  debtMan: number;
+}) {
   const picked = result.conclusion ?? result.pendingConclusion;
   const cheaper = result.cheaperAlternative;
   const pendingCheaper = result.pendingCheaperAlternative;
 
   if (!picked) {
     const missing = result.inputIssues.map((i) => i.replace(/^입력이 필요해요: /, ""));
-    const input = result.status === "inputError";
+    const blank = result.status === "inputError";
+    const nearest = nearestPolicy(result.products);
+    const bank = result.products.find((p) => p.id === "bank");
     return (
       <div className="jcalc-result" role="status">
         <h4 className="jcalc-title">
-          {input
+          {blank
             ? missing.length > 1
               ? `${missing.length}가지를 넣으면 계산돼요`
               : "한 가지만 넣으면 계산돼요"
             : "맞는 정책대출이 없어요"}
         </h4>
-        {input ? (
+        {blank ? (
           <p className="jcalc-text">{missing.join(" · ")}</p>
         ) : (
           <>
-            <Lines
-              items={(result.conclusionReason ?? "")
-                .split(". ")
-                .map((s) => s.replace(/([^.])$/, "$1."))}
-            />
-            <p className="jcalc-text">걸린 조건은 상품별 결과에 있어요</p>
-            <Notice />
+            {nearest && (
+              <>
+                <p className="jcalc-label">가장 가까운 상품 · {nearest.name}</p>
+                <Lines items={nearest.failReasons} />
+              </>
+            )}
+            {bank && (
+              <>
+                <p className="jcalc-label">은행 전세대출로 볼 때 최대 한도</p>
+                <p className="jcalc-big">
+                  <Range value={bank.loanRangeMan} format={formatManWon} />
+                </p>
+                <Lines items={bank.checkReasons.filter((r) => !r.startsWith("은행 상품은"))} />
+                <Shrinks debtMan={debtMan} />
+                <dl className="jcalc-rows">
+                  <DepositRow input={input} note={depositNote} />
+                  <LoanRows p={bank} input={input} />
+                </dl>
+              </>
+            )}
+            <Notice bank />
           </>
         )}
       </div>
@@ -296,19 +424,22 @@ function Conclusion({ result }: { result: JeonseCalcResult }) {
   }
 
   const expected = !result.conclusion;
+  // 정책상품은 현금이 모자라지만 은행 대출이면 닿을 때. 홈 문장과 같은 답을 준다.
+  const bankFits =
+    picked.cashShortfallMan > 0
+      ? result.products.find(
+          (p) => p.id === "bank" && p.cashShortfallMan === 0 && p.checkReasons.length === 1,
+        )
+      : undefined;
   return (
     <div className="jcalc-result" role="status">
       <div className="card-head">
         <h4 className="jcalc-title">{picked.name}</h4>
         <Chip p={picked} />
       </div>
-      <p className="jcalc-label">{expected ? "예상 대출 한도" : "대출 한도"}</p>
-      <p className="jcalc-big">
-        <Range value={picked.loanRangeMan} format={formatManWon} />
-      </p>
       <p className="jcalc-text">
         {result.conclusion
-          ? result.conclusionReason
+          ? result.conclusionReason.replace(/\.$/, "")
           : pendingSummary(result.pendingCheckReasons)}
       </p>
       {expected && (
@@ -318,31 +449,31 @@ function Conclusion({ result }: { result: JeonseCalcResult }) {
           ))}
         </ul>
       )}
+      <p className="jcalc-label">상품 최대 한도</p>
+      <p className="jcalc-big">
+        <Range value={picked.loanRangeMan} format={formatManWon} />
+      </p>
+      <Shrinks debtMan={debtMan} />
       <dl className="jcalc-rows">
-        <Row label="금리">연 {picked.finalRatePct.toFixed(2)}%</Row>
-        <Row label="매달 이자">
-          <Range value={picked.monthlyInterestRangeWon} format={won} />
-        </Row>
-        <Row label="필요한 현금">
-          <Range value={picked.requiredCashRangeMan} format={formatManWon} />
-        </Row>
-        <Row label="내 현금" warn={picked.cashShortfallMan > 0}>
-          {picked.cashShortfallMan > 0 ? (
-            <>
-              {picked.requiredCashRangeMan[0] < picked.requiredCashRangeMan[1] ? "최대 " : ""}
-              <span className="nowrap">{formatManWon(picked.cashShortfallMan)}</span> 부족
-            </>
-          ) : (
-            "충분"
-          )}
-        </Row>
+        <DepositRow input={input} note={depositNote} />
+        <LoanRows p={picked} input={input} />
       </dl>
+      {bankFits && (
+        <div className="jcalc-alt">
+          <p>은행 전세대출은 한도가 더 커서 지금 현금으로도 닿아요</p>
+          <p className="jcalc-alt-data">
+            최대 {formatManWon(bankFits.loanMan)}
+            <br />연 {bankFits.finalRatePct.toFixed(2)}% · 매달 이자 약{" "}
+            {won(bankFits.monthlyInterestWon)}
+          </p>
+        </div>
+      )}
       {cheaper && (
         <div className="jcalc-alt">
           <p>현금 {formatManWon(cheaper.extraCashMan)}이 더 있으면 더 싼 상품도 있어요</p>
           <p className="jcalc-alt-data">
             {cheaper.product.name}
-            <br />연 {cheaper.product.finalRatePct.toFixed(2)}% · 월{" "}
+            <br />연 {cheaper.product.finalRatePct.toFixed(2)}% · 매달 이자 약{" "}
             {won(cheaper.product.monthlyInterestWon)}
           </p>
         </div>
@@ -382,12 +513,12 @@ function ProductRow({ p }: { p: JeonseProductResult }) {
       </div>
       {!failed && (
         <dl className="jcalc-rows">
-          <Row label="대출">
+          <Row label="최대 한도">
             <Range value={p.loanRangeMan} format={formatManWon} />
           </Row>
           <Row label="금리">연 {p.finalRatePct.toFixed(2)}%</Row>
           <Row label="매달 이자">
-            <Range value={p.monthlyInterestRangeWon} format={won} />
+            약 <Range value={p.monthlyInterestRangeWon} format={won} />
           </Row>
         </dl>
       )}
@@ -415,17 +546,61 @@ function ProductRow({ p }: { p: JeonseProductResult }) {
   );
 }
 
-export function JeonseCalcPanel({
+// 바꾼 값은 다른 화면에 다녀와도 남아야 해서 화면 밖에 둔다. 첫 값
+// (내 정보·단지)이 달라지면 key가 달라져 새로 시작한다. 저장소에는 쓰지 않는다.
+const drafts = new Map<string, { input: JeonseCalcInput; marriedPicked: boolean }>();
+
+/** 내 정보나 단지가 바뀌면 값이 새로 시작하게 key로 다시 만든다 */
+export function JeonseCalcPanel(props: {
+  conditions: Conditions;
+  isExample: boolean;
+  /** 단지·예산에서 열었을 때의 보증금 */
+  seed?: JeonseSeed;
+  /** 시트처럼 제목이 이미 있는 곳에서는 뺀다 */
+  hideTitle?: boolean;
+}) {
+  const key = JSON.stringify([props.conditions, props.seed ?? null]);
+  return <Panel key={key} draftKey={key} {...props} />;
+}
+
+function Panel({
   conditions,
   isExample,
+  seed,
+  hideTitle = false,
+  draftKey,
 }: {
   conditions: Conditions;
   isExample: boolean;
+  seed?: JeonseSeed;
+  hideTitle?: boolean;
+  draftKey: string;
 }) {
   const today = todayInKorea();
-  const [input, setInput] = useState<JeonseCalcInput>(() =>
-    jeonseCalcInputFromConditions(conditions, today),
+  const c = resolveConditions(conditions);
+  const [first] = useState<JeonseCalcInput>(() => {
+    const base = jeonseCalcInputFromConditions(conditions, today);
+    return seed
+      ? {
+          ...base,
+          depositMan: seed.depositMan,
+          exclusiveAreaM2: seed.areaM2 ?? base.exclusiveAreaM2,
+          region: seed.region,
+        }
+      : base;
+  });
+  const saved = drafts.get(draftKey);
+  const [input, setInput] = useState<JeonseCalcInput>(saved?.input ?? first);
+  // 기혼·미혼을 아직 안 골랐을 때와 "기혼인데 신고일 모름"은 둘 다
+  // marriageDate undefined라 선택 여부를 따로 기억한다.
+  const [marriedPicked, setMarriedPicked] = useState(
+    saved?.marriedPicked ?? input.marriageYears !== undefined,
   );
+  const changed = input !== first;
+  useEffect(() => {
+    if (changed) drafts.set(draftKey, { input, marriedPicked });
+    else drafts.delete(draftKey);
+  }, [changed, draftKey, input, marriedPicked]);
   const patch = (next: Partial<JeonseCalcInput>) =>
     setInput((prev) => ({ ...prev, ...next }));
   const pref = input.preferential ?? {};
@@ -435,12 +610,14 @@ export function JeonseCalcPanel({
   const [inputOpen, setInputOpen] = useState(
     () => evaluateJeonseCalc(input, today).status === "inputError",
   );
+  const [detailOpen, setDetailOpen] = useState(false);
   const [prefOpen, setPrefOpen] = useState(false);
   const [flash, setFlash] = useState(false);
   const resultRef = useRef<HTMLDivElement>(null);
   /** 접힘을 닫고 결과 카드로 올라가 한 번 표시한다 */
   const showResult = () => {
     setInputOpen(false);
+    setDetailOpen(false);
     setPrefOpen(false);
     setFlash(true);
     setTimeout(
@@ -452,9 +629,6 @@ export function JeonseCalcPanel({
 
   const planned = input.marriagePlannedWithin3Months === true;
   const single = input.marriageDate === null && !planned;
-  // 기혼·미혼을 아직 안 골랐을 때와 "기혼인데 신고일 모름"은 둘 다
-  // marriageDate undefined라 선택 여부를 따로 기억한다.
-  const [marriedPicked, setMarriedPicked] = useState(input.marriageYears !== undefined);
   const marital = single ? "single" : planned ? "planned" : marriedPicked ? "married" : undefined;
   const pickMarital = (value: "single" | "planned" | "married") => {
     setMarriedPicked(value === "married");
@@ -502,6 +676,18 @@ export function JeonseCalcPanel({
       >
         대출 한도 계산하기
       </button>
+      {changed && (
+        <button
+          type="button"
+          className="text-btn"
+          onClick={() => {
+            setInput(first);
+            setMarriedPicked(first.marriageYears !== undefined);
+          }}
+        >
+          처음 값으로 되돌리기
+        </button>
+      )}
     </div>
   );
   const prefRow = ({ key, label, explain, terms, note }: Preferential) => (
@@ -562,15 +748,48 @@ export function JeonseCalcPanel({
     />
   );
 
+  // 보증금이 내가 넣은 값이 아니면 결과에도 그렇게 적는다
+  const depositNote =
+    input.depositMan !== first.depositMan
+      ? null
+      : seed
+        ? seed.name
+          ? "단지 중앙값"
+          : "내 예산"
+        : isExample || !c.jeonseDepositMan
+          ? "예시"
+          : null;
+  const from = isExample
+    ? "현금·소득·보증금은 예시 숫자예요"
+    : depositNote === "예시"
+      ? "보증금은 예시이고, 나머지는 내 정보에서 가져왔어요"
+      : depositNote === "단지 중앙값"
+        ? `보증금은 ${seed?.name} 최근 전세 중앙값이에요`
+        : depositNote === "내 예산"
+          ? "보증금은 집 찾기에 넣은 예산이에요"
+          : "첫 값은 내 정보에서 가져왔어요";
+  const detailSummary = [
+    input.netAssetsMan === null || input.netAssetsMan === undefined
+      ? "순자산 모름"
+      : `순자산 ${formatManWon(input.netAssetsMan)}`,
+    `${input.exclusiveAreaM2 ?? 0}㎡`,
+    input.guaranteeType === "unknown" ? "보증기관 모름" : `${input.guaranteeType} 보증`,
+  ].join(" · ");
+
   return (
     <section className="jcalc" aria-label="전세대출 계산기">
       <div className="jcalc-head">
-        <h3>전세대출 한도 계산</h3>
-        <p>{isExample ? "현금·소득은 예시 숫자예요" : "첫 값은 내 정보에서 가져왔어요"}</p>
+        {!hideTitle && <h3>전세대출 한도 계산</h3>}
+        <p>{changed ? "바꾼 값으로 계산했어요" : from}</p>
       </div>
 
       <div className={`jcalc-anchor ${flash ? "flash" : ""}`} ref={resultRef}>
-        <Conclusion result={result} />
+        <Conclusion
+          result={result}
+          input={input}
+          depositNote={depositNote}
+          debtMan={c.existingDebtMan}
+        />
       </div>
 
       <Fold
@@ -578,15 +797,25 @@ export function JeonseCalcPanel({
         summary={
           result.status === "inputError"
             ? "빈칸을 채우면 바로 계산돼요"
-            : `보증금 ${formatManWon(input.depositMan ?? 0)} · 현금 ${formatManWon(input.cashMan ?? 0)}`
+            : `보증금 ${formatManWon(input.depositMan ?? 0)}${depositNote ? ` (${depositNote})` : ""} · 현금 ${formatManWon(input.cashMan ?? 0)}`
         }
         open={inputOpen}
         onOpenChange={setInputOpen}
       >
-        <p className="jcalc-text">여기서 바꾼 값은 저장되지 않아요</p>
+        <p className="jcalc-text">바꾼 값은 이 계산에만 쓰여요</p>
         {money("전세 보증금", "depositMan")}
-        {money("내 현금", "cashMan")}
-        {money("내 연소득", "applicantIncomeMan", "세전")}
+        {money("내 현금", "cashMan", "돌려받을 전세 보증금 포함")}
+        <Choice
+          label="집이 있는 곳"
+          options={[
+            { label: "서울", value: "seoul" },
+            { label: "경기·인천", value: "capital" },
+            { label: "그 외", value: "local" },
+          ]}
+          value={input.region}
+          onChange={(region) => patch({ region })}
+        />
+        {money("내 연소득 (세전)", "applicantIncomeMan")}
         <Choice
           label="결혼 여부"
           options={[
@@ -609,8 +838,21 @@ export function JeonseCalcPanel({
             onChange={(v) => patch({ marriageDate: v || undefined })}
           />
         )}
-        {!single && money("배우자 연소득", "spouseIncomeMan", "소득이 없으면 0")}
-        {count("만 나이", "세", 120, input.ageYears, (v) => patch({ ageYears: v }))}
+        {!single && money("배우자 연소득 (세전)", "spouseIncomeMan", "소득이 없으면 0")}
+        <div className="jcalc-pair">
+          {count("만 나이", "세", 120, input.ageYears, (v) => patch({ ageYears: v }))}
+          {count("자녀 수", "명", 10, input.childrenCount, (v) =>
+            patch({ childrenCount: v, ...(v ? {} : { newbornBirthDate: null }) }),
+          )}
+        </div>
+        {hasChild && (
+          <DateField
+            label="막내 생년월일"
+            hint="2년 안에 태어났으면 신생아 특례를 볼 수 있어요"
+            value={input.newbornBirthDate ?? ""}
+            onChange={(v) => patch({ newbornBirthDate: v || null })}
+          />
+        )}
         <Choice
           label="주택 보유"
           hint="같이 사는 가족 모두 기준"
@@ -621,29 +863,45 @@ export function JeonseCalcPanel({
           value={input.homeless === null ? undefined : input.homeless ? "none" : "own"}
           onChange={(v) => patch({ homeless: v === "none" })}
         />
-        {count("자녀 수", "명", 10, input.childrenCount, (v) =>
-          patch({ childrenCount: v, ...(v ? {} : { newbornBirthDate: null }) }),
-          "없으면 0",
-        )}
-        {hasChild && (
-          <DateField
-            label="막내 생년월일"
-            hint="2년 안에 태어났으면 신생아 특례를 볼 수 있어요"
-            value={input.newbornBirthDate ?? ""}
-            onChange={(v) => patch({ newbornBirthDate: v || null })}
+        {askSingleHousehold && (
+          <Choice
+            label="단독세대주 여부"
+            hint={
+              <>
+                세대원 없이 혼자인 세대의 세대주예요
+                <br />
+                만 25세 미만 단독세대주의 청년 한도 1억 2,000만원
+              </>
+            }
+            options={[
+              { label: "예", value: "yes" },
+              { label: "아니요", value: "no" },
+              { label: "모름", value: "unknown" },
+            ]}
+            value={
+              input.youthSingleHousehold === true
+                ? "yes"
+                : input.youthSingleHousehold === false
+                  ? "no"
+                  : "unknown"
+            }
+            onChange={(v) =>
+              patch({ youthSingleHousehold: v === "unknown" ? null : v === "yes" })
+            }
           />
         )}
-        {money("순자산", "netAssetsMan", "부동산·자동차·예금에서 빚을 뺀 부부 합산액이에요. 모르면 비워도 돼요")}
-        <Choice
-          label="지역"
-          options={[
-            { label: "수도권", value: "capital" },
-            { label: "비수도권", value: "local" },
-          ]}
-          value={input.region}
-          onChange={(region) => patch({ region })}
-        />
-        {count("전용면적", "㎡", 300, input.exclusiveAreaM2, (v) => patch({ exclusiveAreaM2: v }), "정책대출은 85㎡까지")}
+        {submit}
+      </Fold>
+
+      <Fold
+        title="세부 조건"
+        summary={detailSummary}
+        open={detailOpen}
+        onOpenChange={setDetailOpen}
+      >
+        <p className="jcalc-text">모르는 값은 그대로 둬도 계산돼요</p>
+        {money("순자산", "netAssetsMan", "부동산·자동차·예금에서 빚을 뺀 부부 합산액")}
+        {count("전용면적", "㎡", 300, input.exclusiveAreaM2, (v) => patch({ exclusiveAreaM2: v }), "버팀목은 85㎡까지")}
         <Choice
           label="보증기관"
           hint={
@@ -679,33 +937,6 @@ export function JeonseCalcPanel({
           min={today}
           onChange={(v) => patch({ applicationDate: v || null })}
         />
-        {askSingleHousehold && (
-          <Choice
-            label="단독세대주 여부"
-            hint={
-              <>
-                세대원 없이 혼자인 세대의 세대주예요
-                <br />
-                만 25세 미만 단독세대주의 청년 한도 1억 2,000만원
-              </>
-            }
-            options={[
-              { label: "예", value: "yes" },
-              { label: "아니요", value: "no" },
-              { label: "모름", value: "unknown" },
-            ]}
-            value={
-              input.youthSingleHousehold === true
-                ? "yes"
-                : input.youthSingleHousehold === false
-                  ? "no"
-                  : "unknown"
-            }
-            onChange={(v) =>
-              patch({ youthSingleHousehold: v === "unknown" ? null : v === "yes" })
-            }
-          />
-        )}
         {submit}
       </Fold>
 
@@ -752,9 +983,11 @@ export function JeonseCalcPanel({
       {result.products.length > 0 && (
         <Fold title="상품별 결과" summary={productSummary(result.products)}>
           <ul className="jcalc-products">
-            {result.products.map((p) => (
-              <ProductRow p={p} key={p.id} />
-            ))}
+            {[...result.products]
+              .sort((a, b) => rank(a) - rank(b) || a.finalRatePct - b.finalRatePct)
+              .map((p) => (
+                <ProductRow p={p} key={p.id} />
+              ))}
           </ul>
         </Fold>
       )}
@@ -770,8 +1003,11 @@ export function JeonseCalcPanel({
   );
 }
 
+/** 되는 상품부터: 조건 충족 → 확인 필요 → 불가, 같으면 금리 낮은 순 */
+const rank = (p: JeonseProductResult) => (p.eligible ? 0 : p.needsCheck ? 1 : 2);
+
 function productSummary(products: JeonseProductResult[]): string {
   const ok = products.filter((p) => p.eligible).length;
   const check = products.filter((p) => !p.eligible && p.needsCheck).length;
-  return `가능 ${ok} · 확인 필요 ${check} · 불가 ${products.length - ok - check}`;
+  return `조건 충족 ${ok} · 확인 필요 ${check} · 불가 ${products.length - ok - check}`;
 }

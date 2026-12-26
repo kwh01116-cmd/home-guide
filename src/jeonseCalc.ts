@@ -10,13 +10,15 @@
 //   청년 LN02000003, 신생아 LN40001045. 금리표 68칸을 대조했다.
 // - 날짜로 바뀌는 규칙(순자산 상한·전자계약 우대)은 접수 예정일로 판정한다.
 // - 지방 -0.2%p는 기본금리에서 빼는 것이라 우대 상한 밖이다.
+// - 서울시 신혼 이자지원은 서울을 골랐을 때만 넣는다. 금리는 신잔액
+//   코픽스 + 가산금리에서 소득 구간별 지원금리를 뺀 값이다(2026-12-26 확인).
 // - 은행 전세대출은 결론으로 뽑지 않는다. 예시 금리는 한국은행 평균이다.
 //
 // 이 숫자는 앱 계산 기준이고 은행 승인 한도가 아니다.
 
 import { FACTS, type Fact } from "./ontology/facts.ts";
 
-export const JEONSE_CALC_AS_OF = "2026-12-25";
+export const JEONSE_CALC_AS_OF = "2026-12-26";
 
 export interface JeonseRuleSource {
   id: string;
@@ -87,6 +89,16 @@ export const JEONSE_RULE_SOURCES: JeonseRuleSource[] = [
     note: "2026-12-31 접수까지만. 연장 공지 확인 전 2027년 접수에는 적용하지 않음",
   },
   {
+    id: "seoul",
+    product: "서울시 신혼부부 임차보증금 이자지원",
+    source: "서울특별시 사업 안내 · 은행연합회 코픽스 공시",
+    url: "https://news.seoul.go.kr/citybuild/archives/508747",
+    basisDate: "2026-12-26",
+    validFrom: null,
+    validTo: null,
+    note: "소득 1.3억·보증금 7억 이하, 보증금 90%·최대 3억. 소득 구간별 지원금리와 최저 본인부담 연 1.0%",
+  },
+  {
     id: "bank-range",
     product: "은행 전세대출 평균금리·HF 보증한도",
     source: "한국은행 2026년 10월 금융기관 가중평균금리(2026-11-25 발표, 언론 보도로 확인)",
@@ -98,13 +110,15 @@ export const JEONSE_RULE_SOURCES: JeonseRuleSource[] = [
   },
 ];
 
-export type JeonseRegion = "capital" | "local"; // 수도권(서울·인천·경기) / 그 외
+/** 서울 / 경기·인천 / 그 외. 버팀목 한도는 앞의 둘이 같은 수도권 기준이다 */
+export type JeonseRegion = "seoul" | "capital" | "local";
 export type JeonseGuaranteeType = "HUG" | "HF" | "unknown";
 export type JeonseProductId =
   | "general"
   | "newlywed"
   | "youth"
   | "newborn"
+  | "seoul"
   | "bank";
 
 export interface JeonsePreferentialInput {
@@ -390,6 +404,60 @@ export const JEONSE_BANK = {
   depositCapLocalMan: 50_000,
 };
 
+/** 수도권에서 주택이 있으면 보증이 줄어 은행 전세대출을 2억 수준으로 본다 */
+export const BANK_HOMEOWNER_LOAN_CAP_MAN = 20_000;
+
+// 서울시 신혼 이자지원: 부부합산 소득 구간별 지원금리(연 %p)
+const SEOUL_SUPPORT_TABLE: [capMan: number, pct: number][] = [
+  [3_000, 3.0],
+  [6_000, 2.5],
+  [9_000, 2.0],
+  [11_000, 1.5],
+  [13_000, 1.0],
+];
+const SEOUL_COFIX_PCT = FACTS["fact:seoul-newlywed-interest.cofix"].value;
+const SEOUL_SPREAD_PCT = FACTS["fact:seoul-newlywed-interest.spread"].value;
+
+export const SEOUL_INTEREST = {
+  depositCapMan: FACTS["fact:seoul-newlywed-interest.deposit-cap"].value,
+  loanCapMan: FACTS["fact:seoul-newlywed-interest.loan-cap"].value,
+  loanRatio: FACTS["fact:seoul-newlywed-interest.loan-ratio"].value / 100,
+  incomeCapMan: FACTS["fact:seoul-newlywed-interest.income-cap.combined"].value,
+  /** 지원 전 대출금리(연 %): 코픽스 + 가산금리 */
+  baseRatePct: roundRate(SEOUL_COFIX_PCT + SEOUL_SPREAD_PCT),
+  minRatePct: FACTS["fact:seoul-newlywed-interest.min-rate"].value,
+  /** 지원이 가장 적은 구간의 본인부담(연 %) */
+  maxRatePct: roundRate(
+    SEOUL_COFIX_PCT +
+      SEOUL_SPREAD_PCT -
+      SEOUL_SUPPORT_TABLE[SEOUL_SUPPORT_TABLE.length - 1][1],
+  ),
+};
+
+/** 서울시 지원금리. 추가 지원은 자녀와 예비신혼 중 큰 쪽 하나만 붙는다. */
+export function seoulInterestSupport(
+  combinedIncomeMan: number,
+  childrenCount: number,
+  planned: boolean,
+): { incomePct: number; extraPct: number; extraLabel: string; ratePct: number } {
+  const incomePct =
+    SEOUL_SUPPORT_TABLE.find(([capMan]) => combinedIncomeMan <= capMan)?.[1] ?? 0;
+  const childPct = Math.min(3, childrenCount) * 0.5;
+  const plannedPct = planned ? 0.2 : 0;
+  const extraPct = Math.max(childPct, plannedPct);
+  return {
+    incomePct,
+    extraPct,
+    extraLabel: childPct >= plannedPct ? `자녀 ${childrenCount}명` : "예비신혼부부",
+    ratePct: roundRate(
+      Math.max(
+        SEOUL_INTEREST.minRatePct,
+        SEOUL_INTEREST.baseRatePct - incomePct - extraPct,
+      ),
+    ),
+  };
+}
+
 const MARRIAGE_DATE_CHECK =
   "혼인 7년째입니다. 혼인신고일을 넣으면 7년 이내인지 정해집니다";
 
@@ -664,7 +732,7 @@ function validateInput(input: JeonseCalcInput, today: string): string[] {
       input.militaryServiceMonths < 0)
   )
     issues.push("병역 복무기간은 0개월 이상이어야 해요");
-  if (input.region !== "capital" && input.region !== "local")
+  if (!["seoul", "capital", "local"].includes(input.region))
     issues.push("지역 값이 올바르지 않아요");
   if (
     input.guaranteeType !== "HUG" &&
@@ -1041,13 +1109,17 @@ function finalize(
   input: ValidJeonseCalcInput,
   draft: ProductDraft,
 ): JeonseProductResult {
-  const capital = input.region === "capital";
+  const capital = input.region !== "local";
   // 지방 -0.2%p는 기본금리에서 빼는 것이라 우대 상한 밖이다.
   const localDiscountPct = draft.isPolicy && !capital ? LOCAL_DISCOUNT_PCT : 0;
 
   const loanForCap = (capMan: number): number => {
     let loan = Math.floor(Math.min(input.depositMan * draft.loanRatio, capMan));
-    if (draft.isPolicy && input.preferential?.applyAtMost30Percent)
+    if (
+      draft.isPolicy &&
+      draft.id !== "seoul" &&
+      input.preferential?.applyAtMost30Percent
+    )
       loan = Math.floor(loan * 0.3);
     return loan;
   };
@@ -1153,7 +1225,7 @@ function evaluateGeneral(
   ctx: CalcContext,
   combinedIncomeMan: number,
 ): JeonseProductResult {
-  const capital = input.region === "capital";
+  const capital = input.region !== "local";
   const twoOrMoreChildren = input.childrenCount >= 2;
   // 신혼·2자녀 이상이면 보증금 상한·한도·비율이 완화된다.
   const relaxed = ctx.isNewlywed || twoOrMoreChildren;
@@ -1210,7 +1282,7 @@ function evaluateNewlywed(
   ctx: CalcContext,
   combinedIncomeMan: number,
 ): JeonseProductResult {
-  const capital = input.region === "capital";
+  const capital = input.region !== "local";
   const terms = jeonsePolicyTerms("newlywed", capital, true);
   const { depositCapMan } = terms;
   const loanCapRangeMan = guaranteeCapRange(input, terms);
@@ -1394,7 +1466,7 @@ function evaluateNewborn(
   ctx: CalcContext,
   combinedIncomeMan: number,
 ): JeonseProductResult {
-  const capital = input.region === "capital";
+  const capital = input.region !== "local";
   const terms = jeonsePolicyTerms("newborn", capital, true);
   const { depositCapMan } = terms;
 
@@ -1429,7 +1501,7 @@ function evaluateNewborn(
       : parseDateMs(input.newbornBirthDate);
   if (birthMs === null) {
     draft.failReasons.push(
-      "출생일이 없습니다 — 접수일 기준 2년 내 출산(입양 포함) 요건 없음. 임신 중은 대상이 아닙니다",
+      "접수일 기준 2년 안에 낳거나 입양한 자녀가 있어야 합니다. 임신 중은 대상이 아닙니다",
     );
   } else if (birthMs > ctx.applicationMs) {
     draft.failReasons.push(
@@ -1479,8 +1551,73 @@ function evaluateNewborn(
   return finalize(input, draft);
 }
 
+function evaluateSeoul(
+  input: ValidJeonseCalcInput,
+  ctx: CalcContext,
+  combinedIncomeMan: number,
+): JeonseProductResult {
+  const planned =
+    input.marriageDate === null && input.marriagePlannedWithin3Months === true;
+  const support = seoulInterestSupport(combinedIncomeMan, input.childrenCount, planned);
+  const lines = [`서울시 지원 -${support.incomePct.toFixed(1)}%p (소득 구간)`];
+  if (support.extraPct > 0)
+    lines.push(`추가 지원 -${support.extraPct.toFixed(1)}%p (${support.extraLabel})`);
+  if (support.ratePct === SEOUL_INTEREST.minRatePct)
+    lines.push(`본인부담 최저 연 ${SEOUL_INTEREST.minRatePct.toFixed(1)}%`);
+
+  const draft: ProductDraft = {
+    id: "seoul",
+    name: "서울시 신혼 이자지원",
+    failReasons: [],
+    checkReasons: [],
+    warnings: [
+      `금리는 2026년 11월 신잔액 코픽스 ${SEOUL_COFIX_PCT.toFixed(2)}%에 ${SEOUL_SPREAD_PCT.toFixed(2)}%p를 더해 계산했습니다. 코픽스는 매달 바뀝니다`,
+      "실제 대출액은 한국주택금융공사 보증서 발급 금액 안에서 정해집니다",
+      "신청 전에 서울주거포털에서 추천서를 받아야 합니다",
+    ],
+    incomeCapMan: SEOUL_INTEREST.incomeCapMan,
+    depositCapMan: SEOUL_INTEREST.depositCapMan,
+    loanCapRangeMan: [SEOUL_INTEREST.loanCapMan, SEOUL_INTEREST.loanCapMan],
+    loanRatio: SEOUL_INTEREST.loanRatio,
+    baseRatePct: SEOUL_INTEREST.baseRatePct,
+    preferential: {
+      discountPct: roundRate(support.incomePct + support.extraPct),
+      lines,
+    },
+    isPolicy: true,
+    sourceInfo: ruleSource("seoul"),
+  };
+  // 순자산·전용면적 기준은 없다. 버팀목 공통 자격을 쓰지 않는다.
+  if (ctx.rulesUnconfirmed)
+    draft.checkReasons.push(
+      "접수일이 2028-01-01 이후입니다. 그때 기준은 아직 확인 전입니다",
+    );
+  if (!input.homeless)
+    draft.failReasons.push("본인·배우자 무주택 요건 — 주택 보유 시 불가");
+  if (ctx.marriageDateUnclear) draft.checkReasons.push(MARRIAGE_DATE_CHECK);
+  if (!ctx.isNewlywed)
+    draft.failReasons.push(
+      input.marriageDate === null
+        ? "미혼 — 혼인신고일 기준 7년 이내 또는 6개월 이내 결혼 예정만 대상"
+        : "혼인신고일 기준 7년이 지났어요 — 7년 이내 요건 초과",
+    );
+  if (combinedIncomeMan > SEOUL_INTEREST.incomeCapMan)
+    draft.failReasons.push(
+      `부부합산 소득 ${fmtMan(combinedIncomeMan)}이 상한 ${fmtMan(SEOUL_INTEREST.incomeCapMan)} 초과`,
+    );
+  if (input.depositMan > SEOUL_INTEREST.depositCapMan)
+    draft.failReasons.push(
+      `보증금 ${fmtMan(input.depositMan)}이 상한 ${fmtMan(SEOUL_INTEREST.depositCapMan)} 초과`,
+    );
+  return finalize(input, draft);
+}
+
 function evaluateBank(input: ValidJeonseCalcInput): JeonseProductResult {
-  const capital = input.region === "capital";
+  const capital = input.region !== "local";
+  const homeownerCut = capital && !input.homeless;
+  const loanCapMan = homeownerCut
+    ? BANK_HOMEOWNER_LOAN_CAP_MAN
+    : JEONSE_BANK.loanCapMan;
   const depositCapMan = capital
     ? JEONSE_BANK.depositCapCapitalMan
     : JEONSE_BANK.depositCapLocalMan;
@@ -1498,13 +1635,19 @@ function evaluateBank(input: ValidJeonseCalcInput): JeonseProductResult {
     ],
     incomeCapMan: null,
     depositCapMan,
-    loanCapRangeMan: [JEONSE_BANK.loanCapMan, JEONSE_BANK.loanCapMan],
+    loanCapRangeMan: [loanCapMan, loanCapMan],
     loanRatio: JEONSE_BANK.loanRatio,
     baseRatePct: JEONSE_BANK.exampleRatePct,
     preferential: { discountPct: 0, lines: [] },
     isPolicy: false,
     sourceInfo: ruleSource("bank-range"),
   };
+  if (!input.homeless)
+    draft.checkReasons.push(
+      homeownerCut
+        ? "주택이 있으면 보증한도가 줄어 대출이 2억원 수준으로 낮아집니다"
+        : "주택이 있으면 보증한도가 줄어들 수 있어 은행 확인이 필요합니다",
+    );
   if (input.depositMan > depositCapMan)
     draft.checkReasons.push(
       `보증금 ${fmtMan(input.depositMan)}이 HF 보증 대상 상한 ${fmtMan(depositCapMan)}을 넘어요 (SGI 등 다른 보증은 별도 확인)`,
@@ -1609,6 +1752,9 @@ export function evaluateJeonseCalc(
     evaluateNewlywed(validInput, ctx, combinedIncomeMan),
     evaluateYouth(validInput, ctx, combinedIncomeMan),
     evaluateNewborn(validInput, ctx, combinedIncomeMan),
+    ...(validInput.region === "seoul"
+      ? [evaluateSeoul(validInput, ctx, combinedIncomeMan)]
+      : []),
     evaluateBank(validInput),
   ];
   const policy = products.filter((p) => p.id !== "bank");

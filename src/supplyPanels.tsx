@@ -7,9 +7,11 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
+  effectiveCashMan,
   formatMan,
   formatManFull,
   isNewlywedHousehold,
+  jeonseInputFromConditions,
   JEONSE_SUPPORT,
   resolveConditions,
   type Conditions,
@@ -28,7 +30,9 @@ import {
 } from "./youthHousing";
 import { ReturnGuaranteeBadge } from "./jeonsePanel";
 import { RemndrCompareBadge, RemndrCompareDetail } from "./remndrComparePanel";
-import { evaluateReturnGuarantee, JEONSE_EXAMPLE_DEPOSIT_MAN } from "./jeonse";
+import { evaluateJeonseLoans, evaluateReturnGuarantee } from "./jeonse";
+import type { JeonseRegion } from "./jeonseCalc";
+import type { JeonseSeed } from "./jeonseCalcPanel";
 import { JeonseDetailSheet, jeonseVariantKey } from "./jeonseDetail";
 import { Fold, Sheet } from "./ui";
 import { PriceTextField } from "./amountField";
@@ -240,13 +244,44 @@ function JeonseDistrictPicker({
 export function JeonseSupplyPanel({
   prefs,
   conditions,
+  onOpenCalc,
+  calcOpen,
 }: {
   prefs: SearchPrefs;
   conditions: Conditions;
+  onOpenCalc: (seed?: JeonseSeed) => void;
+  /** 계산기가 위에 떠 있으면 단지 상세는 쉰다 */
+  calcOpen: boolean;
 }) {
   const cond = resolveConditions(conditions);
-  const capMan = jeonseDepositCapMan(cond.cashMan);
+  const cashMan = effectiveCashMan(conditions);
   const sido = prefs.sido ?? "seoul";
+  // 대출 규칙은 찾는 지역을 따른다
+  const region: JeonseRegion =
+    sido === "seoul"
+      ? "seoul"
+      : sido === "gyeonggi" || sido === "incheon"
+        ? "capital"
+        : "local";
+  // 상품별로 가진 현금에서 볼 수 있는 보증금. 자격이 안 되는 상품은 뺀다.
+  const caps = evaluateJeonseLoans({
+    ...jeonseInputFromConditions(conditions),
+    depositMan: undefined,
+    region: region === "local" ? "other" : region,
+  })
+    .filter((r) => r.status !== "ineligible" && ["seoul", "newlywed", "bank"].includes(r.id))
+    .map((r) => ({
+      name: r.name,
+      capMan: jeonseDepositCapMan(
+        cashMan,
+        r.loanRatio,
+        r.loanCapMan,
+        r.depositCapMan ?? undefined,
+      ),
+    }))
+    .sort((a, b) => b.capMan - a.capMan);
+  const top = caps[0];
+  const capMan = top?.capMan ?? 0;
   // 빈 배열 = 시도 전역(전체). 검색 조건 지역을 처음값으로만 가져오고,
   // 여기서 바꾼 선택은 이 조회에만 쓴다(검색 조건은 그대로).
   const [selected, setSelected] = useState<string[]>(() =>
@@ -296,11 +331,6 @@ export function JeonseSupplyPanel({
     judgePriceTextInput(budgetText, parsedBudgetMan).state === "error"
       ? lastValidBudgetMan
       : parsedBudgetMan;
-  const newlywedCapMan = jeonseDepositCapMan(
-    cond.cashMan, 0.8, cond.region === "other" ? 16_000 : 25_000, cond.region === "other" ? 30_000 : 40_000,
-  );
-  const bankCapMan = jeonseDepositCapMan(cond.cashMan, 0.8, 40_000);
-  const maxCapMan = Math.max(cond.region === "seoul" ? capMan : 0, newlywedCapMan, bankCapMan);
   const topGuarantee = evaluateReturnGuarantee({
     depositMan: budgetMan > 0 ? budgetMan : cond.jeonseDepositMan,
     homePriceMan: cond.jeonseHomePriceMan,
@@ -476,12 +506,10 @@ export function JeonseSupplyPanel({
           className="find-field"
         />
       </div>
-      {cond.cashMan > 0 && capMan > 0 && (
+      {top && capMan > 0 && (
         <p className="section-note" role="note">
-          보증금 예산 기본값 {formatMan(capMan)}은 현금 {formatMan(cond.cashMan)}에
-          서울시 신혼 이자지원 대출 상한 {formatMan(JEONSE_SUPPORT.loanCapMan)}을 더한
-          최대치입니다(자격 확인 필요). 방법 탭의 전세 예시 보증금{" "}
-          {formatMan(JEONSE_EXAMPLE_DEPOSIT_MAN)}과는 기준이 달라요.
+          첫 예산은 현금 {formatMan(cashMan)}과 {top.name} 한도로 닿는 최대
+          보증금이에요 (자격 확인 필요)
         </p>
       )}
       <div className="find-links">
@@ -496,10 +524,19 @@ export function JeonseSupplyPanel({
         ) : (
           <button
             type="button"
-            className="btn"
+            className="btn primary"
             onClick={() => void lookup()}
           >
             전세 단지 제안 받기
+          </button>
+        )}
+        {budgetMan > 0 && (
+          <button
+            type="button"
+            className="btn"
+            onClick={() => onOpenCalc({ depositMan: budgetMan, region })}
+          >
+            이 예산으로 대출 한도 보기
           </button>
         )}
         <span className="section-note" role="status">
@@ -526,20 +563,17 @@ export function JeonseSupplyPanel({
       )}
       <Fold
         title="조회 기준·보증금 상한"
-        summary={cond.cashMan > 0 ? `상한 최대 약 ${formatMan(maxCapMan)}` : "중앙값 기준"}
+        summary={capMan > 0 ? `상한 최대 약 ${formatMan(capMan)}` : "중앙값 기준"}
       >
         <p className="section-note">
           전세 중앙값 기준. 시군구 3개까지는 최근 3개월, 그보다
           넓으면 호출량을 줄이려 최근 1~2개월만 조회. 지금 매물이
           있다는 뜻은 아니에요.
         </p>
-        {cond.cashMan > 0 && (
+        {capMan > 0 && (
           <p className="section-note">
-            현금 {formatMan(cond.cashMan)} 기준 보증금 상한 추정 —{" "}
-            {cond.region === "seoul"
-              ? `서울시 약 ${formatMan(capMan)} · `
-              : ""}
-            신혼 버팀목 약 {formatMan(newlywedCapMan)} · 은행 약 {formatMan(bankCapMan)} (자격 확인 필요)
+            현금 {formatMan(cashMan)} 기준 보증금 상한 추정 —{" "}
+            {caps.map((x) => `${x.name} 약 ${formatMan(x.capMan)}`).join(" · ")} (자격 확인 필요)
           </p>
         )}
         {topGuarantee.status !== "ineligible" && (
@@ -559,7 +593,7 @@ export function JeonseSupplyPanel({
       </Fold>
 
       {state.kind === "error" && (
-        <div className="dup-box" role="alert">
+        <div className="dup-box" role="alert" style={{ marginTop: 12 }}>
           <p className="section-note" style={{ margin: 0 }}>{state.message}</p>
         </div>
       )}
@@ -621,7 +655,7 @@ export function JeonseSupplyPanel({
                       : ratioPct !== undefined && ratioPct >= 80
                       ? `※ 전세가율 ${ratioPct}%. 집값 하락 시 보증금 회수가 어려울 수 있습니다. 반환보증 가입 가능 여부를 먼저 확인하시기 바랍니다.`
                       : budgetMan > 0 && s.medianDepositMan <= budgetMan
-                        ? `예산 ${formatMan(budgetMan)} 안 · 최근 ${result.months}개월 계약 ${s.jeonseCount}건 · 거래 ${s.jeonseCount >= 5 ? "활발" : "있음"}.`
+                        ? `예산 ${formatMan(budgetMan)} 안 · 최근 ${result.months}개월 계약 ${s.jeonseCount}건\u00a0· 거래 ${s.jeonseCount >= 5 ? "활발" : "있음"}.`
                         : `최근 ${result.months}개월 전세 계약 ${s.jeonseCount}건 · 중앙값 ${formatMan(s.medianDepositMan)}.`;
                   return (
                     <article className="card" key={group.key}>
@@ -741,6 +775,7 @@ export function JeonseSupplyPanel({
                     {detailGroup && detailInitial && (
                       <Sheet
                         label={`${detailInitial.name} 전세 단지 상세`}
+                        inactive={calcOpen}
                         onClose={() => setDetailGroupKey(null)}
                       >
                         <JeonseDetailSheet
@@ -750,6 +785,8 @@ export function JeonseSupplyPanel({
                           budgetMan={budgetMan}
                           aggregateMonths={result.months}
                           onClose={() => setDetailGroupKey(null)}
+                          onOpenCalc={onOpenCalc}
+                          region={region}
                           onRatio={(key, ratioPct) =>
                             setRatioByVariant((prev) =>
                               prev[key] === ratioPct

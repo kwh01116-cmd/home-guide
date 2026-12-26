@@ -27,9 +27,12 @@ import {
   NEWLYWED_APPLICANT_INCOME_CAP_MAN,
   NEWLYWED_INCOME_CAP_MAN,
   policyIncomeCapMan,
+  BANK_HOMEOWNER_LOAN_CAP_MAN,
+  SEOUL_INTEREST,
+  seoulInterestSupport,
 } from "./jeonseCalc.ts";
 
-export const JEONSE_AS_OF = "2026-12-25";
+export const JEONSE_AS_OF = "2026-12-26";
 /**
  * 전세 예시 보증금 단일 소스(만원). 방법 탭 경로 판정·전세 패널 예시·
  * 가이드 예시가 전부 이 값을 쓴다. 화면마다 다른 예시 보증금을
@@ -39,7 +42,7 @@ export const JEONSE_AS_OF = "2026-12-25";
  */
 export const JEONSE_EXAMPLE_DEPOSIT_MAN = 33_000;
 export const JEONSE_SOURCE =
-  "주택도시기금 버팀목 안내 · HUG 반환보증 안내 · 은행 금리 공시 인용";
+  "주택도시기금 버팀목 안내 · 서울시 이자지원 안내 · HUG 반환보증 안내 · 은행 금리 공시";
 
 export type MarriageStatus = "married" | "planned" | "unmarried";
 export type JeonseRegion = "seoul" | "capital" | "other";
@@ -152,7 +155,6 @@ function specsFor(region: JeonseRegion, relaxed: boolean): ProductSpec[] {
   };
   const regionLabel = capital ? "수도권 기준" : "비수도권 기준";
   const hugLabel = capital ? `${regionLabel} · HUG 보증 한도` : regionLabel;
-  const seoulRatePct = FACTS["fact:seoul-newlywed-interest.example-rate"].value;
   return [
     {
       id: "general",
@@ -198,13 +200,14 @@ function specsFor(region: JeonseRegion, relaxed: boolean): ProductSpec[] {
       id: "seoul",
       name: "서울시 신혼 이자지원",
       scopeLabel: "서울 전용 · 버팀목과 별도 상품",
-      depositCapMan: null,
-      loanCapMan: FACTS["fact:seoul-newlywed-interest.loan-cap"].value,
-      loanRatio: FACTS["fact:seoul-newlywed-interest.loan-ratio"].value / 100,
-      // 본인부담 예시 금리(사실 레지스트리). 실제 부담은 소득·지원 구간별
-      rateLowPct: seoulRatePct,
-      rateHighPct: seoulRatePct,
-      exampleRatePct: seoulRatePct,
+      depositCapMan: SEOUL_INTEREST.depositCapMan,
+      loanCapMan: SEOUL_INTEREST.loanCapMan,
+      loanRatio: SEOUL_INTEREST.loanRatio,
+      // 소득을 모를 때의 본인부담 범위: 최저 금리 ~ 지원이 가장 적은 구간.
+      // 소득을 알면 아래에서 계산기와 같은 지원금리 표로 바꾼다.
+      rateLowPct: SEOUL_INTEREST.minRatePct,
+      rateHighPct: SEOUL_INTEREST.maxRatePct,
+      exampleRatePct: FACTS["fact:seoul-newlywed-interest.example-rate"].value,
       policy: false,
     },
   ];
@@ -397,10 +400,17 @@ export function evaluateJeonseLoans(
         valid(input.marriageYears) &&
         input.marriageYears > 7
       ) {
-        checks.push(`혼인 ${input.marriageYears}년 — 신혼 요건 기간 확인 필요`);
+        fails.push(`혼인 ${input.marriageYears}년 — 7년 이내 요건 초과`);
+      } else if (input.marriageStatus === "married" && !valid(input.marriageYears)) {
+        checks.push("혼인기간(년) 미입력(7년 이내 요건)");
+      } else if (input.marriageStatus === "married" && input.marriageYears === 7) {
+        checks.push("혼인 7년째 — 혼인신고일 기준 7년 이내인지 확인 필요");
       } else {
         oks.push("신혼·결혼예정 입력");
       }
+      if (!valid(input.homeCount)) checks.push("주택 수 미입력(무주택 요건)");
+      else if (input.homeCount > 0)
+        fails.push(`주택 ${input.homeCount}채 보유 — 무주택 요건 탈락`);
       if (!valid(input.combinedIncomeMan)) {
         if (valid(input.applicantIncomeMan) && input.applicantIncomeMan > FACTS["fact:seoul-newlywed-interest.income-cap.combined"].value) {
           fails.push(
@@ -433,9 +443,20 @@ export function evaluateJeonseLoans(
       fails.length > 0 ? "ineligible" : checks.length > 0 ? "check" : "eligible";
     const finalStatus: JeonseStatus = status;
     // 소득과 보증금을 알면 예시 대신 금리표 값을 쓴다(우대 적용 전).
+    const seoulRatePct =
+      spec.id === "seoul" && valid(input.combinedIncomeMan)
+        ? seoulInterestSupport(
+            input.combinedIncomeMan,
+            childCount ?? 0,
+            input.marriageStatus === "planned",
+          ).ratePct
+        : null;
     const rateFromIncome =
-      spec.policy && valid(input.combinedIncomeMan) && positive(input.depositMan);
-    const exampleRatePct = rateFromIncome
+      seoulRatePct !== null ||
+      (spec.policy && valid(input.combinedIncomeMan) && positive(input.depositMan));
+    const exampleRatePct = seoulRatePct !== null
+      ? seoulRatePct
+      : rateFromIncome
       ? jeonsePolicyRatePct(
           spec.id as "general" | "youth" | "newlywed",
           capital,
@@ -444,11 +465,16 @@ export function evaluateJeonseLoans(
         )
       : spec.exampleRatePct;
 
+    // 계산기와 같은 한도: 수도권에서 주택이 있으면 은행도 2억까지로 본다
+    const loanCapMan =
+      spec.id === "bank" && capital && (input.homeCount ?? 0) > 0
+        ? BANK_HOMEOWNER_LOAN_CAP_MAN
+        : spec.loanCapMan;
     const deposit = positive(input.depositMan) ? input.depositMan : null;
     const loanMan =
       deposit === null
         ? null
-        : Math.min(Math.round(deposit * spec.loanRatio), spec.loanCapMan);
+        : Math.min(Math.round(deposit * spec.loanRatio), loanCapMan);
     const monthly = (ratePct: number) =>
       loanMan === null ? null : Math.round(((loanMan * ratePct) / 100 / 12) * 10) / 10;
     const fee = (ratePct: number) =>
@@ -462,16 +488,16 @@ export function evaluateJeonseLoans(
       statusLabel: JEONSE_STATUS_LABEL[finalStatus],
       reasons: [...fails, ...checks, ...oks],
       depositCapMan: spec.depositCapMan,
-      loanCapMan: spec.loanCapMan,
+      loanCapMan,
       loanRatio: spec.loanRatio,
-      rateLowPct: spec.rateLowPct,
-      rateHighPct: spec.rateHighPct,
+      rateLowPct: seoulRatePct ?? spec.rateLowPct,
+      rateHighPct: seoulRatePct ?? spec.rateHighPct,
       exampleRatePct,
       rateFromIncome,
       loanMan,
       requiredCashMan: deposit === null || loanMan === null ? null : deposit - loanMan,
-      monthlyInterestLowMan: monthly(spec.rateLowPct),
-      monthlyInterestHighMan: monthly(spec.rateHighPct),
+      monthlyInterestLowMan: monthly(seoulRatePct ?? spec.rateLowPct),
+      monthlyInterestHighMan: monthly(seoulRatePct ?? spec.rateHighPct),
       monthlyInterestExampleMan:
         exampleRatePct === null ? null : monthly(exampleRatePct),
       guaranteeFee2yLowMan: fee(HUG_FEE_LOW_PCT),
@@ -565,11 +591,11 @@ export function evaluateReturnGuarantee(input: {
 
 /**
  * 전세 3.3억 예시 분리 숫자 — 상품을 섞지 않는다.
- * 서울시 이자지원(90%·최대 3억) / 신혼 버팀목(80%·최대 2.5억, 예시 2.9%) /
+ * 서울시 이자지원(90%·최대 3억, 예시 2.7%) / 신혼 버팀목(80%·최대 2.5억, 예시 2.9%) /
  * 은행(80%·최대 4억, 예시 4.63%).
  */
 export function jeonseDepositExample(depositMan = JEONSE_EXAMPLE_DEPOSIT_MAN) {
-  const rows = evaluateJeonseLoans({
+  const input: JeonseInput = {
     region: "seoul",
     marriageStatus: "married",
     marriageYears: 1,
@@ -579,7 +605,12 @@ export function jeonseDepositExample(depositMan = JEONSE_EXAMPLE_DEPOSIT_MAN) {
     netAssetsMan: 0,
     homeCount: 0,
     depositMan,
-  });
+  };
+  const rows = evaluateJeonseLoans(input);
   const pick = (id: JeonseProductId) => rows.find((r) => r.id === id)!;
-  return { seoul: pick("seoul"), newlywed: pick("newlywed"), bank: pick("bank") };
+  // 서울시는 소득 구간마다 금리가 달라 가이드와 같은 예시 금리로 보여준다.
+  const seoul = evaluateJeonseLoans({ ...input, combinedIncomeMan: undefined }).find(
+    (r) => r.id === "seoul",
+  )!;
+  return { seoul, newlywed: pick("newlywed"), bank: pick("bank") };
 }

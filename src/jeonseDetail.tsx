@@ -11,9 +11,9 @@
 
 import { useEffect, useState } from "react";
 import {
+  effectiveCashMan,
   formatMan,
   jeonseInputFromConditions,
-  resolveConditions,
   type Conditions,
 } from "./calc";
 import {
@@ -30,6 +30,8 @@ import {
   JEONSE_AS_OF,
   JEONSE_SOURCE,
 } from "./jeonse";
+import type { JeonseRegion } from "./jeonseCalc";
+import type { JeonseSeed } from "./jeonseCalcPanel";
 import { SheetHead } from "./listUi";
 import {
   contractTermLabel,
@@ -101,6 +103,8 @@ export function JeonseDetailSheet({
   aggregateMonths,
   onClose,
   onRatio,
+  onOpenCalc,
+  region,
 }: {
   variants: RentSuggestion[];
   initial: RentSuggestion;
@@ -110,6 +114,10 @@ export function JeonseDetailSheet({
   onClose: () => void;
   /** 상세에서 계산한 전세가율을 카드에 되돌려준다(카드 첫 화면은 미계산). */
   onRatio?: (variantKey: string, ratioPct: number) => void;
+  /** 이 단지 보증금을 넣은 채로 전세대출 계산기를 연다 */
+  onOpenCalc: (seed: JeonseSeed) => void;
+  /** 단지가 있는 곳 (내 정보의 지역과 다를 수 있다) */
+  region: JeonseRegion;
 }) {
   const [pickedKey, setPickedKey] = useState(() => jeonseVariantKey(initial));
   const s =
@@ -229,9 +237,9 @@ export function JeonseDetailSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ratioPct, pickedKey]);
 
-  const cond = resolveConditions(conditions);
   const depositMan = summary.medianJeonseMan ?? s.medianDepositMan;
-  const capital = cond.region !== "other";
+  const cashMan = effectiveCashMan(conditions);
+  const capital = region !== "local";
   const hugCapMan = capital ? 70_000 : 50_000;
   const hug =
     tradeMedianMan !== null
@@ -263,14 +271,16 @@ export function JeonseDetailSheet({
         ? "ok"
         : "neutral";
 
-  const loanRows = evaluateJeonseLoans(
-    jeonseInputFromConditions(conditions, depositMan),
-  ).filter(
+  // 대출 규칙은 사는 곳이 아니라 이 단지가 있는 곳을 따른다
+  const loanRows = evaluateJeonseLoans({
+    ...jeonseInputFromConditions(conditions, depositMan),
+    region: region === "local" ? "other" : region,
+  }).filter(
     (r) =>
-      r.id === "newlywed" || r.id === "bank" || (r.id === "seoul" && capital && cond.region === "seoul"),
+      r.id === "newlywed" || r.id === "bank" || (r.id === "seoul" && region === "seoul"),
   );
   const neededLoanMan =
-    cond.cashMan > 0 ? Math.max(0, depositMan - cond.cashMan) : null;
+    cashMan > 0 ? Math.max(0, depositMan - cashMan) : null;
 
   const questions = [
     `${s.name} 전세 실제 매물 보증금과 입주 가능일은 언제인가요?`,
@@ -680,7 +690,7 @@ export function JeonseDetailSheet({
           <div>
             <dt>내 현금 (내 정보 기준)</dt>
             <dd>
-              {cond.cashMan > 0 ? formatMan(cond.cashMan) : "입력 필요"}
+              {cashMan > 0 ? formatMan(cashMan) : "입력 필요"}
             </dd>
           </div>
           {neededLoanMan !== null && (
@@ -695,29 +705,54 @@ export function JeonseDetailSheet({
           )}
           {loanRows.map((r) => (
             <div key={r.id}>
-              <dt>
-                {r.name} · {r.statusLabel}
-              </dt>
+              <dt>{r.name}</dt>
               <dd>
                 {r.status === "ineligible"
-                  ? (r.reasons[0] ?? "자격 요건 밖")
+                  ? "불가"
                   : r.loanMan !== null
-                    ? `대출 약 ${formatMan(r.loanMan)}`
+                    ? `최대 ${formatMan(r.loanMan)}`
                     : "대출액 미계산"}
-                {r.status !== "ineligible" &&
-                r.monthlyInterestLowMan !== null &&
-                r.monthlyInterestHighMan !== null
-                  ? r.monthlyInterestLowMan === r.monthlyInterestHighMan
-                    ? ` · 월 이자 추정 약 ${r.monthlyInterestLowMan}만`
-                    : ` · 월 이자 추정 약 ${r.monthlyInterestLowMan}만~${r.monthlyInterestHighMan}만`
-                  : ""}
+                <small>
+                  {r.status === "ineligible" ? (
+                    (r.reasons[0] ?? "자격 요건 밖")
+                  ) : (
+                    <>
+                      {r.statusLabel}
+                      {r.monthlyInterestLowMan !== null && r.monthlyInterestHighMan !== null && (
+                        <>
+                          {"\u00a0· "}
+                          <span className="nowrap">
+                            매달 약{" "}
+                            {[
+                              ...new Set([
+                                Math.round(r.monthlyInterestLowMan),
+                                Math.round(r.monthlyInterestHighMan),
+                              ]),
+                            ].join("~")}
+                            만원
+                          </span>
+                        </>
+                      )}
+                    </>
+                  )}
+                </small>
               </dd>
             </div>
           ))}
         </dl>
+        <button
+          type="button"
+          className="btn jeonse-calc-open"
+          onClick={() =>
+            onOpenCalc({ name: s.name, depositMan, areaM2: s.areaSqm, region })
+          }
+        >
+          이 보증금으로 대출 한도 보기
+        </button>
         <p className="section-note">
-          추정입니다 — 자격 확인·심사 전이라 은행 승인 금액이 아닙니다. 기준{" "}
-          {JEONSE_AS_OF} · {JEONSE_SOURCE}
+          앱 계산 기준입니다. 심사 전이라 은행 승인 금액이 아닙니다.
+          <br />
+          {`${JEONSE_AS_OF} 확인 · ${JEONSE_SOURCE}`.replace(/ · /g, "\u00a0· ")}
         </p>
       </section>
 

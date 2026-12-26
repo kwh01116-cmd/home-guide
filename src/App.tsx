@@ -21,6 +21,8 @@ import {
   type Bottleneck,
   type Conditions,
   type ConditionsSource,
+  formatManFull,
+  type PathVerdict,
 } from "./calc";
 import {
   CONDITION_CHIPS,
@@ -124,7 +126,7 @@ import { useMediaQuery } from "./useMediaQuery";
 import { ListGroup, ListRow, SheetHead, StatusChip } from "./listUi";
 import { netAssetCapFactId } from "./jeonseCalc";
 import { JeonseLoanSection } from "./jeonsePanel";
-import { JeonseCalcPanel } from "./jeonseCalcPanel";
+import { JeonseCalcPanel, type JeonseSeed } from "./jeonseCalcPanel";
 import { AmountField } from "./amountField";
 import { MAX_MONEY_MAN, MAX_MONEY_MESSAGE } from "./inputFx";
 const LoanDashboard = lazy(() =>
@@ -653,8 +655,14 @@ export default function App() {
   const [moreOpen, setMoreOpen] = useState(false);
   const [compareSheet, setCompareSheet] = useState(false);
   const [meToolSheet, setMeToolSheet] = useState<
-    "loan" | "simulator" | "consult" | "factors" | "account" | null
+    "loan" | "simulator" | "consult" | "factors" | "account" | "jeonse" | null
   >(null);
+  /** 단지·예산에서 계산기를 열 때 가져가는 보증금 */
+  const [jeonseSeed, setJeonseSeed] = useState<JeonseSeed | undefined>();
+  const openJeonseCalc = (seed?: JeonseSeed) => {
+    setJeonseSeed(seed);
+    setMeToolSheet("jeonse");
+  };
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
   /** 조건 적용 직후 무엇이 달라졌는지 보여주는 요약. 닫을 때까지 남는다. */
@@ -2325,6 +2333,7 @@ export default function App() {
               navigate("ways", null, { waysPath: "jeonse" });
               window.setTimeout(scrollToJeonseCalc, 450);
             }}
+            onOpenJeonseCalc={() => openJeonseCalc()}
             onSeeWays={() => navigate("ways")}
             onEditConditions={() => navigate("me")}
             onFitAction={onFitAxisAction}
@@ -2464,7 +2473,12 @@ export default function App() {
         {!flowOpen && !newsOpen && tab === "find" && findView === "jeonse" && (
           <section aria-label="전세 단지 찾기">
             <Suspense fallback={<LazyFallback />}>
-              <JeonseSupplyPanel prefs={prefs} conditions={conditions} />
+              <JeonseSupplyPanel
+                prefs={prefs}
+                conditions={conditions}
+                onOpenCalc={openJeonseCalc}
+                calcOpen={meToolSheet === "jeonse"}
+              />
             </Suspense>
           </section>
         )}
@@ -2894,6 +2908,17 @@ export default function App() {
             <Suspense fallback={<LazyFallback />}><LoanDashboard /></Suspense>
           </Sheet>
         )}
+        {meToolSheet === "jeonse" && (
+          <Sheet label="전세대출 한도 계산" onClose={() => setMeToolSheet(null)}>
+            <SheetHead title="전세대출 한도 계산" onClose={() => setMeToolSheet(null)} />
+            <JeonseCalcPanel
+              conditions={conditions}
+              isExample={conditionsSource === "example"}
+              seed={jeonseSeed}
+              hideTitle
+            />
+          </Sheet>
+        )}
         {meToolSheet === "simulator" && (
           <Sheet label="조건 시뮬레이터" onClose={() => setMeToolSheet(null)}>
             <SheetHead title="조건 시뮬레이터" onClose={() => setMeToolSheet(null)} />
@@ -3215,6 +3240,8 @@ interface TodayProps {
   candidateStages: string[];
   /** '전세 먼저' 결론을 누르면 방법 탭 전세대출 계산기로 */
   onGoJeonseCalc: () => void;
+  /** 전세가 추천이 아닐 때 홈에서 계산기를 바로 연다 */
+  onOpenJeonseCalc: () => void;
 }
 
 /** 대출 waterfall: 각 항이 허용하는 대출액, 가장 작은 항(병목)만 강조.
@@ -3404,6 +3431,51 @@ function scrollToJeonseCalc() {
     ?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
+/** 방법 탭 전세 결론: 대출마다 필요한 내 현금을 한 줄에 하나씩 */
+function JeonseCashRows({
+  cash,
+}: {
+  cash: NonNullable<PathVerdict["jeonseCashMan"]>;
+}) {
+  const rows: [string, number | null][] = [
+    ["서울시 이자지원", cash.seoulMan],
+    ["신혼 버팀목", cash.newlywedMan],
+    ["은행 전세대출", cash.bankMan],
+  ];
+  return (
+    <>
+      <p className="ways-cash-title">
+        대출별로 필요한 내 현금
+        <span>가진 현금 {formatManFull(cash.cashMan)}</span>
+      </p>
+      <dl className="ways-cash">
+        {rows.map(([name, need]) =>
+          need === null ? null : (
+            <div key={name}>
+              <dt>{name}</dt>
+              <dd>
+                <span className="nowrap">
+                  {formatManFull(need)}
+                  {name === "신혼 버팀목" ? "부터" : ""}
+                </span>
+                <span className="ways-cash-gap">
+                  {name !== "신혼 버팀목"
+                    ? need > cash.cashMan
+                      ? `${formatManFull(need - cash.cashMan)} 부족`
+                      : "충분"
+                    : need > cash.cashMan
+                      ? `최소 ${formatManFull(need - cash.cashMan)} 부족`
+                      : "HUG 보증이면 충분"}
+                </span>
+              </dd>
+            </div>
+          ),
+        )}
+      </dl>
+    </>
+  );
+}
+
 function WaysTab(p: {
   conditions: Conditions;
   conditionsSource: ConditionsSource;
@@ -3441,7 +3513,6 @@ function WaysTab(p: {
   const jeonseCalc = (
     <div id="jeonse-calc" className="ways-calc">
       <JeonseCalcPanel
-        key={JSON.stringify(p.conditions)}
         conditions={p.conditions}
         isExample={isExample}
       />
@@ -3516,6 +3587,49 @@ function WaysTab(p: {
       ? "이"
       : "가";
 
+  const nextStep = (
+    <div className="next-step-card">
+      <button
+        type="button"
+        className="btn primary conclusion-primary"
+        onClick={cta.onClick}
+      >
+        {cta.label}
+      </button>
+      {recommendation.uncertain && recommended?.id === "jeonse" && (
+        <button
+          type="button"
+          className="text-btn"
+          style={{ display: "block", margin: "8px auto 0" }}
+          onClick={p.onGoJeonse}
+        >
+          전세 단지 먼저 보기 ›
+        </button>
+      )}
+      {recommended?.id === "jeonse" && (
+        <button
+          type="button"
+          className="text-btn"
+          style={{ display: "block", margin: "8px auto 0" }}
+          onClick={scrollToJeonseCalc}
+        >
+          전세대출 한도 보기 ↓
+        </button>
+      )}
+    </div>
+  );
+  const premise = recommended && (
+    <Fold
+      key={`basis-${p.activePath ?? "none"}`}
+      className="ways-premise"
+      title="판정 전제와 출처"
+      summary={`${recommended.name} ${recommended.id === "cheongyak" ? "청약 공고 · " : ""}전제·출처·확인일`}
+      defaultOpen={p.activePath === recommended.id}
+    >
+      {detailFor(recommended.id)}
+    </Fold>
+  );
+
   return (
     <section aria-label="방법 비교" className="ways-tab">
       {/* 대시보드 스타일 시도: 홈과 같은 딥그린 히어로 패널(문구·순서 그대로) */}
@@ -3528,11 +3642,11 @@ function WaysTab(p: {
             ? recommended.id === "jeonse" &&
               recommended.jeonseCashMan &&
               Math.min(
-                recommended.jeonseCashMan.newlywedMan,
+                recommended.jeonseCashMan.newlywedMan ?? Number.POSITIVE_INFINITY,
                 recommended.jeonseCashMan.bankMan,
                 recommended.jeonseCashMan.seoulMan ?? Number.POSITIVE_INFINITY,
               ) > recommended.jeonseCashMan.cashMan
-              ? "보유 현금이 부족해 매수는 저축 후로 밀리고, 전세는 지금 범위 안에 있어요."
+              ? "매수도 전세도 현금이 더 필요해요"
               : `${recommended.name}${particle(recommended.name)} 맞아요`
             : "아직 하나로 정하지 않았어요"}
         </p>
@@ -3542,48 +3656,43 @@ function WaysTab(p: {
               <span className="ceiling-label">{recommended.verdict.text}</span>
               <span className="way-key-num">{recPlain.numberLabel}</span>
             </div>
-            <p className="fit-decisive">
-              <Paragraphs text={recPlain.reason} />
-              {recommendation.uncertain && (
-                <span className="para">
-                  ※ 자격 확인 전 잠정 판정입니다. 확정 추천이 아니며, 표시 금액은 앱 계산 기준입니다.
-                </span>
-              )}
-            </p>
+            {recommended.jeonseCashMan ? (
+              <JeonseCashRows cash={recommended.jeonseCashMan} />
+            ) : (
+              <p className="fit-decisive">
+                <Paragraphs text={recPlain.reason} />
+              </p>
+            )}
+            {(recommendation.uncertain || recommended.jeonseCashMan) && (
+              <p className="ways-notice">
+                {recommended.jeonseCashMan ? (
+                  <>
+                    앱 계산 기준입니다.
+                    {recommendation.uncertain && (
+                      <>
+                        <br />
+                        자격 확인 전이라 확정 추천이 아닙니다.
+                      </>
+                    )}
+                  </>
+                ) : (
+                  "※ 자격 확인 전 잠정 판정입니다. 확정 추천이 아니며, 표시 금액은 앱 계산 기준입니다."
+                )}
+              </p>
+            )}
           </>
         ) : (
           <p className="fit-decisive">{recommendation.reason}</p>
         )}
       </div>
-      <div className="next-step-card">
-        <button
-          type="button"
-          className="btn primary conclusion-primary"
-          onClick={cta.onClick}
-        >
-          {cta.label}
-        </button>
-        {recommendation.uncertain && recommended?.id === "jeonse" && (
-          <button
-            type="button"
-            className="text-btn"
-            style={{ display: "block", margin: "8px auto 0" }}
-            onClick={p.onGoJeonse}
-          >
-            전세 단지 먼저 보기 ›
-          </button>
-        )}
-        {recommended?.id === "jeonse" && (
-          <button
-            type="button"
-            className="text-btn"
-            style={{ display: "block", margin: "8px auto 0" }}
-            onClick={scrollToJeonseCalc}
-          >
-            전세대출 한도 보기 ↓
-          </button>
-        )}
-      </div>
+      {isDesktop ? (
+        <div className="ways-side">
+          {nextStep}
+          {premise}
+        </div>
+      ) : (
+        nextStep
+      )}
 
       {recommended?.id === "jeonse" && jeonseCalc}
 
@@ -3627,18 +3736,7 @@ function WaysTab(p: {
           );
         })}
       </Fold>
-
-      {recommended && (
-        <Fold
-          key={`basis-${p.activePath ?? "none"}`}
-          className="ways-premise"
-          title="판정 전제와 출처"
-          summary={`${recommended.name} ${recommended.id === "cheongyak" ? "청약 공고 · " : ""}전제·출처·확인일`}
-          defaultOpen={p.activePath === recommended.id}
-        >
-          {detailFor(recommended.id)}
-        </Fold>
-      )}
+      {!isDesktop && premise}
     </section>
   );
 }
@@ -3919,6 +4017,18 @@ function TodayTab(p: TodayProps) {
         </span>
         <span className="receipt-entry-go">뽑아보기 ›</span>
       </button>
+
+      {guide.headlinePath !== "jeonse" && (
+        <button type="button" className="receipt-entry" onClick={p.onOpenJeonseCalc}>
+          <span className="receipt-entry-main">
+            <span className="receipt-entry-title">전세대출 한도 계산</span>
+            <span className="receipt-entry-sub">
+              보증금을 넣으면 상품별 한도와 매달 이자를 보여 드려요.
+            </span>
+          </span>
+          <span className="receipt-entry-go">계산하기 ›</span>
+        </button>
+      )}
 
       <Fold title="판정 근거 보기" summary={axesSummary(guide.axes)} defaultOpen={isDesktop}>
         {isExample && (

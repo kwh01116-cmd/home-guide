@@ -687,7 +687,7 @@ img, svg { max-width: 100%; }
 .compare-sub { display: block; font-size: 12px; color: var(--muted); }
 .compare-source { color: var(--muted); font-size: 13px; }
 /* 면적형 칩: 카드 전체 폭에서 가로로 흐른다 */
-.variant-row { flex-wrap: wrap; margin: 12px 0 0; }
+.variant-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
 .variant-chip { min-height: 40px; padding: 8px 12px; font-size: 13px; white-space: nowrap; }
 /* 게이트 구 칩: 오른쪽 페이드 + 힌트 */
 .chip-scroll-wrap { position: relative; }
@@ -1035,7 +1035,9 @@ body { text-wrap: pretty; }
 .find-links .section-note { margin: 0; }
 .jeonse-progress { height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; margin: 0 0 12px; }
 .jeonse-progress > span { display: block; height: 100%; background: var(--green, #1d5c3f); border-radius: 999px; transition: width 0.4s ease; }
-.jeonse-results-anchor { scroll-margin-top: 76px; }
+.jeonse-results-anchor { scroll-margin-top: 76px; margin-top: var(--space-4); }
+.jeonse-results-anchor > .jeonse-card-list { margin: var(--space-3) 0; }
+.jeonse-card-list .jeonse-card-title { margin: 0; }
 
 /* 지도 후보 핀 메타가 핀 폭을 넘어 양쪽으로 잘리던 것: 제안 핀과 같은 말줄임 */
 .price-pin-meta { max-width: 116px; overflow: hidden; text-overflow: ellipsis; }
@@ -1878,7 +1880,7 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 .map-fit-btn { min-height: 44px; }
 
 /* 전세: 제안 버튼과 요약 문구가 한 줄에 눌렸다. 요약은 아래 줄로. */
-.find-links { grid-template-columns: minmax(0, 1fr); row-gap: 8px; }
+.find-links { grid-template-columns: minmax(0, 1fr); row-gap: var(--box-gap); }
 .find-links .btn { min-height: 52px; }
 .find-links .section-note { text-align: center; font-size: 13px; }
 
@@ -3478,6 +3480,7 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 .jcalc { display: flex; flex-direction: column; gap: var(--box-gap); }
 .jcalc > .fold { margin: 0; }
 .jcalc-head { padding: 0 var(--space-1); }
+.sheet > .jcalc { margin-top: var(--space-4); }
 .jcalc-head h3 { margin: 0; font-size: var(--text-xl); line-height: 1.4; }
 .jcalc-head p { margin: var(--space-1) 0 0; font-size: var(--text-s); line-height: 1.5; color: var(--muted); word-break: keep-all; }
 .jcalc-result { padding: var(--space-5) var(--space-4) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--surface); }
@@ -3486,19 +3489,25 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 .jcalc-big { margin: var(--space-1) 0 0; font-family: var(--font-title); font-size: var(--text-2xl); line-height: 1.35; font-weight: 800; letter-spacing: -0.02em; }
 .jcalc-text { margin: var(--space-2) 0 0; font-size: var(--text-s2); line-height: 1.6; color: var(--muted); word-break: keep-all; }
 .jcalc-todo { margin: var(--space-3) 0 0; padding: var(--space-3) var(--space-3) var(--space-3) var(--space-8); border-radius: var(--radius-s); background: var(--warn-soft); font-size: var(--text-s2); line-height: 1.6; word-break: keep-all; }
+.jcalc-todo li:only-child { margin-left: calc(-1 * var(--space-5)); list-style: none; }
 .jcalc-todo li + li { margin-top: var(--space-2); }
 .jcalc-rows { margin: var(--space-4) 0 0; border-top: 1px solid var(--line); }
 .jcalc-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
 .jcalc-row dt { flex: none; font-size: var(--text-s2); color: var(--muted); }
 .jcalc-row dd { margin: 0; min-width: 0; text-align: right; font-size: var(--text-m2); line-height: 1.5; font-weight: 800; }
-.jcalc-row dd.warn { color: var(--red); }
+.jcalc-row dd.warn, .jcalc-split.warn { color: var(--red); }
+.jcalc-split { display: block; }
+.jcalc-tag { display: inline-block; margin-right: var(--space-2); padding: 0 var(--space-2); border-radius: 999px; background: var(--surface-2); font-size: var(--text-xs); line-height: 20px; font-weight: 700; color: var(--muted); vertical-align: 2px; }
 .jcalc-alt { margin-top: var(--space-4); padding: var(--space-3); border-radius: var(--radius-s); background: var(--surface-2); font-size: var(--text-s2); line-height: 1.6; word-break: keep-all; }
 .jcalc-alt p { margin: 0; }
 .jcalc-alt .jcalc-alt-data { margin-top: var(--space-2); font-weight: 800; }
 .jcalc-notice { margin-top: var(--space-4); font-size: var(--text-xs); line-height: 1.6; color: var(--muted); word-break: keep-all; }
 .jcalc-notice p { margin: 0; }
 .jcalc-notice p + p { margin-top: var(--space-1); }
-.jcalc-field { padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
+/* 입력 칸은 밑줄이 이미 있어 칸 사이에 줄을 또 긋지 않고 여백으로 나눈다 */
+.jcalc-field, .jcalc .fx-field.fx-row { padding: var(--space-5) 0 0; border-bottom: none; }
+.jcalc .fx-fixed-label { margin-top: 0; }
+.jcalc-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }
 .jcalc-field .fx-fixed-label { display: block; margin-top: 0; }
 .jcalc-field .chip-row { margin: var(--space-2) 0 0; }
 .jcalc-field .field-hint { line-height: 1.6; }
@@ -3515,7 +3524,7 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 .jcalc-check-explain { font-size: var(--text-s2); line-height: 1.6; }
 .jcalc-check-body .field-hint { margin: 0; line-height: 1.5; }
 .jcalc-group { margin: var(--space-6) 0 0; padding-bottom: var(--space-2); border-bottom: 1px solid var(--line); font-size: var(--text-s); color: var(--muted); }
-.jcalc-submit { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-4); }
+.jcalc-submit { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-6); }
 .jcalc-submit .btn { flex: none; width: 100%; }
 .jcalc-submit p { margin: 0; font-size: var(--text-s); line-height: 1.6; color: var(--muted); word-break: keep-all; }
 .jcalc-anchor { scroll-margin-top: var(--space-3); }
@@ -3525,7 +3534,7 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 .jcalc-products { margin: 0; padding: 0; list-style: none; }
 .jcalc-product { padding: var(--space-5) 0; border-bottom: 1px solid var(--line); }
 .jcalc-product:last-child { border-bottom: none; padding-bottom: 0; }
-.jcalc-basis { margin-top: var(--space-2); font-size: 13px; line-height: 1.55; color: var(--muted); word-break: keep-all; }
+.jcalc-basis { margin-bottom: calc(-1 * var(--space-3)); font-size: 13px; line-height: 1.55; color: var(--muted); word-break: keep-all; }
 .jcalc-basis summary { min-height: 44px; display: flex; align-items: center; font-weight: 700; cursor: pointer; }
 .jcalc-basis p { margin: 0 0 var(--space-1); }
 .jcalc-checks { margin: 0; padding-left: var(--space-5); font-size: var(--text-s2); line-height: 1.6; word-break: keep-all; }
@@ -3537,6 +3546,18 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 @keyframes verdict-nudge { 0%, 100% { transform: none; } 20% { transform: translateX(-8px); } 40% { transform: translateX(7px); } 60% { transform: translateX(-5px); } 80% { transform: translateX(3px); } }
 @media (prefers-reduced-motion: reduce) { .verdict-go-chip { animation: none; } }
 .ways-calc { scroll-margin-top: var(--space-3); min-width: 0; }
+.jeonse-rows dd small { display: block; font-size: var(--text-s); line-height: 1.5; font-weight: 600; color: var(--muted); }
+.jeonse-calc-open { display: block; width: 100%; margin: var(--space-4) 0; }
+/* 방법 탭 전세 결론: 대출마다 필요한 현금을 한 줄에 하나 */
+.ways-cash-title { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-1) var(--space-4); margin: var(--space-5) 0 0; font-size: var(--text-s2); line-height: 1.5; font-weight: 700; color: var(--hero-ink); }
+.ways-cash-title span { font-weight: 600; color: var(--hero-sub); }
+.ways-cash { margin: var(--space-2) 0 0; border-top: 1px solid var(--hero-line); }
+.ways-cash > div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); padding: var(--space-3) 0; border-bottom: 1px solid var(--hero-line); }
+.ways-cash dt { flex: none; font-size: var(--text-s2); color: var(--hero-sub); }
+.ways-cash dd { margin: 0; min-width: 0; text-align: right; font-size: var(--text-m2); line-height: 1.45; font-weight: 800; color: var(--hero-ink); }
+.ways-cash > div:last-child { padding-bottom: 0; border-bottom: none; }
+.ways-cash-gap { display: block; font-size: var(--text-s); font-weight: 600; color: var(--hero-sub); }
+.ways-notice { margin: var(--space-4) 0 0; font-size: var(--text-xs); line-height: 1.6; color: var(--hero-sub); word-break: keep-all; }
 
 /* 긴 결론 설명은 문장마다 문단으로 */
 .fit-decisive .para { display: block; }
