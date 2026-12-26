@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8" />
+<title>우리살집 소개영상 장면</title>
+<!-- render(t) 하나로 t초의 화면이 정해진다. 브라우저에서 열면 재생, ?t=12.3 이면 그 순간만.
+     영상은 START초에서 시작한다: 첫 말풍선이 이미 내려앉는 중이라 첫 프레임이 비지 않는다.
+     읽는 글은 플랫폼 화면(위 제목줄, 아래 설명칸)에 가리지 않게 세로 240~1560 안에 둔다. -->
+<style>
+  @font-face { font-family: NSR; font-weight: 700; src: url(../node_modules/@kfonts/nanum-square-round/NanumSquareRoundB.woff2); }
+  @font-face { font-family: NSR; font-weight: 800; src: url(../node_modules/@kfonts/nanum-square-round/NanumSquareRoundEB.woff2); }
+  :root { --green: #14532d; --sage: #6f9f7d; --sage-l: #a9cdb3; --cream: #f6f1e7; --ink: #1c1a16; --muted: #5c5546; --brass: #f0b45c; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { background: #222; overflow: hidden; }
+  #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; background: var(--cream); color: var(--ink); font-family: NSR; font-weight: 800; letter-spacing: -0.03em; word-break: keep-all; }
+  .a { position: absolute; left: 0; top: 0; transform-origin: 50% 50%; white-space: nowrap; will-change: transform; }
+  .fill { position: absolute; inset: 0; }
+  .grid { background-image: linear-gradient(rgb(28 26 22 / .05) 2px, transparent 2px), linear-gradient(90deg, rgb(28 26 22 / .05) 2px, transparent 2px); background-size: 60px 60px; background-position: 29px 29px; }
+  .pill { height: 176px; line-height: 170px; padding: 0 62px; border-radius: 88px; font-size: 104px; }
+  .pill.l { background: var(--green); color: var(--cream); }
+  .pill.r { background: var(--sage-l); color: var(--ink); }
+  .line { overflow: hidden; padding: 0 12px 10px 0; }
+  .line span { display: inline-block; white-space: pre; }
+  .num { font-variant-numeric: tabular-nums; }
+  .phone { border-radius: 64px; overflow: hidden; background: var(--cream); box-shadow: 0 0 0 10px var(--ink), 0 50px 90px -20px rgb(28 26 22 / .35); }
+  .phone img { position: absolute; left: 0; top: 0; width: 100%; display: block; }
+  b { font-weight: inherit; }
+  svg { position: absolute; left: 0; top: 0; overflow: visible; }
+</style>
+<div id="stage"></div>
+<script src="wordmark.js"></script>
+<script src="out/data.js"></script>
+<script src="out/physics.js"></script>
+<script>
+const W = 1080, H = 1920, START = .5, END = 26;
+const C = { green: [20, 83, 45], sage: [111, 159, 125], sageL: [169, 205, 179], cream: [246, 241, 231] };
+
+/* ── 시간 도구 ───────────────────────── */
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const lerp = (a, b, k) => a + (b - a) * k;
+const io = (k) => (k < .5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2);
+const io2 = (k) => (k < .5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2);
+const out = (k) => 1 - (1 - k) ** 4;
+const inn = (k) => k ** 3;
+const lin = (k) => k;
+const p = (t, a, b, e = out) => e(clamp((t - a) / (b - a)));
+// 감쇠 스프링: a초에 출발해 1에 앉는다
+const spring = (t, a, f = 2.6, z = .5) => { const x = t - a; if (x <= 0) return 0; const w = f * 2 * Math.PI, d = w * Math.sqrt(1 - z * z); return 1 - Math.exp(-z * w * x) * (Math.cos(d * x) + (z * w / d) * Math.sin(d * x)); };
+// 키프레임: [시각, 값, 이징]
+const kf = (t, ks) => { if (t <= ks[0][0]) return ks[0][1]; for (let i = 1; i < ks.length; i++) if (t < ks[i][0]) return lerp(ks[i - 1][1], ks[i][1], (ks[i][2] ?? io)((t - ks[i - 1][0]) / (ks[i][0] - ks[i - 1][0]))); return ks.at(-1)[1]; };
+const mix = (a, b, k) => `rgb(${a.map((v, i) => Math.round(lerp(v, b[i], k))).join(" ")})`;
+const eok = (man) => `${(man / 10000).toFixed(2)}억`;
+const won = (man) => { const e = Math.floor(man / 10000), r = man % 10000; return [e && `${e}억`, (r || !e) && `${r.toLocaleString("ko-KR")}만`].filter(Boolean).join(" ") + "원"; };
+
+/* ── 만들기 도구 ─────────────────────── */
+const stage = document.getElementById("stage");
+const el = (cls, html = "", css = "", parent = stage) => { const n = document.createElement("div"); n.className = cls; n.innerHTML = html; n.style.cssText = css; parent.append(n); return n; };
+const NS = "http://www.w3.org/2000/svg";
+const sv = (tag, at, parent) => { const n = document.createElementNS(NS, tag); for (const k in at) n.setAttribute(k, at[k]); parent?.append(n); return n; };
+const at = (n, k) => { for (const a in k) n.setAttribute(a, k[a]); };
+const svg = (parent = stage) => { const s = sv("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}` }); parent.append(s); return s; };
+const pos = (n, x, y, { r = 0, s = 1, sx = s, sy = s, o = 1, c = false } = {}) => { n.style.transform = `translate(${x}px,${y}px)${c ? " translate(-50%,-50%)" : ""} rotate(${r}deg) scale(${sx},${sy})`; n.style.opacity = o; n.style.visibility = o <= .001 ? "hidden" : "visible"; };
+const show = (n, v) => { n.style.display = v ? "" : "none"; };
+// 글줄을 글자(또는 낱말) 단위로 쪼갠다. 등장 방식은 두 가지: 가림막 안에서 굴러 오르거나(roll), 제자리에서 초점이 맞거나(focus)
+const split = (node, word) => { for (const c of [...node.childNodes]) { if (c.nodeType === 3) c.replaceWith(...(word ? c.data.split(/(?<= )/) : [...c.data]).map((x) => Object.assign(document.createElement("span"), { textContent: x }))); else split(c, word); } return [...node.querySelectorAll("span")]; };
+const line = (html, css, parent, word) => { const n = el("a line", `<i>${html}</i>`, css, parent); n.t = n.firstChild; n.t.style.fontStyle = "normal"; n.ch = split(n.t, word); return n; };
+const vis = (n, v) => { n.style.visibility = v ? "visible" : "hidden"; };
+const roll = (n, t, a, b = 1e9, { d = .5, gap = .028 } = {}) => {
+  n.ch.forEach((c, i) => { const k = p(t, a + i * gap, a + i * gap + d), o = p(t, b + i * gap * .35, b + i * gap * .35 + d * .55, inn); c.style.transform = `translateY(${(1 - k) * 118 - o * 118}%) rotate(${(1 - k) * 9}deg)`; });
+  vis(n, t > a && t < b + n.ch.length * gap * .35 + d * .55);
+};
+const focus = (n, t, a, b = 1e9, { d = .17, gap = .085 } = {}) => {
+  n.ch.forEach((c, i) => { const k = p(t, a + i * gap, a + i * gap + d, lin) * (1 - p(t, b + i * .03, b + i * .03 + .14, lin)); c.style.opacity = k; c.style.filter = k > 0 && k < 1 ? `blur(${(1 - k) * 10}px)` : "none"; });
+  vis(n, t > a && t < b + n.ch.length * .03 + .14);
+};
+
+/* ── 장면 1: 고민이 쌓인다 ───────────── */
+el("fill grid");
+const s1 = el("fill");
+// 낙하와 충돌은 physics.mjs가 Matter.js로 미리 계산해 둔 값이다
+const PILLS = PHYS.pills.map((q, i) => ({ n: el(`a pill ${q.side}`, q.text, "", s1), track: PHYS.track[i], land: PHYS.hits.find((h) => h[1] === i)[0], v: PHYS.hits.find((h) => h[1] === i)[2] }));
+const TOSS = PHYS.toss;
+const pose = (tr, t) => { const f = clamp(t * PHYS.hz, 0, tr.length - 1.001), i = Math.floor(f); return tr[i].map((v, j) => lerp(v, tr[i + 1][j], f - i)); };
+// 고리가 눌리는 정도: 충돌마다 출렁이고, 던지기 전에 깊게 앉았다가 튀어 오른다
+const pressed = (t) => PILLS.reduce((s, q) => { const x = t - q.land; return x > 0 ? s + q.v * .1 * Math.exp(-9 * x) * Math.sin(21 * x) : s; }, 0) + kf(t, [[2.7, 0], [TOSS - .03, .2], [TOSS + .08, -.17, out], [TOSS + .5, 0]]);
+const cover = el("a", "우리 지금<br>집 사도 될까?", "font-size:158px;line-height:1.18;display:none", s1);
+
+/* ── 장면 2: 세 가지만 답하면 ─────────── */
+const s2 = el("fill");
+const t2 = line("세 가지만 답하면", "font-size:128px;line-height:1.2", s2, true);
+const PH = { x: 200, y: 520, k: 680 / 390 };
+const phone = el("a phone", "", `width:680px;height:${Math.round(844 * PH.k)}px;transform-origin:50% 100%`, s2);
+const img = (name, parent) => { const n = new Image(); n.src = `out/${name}.png`; parent.append(n); return n; };
+const F = ["flow-1", "flow-1-on", "flow-2", "flow-3", ...Array.from({ length: 8 }, (_, i) => `flow-3-type${i + 1}`)].map((n) => img(n, phone));
+const at2 = (vx, vy) => [PH.x + vx * PH.k, PH.y + vy * PH.k];
+const BTN = { x: 16, w: 358, h: 58, r: 14 }, btnY = (t) => (t < 5.2 ? 700 : 718);
+const btn = el("a", "", `width:${BTN.w * PH.k}px;height:${BTN.h * PH.k}px;border-radius:${BTN.r * PH.k}px;background:#062b14`, phone);
+// 카메라: 누를 곳으로 다가가서, 화면이 움직이는 동안은 멈춰 있는다. 배율과 화면 세로 900에 놓을 지점
+const CY = 900, V = (v) => at2(0, v)[1];
+const CAM = [[4.08, 1, CY], [4.47, 1.55, V(255)], [4.6, 1.55, V(255)], [4.98, 1.2, V(400)], [5.93, 1.2, V(400)], [6.42, 1.55, V(300)], [7.24, 1.55, V(300)], [7.72, 1.5, V(640)]];
+const cam = (t) => ({ s: kf(t, CAM.map(([a, z]) => [a, z, io2])), y: kf(t, CAM.map(([a, , y]) => [a, y, io2])) });
+const through = ([x, y], c) => [540 + (x - 540) * c.s, CY + (y - c.y) * c.s];
+const TYPE0 = 6.4, TAPS = [4.5, 5, 5.75, 7.75];
+
+/* ── 장면 3: 결론은 하나 ─────────────── */
+const green = el("a", "", "background:var(--green);transform-origin:0 0");
+const s3 = el("fill", "", "color:var(--cream)");
+const k3 = el("a", "두 분 상황에선", "font-size:58px;color:var(--sage-l)", s3);
+const H3 = [["지금은", 330], ["<b>전세 먼저</b>가", 530], ["맞아요", 730]].map(([w, y]) => { const n = line(w, "font-size:184px;line-height:1.12", s3); n.y = y + 50; return n; });
+const under = el("a", "", "height:26px;border-radius:13px;background:var(--brass);transform-origin:0 50%;opacity:.75", s3);
+s3.insertBefore(under, H3[0]);
+const cap3 = el("a", "살 수 있는 상한", "font-size:58px;color:var(--sage-l)", s3);
+
+/* ── 장면 4: 지붕 = 상한 ─────────────── */
+const s4 = el("fill", "", "color:var(--cream)");
+const GROUND = 1330, UNIT = 78; // 1억당 px
+const bsvg = svg(s4);
+const defs = sv("defs", {}, bsvg), under4 = sv("clipPath", { id: "u" }, defs), underRect = sv("rect", { x: 0, width: W, height: 4000 }, under4);
+sv("rect", { x: 0, y: 0, width: W, height: GROUND }, sv("clipPath", { id: "gr" }, defs));
+const lot = sv("g", { "clip-path": "url(#gr)" }, bsvg); // 집은 땅 위에서만 보인다
+const HOMES = DATA.homes.map((man, i) => {
+  const w = 184, x = 132 + i * 211, h = man / 10000 * UNIT, y = GROUND - h, g = sv("g", {}, lot);
+  const ghost = sv("rect", { x, y, width: w, height: h, rx: 16, fill: "none", stroke: "#a9cdb3", "stroke-width": 5, "stroke-dasharray": "5 15", "stroke-linecap": "round" }, g);
+  const body = sv("rect", { x, y, width: w, height: h, rx: 16, "clip-path": "url(#u)" }, g);
+  const wins = []; for (let r = 0; r * 104 + 255 < h; r++) for (let c = 0; c < 2; c++) wins.push(sv("rect", { x: x + 34 + c * 62, y: y + 92 + r * 104, width: 46, height: 56, rx: 8, "clip-path": "url(#u)" }, g));
+  const label = el("a num", eok(man).replace(/0억$/, "억").replace(/\.0?억$/, "억"), "font-size:50px", s4);
+  const ok = el("a", "살 수 있음", "font-size:37px;letter-spacing:-.04em;line-height:62px;padding:0 14px;border-radius:31px;background:var(--brass);color:var(--ink)", s4);
+  return { x: x + w / 2, y, g, body, wins, label, ok, i };
+});
+const ground = sv("path", { d: `M60 ${GROUND}H1020`, stroke: "#f6f1e7", "stroke-width": 10, "stroke-linecap": "round" }, bsvg);
+const rsvg = svg(s4);
+const gable = sv("path", { fill: "#14532d" }, rsvg), roof4 = sv("path", { fill: "none", stroke: "#f6f1e7", "stroke-linecap": "round", "stroke-linejoin": "round" }, rsvg);
+const COL = 430; // 슬라이더 두 개를 나란히: 고리 한 쌍이 하나씩 잡는다
+const ROWS = [["모아둔 현금", 80], ["한 해 소득", 560]].map(([w, x]) => ({ x, w: el("a", w, "font-size:46px;color:var(--sage-l)", s4), v: el("a num", "", "font-size:62px", s4), track: el("a", "", `height:14px;border-radius:7px;background:rgb(246 241 231/.22);width:${COL}px;transform-origin:0 50%`, s4), fill: el("a", "", `height:14px;border-radius:7px;background:var(--cream);width:${COL}px;transform-origin:0 50%`, s4) }));
+const k4 = el("a", "예시 숫자예요. 상황이 바뀌면 결론도 바뀌어요", "font-size:46px;color:var(--sage-l)", s4);
+const HEAD = { jeonse: "전세 먼저가", save: "저축 후 사기가", now: "지금 사도" }; // 문구는 src/fit.ts 결론과 같게. "맞아요"는 남고 앞말만 갈린다
+for (const k in HEAD) HEAD[k] = line(HEAD[k], "font-size:104px;line-height:1.2", s4);
+const yes = el("a", "맞아요", "font-size:104px;line-height:1.2", s4);
+const note = el("a", "예시 숫자로 계산한 화면이에요", "font-size:44px;color:var(--sage-l)");
+const big = el("a num", "", "font-size:230px;color:var(--cream);letter-spacing:-.05em");
+const A0 = 12.3, A1 = 13.5, B0 = 14.4, B1 = 16.1;
+// 문구가 바뀌는 순간은 데이터(앱 추천이 바뀐 지점)에서 찾는다
+const sampleAt = (t) => { const s = t < (A1 + B0) / 2 ? 0 : 1, k = s ? p(t, B0, B1, io) : p(t, A0, A1, io), seg = DATA.segments[s], f = k * (seg.length - 1), i = Math.floor(f), a = seg[i], b = seg[Math.min(i + 1, seg.length - 1)]; return { cash: lerp(a[0], b[0], f - i), inc: lerp(a[1], b[1], f - i), ceil: lerp(a[2], b[2], f - i), path: a[3], ok: a[4], k: s + k }; };
+const SPAN = {}, LIT = DATA.homes.map(() => 1e9);
+for (let t = 11; t < 17.5; t += 1 / 120) { const s = sampleAt(t); if (s.path) (SPAN[s.path] ??= [t, 0])[1] = t; s.ok.forEach((v, i) => { if (v) LIT[i] = Math.min(LIT[i], t); }); }
+LIT.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0]).forEach(([v, i], n) => (LIT[i] = v + n * .09)); // 켜지는 순서만 살짝 벌린다
+
+/* ── 장면 5: 집마다, 그리고 한 표로 ───── */
+const s5 = el("fill grid", "", "background-color:var(--cream)");
+const lip = svg(), lipRoof = sv("path", { fill: "none", stroke: "#6f9f7d", "stroke-width": 96, "stroke-linecap": "round", "stroke-linejoin": "round" }, lip);
+const T5 = [["집마다 살 수 있는지 보고", 0], ["한 표로 비교해요", 1]].map(([w]) => line(w, "font-size:88px;line-height:1.2", s5, true));
+const P5 = { x: 90, y: 420, w: 900 }, k5 = P5.w / 390;
+const ph5 = el("a phone", "", `width:${P5.w}px;height:${Math.round(844 * k5)}px;transform-origin:50% 60%`, s5);
+const list5 = img("tall-find", ph5);
+const dim5 = el("fill", "", "background:rgb(28 26 22/.45)", ph5);
+const sheet5 = el("a", "", `width:${P5.w}px;height:${Math.round((844 - DATA.sheetTop) * k5)}px;overflow:hidden;border-radius:${24 * k5}px ${24 * k5}px 0 0`, ph5);
+img("compare", sheet5).style.top = `${-DATA.sheetTop * k5}px`;
+
+/* ── 장면 6: 로고 ────────────────────── */
+const s6 = el("fill");
+const LOGO = { x: 110, y: 600, k: 860 / 245.74 };
+const ROOF = [[14, 52], [50, 20], [86, 52]];
+const lsvg = svg(s6);
+const wordClip = sv("rect", { y: 0, height: H }, sv("clipPath", { id: "w" }, sv("defs", {}, lsvg)));
+const wordG = sv("g", { "clip-path": "url(#w)" }, lsvg), word = sv("path", { fill: "#14532d", d: WORDMARK }, wordG);
+const roof6 = sv("path", { fill: "none", stroke: "#14532d", "stroke-linecap": "round", "stroke-linejoin": "round" }, lsvg);
+const T6 = ["우리 상황에 맞는 집,", "결론 하나로."].map((w) => line(w, "font-size:105px;line-height:1.24", s6));
+const cta = el("a", "로그인 없이 시작", "font-size:54px;line-height:124px;padding:0 56px;border-radius:62px;background:var(--green);color:var(--cream);transform-origin:0 50%", s6);
+
+/* ── 두 고리: 처음부터 끝까지 한 쌍 ───── */
+// 맞물림(위에선 오른쪽, 아래에선 왼쪽이 앞)은 로고 좌표 비율 그대로 마스크로 만든다
+const ring = svg(), rd = sv("defs", {}, ring);
+const [RL, RR] = ["L", "R"].map((id) => {
+  const m = sv("mask", { id: `m${id}`, maskUnits: "userSpaceOnUse", x: 0, y: -400, width: W, height: H + 800 }, rd);
+  sv("rect", { x: 0, y: -400, width: W, height: H + 800, fill: "#fff" }, m);
+  const clip = sv("rect", { x: 0, width: W, height: 2000 }, sv("clipPath", { id: `c${id}` }, rd));
+  const cut = sv("circle", { fill: "none", stroke: "#000", "clip-path": `url(#c${id})` }, m);
+  return { cut, clip, c: sv("ellipse", { fill: "none", mask: `url(#m${id})` }, ring) };
+});
+function rings(l, r, cl, cr) {
+  const put = (me, a, b, color, top) => {
+    const sw = a.r * 5 / 13.5, mid = a.r - sw / 2;
+    at(me.c, { cx: a.x, cy: a.y, rx: mid * (a.sx ?? 1), ry: mid * (a.sy ?? 1), "stroke-width": sw, stroke: color });
+    at(me.cut, { cx: b.x, cy: b.y, r: b.r * 11 / 13.5, "stroke-width": b.r * 7.2 / 13.5 });
+    at(me.clip, { y: top ? b.y - 2000 : b.y });
+  };
+  put(RL, l, r, cl, true); put(RR, r, l, cr, false);
+}
+const wedge = (ax, ay, w, h) => `M${ax - w} ${ay + h}L${ax} ${ay}L${ax + w} ${ay + h}`;
+const TOP = [note, big]; // 초록 화면 위에 남는 것들
+
+/* ── t초의 화면 ──────────────────────── */
+// 글자처럼 값이 뚝뚝 바뀌는 것은 now(프레임 시각)를 쓴다. 모션블러가 숫자 두 개를 겹쳐 뭉개지 않게.
+function render(t, now = t) {
+  /* 1 */
+  show(s1, t < 4.2);
+  const press = pressed(t);
+  PILLS.forEach((q, i) => {
+    const [x, y, r] = pose(q.track, t), a = t - q.land, sq = a > 0 ? Math.exp(-11 * a) * Math.sin(26 * a) * .1 * q.v : 0;
+    const sag = a < 0 ? 0 : 300 * (t < TOSS - .03 ? press : .2 * Math.exp(-28 * (t - TOSS + .03)));
+    pos(q.n, x, y + sag, { r, sx: 1 + sq, sy: 1 - sq, c: true });
+  });
+
+  /* 2 */
+  const c = cam(t), zoom = kf(t, [[7.78, 0], [8.32, 1]]);
+  show(s2, t > 3.1 && t < 8.6);
+  s2.style.transformOrigin = "0 0"; s2.style.transform = `translate(${540 - 540 * c.s}px,${CY - c.y * c.s}px) scale(${c.s})`;
+  pos(t2, 84, 268); focus(t2, t, 3.1, 4.12, { gap: .07 });
+  pos(phone, PH.x, PH.y + (1 - spring(t, 3.32, 1.5, .85)) * 1650);
+  const typed = clamp(Math.floor((now - TYPE0) / .105) + 1 - (now > TYPE0 + .42 ? Math.min(2, Math.floor((now - TYPE0 - .42) / .105) + 1) : 0), 0, 8);
+  const sl1 = kf(t, [[5.08, 0], [5.42, 1]]), sl2 = kf(t, [[5.83, 0], [6.17, 1]]);
+  F.forEach((n, i) => {
+    const x = i < 2 ? -sl1 * 30 : i === 2 ? (1 - sl1) * 100 - sl2 * 30 : (1 - sl2) * 100;
+    const on = i < 2 ? (now < TAPS[0] + .04 ? i === 0 : i === 1) && sl1 < 1 : i === 2 ? sl1 > 0 && sl2 < 1 : sl2 > 0 && i === 3 + typed;
+    n.style.transform = `translateX(${x}%)`; show(n, on);
+  });
+  const down = (a) => Math.exp(-(((t - a) / .06) ** 2)), pushBtn = Math.max(...TAPS.slice(1).map(down));
+  pos(btn, BTN.x * PH.k, btnY(t) * PH.k, { o: pushBtn * .45 });
+
+  /* 3: 누른 버튼이 그대로 화면이 된다 */
+  show(green, t > 7.78 && t < 17.9);
+  const [bx, by] = through(at2(BTN.x, 718), c), bk = PH.k * c.s, gw = lerp(BTN.w * bk, W, zoom), gh = lerp(BTN.h * bk, H, zoom);
+  green.style.width = `${gw}px`; green.style.height = `${gh}px`; green.style.borderRadius = `${lerp(BTN.r * bk, 0, zoom)}px`;
+  pos(green, lerp(bx, 0, zoom), lerp(by, 0, zoom), { o: p(t, 7.78, 7.82, lin) });
+  const X3 = 11.2;
+  show(s3, t > 8 && t < 11.9);
+  pos(k3, 236, 257 + (1 - p(t, 8.3, 8.7)) * 40, { o: p(t, 8.3, 8.6) * (1 - p(t, X3, X3 + .2)) });
+  H3.forEach((n, i) => { pos(n, 92, n.y); roll(n, t, 8.5 + i * .25, X3 + i * .05, { d: .5, gap: .03 }); });
+  under.style.width = `${H3[1].querySelector("b").offsetWidth}px`;
+  pos(under, 92, 734, { sx: p(t, 9.3, 9.75, io), o: .8 * (1 - p(t, X3, X3 + .15)) });
+  pos(cap3, 100, 1118 + (1 - p(t, 9.5, 9.9)) * 40, { o: p(t, 9.5, 9.8) * (1 - p(t, X3, X3 + .2)) });
+
+  /* 4 */
+  show(s4, t > 11 && t < 17.9);
+  const S = sampleAt(t), SN = sampleAt(now), rise = p(t, 17, 17.75, io);
+  s4.style.transform = `translateY(${-rise * 260}px)`;
+  const eave = GROUND - S.ceil / 10000 * UNIT, draw = p(t, 11.35, 12, io), RH = 230, apex = eave - RH;
+  at(underRect, { y: eave });
+  HOMES.forEach((h) => {
+    const up = p(t, 11.5 + h.i * .07, 12.05 + h.i * .07), lit = spring(t, LIT[h.i], 3, .42), on = t > LIT[h.i];
+    at(h.g, { transform: `translate(0 ${(1 - up) * (GROUND - h.y + 90)})` });
+    at(h.body, { fill: mix(C.sage, C.cream, p(t, LIT[h.i], LIT[h.i] + .25)) });
+    h.wins.forEach((w, j) => at(w, { fill: on && t > LIT[h.i] + .1 + (j * 7 % 5) * .05 ? "#f0b45c" : "#14532d", opacity: on ? 1 : .35 }));
+    pos(h.label, h.x, GROUND + 56, { c: true, o: p(t, 11.8 + h.i * .07, 12.1 + h.i * .07) });
+    pos(h.ok, h.x, GROUND - 56, { c: true, s: Math.max(0, lit), o: on ? 1 : 0 });
+  });
+  at(ground, { "stroke-dasharray": "960 2000", "stroke-dashoffset": (1 - p(t, 11.3, 11.8, io)) * 960 });
+  const half = 470;
+  at(roof4, { d: wedge(540, apex, half, RH), "stroke-width": 54, "stroke-dasharray": "1100 3000", "stroke-dashoffset": (1 - draw) * 1100, opacity: draw > 0 ? 1 : 0 });
+  at(gable, { d: wedge(540, apex, half, RH) + "Z", opacity: p(t, 11.6, 11.75, lin) });
+  ROWS.forEach((r, i) => {
+    const k = p(t, 11.45 + i * .1, 11.85 + i * .1), f = (i ? S.inc / 13000 : S.cash / 33000);
+    pos(r.w, r.x, 1444 + (1 - k) * 30, { o: k }); pos(r.v, r.x, 1494 + (1 - k) * 30, { o: k });
+    r.v.textContent = won(Math.round((i ? SN.inc : SN.cash) / 100) * 100);
+    pos(r.track, r.x, 1619, { sx: k }); pos(r.fill, r.x, 1619, { sx: k * f }); r.knob = r.x + COL * f * k;
+  });
+  pos(k4, 80, 256, { o: p(t, 11.9, 12.2) });
+  // 슬롯처럼 앞말만 굴러 바뀌고 "맞아요"는 옆으로 자리를 맞춘다
+  for (const k in HEAD) { pos(HEAD[k], 80, 314); roll(HEAD[k], t, k === "jeonse" ? 11.75 : SPAN[k][0], k === "now" ? 1e9 : SPAN[k][1], { d: .34, gap: .016 }); }
+  const wd4 = (k) => 80 + HEAD[k].offsetWidth + 14, keys = Object.keys(SPAN);
+  const gap4 = Math.min(...keys.slice(1).map((k, i) => 1 - p(t, SPAN[keys[i]][1], SPAN[keys[i]][1] + .15, lin) * (1 - p(t, SPAN[k][0], SPAN[k][0] + .2, lin))));
+  pos(yes, kf(t, keys.flatMap((k, i) => (i ? [[SPAN[k][0] - .06, wd4(keys[i - 1])], [SPAN[k][0] + .28, wd4(k)]] : [[0, wd4(k)]]))), 314, { o: p(t, 11.95, 12.2) * gap4 });
+
+  // 상한 숫자: 결론 화면의 큰 글씨가 지붕 안으로 옮겨 앉는다
+  show(big, t > 9.4 && t < 17.9);
+  const mv = p(t, 11.25, 12, io);
+  big.textContent = eok(t < 11 ? p(now, 9.55, 10.35) * DATA.segments[0][0][2] : SN.ceil);
+  const bump = 1 + .05 * Math.exp(-8 * Math.max(0, t - 10.3)) * (t > 10.3 ? 1 : 0);
+  big.style.transformOrigin = "0 50%"; big.style.lineHeight = "1";
+  const bs = lerp(1.18, .4, mv), wpx = big.offsetWidth || 700;
+  pos(big, lerp(88, 540 - wpx * .2, mv), lerp(1200, eave - 178, mv) + (1 - p(t, 9.5, 9.95)) * 80 - rise * 260, { s: bs * bump, o: p(t, 9.5, 9.7) });
+  show(note, t > 8.6 && t < 11.9);
+  pos(note, 100, 1512, { o: p(t, 9.9, 10.2) * (1 - p(t, X3, X3 + .2)) });
+
+  /* 5: 지붕 모양 가장자리로 넘어온다 */
+  const wy = lerp(H + 420, -520, rise), wd = `polygon(0 ${wy + 430}px, 50% ${wy}px, 100% ${wy + 430}px, 100% 100%, 0 100%)`;
+  show(s5, t > 17 && t < 22); s5.style.clipPath = rise < 1 ? wd : "none";
+  show(lip, t > 17 && t < 17.8); at(lipRoof, { d: wedge(540, wy, 700, 430 * 700 / 540) });
+  const SW = 19.25;
+  T5.forEach((n) => pos(n, 90, 258)); focus(T5[0], t, 17.5, SW - .12); focus(T5[1], t, SW + .1, 20.95);
+  const gone = p(t, 20.95, 21.5, inn);
+  pos(ph5, P5.x, P5.y + (1 - spring(t, 17.4, 1.4, .78)) * 900 + gone * 1700, { r: gone * 5 });
+  list5.style.transform = `translateY(${-kf(t, [[17.75, 0], [18.75, 372 * k5], [19.2, 372 * k5]])}px)`;
+  const sh = spring(t, SW, 1.7, .85); dim5.style.opacity = clamp(sh);
+  pos(sheet5, 0, (DATA.sheetTop + (1 - sh) * 844) * k5, { o: t > SW ? 1 : 0 });
+
+  /* 6 */
+  show(s6, t > 21);
+  const side = p(t, 22.45, 23.05, io), hx = 540 - 50 * 7, k = lerp(7, LOGO.k, side), ox = lerp(hx, LOGO.x - 8 * LOGO.k, side), oy = lerp(470, LOGO.y - 14 * LOGO.k, side);
+  const L = (x, y) => [ox + x * k, oy + y * k], fell = t - 22;
+  const lift = fell < 0 ? -900 * (1 - clamp((t - 21.68) / .32) ** 2) : -80 * Math.exp(-7 * fell) * Math.abs(Math.sin(11 * fell));
+  const pts = ROOF.map(([x, y]) => L(x, y));
+  at(roof6, { d: `M${pts.map(([x, y]) => `${x} ${y + lift}`).join("L")}`, "stroke-width": 12 * k, opacity: t > 21.68 ? 1 : 0 });
+  const [wx, wyy] = L(109.85, 62.91); at(word, { transform: `translate(${wx} ${wyy}) scale(${.04203 * k})` });
+  at(wordClip, { x: wx - 10, width: p(t, 22.7, 23.25, io) * 700 });
+  T6.forEach((n, i) => { pos(n, 104, 940 + i * 134); roll(n, t, 23 + i * .2); });
+  const cs = spring(t, 23.75, 2.4, .55); pos(cta, 110, 1276, { s: cs, o: t > 23.75 ? 1 : 0 });
+
+  /* 고리 */
+  const hop = (a, h, d = .42) => { const x = (t - a) / d; return x > 0 && x < 1 ? -4 * h * x * (1 - x) : 0; };
+  const tapS = 1 - .2 * Math.max(...TAPS.map(down));
+  const land = t > 22 ? Math.exp(-9 * (t - 22)) * Math.sin(24 * (t - 22)) * .12 : 0;
+  const [lx, ly] = L(43, 64.5), [rx, ry] = L(57, 64.5), hit = spring(t, 21.11, 1.7, .86);
+  let l, r;
+  const big0 = { r: 150, sx: 1 + press * .6, sy: 1 - press }, jump = (x) => (x > TOSS ? -Math.sin(clamp((x - TOSS) / .6) * Math.PI) * 190 : 0);
+  // 둘이 같이 고르고 같이 누른다: 첫 질문은 왼쪽 고리, 돈은 칸 하나씩, 버튼은 한 쌍으로
+  const PAIR = 44 * 14 / 13.5 / PH.k, A = (...v) => at2(...v), track = (ks, i) => kf(t, ks.map(([a, xy]) => [a, xy[i]]));
+  const y0 = 1640 + jump(3.3), LK = [[3.3, [330, y0]], [4, A(388, 290)], [4.12, A(388, 290)], [4.42, A(57, 249)], [4.64, A(57, 249)], [4.96, A(306 - PAIR / 2, 730)], [5.4, A(306 - PAIR / 2, 748)], [5.9, A(306 - PAIR / 2, 748)], [6.4, A(225, 263)], [7.2, A(225, 263)], [7.64, A(306 - PAIR / 2, 747)]];
+  const RK = [[3.3, [750, y0]], [4, A(388, 340)], [4.62, A(388, 340)], [4.98, A(306 + PAIR / 2, 730)], [5.4, A(306 + PAIR / 2, 748)], [5.9, A(306 + PAIR / 2, 748)], [6.4, A(388, 385)], [6.62, A(388, 385)], [6.92, A(225, 385)], [7.26, A(225, 385)], [7.68, A(306 + PAIR / 2, 747)]];
+  if (t < 3.3) { l = { ...big0, x: 330, y: 1640 + press * 150 + jump(t) }; r = { ...big0, x: 750, y: 1640 + press * 150 + jump(t) }; }
+  else if (t < 11.3) {
+    const j = p(t, 3.3, 4, io), g = p(t, 8.02, 8.55, io), arc = -Math.sin(g * Math.PI) * 90, sit = [[128, 293], [128 + 40 * 14 / 13.5, 293]];
+    [l, r] = [LK, RK].map((ks, i) => {
+      const [x, y] = through([track(ks, 0), track(ks, 1)], c), rr = lerp(lerp(150, 44 * c.s, j), 40, g) * (i && t < 4.8 ? 1 : tapS);
+      return { x: lerp(x, sit[i][0], g), y: lerp(y, sit[i][1], g) + press * 150 * (1 - j) + arc + hop(10.3 + i * .06, 26), r: rr, sx: 1 + press * .6, sy: 1 - press };
+    });
+  } else if (t < 21.15) {
+    const g = p(t, 11.3, 11.85, io), y = -rise * 260;
+    l = { x: lerp(128, ROWS[0].knob, g), y: lerp(293, 1626, g) + y, r: lerp(40, 33, g) }; r = { x: lerp(128 + 40 * 14 / 13.5, ROWS[1].knob, g), y: lerp(293, 1626, g) + y, r: lerp(40, 33, g) };
+  } else {
+    const R = 13.5 * k; l = { x: lerp(-260, lx, hit), y: ly + land * 60, r: R, sx: 1 + land, sy: 1 - land }; r = { x: lerp(W + 260, rx, hit), y: ry + land * 60, r: R, sx: 1 + land, sy: 1 - land };
+  }
+  const dark = kf(t, [[4.88, 0], [4.97, 1], [5.95, 1], [6.05, 0], [7.56, 0], [7.66, 1]]) * (t < 19 ? 1 : 0); // 초록 위에서는 밝은 색
+  ring.style.clipPath = t > 17 && t < 21.15 ? `polygon(0 0, 100% 0, 100% ${wy + 430}px, 50% ${wy}px, 0 ${wy + 430}px)` : "none";
+  rings(l, r, mix(C.green, C.cream, dark), mix(C.sage, C.sageL, dark));
+}
+
+// 커버: 첫 장면의 고민 세 개에 제목만 얹는다
+window.cover = () => { render(1.7); show(cover, true); pos(cover, 84, 300); PILLS.forEach((q, i) => show(q.n, i < 3)); };
+window.render = render; window.START = START; window.END = END;
+window.ready = Promise.all([document.fonts.load("800 40px NSR", "우리"), document.fonts.load("700 40px NSR", "우리"), ...[...document.images].map((i) => i.decode())]);
+ready.then(() => {
+  const q = new URLSearchParams(location.search);
+  if (q.has("cover")) return window.cover();
+  if (q.has("t")) return render(+q.get("t"));
+  if (q.has("hold")) return render(START);
+  stage.style.zoom = Math.min(innerWidth / W, innerHeight / H);
+  const s = performance.now(); (function tick() { render(START + ((performance.now() - s) / 1000) % (END - START)); requestAnimationFrame(tick); })();
+});
+</script>
+</html>

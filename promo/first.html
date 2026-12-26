@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<title>인스타 첫 게시물</title>
+<style>
+@font-face{font-family:NSR;font-weight:700;src:url(../node_modules/@kfonts/nanum-square-round/NanumSquareRoundB.woff2)}
+@font-face{font-family:NSR;font-weight:800;src:url(../node_modules/@kfonts/nanum-square-round/NanumSquareRoundEB.woff2)}
+*{box-sizing:border-box;margin:0}
+body{width:1080px;height:1350px;position:relative;overflow:hidden;background:#14532d;color:#fdfaf3;font-family:NSR;font-weight:700;word-break:keep-all}
+svg.scene{position:absolute;inset:0}
+h1{position:absolute;left:96px;top:100px;font-size:104px;font-weight:800;line-height:1.26;letter-spacing:-.02em}
+p{position:absolute;left:100px;top:388px;font-size:39px;line-height:1.5;color:#cfe0d4}
+#what{position:absolute;left:408px;top:1209px;font-size:29px;line-height:1.5;color:#cfe0d4}
+#logo{position:absolute;left:96px;bottom:84px;height:72px}
+</style>
+<svg class="scene" viewBox="0 0 1080 1350" width="1080" height="1350" aria-hidden="true">
+  <defs>
+    <radialGradient id="light" cx=".25" cy=".3" r=".95"><stop offset="0" stop-color="#1f7047" stop-opacity=".75"/><stop offset="1" stop-color="#0d3d20" stop-opacity=".55"/></radialGradient>
+    <filter id="sh" x="-40%" y="-40%" width="190%" height="190%"><feDropShadow dx="16" dy="24" stdDeviation="17" flood-color="#04180c" flood-opacity=".5"/></filter>
+    <filter id="shs" x="-40%" y="-40%" width="190%" height="190%"><feDropShadow dx="7" dy="10" stdDeviation="6" flood-color="#3b2d17" flood-opacity=".38"/></filter>
+    <!-- 마른 컵 자국: 가장자리를 흔들고 농도를 얼룩지게 -->
+    <filter id="stain" x="-10%" y="-10%" width="120%" height="120%">
+      <feTurbulence type="fractalNoise" baseFrequency=".2" numOctaves="4" seed="8" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale=".9" result="d"/>
+      <feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1.7 0 0 0 .02" result="m"/>
+      <feComposite in="d" in2="m" operator="in"/>
+    </filter>
+    <radialGradient id="coffee" cx=".4" cy=".35" r=".75"><stop offset="0" stop-color="#7a5233"/><stop offset="1" stop-color="#432916"/></radialGradient>
+    <radialGradient id="tea" cx=".4" cy=".35" r=".75"><stop offset="0" stop-color="#a5bd77"/><stop offset="1" stop-color="#718d4c"/></radialGradient>
+  </defs>
+  <rect width="1080" height="1350" fill="url(#light)"/>
+
+  <g transform="rotate(-4 540 860)">
+    <rect x="190" y="580" width="700" height="570" rx="6" fill="#f8f3e8" filter="url(#sh)"/>
+    <!-- 로고와 같은 좌표(지붕, 맞물린 두 고리)를 6.3배 -->
+    <g transform="translate(225 540) scale(6.3)">
+      <path id="ringL" fill="#7a4b28" filter="url(#stain)"/>
+      <path id="ringR" fill="#5f9270" filter="url(#stain)"/>
+      <g fill="none" stroke="#2b2924" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14 52Q31.500 35.900 50 20Q68.600 36.400 86 52" stroke-width="1.500" opacity=".9"/>
+        <path d="M14.900 52.300Q32.800 36.900 50.300 21.100" stroke-width=".7" opacity=".6"/>
+        <path d="M49.200 19.200Q67.500 36.600 85.200 52.300" stroke-width=".7" opacity=".6"/>
+      </g>
+    </g>
+  </g>
+
+  <!-- 지붕을 막 다 그린 연필 -->
+  <g transform="translate(771 851) rotate(-38)" filter="url(#shs)">
+    <path d="M0 0 46 -16V16Z" fill="#e8cfa2"/><path d="M0 0 15 -5.2V5.2Z" fill="#2b2924"/>
+    <rect x="46" y="-16" width="300" height="32" fill="#f0b45c"/><rect x="46" y="-16" width="300" height="10" fill="#f7cb84"/><rect x="46" y="7" width="300" height="9" fill="#d2933a"/>
+    <rect x="346" y="-16" width="26" height="32" fill="#c9c3b4"/><rect x="372" y="-16" width="30" height="32" rx="8" fill="#e58f7c"/>
+  </g>
+
+  <g filter="url(#sh)" transform="translate(120 905)">
+    <rect x="-34" y="92" width="68" height="104" rx="30" fill="none" stroke="#e6dcc8" stroke-width="26"/>
+    <circle r="124" fill="#f3ead9"/><circle r="105" fill="#d9cdb5"/><circle r="100" fill="url(#coffee)"/>
+    <path d="M-66 -38A76 76 0 0 1 -14 -75" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="9" stroke-linecap="round"/>
+  </g>
+  <g filter="url(#sh)" transform="translate(905 1165)">
+    <rect x="-34" y="-196" width="68" height="104" rx="30" fill="none" stroke="#8fb79b" stroke-width="26" transform="rotate(58)"/>
+    <circle r="124" fill="#a9cdb3"/><circle r="105" fill="#86ac92"/><circle r="100" fill="url(#tea)"/>
+    <path d="M-66 -38A76 76 0 0 1 -14 -75" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="9" stroke-linecap="round"/>
+  </g>
+</svg>
+<h1>집 얘기만 나오면<br>둘 다 조용해져요</h1>
+<p>둘 다 맞는 말이라서요.<br>같이 볼 기준이 없었을 뿐이에요.</p>
+<div id="what">둘이 같이 보는 내 집 가이드</div>
+<svg id="logo" viewBox="8 14 245.74 64" role="img" aria-label="우리살집">
+  <path class="roof" fill="none" stroke="#f3ecdd" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  <path class="l" fill="#f3ecdd"/><path class="r" fill="#a9cdb3"/>
+  <path class="w" fill="#f3ecdd" transform="translate(109.85 62.91) scale(0.04203)"/>
+</svg>
+<script>
+window.setup = ({ ROOF, RING_LEFT, RING_RIGHT, WORDMARK }) => {
+  const d = (q, v) => document.querySelector(q).setAttribute("d", v);
+  d("#ringL", RING_LEFT); d("#ringR", RING_RIGHT);
+  d(".roof", ROOF); d(".l", RING_LEFT); d(".r", RING_RIGHT); d(".w", WORDMARK);
+  return document.fonts.ready.then(() => document.fonts.size);
+};
+</script>
+</html>

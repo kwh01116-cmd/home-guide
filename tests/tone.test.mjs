@@ -120,7 +120,7 @@ test("히어로 설명 문단은 해요체, 고지(※)만 합니다체 (2026-12
   // 홈 히어로(fit)·방법 히어로(plainWords)·집 찾기 빈 상태(App)에서
   // 한 문단 안에 해요체와 합니다체가 섞였던 문장들
   for (const fixed of [
-    "모자라요. 상한",
+    "이라 ${formatMan(closest.ev.shortfallMan)} 모자라요.",
     "이만큼 더 필요해요",
     "필요해요. 가진 현금은",
     "으로 닿아요(자격 확인 필요)",
@@ -130,7 +130,7 @@ test("히어로 설명 문단은 해요체, 고지(※)만 합니다체 (2026-12
     assert.ok(text.includes(fixed), `해요체 설명 문장 없음: ${fixed}`);
   }
   for (const banned of [
-    "모자랍니다. 상한",
+    "이라 ${formatMan(closest.ev.shortfallMan)} 모자랍니다",
     "북마크를 눌러 담을 수 있습니다",
     "자기자본이 먼저 필요합니다",
   ]) {

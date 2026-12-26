@@ -18,7 +18,7 @@ import {
   type ConditionsSource,
 } from "./calc";
 import { loanCapTerms } from "./waterfall";
-import { evaluateJeonseLoans } from "./jeonse";
+import { evaluateJeonseLoans, JEONSE_EXAMPLE_DEPOSIT_MAN } from "./jeonse";
 import { Fold, Sheet, useOpenCard } from "./ui";
 import type { CardRoutePath, GuidePath } from "./route";
 import { crossRefChipKind, crossRefsFor } from "./guideCrossRefs";
@@ -331,16 +331,16 @@ const RAW: Raw[] = [
     "비교 5~10분→심사 2~7일, DSR 재심사. 규제지역 증액 없는 대환은 최초 LTV 적용 가능(2025-10-27~, 생활안정 한도 1억 기준 적용 차주 한정 조건부)",
     "대출 3.85억 손익분기 예시: -0.3%p 연 약 116만 절감·1년 뒤 수수료 약 167만이면 약 17개월 본전, -0.5%p 연 약 193만·약 10개월, 3년 뒤 수수료 0원 즉시 이득(부대비용 별도)",
     "결론: 처음 금리 비싸도 6개월 뒤 비교 가능 — 단 증액·만기 연장 불가라 처음 한도·만기를 제대로 잡을 것"],
-  ["jeonse-alt", "지금 전세 대안 — 상품별 분리", "같은 3.3억도 상품마다 현금·월이자가 달라요", "서울시 현금 3,300만·월 약 67만 / 신혼 버팀목 8,000만·60.4만 / 은행 6,600만·101.2만",
+  ["jeonse-alt", "지금 전세 대안 — 상품별 분리", "같은 3.3억도 상품마다 현금·월이자가 달라요", "서울시 현금 3,300만·월 약 67만 / 신혼 버팀목 8,000만·60.4만 / 은행 6,600만·101.9만",
     ["jeonse"], "loan", "서울시 공고 제2025-3067호·주택도시기금 버팀목·HUG 안내 · 2026-12-15 확인",
     "서울시 신혼 이자지원(서울 전용, 자격 확인 필요): 부부합산 소득 {fact:seoul-newlywed-interest.income-cap.combined} 이하·최대 {fact:seoul-newlywed-interest.loan-cap}(보증금 {fact:seoul-newlywed-interest.loan-ratio})·본인부담 예시 약 {fact:seoul-newlywed-interest.example-rate} → 보증금 3.3억이면 대출 2.97억·현금 3,300만·월 약 67만",
     "신혼부부전용 버팀목(혼인 7년 이내·합산 7,500만 이하, 신청인 5,000만 이하 예외): 보증금 80%·수도권 최대 2.5억 → 보증금 3.3억이면 대출 2.5억·현금 8,000만·월 60.4만(예시 금리 2.9%)",
-    "은행 전세대출(보증금 80%·최대 4억, 예시 금리 4.6%·구간 4.4~4.9%): 보증금 3.3억이면 대출 2.64억·현금 6,600만·월 101.2만",
+    "은행 전세대출(보증금 80%·최대 4억, 예시 금리 4.63%·구간 4.4~4.9%): 보증금 3.3억이면 대출 2.64억·현금 6,600만·월 101.9만",
     "결론: {fact:seoul-newlywed-interest.loan-ratio}·현금 3,300만 숫자는 서울시 이자지원 전용 전제. 버팀목·은행 숫자와 혼용 불가"],
   ["jeonse-switch", "전세→매수 전환 시점", "전세 이자를 반영하면 전환이 늦어져요", "서울시 이자지원 전제 5.5억 기준 190개월",
     ["jeonse", "save"], "money", "주택임대차보호법 제6조의3·제7조·직접 계산 · 2026-12-15",
     "아래 190개월은 서울시 신혼 이자지원 전제: 전세 3.3억(현금 3,300만+대출 2.97억, 보증금 반환 시 시작 현금 5,000만 회복 전제)·월 이자 약 67만, 월 저축여력 200만(이자 전)→순저축 133만",
-    "신혼 버팀목이면 현금 8,000만·월 60.4만(예시 2.9%), 은행이면 현금 6,600만·월 101.2만(예시 4.6%)이라 시작 현금과 순저축이 달라 전환 시점 재계산 필요",
+    "신혼 버팀목이면 현금 8,000만·월 60.4만(예시 2.9%), 은행이면 현금 6,600만·월 101.9만(예시 4.63%)이라 시작 현금과 순저축이 달라 전환 시점 재계산 필요",
     "도달(총 필요현금 기준): 4.5억 114개월 / 5.5억 190개월 / 6.5억 269개월 / 7억 309개월 — 이자 안 내면 5.5억 127개월이라 전세 이자로 +63개월",
     "시점별 현금(보증금 반환분 포함): 24개월 약 8,192만 / 48개월 약 1.14억 / 190개월 약 3.03억. 이자 총액 2년 약 1,608만·4년 약 3,216만",
     "갱신 인상 상한 5%=최대 +1,650만(갱신청구권 1회·2년·만료 6~2개월 전), 갱신 후 임차인 해지 통보 도달 3개월 뒤 효력",
@@ -596,7 +596,7 @@ function guideDynamic(
   const jeonseDeposit =
     cond.jeonseDepositMan !== undefined && cond.jeonseDepositMan > 0
       ? cond.jeonseDepositMan
-      : 33_000;
+      : JEONSE_EXAMPLE_DEPOSIT_MAN;
   const jeonseRows = evaluateJeonseLoans(
     jeonseInputFromConditions(cond, jeonseDeposit),
   );

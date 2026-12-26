@@ -21,6 +21,7 @@ import { Fold } from "./ui";
 import { AmountField } from "./amountField";
 import { MAX_MONEY_MAN, MAX_MONEY_MESSAGE } from "./inputFx";
 import { JEONSE_EXAMPLE_DEPOSIT_MAN } from "./jeonse";
+import { JEONSE_BANK } from "./jeonseCalc";
 
 const th: CSSProperties = {
   textAlign: "left",
@@ -70,7 +71,7 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
       ? c.jeonseDepositMan
       : JEONSE_EXAMPLE_DEPOSIT_MAN,
   );
-  const [fundingRatePct, setFundingRatePct] = useState(4.6);
+  const [fundingRatePct, setFundingRatePct] = useState(JEONSE_BANK.exampleRatePct);
   const [stats, setStats] = useState<StatsState>({ kind: "idle" });
 
   const cmp = compareWolseJeonse({
@@ -177,7 +178,7 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
       )}
       {numField(
         "자금비용률",
-        "현금이면 기회비용, 대출이면 이자. 기본값은 은행 전세대출 예시 금리 4.6%",
+        `현금이면 기회비용, 대출이면 이자. 기본값은 은행 전세대출 예시 금리 ${JEONSE_BANK.exampleRatePct}%`,
         fundingRatePct,
         setFundingRatePct,
         "%/년",

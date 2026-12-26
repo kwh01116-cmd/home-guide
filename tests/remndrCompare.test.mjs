@@ -393,6 +393,8 @@ test("핸들러: 키 없으면 503, 주택형 없으면 400", async () => {
 import {
   compareBadge,
   compareVerdict,
+  nearbyRangeText,
+  unknownReasonText,
   conditionsForNoticeAddress,
   districtTokenFromAddress,
   formatDiffPct,
@@ -426,14 +428,10 @@ test("배지: ▲비싸요/▼싸요/비슷해요/?아직 몰라요 알약", () 
   };
   assert.equal(compareBadge(base).text, "▼ 싸요 37%");
   assert.equal(compareBadge(base).tone, "down");
+  // 인근 단지만 있으면 아무리 차이가 커도 싸요·비싸요를 말하지 않는다.
   assert.equal(
     compareBadge({ ...base, same: null, nearby: [basis] }).text,
-    "▼ 싸요 37%",
-  );
-  assert.equal(
-    compareBadge({ ...base, priceMinMan: 177500, priceMaxMan: 182700,
-      same: null, nearby: [{ ...basis, medianMan: 145500 }] }).text,
-    "▲ 비싸요 22%",
+    "인근 시세만 있어요",
   );
   assert.equal(compareBadge({ ...base, same: null }).text, "? 아직 몰라요");
   assert.equal(compareBadge(null).text, "? 아직 몰라요");
@@ -442,6 +440,40 @@ test("배지: ▲비싸요/▼싸요/비슷해요/?아직 몰라요 알약", () 
     compareBadge({ ...base, same: { ...basis, count: 2 } }).text,
     "? 아직 몰라요",
   );
+});
+
+test("인근만 있으면 판정 없이 범위로 보여준다 (문래: 단지마다 결론이 반대)", () => {
+  const near = (name, medianMan, count = 6) => ({
+    name, dong: "문래동3가", buildYear: 2017, count, medianMan,
+    minMan: medianMan, maxMan: medianMan, latestDate: "2026-12-15", months: 6,
+  });
+  const base = {
+    areaSqm: 84.94, priceMinMan: 177500, priceMaxMan: 182700,
+    dong: "문래동3가", same: null, jeonse: null,
+  };
+  const verdict = compareVerdict({
+    ...base,
+    nearby: [near("문래모아미래도", 145500), near("문래자이", 190000), near("두건뿐", 50000, 2)],
+  });
+  assert.equal(verdict.kind, "nearby");
+  assert.equal(verdict.pct, null);
+  assert.equal(verdict.nearby.length, 2);
+  assert.equal(nearbyRangeText(verdict.nearby), "14.55억~19억");
+  assert.equal(nearbyRangeText([near("한곳", 145500)]), "14.55억");
+  // 같은 단지가 2건뿐이면 인근 범위로 넘어간다.
+  assert.equal(
+    compareVerdict({ ...base, same: near("자기", 100000, 2), nearby: [near("인근", 145500)] }).kind,
+    "nearby",
+  );
+});
+
+test("주소에서 동네를 못 읽은 것과 거래 부족을 구분해 말한다", () => {
+  const empty = {
+    areaSqm: 84.99, priceMinMan: 46960, priceMaxMan: 49180,
+    same: null, nearby: [], jeonse: null,
+  };
+  assert.match(unknownReasonText(compareVerdict({ ...empty, dong: "" })), /동네를 읽지 못해/);
+  assert.match(unknownReasonText(compareVerdict({ ...empty, dong: "초량동" })), /3건이 안 돼요/);
 });
 
 test("인근 신축 분양가: 같은 시군구·비슷한 면적만, 자기 공고 제외", () => {

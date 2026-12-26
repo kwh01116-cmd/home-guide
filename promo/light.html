@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8" />
+<title>우리살집 소개영상 3: 불빛</title>
+<!-- 퇴근길 한강 너머 불빛 → 창문마다 같은 고민 → 기준 하나(선) → 해가 뜨고 살 수 있는 집이 켜진다 → 우리 살 집 하나.
+     이야기와 근거는 light-story.md, 숫자는 light-data.mjs. 움직임은 Anime.js, 도시는 Three.js(city.js).
+     npm i --no-save animejs@5.1 three@0.188
+     주소 끝에 ?reel을 붙이면 10초 릴스가 된다.
+     시각은 초로 적는다(80BPM, 한 마디 3초). cue()로 남긴 시각을 light_sound.py가 그대로 읽는다. 글자는 늘리거나 누르지 않는다 -->
+<style>
+  @font-face { font-family: NSR; font-weight: 800; src: url(../node_modules/@kfonts/nanum-square-round/NanumSquareRoundEB.woff2); }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { background: #0a1517; overflow: hidden; }
+  #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; background: #0a1517; font: 800 60px/1.34 NSR; letter-spacing: -.03em; color: #f8f1e2; }
+  .fill { position: absolute; inset: 0; overflow: hidden; }
+  .p { position: absolute; left: 0; top: 0; white-space: nowrap; }
+  .say { position: absolute; left: 0; width: 1080px; text-align: center; white-space: nowrap; }
+  .say span { display: inline-block; white-space: pre; }
+  .num { font-variant-numeric: tabular-nums; }
+  svg { position: absolute; left: 0; top: 0; overflow: visible; }
+  svg text { font-family: NSR; font-weight: 800; letter-spacing: -.02em; }
+</style>
+<div id="stage"></div>
+<script src="wordmark.js"></script>
+<script src="out/light.js"></script>
+<script type="importmap">{ "imports": { "animejs": "../node_modules/animejs/dist/bundles/anime.esm.js", "three": "../node_modules/three/build/three.module.js" } }</script>
+<script type="module">
+import { createTimeline, stagger, svg as asvg, createSeededRandom } from "animejs";
+import { makeCity } from "./city.js";
+
+const W = 1080, H = 1920, END = 49;
+const G = "#14532d", G2 = "#1f7047", CR = "#f8f1e2", SL = "#a9cdb3", SG = "#6f9f7d", BR = "#f0b45c", PK = "#ff8a7a", INK = "#1c1a16", NIGHT = "#0a1517";
+
+/* ── 도구 ───────────────────────────── */
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), lerp = (a, b, k) => a + (b - a) * k;
+const io = (k) => (k < .5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2), out = (k) => 1 - (1 - k) ** 4, inn = (k) => k ** 3, lin = (k) => k, dive = (k) => k ** 3.2;
+const spring = (x, f = 1.6, z = .42) => { if (x <= 0) return 0; const w = f * 2 * Math.PI, d = w * Math.sqrt(1 - z * z); return 1 - Math.exp(-z * w * x) * (Math.cos(d * x) + (z * w / d) * Math.sin(d * x)); };
+const p = (t, a, z, e = out) => e(clamp((t - a) / (z - a)));
+const eok = (man) => `${(man / 10000).toFixed(2).replace(/\.?0+$/, "")}억`, won = (man) => (man < 10000 ? `${man.toLocaleString("ko-KR")}만` : eok(man));
+const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), mix = (a, b, k) => { const x = hex(a), y = hex(b); return `#${x.map((v, i) => Math.round(lerp(v, y[i], k)).toString(16).padStart(2, "0")).join("")}`; };
+const stage = document.getElementById("stage"), NS = "http://www.w3.org/2000/svg";
+const el = (cls, html = "", css = "", parent = stage) => { const n = document.createElement("div"); n.className = cls; n.innerHTML = html; n.style.cssText = css; parent.append(n); return n; };
+const at = (n, k) => { for (const a in k) n.setAttribute(a, k[a]); return n; };
+const sv = (tag, a = {}, parent, text) => { const n = at(document.createElementNS(NS, tag), a); if (text) n.textContent = text; parent?.append(n); return n; };
+const svgIn = (parent) => sv("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}` }, parent);
+const chars = (s) => [...s].map((c) => `<span>${c}</span>`).join("");
+const show = (n, on) => { n.style.display = on ? "" : "none"; };
+
+const tl = createTimeline({ autoplay: false, defaults: { ease: "outExpo", duration: 700 } });
+const A = (t, targets, props) => tl.add(targets, props, t * 1000);
+const CUES = []; const cue = (t, kind, gain = 1, pan = 0) => CUES.push([t, kind, gain, pan]);
+const rnd = createSeededRandom(5), R = (a, b) => rnd(a, b, 3);
+
+/* ── 겹 ─────────────────────────────── */
+const back = el("fill"), skies = [
+  "linear-gradient(#071320 1300px,#0c2230 1953px,#12323c 2298px,#2c4a48 2490px,#5a5a46 2644px)",
+  "linear-gradient(#7fb3b4 1300px,#bcd3bd 1761px,#f7dfa9 2145px,#ffc48a 2452px,#f7a878 2682px)",
+  "linear-gradient(#131d3a 1300px,#33365a 1799px,#7a5266 2145px,#d07f62 2414px,#f0b071 2606px)",
+].map((bg) => el("p", "", `width:1080px;height:3220px;top:-1300px;background:${bg}`, back));
+const sunN = el("p", "", "width:1500px;height:1500px;border-radius:50%;background:radial-gradient(circle,#fffdf0 0 13.5%,rgba(255,240,196,.7) 14.6%,rgba(255,214,140,.32) 30%,rgba(255,200,120,0) 68%)", back);
+const cv = document.createElement("canvas"); cv.width = W; cv.height = H; cv.style.cssText = "position:absolute;inset:0"; back.append(cv);
+// 창문 불빛 번짐: 도시를 작게 줄여 흐리게 겹친다
+const glow = document.createElement("canvas"); glow.width = 270; glow.height = 480; glow.style.cssText = "position:absolute;inset:0;width:1080px;height:1920px;filter:blur(16px) contrast(1.9) brightness(1.1);mix-blend-mode:screen"; back.append(glow); const gx = glow.getContext("2d");
+const flat = el("fill", "", "z-index:20"), dark = el("fill", "", `z-index:40;background:${NIGHT}`), over = el("fill", "", "z-index:100");
+
+/* ── 말: 한 글자씩 떠오른다. 크기는 달라도 비율은 그대로 ── */
+const REEL = new URLSearchParams(location.search).has("reel"); // 10초 릴스: 같은 장면을 짧은 이야기로 다시 엮는다
+const rl = createTimeline({ autoplay: false, defaults: { ease: "outExpo", duration: 700 } }), says = [];
+const say = (lines, a, z, { y = 304, size = 88, gap = .6, color = CR, parent = over, reel = false, cut = false } = {}) => {
+  const A = (t, targets, props) => (reel ? rl : tl).add(targets, props, t * 1000);
+  const n = el("say", lines.map(([s, c]) => `<div style="${c ? `color:${c}` : ""}">${chars(s)}</div>`).join(""), `top:${y}px;font-size:${size}px;color:${color}`, parent);
+  [...n.children].forEach((d, i) => A(a + (Array.isArray(gap) ? gap[i] : i * gap), d.children, { opacity: [0, 1], translateY: ["36px", "0px"], duration: 620, delay: stagger(26) }));
+  if (z < END && !cut) A(z - .28, n, { opacity: [1, 0], translateY: ["0px", "-26px"], duration: 280, ease: "inQuad" });
+  says.push({ n, a, z, reel }); return n;
+};
+
+/* ── 도시 ───────────────────────────── */
+const EOK = 4, { homes, cases } = DATA, hero = cases.at(-1), LINE = hero.ceilingMan / 10000 * EOK; // 1억이 4칸 높이
+const order = [2, 0, 1, 3], city = makeCity(cv, W, H, createSeededRandom(5), order.map((i) => homes[i] / 10000 * EOK));
+const spot = (id, unit, floor) => { const s = city.slabs[id], n = Math.max(1, Math.floor(s.w / 3.5 + .5)), cw = s.w / n; return { id, unit, floor, x: s.x - s.w / 2 + (unit + .4) * cw, y: (floor + .54) * 1.5, z: s.z + s.d / 2 }; };
+const near = city.slabs.map((s, i) => [Math.abs(s.x + 96) + (s.z < -20 || s.home !== undefined ? 999 : 0), i]).sort((a, b) => a[0] - b[0])[0][1];
+const IN1 = spot(near, 2, 8), IN2 = spot(city.homes[0], 1, 9);
+const F = H / 2 / Math.tan(17 * Math.PI / 180), HZ = 1150; // 지평선이 놓이는 높이
+// 카메라: x, y, z, 고개(위+), 옆(오른쪽+)
+const cam = (t) => {
+  if (t < 8) { const k = p(t, 4.9, 6.15, dive), x = -150 + 9.2 * t; return [lerp(x, IN1.x, k), lerp(12, IN1.y, p(t, 4.9, 5.9, io)), lerp(130, IN1.z + 3.4, k), lerp(.1, 0, k), 0]; }
+  if (t < 38) { const u = p(t, 27.6, 31.2, io), d = p(t, 31, 38, lin); return [lerp(3, -10, u) + d * 5, lerp(12, 58, u), lerp(132, 108, u) + d * 3, lerp((HZ - 960) / F, -.3, u), lerp(0, .075, u) - d * .04]; }
+  const u = p(t, 37.6, 39.8, io), k = p(t, 42, 43.25, dive), a = [-5, 58, 111, -.3, .035], b = [2 + (t - 39) * .5, 12, 128 - (t - 39) * 1.6, .1, 0], q = a.map((v, i) => lerp(v, b[i], u));
+  return [lerp(q[0], IN2.x, k), lerp(q[1], IN2.y, p(t, 42, 43.05, io)), lerp(q[2], IN2.z + 3.4, k), lerp(q[3], 0, k), 0];
+};
+const aim = (t) => { const [x, y, z, up, side] = cam(t), e = city.eye; e.position.set(x, y, z); e.lookAt(x + side * 100, y + up * 100, z - 100); e.updateMatrixWorld(); };
+const on3 = (t) => t < 6.3 || (t > 26.7 && t < 43.4);
+const planeY = (t) => (t < 29 || t > 38.6 ? -1 : lerp(.05, LINE, p(t, 29.6, 31.3, io)));
+const PAL = [ // 밤, 아침, 저녁
+  { sky: "#7fa3b8", gr: "#1b2c33", si: .5, sun: "#ffffff", su: 0, fog: "#1d3a42", fn: 90, ff: 430, h1: "#1a3740", h2: "#132c34", tw: "#0f252c", land: "#5d7a66", bank: "#6d7d74", water: "#0a1c24", wo: .6, glass: "#17303a", glow: 1 },
+  { sky: "#eaf3fb", gr: "#cfc3b4", si: 2.1, sun: "#ffedcf", su: 2.3, fog: "#fbe3c4", fn: 150, ff: 520, h1: "#c3b996", h2: "#93b096", tw: "#8f9a86", land: "#86b083", bank: "#cfc3a4", water: "#9ccbd0", wo: .9, glass: "#86a9b4", glow: .55 },
+  { sky: "#8f97c4", gr: "#352c38", si: .8, sun: "#ffb48c", su: .34, fog: "#6f5268", fn: 100, ff: 430, h1: "#6b4a5b", h2: "#43364a", tw: "#33283b", land: "#5a6250", bank: "#5b5350", water: "#2a2438", wo: .55, glass: "#2b2a3c", glow: 1 },
+];
+const env = (t) => { const [a, b, k] = t < 20 ? [0, 0, 0] : t < 38 ? [1, 1, 0] : [1, 2, p(t, 37.7, 39.3, io)], q = {}; for (const f in PAL[0]) q[f] = typeof PAL[a][f] === "string" ? mix(PAL[a][f], PAL[b][f], k) : lerp(PAL[a][f], PAL[b][f], k); return { q, a, b, k }; };
+function draw3(t) {
+  const { q, a, b, k } = env(t), c = city, U = c.U, py = planeY(t), hz = t < 20 ? HZ : HZ + (cam(t)[3] - (HZ - 960) / F) * F;
+  skies.forEach((n, i) => { show(n, i === a || (i === b && k > 0)); n.style.opacity = i === a ? 1 : k; n.style.transform = `translateY(${hz - HZ}px)`; });
+  show(glow, a === 0 || k > .02); glow.style.opacity = a === 0 ? .75 : .7 * k;
+  aim(t); show(sunN, a === 1 && k < 1); sunN.style.opacity = 1 - k; sunN.style.transform = `translate(50px,${hz + lerp(120, -560, p(t, 27, 30)) - 750 + k * 420}px)`;
+  if (window.DRY) return;
+  c.sky.color.set(q.sky); c.sky.groundColor.set(q.gr); c.sky.intensity = q.si; c.sun.color.set(q.sun); c.sun.intensity = q.su; c.sun.castShadow = q.su > .4; c.sun.position.set(-70, 62, 70); c.sun.target.position.set(0, 0, -40);
+  c.world.fog.color.set(q.fog); c.world.fog.near = q.fn; c.world.fog.far = q.ff; c.hills[0].material.color.set(q.h1); c.hills[1].material.color.set(q.h2); c.tm.color.set(q.tw); c.land.material.color.set(q.land); c.bank.material.color.set(q.bank); c.water.material.color.set(q.water); c.water.material.opacity = q.wo;
+  const [x] = cam(t), tx = (t < 8 ? -150 + 9.2 * t * .94 : 0) - 34; c.tower.position.set(tx, 39, -300); c.towerLit.position.set(tx, 39 + 31 * 1.15, -294); c.towerLit.visible = a === 0 || k > .5;
+  c.truss.visible = t < 6.3; c.truss.position.set(Math.floor(x / 15) * 15 - 143, 2, 121);
+  U.uTime.value = t; U.uGlow.value = q.glow * (t > 40 ? lerp(1, .62, p(t, 40.5, 41.2)) : 1); U.uUnder.value = 1 - p(t, 37.9, 38.6, lin); U.uGlass.value.set(q.glass); U.uPlane.value = py; U.uBand.value = py > 0 ? p(t, 29.6, 29.9) * (1 - p(t, 37.8, 38.4)) : 0;
+  U.uLit.value = t < 20 ? .56 : t < 38.2 ? 0 : .6 * p(t, 38.2, 40.6, io);
+  if (t < 8) U.uPick.value.set(IN1.id, IN1.unit, IN1.floor, p(t, 4.4, 5)); else U.uPick.value.set(IN2.id, IN2.unit, IN2.floor, p(t, 40.55, 41) * (1 + .12 * Math.sin((t - 41) * 4.2)));
+  c.plane.visible = py > 0; c.plane.position.y = py; c.plane.material.opacity = .13 * p(t, 29.6, 30) * (1 - p(t, 37.8, 38.4));
+  const day = a === 1 ? 1 - k : 0;
+  c.pose(() => 1, (s, part, C) => { const base = part.of === undefined ? part.tint : "#cfcabd"; if (!day || py < 0) return C.set(base); const under = clamp((py - s.h) / .8), pass = clamp((py - s.h * .35) / 6) * (1 - under); return C.set(mix(mix(base, "#ffe9bd", under * day), "#9ab8d8", pass * day)); });
+  c.traffic(t, a === 0 ? 1.15 : 1.1 * k); c.draw();
+  if (a === 0 || k > .02) { gx.clearRect(0, 0, 270, 480); gx.drawImage(cv, 0, 0, 270, 480); }
+}
+
+/* ── 1. 퇴근길 (0–6) ────────────────── */
+say([["저렇게 집이 많은데"], ["우리 집은 없네", BR]], -1.2, 5.3, { y: 400, size: 96, gap: [0, 3.9] });
+const ride = svgIn(el("fill", "", "z-index:60")), rideN = ride.parentNode, DKC = "#050d10";
+const railBar = sv("rect", { x: -40, y: -40, width: 1160, height: 96, fill: DKC }, ride);
+const straps = [150, 540, 930].map((x, i) => { const g = sv("g", {}, ride); sv("path", { d: "M-9 0 L-9 196 M9 0 L9 196", stroke: DKC, "stroke-width": 12 }, g); sv("rect", { x: -22, y: 176, width: 44, height: 34, rx: 8, fill: DKC }, g); sv("circle", { cx: 0, cy: 262, r: 54, fill: "none", stroke: DKC, "stroke-width": 19 }, g); sv("path", { d: "M38 300 A54 54 0 0 1 -30 307", fill: "none", stroke: BR, "stroke-width": 3, opacity: .55, "stroke-linecap": "round" }, g); return { g, x, i }; });
+// 두 사람은 뒷모습뿐이다
+const PEOPLE = {
+  m: "M-222 40 C-222 -150 -196 -236 -108 -268 C-66 -283 -50 -300 -48 -334 L48 -334 C50 -300 66 -283 108 -268 C196 -236 222 -150 222 40 Z M-86 -400 C-98 -478 -78 -528 -30 -538 C-6 -552 20 -534 40 -536 C82 -524 100 -478 86 -400 C102 -404 104 -362 82 -352 C70 -310 40 -292 0 -292 C-40 -292 -70 -310 -82 -352 C-104 -362 -102 -404 -88 -400 Z",
+  f: "M-184 40 C-184 -130 -160 -214 -84 -240 C-54 -250 -42 -264 -40 -292 L40 -292 C42 -264 54 -250 84 -240 C160 -214 184 -130 184 40 Z M-88 -396 C-94 -494 -54 -532 0 -532 C54 -532 94 -494 88 -396 C90 -330 104 -284 92 -246 C60 -226 -60 -226 -92 -246 C-104 -284 -90 -330 -88 -396 Z",
+};
+const couple = (parent) => { const g = sv("g", {}, parent), one = (d, x, s) => { const q = sv("g", {}, g); sv("path", { d, fill: "#050c0f" }, q); return { q, x, s }; }; return { f: one(PEOPLE.f, 392, .92), m: one(PEOPLE.m, 700, 1) }; };
+const pair1 = couple(ride), stand = (c, t, dy) => { for (const [k, o] of [["m", 0], ["f", 1.3]]) { const w = c[k]; at(w.q, { transform: `translate(${w.x + Math.sin(t * 2.3 + o) * 3} ${H + dy + Math.sin(t * 1.5 + o) * 4}) scale(${w.s}) rotate(${k === "f" ? 1.6 + Math.sin(t * .8) * .8 : 0})` }); } };
+cue(0, "train"); cue(4.95, "dive");
+
+/* ── 2. 창문마다 (6–18), 3. 식탁 (18–24) ── */
+const CW = 1240, CH = 1400, WW = 920, WH = 960;
+const facade = el("p", "", "transform-origin:0 0;width:5000px;height:5700px;background:#182629", flat), fs = sv("svg", { width: 5000, height: 5700 }, facade), defs = sv("defs", {}, fs);
+const grad = (id, stops, a = { x1: 0, y1: 0, x2: 0, y2: 1 }, tag = "linearGradient") => { const g = sv(tag, { id, ...a }, defs); stops.forEach(([o, c, op = 1]) => sv("stop", { offset: o, "stop-color": c, "stop-opacity": op }, g)); return `url(#${id})`; };
+const RAD = "radialGradient", HALO = grad("halo", [[0, "#ffc777", .5], [.55, "#ffb055", .16], [1, "#ffb055", 0]], {}, RAD), HALOB = grad("halob", [[0, "#8fb4ff", .34], [1, "#8fb4ff", 0]], {}, RAD);
+sv("rect", { x: -2 * CW, y: -CH, width: 8 * CW, height: 7 * CH, fill: "#182629" }, fs);
+for (let r = -1; r < 6; r++) { sv("rect", { x: -2 * CW, y: r * CH + CH - 60, width: 8 * CW, height: 60, fill: "#22343a" }, fs); sv("rect", { x: -2 * CW, y: r * CH + CH - 4, width: 8 * CW, height: 10, fill: "#0e181b" }, fs); }
+for (let c = -2; c <= 6; c++) sv("rect", { x: c * CW - 4, y: -CH, width: 8, height: 7 * CH, fill: "#111d20" }, fs);
+const cellAt = (c, r) => [c * CW + (CW - WW) / 2, r * CH + (CH - WH) / 2 - 20];
+let nWin = 0;
+const room = (c, r, top, bot, halo = HALO) => {
+  const [x, y] = cellAt(c, r), id = `w${nWin++}`, g = sv("g", { transform: `translate(${x} ${y})` }, fs);
+  const h = halo && sv("ellipse", { cx: WW / 2, cy: WH / 2, rx: 860, ry: 860, fill: halo }, g);
+  sv("rect", { x: -26, y: -26, width: WW + 52, height: WH + 52, rx: 16, fill: "#0c1619" }, g); sv("rect", { x: -46, y: WH + 26, width: WW + 92, height: 30, rx: 6, fill: "#2d434a" }, g);
+  sv("rect", { width: WW, height: WH, rx: 8 }, sv("clipPath", { id }, defs)); const i = sv("g", { "clip-path": `url(#${id})` }, g);
+  sv("rect", { width: WW, height: WH, fill: grad(`g${id}`, [[0, top], [1, bot]]) }, i);
+  return { g, i, h, x, y };
+};
+const curtain = (w, col, wide = 110) => { for (const sgn of [0, 1]) { const g = sv("g", { transform: sgn ? `translate(${WW} 0) scale(-1 1)` : "" }, w.i); for (let k = 0; k < 3; k++) sv("path", { d: `M${k * wide / 3} 0 h${wide / 3 + 8} q-10 480 4 960 h-${wide / 3 + 8} Z`, fill: k % 2 ? mix(col, "#000000", .1) : col, opacity: .92 }, g); } };
+// 이웃집들: 켜진 집, 꺼진 집
+const HOME = [[0, 3], [1, 2], [2, 3], [3, 2], [2, 1]];
+const others = []; for (let c = -2; c < 6; c++) for (let r = -1; r < 6; r++) if (!HOME.some(([a, b]) => a === c && b === r)) { const lit = (c * 7 + r * 5 + 60) % 3, w = room(c, r, ...[["#13232a", "#0f1c21", null], ["#f2cb8c", "#cf8f4c"], ["#dfe7e2", "#9fb0b0", HALOB]][lit]); if (lit) curtain(w, lit === 1 ? "#e8b873" : "#c9d3d0", 200); others.push(w); }
+
+const T2 = [6, 9, 12, 15, 18], rooms = [];
+{ // 6–9 적응할 만하면 또 만기: 문자가 오고, 걸어 둔 것들이 다시 상자로 들어간다
+  const w = room(0, 3, "#f8dba6", "#e6ab63"), g = w.i; rooms.push(w);
+  sv("rect", { y: 800, width: WW, height: 170, fill: "#a5693a" }, g); sv("rect", { y: 782, width: WW, height: 22, fill: "#fbe8c4" }, g);
+  w.marks = [[120, 316, 180, 216], [366, 356, 160, 160], [648, 330, 156, 156]].map(([x, y, a, b], i) => { const m = sv("g", { opacity: 0 }, g); sv("rect", { x, y, width: a, height: b, rx: i < 2 ? 6 : 78, fill: "#fff3d6" }, m); sv("circle", { cx: x + a / 2, cy: y + 20, r: 6, fill: "#8a5a34" }, m); return m; });
+  const BOX = [[96, 640, 340, 270, "아이 방"], [500, 600, 330, 310, "거실"]];
+  BOX.forEach(([x, y, a]) => sv("rect", { x, y, width: a, height: 60, fill: "#7d4a24" }, g));
+  const pic = (x, y, draw) => { const q = sv("g", {}, g); draw(q); return { q, x, y }; };
+  w.items = [
+    pic(210, 424, (f) => { sv("rect", { x: -90, y: -108, width: 180, height: 216, rx: 6, fill: "#fffdf5" }, f); sv("path", { d: "M-46 30 L-46 -14 L0 -52 L46 -14 L46 30 Z", fill: "none", stroke: PK, "stroke-width": 9, "stroke-linejoin": "round", "stroke-linecap": "round" }, f); sv("path", { d: "M-12 30 V4 H14 V30", fill: "none", stroke: G2, "stroke-width": 8, "stroke-linecap": "round", "stroke-linejoin": "round" }, f); sv("circle", { cx: 54, cy: -74, r: 17, fill: BR }, f); sv("path", { d: "M-70 46 Q-50 34 -34 46 T4 46 T40 46 T70 46", fill: "none", stroke: SG, "stroke-width": 8, "stroke-linecap": "round" }, f); sv("path", { d: "M-52 66 v24 M-30 66 v24 M34 66 v24 M54 66 v24", stroke: INK, "stroke-width": 7, "stroke-linecap": "round", opacity: .7 }, f); }),
+    pic(446, 436, (f) => { sv("rect", { x: -80, y: -80, width: 160, height: 160, rx: 6, fill: G }, f); sv("rect", { x: -62, y: -62, width: 124, height: 124, fill: "#cfe3d3" }, f); sv("circle", { cx: -22, cy: 4, r: 21, fill: "#4a3527" }, f); sv("circle", { cx: 24, cy: -2, r: 23, fill: "#2c231d" }, f); sv("path", { d: "M-58 62 Q-54 24 -22 24 Q2 24 4 40 Q8 20 26 20 Q58 22 60 62 Z", fill: PK }, f); }),
+    pic(726, 408, (f) => { sv("circle", { r: 78, fill: "#fffaf0", stroke: G2, "stroke-width": 13 }, f); sv("path", { d: "M0 0 V-44 M0 0 L28 16", stroke: INK, "stroke-width": 9, "stroke-linecap": "round" }, f); }),
+  ];
+  w.flaps = BOX.map(([x, y, a, b, name], i) => { const f = sv("g", {}, g), col = ["#d29a5b", "#c88d4d"][i]; sv("rect", { x, y: y + 26, width: a, height: b, rx: 5, fill: col }, f); sv("rect", { x, y: y + 26, width: a, height: 14, fill: "#000", opacity: .1 }, f); sv("text", { x: x + a / 2, y: y + 200, "text-anchor": "middle", "font-size": 50, fill: "#6d4119" }, f, name); const L = [0, 1].map((k) => sv("rect", { x: k ? x + a / 2 : x, y: y + 14, width: a / 2, height: 18, rx: 4, fill: mix(col, "#ffffff", .2) }, f)); const tape = sv("rect", { x: x + a / 2 - 34, y: y + 12, width: 68, height: 96, fill: "#f7ead0", opacity: .9 }, f); return { L, x, y, a, tape }; });
+  curtain(w, "#f3d6a0", 60);
+  const card = sv("g", {}, g); sv("rect", { x: -400, y: 12, width: 800, height: 236, rx: 40, fill: "#7a4a1f", opacity: .28 }, card); sv("rect", { x: -400, y: 0, width: 800, height: 236, rx: 40, fill: "#fffdf7" }, card);
+  sv("circle", { cx: -328, cy: 74, r: 42, fill: SL }, card); sv("path", { d: "M-350 76 L-328 56 L-306 76 M-344 72 V96 H-312 V72", fill: "none", stroke: G, "stroke-width": 8, "stroke-linecap": "round", "stroke-linejoin": "round" }, card);
+  sv("text", { x: -266, y: 66, "font-size": 34, fill: "#7b7a70" }, card, "집주인"); sv("text", { x: -266, y: 124, "font-size": 46, fill: INK }, card, "이번 만기 때 저희가"); sv("text", { x: -266, y: 188, "font-size": 46, fill: INK }, card, "들어가 살려고 합니다"); w.card = card;
+}
+say([["적응할 만하면"], ["또 만기", BR]], 6.15, 8.75, { gap: .5 }); cue(6.4, "buzz"); [7.2, 7.35, 7.5].forEach((t, i) => cue(t + .4, "drop", .8, i - 1)); cue(8.2, "tape");
+
+{ // 9–12 학교 들어가기 전엔: 키를 재던 자리, 노란 가방, 3월
+  const w = room(1, 2, "#fbeecb", "#efcf98"), g = w.i; rooms.push(w);
+  sv("rect", { y: 850, width: WW, height: 120, fill: "#c48e57" }, g); sv("rect", { y: 832, width: WW, height: 20, fill: "#fff8e6" }, g);
+  sv("rect", { x: 92, y: 96, width: 26, height: 760, fill: "#d9b98a" }, g); sv("rect", { x: 118, y: 96, width: 84, height: 760, fill: "#fffaf0" }, g); sv("rect", { x: 0, y: 96, width: 92, height: 760, fill: "#e5c48f" }, g);
+  [["4살", 640], ["5살", 566], ["6살", 492], ["7살", 418]].forEach(([s, y], i) => { const c = i === 3 ? "#e4604e" : "#8a6a45", l = sv("path", { d: `M202 ${y} q50 ${i % 2 ? 5 : -5} 106 0`, fill: "none", stroke: c, "stroke-width": 8, "stroke-linecap": "round" }, g), x = sv("text", { x: 204, y: y - 14, "font-size": 42, fill: c }, g, s); A(9.35 + i * .3, asvg.createDrawable(l), { draw: ["0 0", "0 1"], duration: 260, ease: "outQuad" }); A(9.42 + i * .3, x, { opacity: [0, 1], duration: 200, ease: "linear" }); cue(9.35 + i * .3, "pencil", i === 3 ? 1.2 : .8, -.3); });
+  const cal = sv("g", { transform: "translate(612 150) rotate(2.5)" }, g); sv("rect", { x: 6, y: 10, width: 236, height: 268, rx: 12, fill: "#b98c55", opacity: .35 }, cal); sv("rect", { width: 236, height: 268, rx: 12, fill: "#fffdf7" }, cal); sv("path", { d: "M0 74 V12 Q0 0 12 0 H224 Q236 0 236 12 V74 Z", fill: PK }, cal); sv("text", { x: 118, y: 54, "text-anchor": "middle", "font-size": 46, fill: "#fff" }, cal, "3월");
+  for (let k = 0; k < 20; k++) if (k !== 6) sv("circle", { cx: 34 + (k % 5) * 42, cy: 106 + Math.floor(k / 5) * 42, r: 8, fill: "#d8ccb2" }, cal);
+  sv("text", { x: 76, y: 162, "text-anchor": "middle", "font-size": 38, fill: "#e4604e" }, cal, "2"); const ring = sv("path", { d: "M104 126 C78 104 40 122 42 152 C44 184 106 190 112 154 C116 128 92 112 66 118", fill: "none", stroke: "#e4604e", "stroke-width": 8, "stroke-linecap": "round" }, cal); A(10.55, asvg.createDrawable(ring), { draw: ["0 0", "0 1"], duration: 420, ease: "inOutQuad" }); cue(10.55, "pencil", 1, .4);
+  A(10.85, sv("text", { x: 118, y: 340, "text-anchor": "middle", "font-size": 44, fill: "#a8553f" }, cal, "입학식"), { opacity: [0, 1], duration: 260, ease: "linear" });
+  const k = sv("g", {}, g); w.kid = k; // 뒷모습의 아이
+  sv("ellipse", { cx: 0, cy: 4, rx: 120, ry: 16, fill: "#7a4f28", opacity: .3 }, k);
+  for (const s of [-1, 1]) { sv("rect", { x: s * 38 - 24, y: -130, width: 48, height: 118, rx: 12, fill: "#335f7d" }, k); sv("rect", { x: s * 38 - 32, y: -26, width: 64, height: 30, rx: 14, fill: "#fffaf0" }, k); sv("path", { d: `M${s * 78} -262 Q${s * 116} -210 ${s * 104} -150`, fill: "none", stroke: "#e97a6a", "stroke-width": 40, "stroke-linecap": "round" }, k); sv("circle", { cx: s * 104, cy: -138, r: 19, fill: "#f3c8a2" }, k); }
+  sv("rect", { x: -88, y: -296, width: 176, height: 190, rx: 46, fill: PK }, k); const bag = sv("g", {}, k); w.bag = bag;
+  sv("rect", { x: -76, y: -286, width: 152, height: 172, rx: 36, fill: BR }, bag); sv("path", { d: "M-76 -226 V-250 Q-76 -286 -40 -286 H40 Q76 -286 76 -250 V-226 Q0 -190 -76 -226 Z", fill: "#ffcf7d" }, bag); sv("rect", { x: -48, y: -178, width: 96, height: 50, rx: 14, fill: "#d9953b" }, bag); sv("rect", { x: -14, y: -222, width: 28, height: 34, rx: 7, fill: "#fffaf0" }, bag); sv("path", { d: "M-20 -286 Q0 -312 20 -286", fill: "none", stroke: "#d9953b", "stroke-width": 11 }, bag);
+  const head = sv("g", {}, k); w.head = head; for (const s of [-1, 1]) sv("circle", { cx: s * 86, cy: -366, r: 19, fill: "#f3c8a2" }, head); sv("path", { d: "M-88 -360 C-98 -432 -56 -464 0 -464 C56 -464 98 -432 88 -360 C84 -304 46 -286 0 -286 C-46 -286 -84 -304 -88 -360 Z", fill: "#3b2a20" }, head); sv("path", { d: "M-8 -462 q4 -24 22 -26", fill: "none", stroke: "#3b2a20", "stroke-width": 9, "stroke-linecap": "round" }, head);
+  curtain(w, "#f4deb0", 40);
+}
+say([["학교 들어가기 전엔"], ["한곳에 있고 싶은데", BR]], 8.95, 11.75, { gap: .5 }); cue(9.65, "hop", .7);
+
+{ // 12–15 친구 집들이 다녀온 밤: 현관 센서등이 켜졌다가, 아무도 움직이지 않아 꺼진다
+  const w = room(2, 3, "#22302f", "#182322"), g = w.i; rooms.push(w);
+  sv("rect", { y: 790, width: WW, height: 180, fill: "#2b3937" }, g); for (let k = 0; k < 6; k++) sv("path", { d: `M${k * 184} 790 L${460 + (k * 184 - 460) * 1.4} 970`, stroke: "#1c2826", "stroke-width": 5 }, g); sv("path", { d: "M0 866 H920", stroke: "#1c2826", "stroke-width": 5 }, g);
+  sv("rect", { x: 250, y: 130, width: 420, height: 664, fill: "#141e1d" }, g); sv("rect", { x: 272, y: 152, width: 376, height: 642, fill: "#1d3f33" }, g); sv("rect", { x: 312, y: 200, width: 296, height: 230, rx: 6, fill: "none", stroke: "#173429", "stroke-width": 8 }, g); sv("rect", { x: 312, y: 480, width: 296, height: 250, rx: 6, fill: "none", stroke: "#173429", "stroke-width": 8 }, g);
+  sv("circle", { cx: 460, cy: 290, r: 9, fill: "#0c1512" }, g); sv("rect", { x: 578, y: 424, width: 44, height: 132, rx: 14, fill: "#0b1312" }, g); w.led = sv("circle", { cx: 600, cy: 454, r: 7, fill: "#7fd0ff" }, g);
+  sv("rect", { x: 40, y: 250, width: 160, height: 14, rx: 6, fill: "#3a2c20" }, g); for (const [x, c] of [[78, "#46606a"], [152, "#7a5347"]]) sv("path", { d: `M${x} 262 q-46 20 -44 90 l-6 190 h100 l-6 -190 q2 -70 -44 -90`, fill: c }, g);
+  sv("rect", { x: 732, y: 560, width: 150, height: 234, rx: 6, fill: "#35281e" }, g); sv("path", { d: "M732 640 H882 M732 716 H882", stroke: "#241a13", "stroke-width": 6 }, g); sv("path", { d: "M790 510 q-6 -60 -34 -84 M806 510 q0 -72 6 -112 M822 510 q8 -52 36 -70", stroke: "#3f6b50", "stroke-width": 11, "stroke-linecap": "round", fill: "none" }, g); sv("path", { d: "M772 504 h70 l-10 56 h-50 Z", fill: "#c9764d" }, g);
+  const boot = "M-92 0 H70 C98 0 104 -14 98 -28 C90 -46 44 -46 22 -66 C8 -80 -4 -96 -20 -96 L-84 -90 C-98 -60 -100 -26 -92 0 Z", pump = "M-78 0 H66 C86 0 92 -12 84 -24 C70 -40 34 -34 14 -44 C-6 -40 -32 -46 -40 -62 L-74 -62 C-84 -40 -86 -16 -78 0 Z";
+  w.shoes = [[boot, 170, 906, "#4a3626", -1], [boot, 236, 930, "#5b4330", -1], [pump, 588, 908, "#b65f52", 1], [pump, 650, 934, "#cf7466", 1]].map(([d, x, y, c, s]) => { const q = sv("g", {}, g); sv("ellipse", { cx: 0, cy: 2, rx: 96, ry: 11, fill: "#0e1615", opacity: .6 }, q); sv("path", { d, fill: c }, q); return { q, x, y, s }; });
+  sv("rect", { x: 418, y: 0, width: 84, height: 26, rx: 8, fill: "#50605c" }, g); const bulb = sv("ellipse", { cx: 460, cy: 30, rx: 64, ry: 22, fill: "#fff1cf" }, g);
+  const lg = sv("g", { style: "mix-blend-mode:screen" }, g); sv("path", { d: "M410 34 L510 34 L980 970 L-60 970 Z", fill: grad("beam", [[0, "#ffd893", .62], [1, "#c48743", .1]]) }, lg); sv("ellipse", { cx: 460, cy: 330, rx: 640, ry: 720, fill: grad("amb", [[0, "#c98f49", .8], [1, "#7a4d22", 0]], {}, RAD) }, lg); w.lamp = [bulb, lg];
+}
+say([["친구 집들이 다녀온 밤"], ["둘 다 말이 없었다", BR]], 11.95, 14.75, { gap: .75 }); cue(12.28, "sensor"); [12.45, 12.6, 12.8, 12.95].forEach((t, i) => cue(t, "shoe", .8, i < 2 ? -.3 : .3)); cue(14, "sensoroff");
+const lampOn = (t) => (t < 12.28 ? 0 : t < 12.34 ? .6 : t < 12.4 ? .25 : t < 14 ? 1 : 1 - p(t, 14, 14.14));
+
+{ // 15–18 아이 재우고 오늘도 시세만
+  const w = room(3, 2, "#1d2c4e", "#131c36", HALOB), g = w.i; rooms.push(w);
+  sv("circle", { cx: 170, cy: 190, r: 64, fill: "#f4e7c0" }, g); sv("circle", { cx: 196, cy: 174, r: 54, fill: "#1c2b4c" }, g); w.stars = Array.from({ length: 16 }, () => sv("path", { d: "M0 -9 L2.4 -2.4 L9 0 L2.4 2.4 L0 9 L-2.4 2.4 L-9 0 L-2.4 -2.4 Z", transform: `translate(${R(60, 560)} ${R(70, 470)}) scale(${R(.6, 1.5)})`, fill: "#ffe9b0" }, g));
+  sv("rect", { x: -20, y: 560, width: 70, height: 420, rx: 20, fill: "#3a4c78" }, g); sv("rect", { x: 10, y: 730, width: 930, height: 260, fill: "#31416b" }, g); sv("rect", { x: 48, y: 640, width: 300, height: 130, rx: 60, fill: "#dfe6f4" }, g);
+  const h = sv("g", { transform: "translate(212 640)" }, g); sv("circle", { r: 78, fill: "#f0c9a4" }, h); sv("path", { d: "M-80 6 C-90 -70 -40 -96 6 -92 C62 -90 92 -50 80 4 C64 -30 40 -44 8 -40 C-30 -36 -62 -24 -80 6 Z", fill: "#33261e" }, h); sv("path", { d: "M-38 14 q12 12 24 0 M16 14 q12 12 24 0", stroke: "#5a3d2b", "stroke-width": 6, "stroke-linecap": "round", fill: "none" }, h); sv("circle", { cx: -44, cy: 36, r: 12, fill: PK, opacity: .5 }, h); sv("circle", { cx: 46, cy: 36, r: 12, fill: PK, opacity: .5 }, h);
+  w.blanket = sv("path", { fill: "#5f86a8" }, g); w.fold = sv("path", { fill: "none", stroke: "#e8eef7", "stroke-width": 34, "stroke-linecap": "round" }, g);
+  w.light = sv("ellipse", { cx: 640, cy: 470, rx: 520, ry: 560, fill: grad("ph", [[0, "#a9c8ff", .55], [1, "#a9c8ff", 0]], {}, RAD) }, g);
+  const ph = sv("g", {}, g); w.phone = ph; sv("rect", { x: -196, y: -372, width: 392, height: 744, rx: 58, fill: "#060a14" }, ph); sv("rect", { x: -178, y: -354, width: 356, height: 708, rx: 42 }, sv("clipPath", { id: "scr" }, defs)); const s = sv("g", { "clip-path": "url(#scr)" }, ph); w.scr = s; sv("rect", { x: -178, y: -354, width: 356, height: 708, fill: "#fbf8f0" }, s);
+  w.feed = sv("g", {}, s); sv("text", { x: -146, y: -234, "font-size": 42, fill: INK }, w.feed, "우리 동네 시세");
+  for (let k = 0; k < 4; k++) sv("path", { d: `M-146 ${-180 + k * 78} H146`, stroke: "#e6dfcd", "stroke-width": 3 }, w.feed);
+  const line = sv("path", { d: "M-146 40 L-112 24 L-84 34 L-50 -8 L-22 4 L6 -46 L36 -34 L66 -96 L92 -84 L120 -150 L146 -176", fill: "none", stroke: "#e4604e", "stroke-width": 11, "stroke-linecap": "round", "stroke-linejoin": "round" }, w.feed), dot = sv("circle", { r: 15, fill: "#e4604e", stroke: "#fbf8f0", "stroke-width": 6 }, w.feed), mp = asvg.createMotionPath(line);
+  A(15.5, asvg.createDrawable(line), { draw: ["0 0", "0 1"], duration: 1500, ease: "inOutQuad" }); A(15.5, dot, { translateX: mp.translateX, translateY: mp.translateY, duration: 1500, ease: "inOutQuad" });
+  for (let k = 0; k < 9; k++) { sv("rect", { x: -146, y: 96 + k * 94, width: [190, 150, 210][k % 3], height: 24, rx: 12, fill: "#d9d2c0" }, w.feed); sv("rect", { x: -146, y: 130 + k * 94, width: [110, 130, 90][k % 3], height: 18, rx: 9, fill: "#e8e2d3" }, w.feed); sv("path", { d: `M108 ${134 + k * 94} l18 -26 l18 26 Z`, fill: "#e4604e" }, w.feed); }
+  sv("rect", { x: -178, y: -354, width: 356, height: 74, fill: "#fbf8f0" }, s); w.clock = sv("text", { x: 0, y: -304, "text-anchor": "middle", "font-size": 32, fill: "#7b7a70", class: "num" }, s, "오후 11:48");
+}
+say([["아이 재우고"], ["오늘도 시세만 본다", BR]], 14.95, 17.75, { gap: .5 }); cue(15.45, "scroll"); cue(16.1, "scroll", .8); cue(16.7, "scroll", .7);
+
+{ // 18–24 식탁
+  const w = room(2, 1, "#e9be82", "#a86d3d"), g = w.i; rooms.push(w);
+  sv("rect", { y: 850, width: WW, height: 120, fill: "#6f4324" }, g); for (const s of [0, 1]) { const q = sv("g", { transform: s ? `translate(${WW} 0) scale(-1 1)` : "" }, g); sv("path", { d: "M44 470 Q40 440 70 440 H92 Q116 440 114 470 L104 960 H52 Z", fill: "#54321b" }, q); }
+  sv("path", { d: "M160 706 H760 L790 960 M160 706 L130 960", fill: "none", stroke: "#4d2d18", "stroke-width": 26 }, g); sv("rect", { x: 90, y: 676, width: 740, height: 46, rx: 14, fill: "#8a5429" }, g); sv("rect", { x: 90, y: 676, width: 740, height: 14, rx: 7, fill: "#b77a43" }, g);
+  w.steam = [270, 650].map((x, i) => { const c = [G2, PK][i], m = sv("g", { transform: `translate(${x} 676)` }, g); sv("path", { d: "M-52 -96 H52 V-26 Q52 0 26 0 H-26 Q-52 0 -52 -26 Z", fill: c }, m); sv("path", { d: `M${i ? -52 : 52} -76 q${i ? -44 : 44} 2 ${i ? -40 : 40} 30 q${i ? 2 : -2} 24 ${i ? 40 : -40} 22`, fill: "none", stroke: c, "stroke-width": 14 }, m); return [-20, 18].map((dx, j) => ({ n: sv("path", { fill: "none", stroke: "#fff6df", "stroke-width": 9, "stroke-linecap": "round", opacity: .6 }, m), dx, ph: i * 2 + j })); }).flat();
+  const nb = sv("g", { transform: "translate(462 676)" }, g); sv("path", { d: "M-88 -4 L-66 -40 H70 L92 -4 Z", fill: "#fffaf0" }, nb); sv("path", { d: "M-52 -30 h54 M-58 -20 h84 M-64 -11 h60", stroke: "#a99c80", "stroke-width": 5, "stroke-linecap": "round" }, nb); sv("path", { d: "M38 -26 L110 -62", stroke: BR, "stroke-width": 11, "stroke-linecap": "round" }, nb);
+  const lamp = sv("g", {}, g); w.pend = lamp; w.cone = sv("path", { d: "M-120 256 L120 256 L520 1000 L-520 1000 Z", fill: grad("cone", [[0, "#fff0c4", .75], [1, "#ffdc95", 0]]) }, lamp); sv("path", { d: "M0 -20 V160", stroke: "#2b1c10", "stroke-width": 8 }, lamp); sv("path", { d: "M-128 252 Q-120 158 0 150 Q120 158 128 252 Z", fill: G }, lamp); w.bulb = sv("ellipse", { cx: 0, cy: 254, rx: 92, ry: 20, fill: "#fff5d8" }, lamp);
+  w.night = sv("rect", { width: WW, height: WH, fill: "#071012" }, g);
+}
+const mids = HOME.map((h) => { const [x, y] = cellAt(...h); return [x + WW / 2, y + WH / 2]; });
+const hop = (a, b, k, s = 1) => [lerp(mids[a][0], mids[b][0], k), lerp(mids[a][1], mids[b][1], k), s * (1 - .5 * Math.sin(Math.PI * k))];
+const view = (t) => { // 다음 집으로 건너갈 때 조금 물러났다가 다가간다
+  let i = 0; while (i < 4 && t > T2[i + 1] - .42) i++; const rest = 1 + .035 * clamp((t - T2[i] - .3) / 2.4);
+  if (i === 0) return [...mids[0], lerp(.3, rest, p(t, 5.88, 6.7))];
+  const k = p(t, T2[i] - .42, T2[i] + .42, io); return hop(i - 1, i, k, lerp(1.035, rest, k));
+};
+for (const t of T2.slice(1)) cue(t, "pan");
+
+/* 말풍선 */
+const talk = svgIn(el("fill", "", "z-index:70"));
+const bubble = (lines, side, y, size, t) => { const g = sv("g", {}, talk), box = sv("path", { fill: side ? G2 : "#fff6e0" }, g), tx = lines.map((s, i) => sv("text", { x: 0, y: size * (1.18 + i * 1.3), "font-size": size, fill: side ? "#fffdf5" : INK }, g, s)); return { g, box, tx, side, y, size, t, h: size * (lines.length * 1.3 + .5) }; };
+const TALK = [bubble(["지금 안 사면", "더 늦는 거 아냐?"], 0, 190, 74, 18.5), bubble(["무리했다가", "생활 빠듯해지면?"], 1, 452, 74, 19.6),
+  ...[["그때 샀어야 했나", 20.6], ["대출이 얼만데", 20.88], ["전세도 또 오르잖아", 21.12], ["애 학교는 어떡하고", 21.33], ["금리 내리면 그때?", 21.51], ["그러다 더 오르면?", 21.66], ["조금만 더 모으자", 21.79], ["작년에도 그 말 했어", 21.9]].map(([s, t], i) => bubble([s], i % 2, 726 + i * 116, 56, t))];
+TALK.forEach((b, i) => cue(b.t, "bubble", i < 2 ? 1 : .7, b.side ? .35 : -.35));
+const FALL = 22.5; cue(FALL, "lampoff");
+say([["둘 다 맞는 말이라"], ["늘 여기서 멈춘다"]], 23, 24.9, { y: 820, size: 92, gap: .5 });
+say([["우리한테 없던 건"]], 24.85, 27.2, { y: 770, size: 80, color: SL });
+const KEY = { y: 900, size: 168 }, key = say([["기준 하나", BR]], 25.35, 27.2, KEY); cue(25.35, "word");
+const dotAt = { x: 800, y: 1080, r: 14 }, dotN = el("p", "", `border-radius:99px;background:${BR};z-index:120`);
+const lineN = el("p", "", `width:1080px;height:10px;top:${HZ - 5}px;background:${BR};z-index:119;box-shadow:0 0 34px 6px rgba(240,180,92,.75)`);
+cue(25.8, "dot"); cue(26.52, "line"); cue(27, "dawn");
+
+/* ── 4. 아침: 선이 도시를 훑는다 (27–38) ── */
+const lids = [0, 1].map((i) => el("p", "", `width:1080px;height:${i ? H - HZ : HZ}px;top:${i ? HZ : 0}px;background:${NIGHT};z-index:90`));
+const wash = el("fill", "", "z-index:30;background:linear-gradient(rgba(255,246,224,.72),rgba(255,246,224,.35) 34%,rgba(255,246,224,0) 48%)");
+say([["현금이랑 소득을 넣으면"]], 27.95, 29.75, { y: 236, size: 84, color: G });
+say([["살 수 있는 선이 보여요"]], 29.8, 33.2, { y: 236, size: 84, color: G });
+const day = el("fill", "", "z-index:95");
+const chip = (s, x, t) => { const n = el("p num", s, `font-size:54px;line-height:116px;padding:0 48px;border-radius:58px;background:${G};color:${CR}`, day); cue(t, "pop", .8, x < 540 ? -.3 : .3); return { n, x, t }; };
+const chips = [chip(`현금 ${won(hero.cashMan)}`, 312, 28.4), chip(`연소득 ${won(hero.incomeMan)}`, 768, 28.7)];
+const lim = el("p num", "", `font-size:50px;line-height:112px;padding:0 44px;border-radius:56px;background:${BR};color:${INK};box-shadow:0 10px 30px rgba(120,70,10,.28)`, day); cue(29.6, "sweep");
+const tags = order.map((h, i) => { const ok = hero.ok[h], t = 31.35 + i * .2, pin = el("p", "", `width:6px;height:60px;background:${ok ? G : "#fffdf7"}`, day), n = el("p num", `<div style="font-size:46px;line-height:1.1">${eok(homes[h])}</div><div style="font-size:32px;line-height:1.3;margin-top:4px">${ok ? "살 수 있어요" : "아직"}</div>`, `text-align:center;padding:18px 26px 16px;border-radius:28px;background:${ok ? G : "rgba(255,253,247,.95)"};color:${ok ? CR : "#5b6a68"};box-shadow:0 10px 26px rgba(60,50,20,.22)`, day); cue(t, ok ? "light" : "tag", 1, (i - 1.5) / 3); return { n, pin, t, id: city.homes[i] }; });
+const note = el("p", "예시 계산이에요. 실제 대출 한도는 심사에 따라 달라요.", `font-size:32px;line-height:66px;padding:0 32px;left:540px;translate:-50% 0;top:1604px;border-radius:33px;background:rgba(255,250,236,.86);color:${G}`, day);
+say([["아직이면", G], ["아직이라고 말해요", G]], 33.25, 35.55, { y: 236, size: 88, gap: .4 });
+say([["그다음 할 일까지", G], ["같이 알려줘요", G]], 35.6, 38, { y: 236, size: 88, gap: .4 });
+const NEXT = { jeonse: "전세로 볼 지역부터 좁히기", save: "저축액 바꿔 보기", now: "후보 집 보기" }; // 앱의 '지금 할 일' 버튼 문구
+const cards = cases.map((c, i) => { const n = el("p num", `<div style="font-size:36px;color:${SG}">현금 ${won(c.cashMan)} · 연소득 ${won(c.incomeMan)}</div><div style="font-size:66px;line-height:1.3;margin-top:6px;color:${G}">${c.headline.replace(/(전세 먼저|저축 후 사기|지금 사도)/, `<span style="background:linear-gradient(transparent 74%,${BR}aa 74% 94%,transparent 94%)">$1</span>`)}</div>`, `width:924px;height:290px;overflow:hidden;padding:36px 48px;border-radius:46px;background:#fffdf7;box-shadow:0 24px 60px rgba(70,60,20,.22);transform-origin:50% 100%`, day), b = el("p num", NEXT[c.path], `left:48px;top:194px;font-size:36px;line-height:68px;padding:0 32px;border-radius:34px;background:${G};color:${CR};transform-origin:0 50%`, n); cue(33.45 + i * .38, "card"); cue(35.95 + i * .2, "pop", .7, -.2); return { n, b, i }; });
+cue(37.7, "dusk");
+
+/* ── 5. 우리 살 집 하나 (38–49) ─────── */
+say([["저 많은 불빛 중에"], ["우리 살 집 하나", BR]], 39.3, 42.5, { y: 330, size: 96, gap: 1.15 }); cue(40.55, "ours"); cue(42.05, "dive");
+const bank = svgIn(el("fill", "", "z-index:60")), pair2 = couple(bank);
+const star = el("p", "", "width:420px;height:420px;border-radius:50%;z-index:61;background:radial-gradient(circle,rgba(255,232,178,.95) 0 3%,rgba(255,196,104,.5) 12%,rgba(255,170,70,.16) 34%,rgba(255,170,70,0) 68%);mix-blend-mode:screen");
+const last = el("fill", "", "z-index:150;background:radial-gradient(circle at 50% 38%,#fffaf0,#f6ecd6)");
+const L = { k: 3.5, x: 110, y: 600 }, lsvg = svgIn(last), rd = sv("defs", {}, lsvg);
+const logoRing = ["L", "R"].map((id) => { const m = sv("mask", { id: `m${id}`, maskUnits: "userSpaceOnUse", x: -900, y: -900, width: 3000, height: 3400 }, rd); sv("rect", { x: -900, y: -900, width: 3000, height: 3400, fill: "#fff" }, m); const clip = sv("rect", { x: -900, width: 3000, height: 2000 }, sv("clipPath", { id: `c${id}` }, rd)); return { clip, cut: sv("circle", { fill: "none", stroke: "#000", "clip-path": `url(#c${id})` }, m), c: sv("circle", { fill: "none", mask: `url(#m${id})` }, lsvg) }; });
+const roofP = sv("path", { fill: "none", stroke: G, "stroke-linecap": "round", "stroke-linejoin": "round" }, lsvg), wordClip = sv("rect", { y: 0, height: H }, sv("clipPath", { id: "wc" }, rd)), word = sv("path", { fill: G, d: WORDMARK }, sv("g", { "clip-path": "url(#wc)" }, lsvg));
+cue(43.35, "ring"); cue(44.05, "roof");
+say([["우리 상황에 맞는 집,"], ["결론 하나로."]], 45, 99, { y: 1000, size: 96, color: G, parent: last, gap: .45 });
+const cta = el("p", "로그인 없이 시작", `font-size:56px;line-height:132px;padding:0 64px;border-radius:66px;background:${G};color:${CR}`, last); cue(46.3, "final");
+
+/* ── 그리기 ─────────────────────────── */
+const mid = (n, x, y, s = 1, o = 1) => { n.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%) scale(${s})`; n.style.opacity = o; n.style.visibility = o <= .002 || s <= .001 ? "hidden" : "visible"; };
+const paint = [ // 방마다: t는 그 방의 시각
+  (t) => { const w = rooms[0], u = t - 6;
+      at(w.card, { transform: `translate(${460 + (u > .42 ? 9 * Math.sin(u * 70) * Math.exp(-(u - .42) * 9) : 0)} ${lerp(-330, 34, spring(u - .3, 1.7, .6))})` });
+      const TO = [[262, 740], [360, 760], [664, 730]]; w.items.forEach((q, i) => { const a = u - 1.2 - i * .15, k = clamp(a / .42), y = lerp(q.y, TO[i][1], k ** 2) - 60 * Math.sin(Math.PI * clamp(a / .3)) * (1 - k); at(q.q, { transform: `translate(${lerp(q.x, TO[i][0], k)} ${y}) rotate(${k * [14, -20, 30][i]}) scale(${lerp(1, .82, k)})`, visibility: k >= 1 && u > 2.2 ? "hidden" : "inherit" }); at(w.marks[i], { opacity: a > .02 ? 1 : 0 }); });
+      w.flaps.forEach(({ L: [l, r], x, y, a, tape }, i) => { const k = 1 - Math.min(1.04, spring(u - 1.95 - i * .1, 2, .7)), j = u > 1.7 && u < 1.95 ? 2 * Math.sin(u * 60) : 0; at(l, { transform: `rotate(${-128 * k + j} ${x} ${y + 23})` }); at(r, { transform: `rotate(${128 * k - j} ${x + a} ${y + 23})` }); at(tape, { opacity: u > 2.2 ? 1 : 0, height: Math.max(1, 96 * p(u, 2.2, 2.45)) }); }); },
+  (t) => { const w = rooms[1], u = t - 9; const j = u - .65, hop = j > 0 && j < .4 ? Math.sin(Math.PI * j / .4) * 60 : 0; at(w.kid, { transform: `translate(${lerp(760, 432, p(u, .05, .7, io))} ${892 - hop})` }); at(w.head, { transform: `rotate(${3 * Math.sin(u * 3.4)} 0 -300)` }); at(w.bag, { transform: `rotate(${4 * Math.sin(u * 7) * Math.exp(-Math.max(0, u - .7) * 1.4)} 0 -280)` }); },
+  (t) => { const w = rooms[2]; const k = lampOn(t); at(w.lamp[0], { opacity: .15 + .85 * k }); at(w.lamp[1], { opacity: k }); at(w.h, { opacity: .12 + .88 * k }); at(w.led, { opacity: .5 + .5 * Math.sin(t * 5) }); w.shoes.forEach((q, i) => { const a = p(t, 12.2 + i * .15, 12.62 + i * .15), z = lerp(.62, 1, a); at(q.q, { transform: `translate(${lerp(460, q.x, a)} ${lerp(800, q.y, a)}) scale(${q.s * z} ${z})`, opacity: clamp(a * 5) }); }); },
+  (t) => { const w = rooms[3], u = t - 15; const y = 748 - 9 * Math.sin(u * 1.9); at(w.blanket, { d: `M60 1000 C60 ${y + 60} 90 ${y} 190 ${y - 8} C360 ${y - 40} 520 ${y - 64} 760 ${y + 4} C870 ${y + 30} 960 ${y + 60} 960 1000 Z` }); at(w.fold, { d: `M96 ${y + 16} C170 ${y - 6} 270 ${y - 14} 350 ${y - 26}` });
+      const dim = p(t, 17.32, 17.5, lin), f = [.45, 1.1, 1.7].reduce((a, k) => a + p(u, k, k + .5), 0); at(w.phone, { transform: `translate(652 ${lerp(1240, 474, spring(u - .12, 1.4, .72)) + 5 * Math.sin(u * 2.2)}) rotate(${7 + 1.4 * Math.sin(u * 1.7)})` }); at(w.scr, { opacity: 1 - dim }); at(w.light, { opacity: (.8 + .2 * Math.sin(u * 13) * Math.sin(u * 5)) * p(u, .1, .5) * (1 - dim) }); at(w.feed, { transform: `translate(0 ${-Math.max(0, f - 1) * 108})` }); w.clock.textContent = ["오후 11:48", "오전 12:31", "오전 1:26"][u < 1.1 ? 0 : u < 1.7 ? 1 : 2]; w.stars.forEach((n, i) => at(n, { opacity: .35 + .5 * Math.abs(Math.sin(t * 1.3 + i * 1.9)) })); },
+  (t) => { const w = rooms[4]; const off = p(t, FALL, FALL + .1, lin); w.steam.forEach(({ n, dx, ph }) => { const a = t * 2 + ph; at(n, { d: `M${dx} -112 q${10 * Math.sin(a)} -22 0 -44 t${6 * Math.sin(a + 1)} -44` }); }); at(w.pend, { transform: `translate(460 0) rotate(${2.4 * Math.sin(t * 1.6)})` }); at(w.cone, { opacity: 1 - off }); at(w.night, { opacity: .82 * off }); at(w.bulb, { fill: mix("#fff5d8", "#3a3a30", off) }); at(w.h, { opacity: 1 - off }); },
+];
+const logo = (t) => {
+  const big = 7.4, side = p(t, 44.45, 45.05, io), k = lerp(big, L.k, side), ox = lerp(540 - 50 * big, L.x - 8 * L.k, side), oy = lerp(470, L.y - 14 * L.k, side), P = (x, y) => [ox + x * k, oy + y * k], join = spring(t - 43.1, 1.4, .8), fall = t - 44.05, lift = fall < 0 ? -1200 * (1 - clamp(1 + fall / .3) ** 2) : -60 * Math.exp(-7 * fall) * Math.abs(Math.sin(13 * fall)), jig = fall > 0 ? Math.exp(-8 * fall) * Math.sin(24 * fall) * 14 : 0;
+  const [lx, ly] = P(43, 64.5), [rx, ry] = P(57, 64.5), rg = [{ x: lerp(-320, lx, join), y: ly + jig }, { x: lerp(1400, rx, join), y: ry + jig }], Rr = 13.5 * k, sw = 5 * k;
+  logoRing.forEach((q, i) => { const me = rg[i], ot = rg[1 - i]; at(q.c, { cx: me.x, cy: me.y, r: Rr - sw / 2, stroke: i ? SG : G, "stroke-width": sw }); at(q.cut, { cx: ot.x, cy: ot.y, r: 11 * k, "stroke-width": 7.2 * k }); at(q.clip, { y: i ? ot.y : ot.y - 2000 }); });
+  at(roofP, { d: `M${[[14, 52], [50, 20], [86, 52]].map(([x, y]) => { const q = P(x, y); return `${q[0]} ${q[1] + lift}`; }).join("L")}`, "stroke-width": 12 * k, opacity: t > 43.6 ? 1 : 0 });
+  const [wx, wy] = P(109.85, 62.91); at(word, { transform: `translate(${wx} ${wy}) scale(${.04203 * k})` }); at(wordClip, { x: wx - 10, width: p(t, 44.7, 45.2, io) * 700 });
+};
+const look = ([fx, fy, s]) => {
+  facade.style.transform = `translate(${540 - fx * s}px,${1080 - fy * s}px) scale(${s})`;
+    [...others, ...rooms].forEach((w) => { w.g.style.display = Math.abs(w.x + WW / 2 - fx) < 540 / s + 700 && w.y + WH / 2 - fy > -1080 / s - 700 && w.y + WH / 2 - fy < 840 / s + 700 ? "" : "none"; });
+};
+function render(t) {
+  tl.seek(0, true); tl.seek(Math.max(.001, t * 1000), true);
+  says.forEach(({ n, a, z, reel }) => show(n, !REEL && !reel && t >= a && t < z));
+  const g3 = on3(t); show(back, g3); if (g3) draw3(t);
+
+  /* 1 */
+  const r1 = t < 5.9; show(rideN, r1);
+  if (r1) { const go = p(t, 4.8, 5.6, inn); straps.forEach(({ g, x, i }) => at(g, { transform: `translate(${x} ${40 - go * 420}) rotate(${5 * Math.sin(t * 2.1 + i * .5) + 2 * Math.sin(t * 5.3 + i)})` })); at(railBar, { y: -40 - go * 420 }); stand(pair1, t, 20 + go * 760); }
+
+  /* 2, 3 */
+  const r2 = t > 5.86 && t < 24.9; show(flat, r2);
+  if (r2) {
+    look(view(t)); flat.style.opacity = p(t, 5.86, 6.0, lin);
+    if (t < 9.6) paint[0](t); if (t > 8.2 && t < 12.6) paint[1](t); if (t > 11.2 && t < 15.6) paint[2](t); if (t > 14.2 && t < 18.6) paint[3](t); if (t > 17) paint[4](t);
+  }
+  /* 말풍선: 톡톡 나오고, 불이 꺼지면 우수수 떨어진다 */
+  const rt = t > 18.4 && t < 24; show(talk.parentNode, rt);
+  if (rt) TALK.forEach((b, i) => { const s = spring(t - b.t, 1.9, .6), f = Math.max(0, t - FALL - .05 - (TALK.length - i) * .012), nudge = TALK.slice(i + 1).reduce((a, n) => a + (t > n.t ? 7 * Math.exp(-(t - n.t) * 7) : 0), 0), x0 = b.side ? b.w : 0; at(b.g, { visibility: t > b.t ? "visible" : "hidden", transform: `translate(${b.side ? 1000 - b.w : 80} ${b.y - nudge + 9000 * f * f}) rotate(${f * (b.side ? 40 : -34) * (1 + i % 3 * .4)}) translate(${x0} ${b.h}) scale(${s}) translate(${-x0} ${-b.h})` }); });
+
+  /* 기준 하나 → 점 → 선 */
+  show(dark, t > 23.9 && t < 27); dark.style.opacity = p(t, 23.9, 24.7, io);
+  const up = p(t, 26.08, 26.52, lin), dx = dotAt.x, dy = lerp(dotAt.y, HZ, up ** 2) - 420 * up * (1 - up); show(dotN, t > 25.75 && t < 26.7);
+  const dr = dotAt.r * spring(t - 25.8, 2.4, .5); Object.assign(dotN.style, { width: `${dr * 2}px`, height: `${dr * 2}px`, transform: `translate(${dx - dr}px,${dy - dr}px)` });
+  show(lineN, t > 26.5 && t < 29.7); lineN.style.transform = `scaleX(${p(t, 26.5, 26.95)})`; lineN.style.opacity = 1 - p(t, 28.2, 29.2, lin);
+  /* 4 */
+  const r4 = t >= 27 && t < 39; lids.forEach((n, i) => { show(n, t >= 27 && t < 28.3); n.style.transform = `translateY(${(i ? 1 : -1) * p(t, 27, 28.25, io) * (i ? H - HZ : HZ)}px)`; });
+  show(day, r4); show(wash, r4); wash.style.opacity = p(t, 27.4, 28.4) * (1 - p(t, 37.6, 38.4));
+  if (r4) {
+    aim(t); const gone = p(t, 33, 33.25, lin); chips.forEach(({ n, x, t: a }) => mid(n, x, 440, spring(t - a, 1.9, .55), 1 - gone));
+    const lk = p(t, 29.7, 31.3, io); lim.textContent = `우리 상한 ${eok(lk < 1 ? Math.round(hero.ceilingMan * lk / 100) * 100 : hero.ceilingMan)}`; mid(lim, 540, city.proj(0, Math.max(0, planeY(t)), -10.8)[1] + 104, spring(t - 29.7, 1.8, .6), 1 - gone);
+    tags.forEach(({ n, pin, t: a, id }) => { const s = city.slabs[id], [x, y] = city.proj(s.x, s.h + 1.6, s.z), k = spring(t - a, 1.9, .55); mid(n, x, y - 128, k, 1 - gone); Object.assign(pin.style, { transform: `translate(${x - 3}px,${y - 62}px) scaleY(${clamp(k)})`, opacity: 1 - gone }); });
+    const grow = p(t, 35.65, 36.15, io); note.style.opacity = p(t, 29.8, 30.2) * (1 - p(t, 37.6, 37.9));
+    cards.forEach(({ n, b, i }) => { const k = spring(t - 33.4 - i * .38, 1.5, .68), e = p(t, 37.5 + i * .07, 38 + i * .07, inn); n.style.visibility = t > 33.4 + i * .38 && e < 1 ? "visible" : "hidden"; n.style.transform = `translate(${78 + e * (i % 2 ? -1200 : 1200)}px,${lerp(1920, lerp(620 + i * 250, 560 + i * 322, grow), k)}px) rotate(${(1 - k) * 7 + e * (i % 2 ? -14 : 14)}deg)`; n.style.height = `${lerp(214, 290, grow)}px`; b.style.transform = `scale(${spring(t - 35.9 - i * .2, 2, .55)})`; });
+  }
+  /* 5 */
+  const r5 = t > 38.4 && t < 43; show(bank.parentNode, r5); if (r5) stand(pair2, t, lerp(700, 20, p(t, 38.5, 40)) + 800 * p(t, 41.9, 42.7, inn));
+  show(star, t > 40.5 && t < 43.4); if (t > 40.5 && t < 43.4) { const [x, y] = city.proj(IN2.x, IN2.y, IN2.z); star.style.transform = `translate(${x - 210}px,${y - 210}px) scale(${spring(t - 40.55, 1.3, .5) * (1 + .1 * Math.sin((t - 41) * 4.2)) + 5 * p(t, 42.2, 43.1, inn)})`; const q = p(t, 42.45, 43.15, inn) * 2300; last.style.maskImage = `radial-gradient(circle at ${x}px ${y}px,#000 ${q * .7}px,transparent ${q}px)`; } else last.style.maskImage = "none";
+  const r6 = t > 42.45; show(last, r6);
+  if (r6) {
+    logo(t);
+    mid(cta, 540, 1400, spring(t - 46.3, 1.8, .6));
+  }
+}
+/* ── 릴스 (10.5초, 96BPM. 한 박 0.625초) ──
+   긴 영상의 시각을 빠르게 훑고(MAP), 창문 셋은 따로 건너다닌다. 말은 짧게 다시 썼다 */
+const MAP = [[0, 3.1], [1.7, 4.9], [2.3, 5.86], [2.62, 6.7], [3.3, 8.5]], DAWN = [[5, 26.5], [5.15, 27], [5.5, 28.3], [6.4, 31.3], [6.7, 32.1], [7.5, 32.7]], LOGO = [[7.4, 43.1], [7.8125, 44.05], [8, 44.45], [8.4, 45.2], [10.5, 45.3]], KID = [[3.3, 9.1], [4.15, 11.1]], NIGHTS = [[4.2, 15], [5, 17]];
+const go = (r, m) => { if (r <= m[0][0]) return m[0][1]; for (let i = 1; i < m.length; i++) if (r < m[i][0]) return lerp(m[i - 1][1], m[i][1], (r - m[i - 1][0]) / (m[i][0] - m[i - 1][0])); return m.at(-1)[1]; };
+const inv = (t, m) => go(t, m.map(([a, b]) => [b, a])), HOP = [3.4375, 4.375], REND = 10.5;
+const reelT = (r) => (r < HOP[0] - .2 ? go(r, MAP) : r < 4.25 ? go(r, KID) : r < 5 ? go(r, NIGHTS) : r < 7.85 ? go(r, DAWN) : go(r, LOGO));
+if (REEL) {
+  say([["저렇게 집이 많은데"], ["우리 집은 없네", BR]], -1.2, 1.95, { y: 400, size: 96, gap: [0, 1.85], reel: true });
+  [["또 만기", 2.45, 3.4], ["곧 입학", 3.42, 4.34], ["밤마다 시세", 4.36, 5]].forEach(([w, a, z]) => say([[w, BR]], a, z, { y: 330, size: 124, reel: true, cut: z === 5 }));
+  say([["얼마까지 되는지 알면"]], 5.42, 6.4, { y: 236, size: 88, color: G, reel: true }); say([["살 집이 보여요"]], 6.42, 7.75, { y: 236, size: 88, color: G, reel: true });
+  say([["우리 상황에 맞는 집,"], ["결론 하나로."]], 8.2, 99, { y: 1000, size: 96, color: G, parent: last, gap: .25, reel: true });
+  note.style.top = "1490px"; // 릴스 화면 아래쪽 글에 가리지 않게
+  CUES.length = 0; [[0, "train"], [1.4, "dive"], [2.55, "buzz"], [2.98, "drop", .8, -.4], [3.05, "drop", .8], [3.12, "drop", .8, .4], [3.24, "tape"], [HOP[0], "pan"], [HOP[1], "pan"], ...[9.35, 9.65, 9.95, 10.25, 10.55].map((t) => [inv(t, KID), "pencil", .9, -.2]), [4.5, "scroll"], [4.72, "scroll"], [5, "line"], [5.15, "dawn"], [inv(28.4, DAWN), "pop", .8, -.3], [inv(28.7, DAWN), "pop", .8, .3], [inv(29.6, DAWN), "sweep"], ...tags.map(({ t }, i) => [inv(t, DAWN), order[i] === 2 ? "light" : "tag", 1, (i - 1.5) / 3]), [7.2, "dusk"], [7.45, "ring"], [LOGO[1][0], "roof"], [8.75, "final"]].forEach((c) => cue(...c));
+}
+function reel(r) {
+  const t = reelT(r); render(t);
+  rl.seek(0, true); rl.seek(Math.max(.001, r * 1000), true); says.forEach(({ n, a, z, reel }) => show(n, reel && r >= a && r < z));
+  if (r >= HOP[0] - .2 && r < 5) { const i = r < 4.18 ? 0 : 1; paint[0](8.5); paint[1](go(r, KID)); if (r > 4.1) paint[3](go(r, NIGHTS)); look(hop([0, 1][i], [1, 3][i], p(r, HOP[i] - .2, HOP[i] + .14, io), 1.02)); }
+  if (r >= 7.4 && r < 7.85) { const s = city.slabs[city.homes[0]], [x, y] = city.proj(s.x, s.h * .55, s.z + 3.2), q = p(r, 7.4, 7.82, inn) * 2300; show(last, true); logo(go(r, LOGO)); last.style.maskImage = `radial-gradient(circle at ${x}px ${y}px,#000 ${q * .7}px,transparent ${q}px)`; }
+  mid(cta, 540, 1400, spring(r - 8.75, 1.8, .6));
+}
+// 3D에서 셔터가 열린 동안 움직인 거리(px): 화면에 비친 점 몇 개로 잰다
+window.extra = (a, b) => { if (!on3(a)) return 0; const pts = [...city.homes.map((i) => city.slabs[i]), ...city.slabs.slice(4, 40)].flatMap((s) => [[s.x, 0, s.z], [s.x, s.h, s.z]]), q = [a, b].map((t) => (aim(t), pts.map((v) => city.proj(...v)))), seen = q[0].map((v, i) => [v, q[1][i]]).filter(([v]) => v[2] < 1 && v[0] > -200 && v[0] < 1280 && v[1] > -200 && v[1] < 2120).map(([v, w]) => Math.hypot(v[0] - w[0], v[1] - w[1])); return Math.max(a < 6 ? 90 : 0, ...seen); };
+window.most = (t) => (on3(t) ? 10 : 24);
+window.CUES = { cues: CUES, end: REEL ? REND : END };
+window.render = REEL ? reel : render; window.START = 0; window.END = REEL ? REND : END;
+window.cover = () => window.render(REEL ? 1.3 : 4.4);
+if (REEL) { const { extra, most } = window, flatR = (r) => r >= HOP[0] - .2 && r < 5; window.extra = (a, b) => (flatR(a) || reelT(a) > reelT(b) ? 0 : extra(reelT(a), reelT(b))); window.most = (r) => (flatR(r) ? 24 : most(reelT(r))); }
+window.ready = document.fonts.load("800 40px NSR", "우리").then(() => {
+  TALK.forEach((b) => { const px = b.size * .62, w = b.w = Math.max(...b.tx.map((x) => x.getComputedTextLength())) + px * 2, h = b.h, r = Math.min(b.size * .8, h / 2); b.tx.forEach((x) => at(x, { x: px })); at(b.box, { d: b.side ? `M${r} 0 H${w - r} Q${w} 0 ${w} ${r} V${h} H${r} Q0 ${h} 0 ${h - r} V${r} Q0 0 ${r} 0 Z` : `M${r} 0 H${w - r} Q${w} 0 ${w} ${r} V${h - r} Q${w} ${h} ${w - r} ${h} H0 V${r} Q0 0 ${r} 0 Z` }); });
+  const q = key.firstChild.children, l = q[q.length - 1]; dotAt.x = l.offsetLeft + l.offsetWidth + 26; lineN.style.transformOrigin = `${dotAt.x}px 50%`; dotAt.y = KEY.y + key.offsetHeight / 2 + KEY.size * .32;
+  tl.init?.(); rl.init?.();
+});
+ready.then(() => {
+  const q = new URLSearchParams(location.search);
+  if (q.has("t")) return window.render(+q.get("t"));
+  if (q.has("hold")) return window.render(0);
+  stage.style.zoom = Math.min(innerWidth / W, innerHeight / H);
+  const s = performance.now(); (function tick() { window.render(((performance.now() - s) / 1000) % window.END); requestAnimationFrame(tick); })();
+});
+</script>
+</html>

@@ -87,17 +87,27 @@ export function formatDiffWords(diff: PriceDiff): string {
   return `낮은 값은 ${formatMan(lo)} 싸고, 높은 값은 ${formatMan(hi)} 비싸요`;
 }
 
-/** 시세 판정. 차이%는 분양가 최저값 기준, ±5% 이내는 비슷해요. */
-export type CompareVerdictKind = "expensive" | "cheap" | "similar" | "unknown";
+/**
+ * 시세 판정. 차이%는 분양가 최저값 기준, ±5% 이내는 비슷해요.
+ * 싸요·비싸요는 같은 단지 거래가 있을 때만 말한다. 인근 단지만 있으면
+ * "nearby"로 두고 실거래 범위만 보여준다: 2020년 이후 준공 65곳의 시세를
+ * 인근 대표 단지로 맞혀 보니 54곳이 ±5%를 벗어났다(2026-12-25 확인).
+ */
+export type CompareVerdictKind =
+  "expensive" | "cheap" | "similar" | "nearby" | "unknown";
 
 export interface CompareVerdict {
   kind: CompareVerdictKind;
-  /** (분양가 최저값-시세)/시세 %. unknown이면 null */
+  /** (분양가 최저값-시세)/시세 %. 같은 단지 기준이 없으면 null */
   pct: number | null;
-  /** 분양가 최저값-시세(만원). unknown이면 null */
+  /** 분양가 최저값-시세(만원). 같은 단지 기준이 없으면 null */
   diffMan: number | null;
+  /** 판정에 쓴 같은 단지 기준 */
   basis: RemndrCompareBasis | null;
-  basisKind: "same" | "nearby" | null;
+  /** kind가 nearby일 때 인근 단지들. 아니면 빈 배열 */
+  nearby: RemndrCompareBasis[];
+  /** 거래가 적은 게 아니라 주소에서 동네를 못 읽어 찾지 못한 경우 */
+  dongMissing: boolean;
 }
 
 /** 거래 3건 미만 기준은 시세로 쓰지 않는다(서버도 거르지만 여기서도 막는다). */
@@ -105,20 +115,39 @@ export const REMNDR_MIN_TRADES = 3;
 
 export function compareVerdict(compare: RemndrCompare | null): CompareVerdict {
   const unknown: CompareVerdict = {
-    kind: "unknown", pct: null, diffMan: null, basis: null, basisKind: null,
+    kind: "unknown", pct: null, diffMan: null, basis: null, nearby: [],
+    dongMissing: compare !== null && !compare.dong,
   };
   if (!compare) return unknown;
-  const same =
-    compare.same && compare.same.count >= REMNDR_MIN_TRADES ? compare.same : null;
-  const nearby =
-    compare.nearby.find((b) => b.count >= REMNDR_MIN_TRADES) ?? null;
-  const basis = same ?? nearby;
-  if (!basis || basis.medianMan <= 0) return unknown;
+  const usable = (b: RemndrCompareBasis) =>
+    b.count >= REMNDR_MIN_TRADES && b.medianMan > 0;
+  const basis = compare.same && usable(compare.same) ? compare.same : null;
+  if (!basis) {
+    const nearby = compare.nearby.filter(usable);
+    return nearby.length > 0
+      ? { ...unknown, kind: "nearby", nearby, dongMissing: false }
+      : unknown;
+  }
   const diffMan = compare.priceMinMan - basis.medianMan;
   const pct = Math.round((diffMan / basis.medianMan) * 100);
   const kind: CompareVerdictKind =
     pct > 5 ? "expensive" : pct < -5 ? "cheap" : "similar";
-  return { kind, pct, diffMan, basis, basisKind: same ? "same" : "nearby" };
+  return { kind, pct, diffMan, basis, nearby: [], dongMissing: false };
+}
+
+/** 인근 단지별 가운데값의 범위: "14.55억~19억". 한 곳이면 값 하나. */
+export function nearbyRangeText(nearby: RemndrCompareBasis[]): string {
+  const medians = nearby.map((b) => b.medianMan);
+  const lo = Math.min(...medians);
+  const hi = Math.max(...medians);
+  return lo === hi ? formatMan(lo) : `${formatMan(lo)}~${formatMan(hi)}`;
+}
+
+/** 판정하지 못한 이유. 주소를 못 읽은 것을 거래 부족이라고 말하지 않는다. */
+export function unknownReasonText(verdict: CompareVerdict): string {
+  return verdict.dongMissing
+    ? "공고 주소에서 동네를 읽지 못해 인근 거래를 견줄 수 없어요"
+    : "비슷한 집의 거래가 3건이 안 돼요";
 }
 
 /** 목록 카드 오른쪽 위 알약 문구. 색만으로 구분하지 않게 ▲▼·글자를 함께 쓴다. */
@@ -127,6 +156,7 @@ export function verdictPillText(verdict: CompareVerdict): string {
     case "expensive": return `▲ 비싸요 ${verdict.pct}%`;
     case "cheap": return `▼ 싸요 ${Math.abs(verdict.pct ?? 0)}%`;
     case "similar": return "비슷해요";
+    case "nearby": return "인근 시세만 있어요";
     default: return "? 아직 몰라요";
   }
 }

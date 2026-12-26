@@ -1,5 +1,6 @@
 // 전세대출 개인별 판정 테스트 (단위: 만원)
-// 기준: seoul-home-intel/jeonse-loan-research.md (2026-12-15)
+// 기준: seoul-home-intel/jeonse-loan-research.md (2026-12-15),
+// 소득 상한·한도·금리표는 src/jeonseCalc.ts(2026-12-25 원문 대조)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -20,7 +21,8 @@ const BASE = {
   homeCount: 0,
   depositMan: 30000,
 };
-const row = (input, id) => evaluateJeonseLoans(input).find((r) => r.id === id);
+const TODAY = '2026-12-25';
+const row = (input, id) => evaluateJeonseLoans(input, TODAY).find((r) => r.id === id);
 
 test('입력 없으면 전부 확인 필요, 대출액은 null로 둔다', () => {
   for (const r of evaluateJeonseLoans({})) {
@@ -30,24 +32,48 @@ test('입력 없으면 전부 확인 필요, 대출액은 null로 둔다', () =>
   }
 });
 
-test('일반 버팀목 경계: 합산 5,000만·순자산 3.45억·보증금 3억·무주택', () => {
-  assert.equal(row(BASE, 'general').status, 'eligible');
-  assert.equal(row({ ...BASE, combinedIncomeMan: 5001 }, 'general').status, 'ineligible');
-  assert.equal(row({ ...BASE, netAssetsMan: 34500 }, 'general').status, 'eligible');
-  assert.equal(row({ ...BASE, netAssetsMan: 34501 }, 'general').status, 'ineligible');
-  assert.equal(row({ ...BASE, depositMan: 30001 }, 'general').status, 'ineligible');
-  assert.equal(row({ ...BASE, homeCount: 1 }, 'general').status, 'ineligible');
+test('일반 버팀목 소득 상한: 일반 5,000만 / 2자녀 6,000만 / 신혼 7,500만', () => {
+  const at = (combinedIncomeMan, patch) => row({ ...BASE, combinedIncomeMan, ...patch }, 'general').status;
+  const plain = { marriageYears: 10, childCount: 0 };
+  assert.equal(at(5000, plain), 'eligible');
+  assert.equal(at(5001, plain), 'ineligible');
+  const twoKids = { marriageYears: 10, childCount: 2 };
+  assert.equal(at(6000, twoKids), 'eligible');
+  assert.equal(at(6001, twoKids), 'ineligible');
+  assert.equal(at(7500, {}), 'eligible');
+  assert.equal(at(7501, {}), 'ineligible');
+  // 혼인·자녀를 안 넣었으면 바로 불가로 두지 않고 확인 필요
+  assert.equal(at(5001, { marriageStatus: undefined }), 'check');
+  assert.equal(at(5001, { marriageYears: 10 }), 'check');
+  assert.equal(at(7501, { marriageStatus: undefined }), 'ineligible');
+  // 신혼·2자녀 완화 한도: 수도권 보증금 4억·2.5억·80%
+  const newlywed = row({ ...BASE, depositMan: 40000 }, 'general');
+  assert.equal(newlywed.status, 'eligible');
+  assert.equal(newlywed.loanMan, 25000);
+  assert.equal(row({ ...BASE, depositMan: 40001 }, 'general').status, 'ineligible');
+});
+
+test('일반 버팀목 경계(신혼·2자녀 아님): 순자산 3.45억·보증금 3억·무주택', () => {
+  const PLAIN = { ...BASE, marriageYears: 10, childCount: 0 };
+  assert.equal(row(PLAIN, 'general').status, 'eligible');
+  assert.equal(row({ ...PLAIN, netAssetsMan: 34500 }, 'general').status, 'eligible');
+  assert.equal(row({ ...PLAIN, netAssetsMan: 34501 }, 'general').status, 'ineligible');
+  assert.equal(row({ ...PLAIN, depositMan: 30001 }, 'general').status, 'ineligible');
+  assert.equal(row({ ...PLAIN, homeCount: 1 }, 'general').status, 'ineligible');
   // 대출액 = min(보증금 70%, 수도권 최대 1.2억)
-  const g = row(BASE, 'general');
+  const g = row(PLAIN, 'general');
   assert.equal(g.loanMan, 12000);
   assert.equal(g.requiredCashMan, 18000);
   assert.equal(g.monthlyInterestLowMan, 25);
   assert.equal(g.monthlyInterestHighMan, 35);
+  // 합산 5,000만·보증금 3억 구간의 금리표 값
+  assert.equal(g.rateFromIncome, true);
+  assert.equal(g.exampleRatePct, 3.2);
   // 비수도권: 보증금 상한 2억·최대 0.8억
-  const other = row({ ...BASE, region: 'other', depositMan: 20000 }, 'general');
+  const other = row({ ...PLAIN, region: 'other', depositMan: 20000 }, 'general');
   assert.equal(other.status, 'eligible');
   assert.equal(other.loanMan, 8000);
-  assert.equal(row({ ...BASE, region: 'other' }, 'general').status, 'ineligible');
+  assert.equal(row({ ...PLAIN, region: 'other' }, 'general').status, 'ineligible');
 });
 
 test('청년전용 경계: 만 19~34세, 최대 1.5억·80%', () => {
@@ -63,7 +89,9 @@ test('청년전용 경계: 만 19~34세, 최대 1.5억·80%', () => {
 });
 
 test('신혼 버팀목 경계: 혼인 7년·합산 7,500만·신청인 5,000만 예외·보증금 4억', () => {
-  assert.equal(row({ ...BASE, marriageYears: 7 }, 'newlywed').status, 'eligible');
+  assert.equal(row({ ...BASE, marriageYears: 6 }, 'newlywed').status, 'eligible');
+  // 7년째는 혼인신고일에 따라 갈려 확인 필요
+  assert.equal(row({ ...BASE, marriageYears: 7 }, 'newlywed').status, 'check');
   assert.equal(row({ ...BASE, marriageYears: 8 }, 'newlywed').status, 'ineligible');
   assert.equal(
     row({ ...BASE, marriageStatus: 'planned', marriageYears: undefined }, 'newlywed').status,
@@ -76,8 +104,13 @@ test('신혼 버팀목 경계: 혼인 7년·합산 7,500만·신청인 5,000만 
     row({ ...BASE, combinedIncomeMan: 9000, applicantIncomeMan: 5000 }, 'newlywed').status,
     'eligible',
   );
+  // 신청인이 넘어도 배우자가 5,000만 이하면 배우자 신청 가능성이 남는다
   assert.equal(
     row({ ...BASE, combinedIncomeMan: 9000, applicantIncomeMan: 5001 }, 'newlywed').status,
+    'check',
+  );
+  assert.equal(
+    row({ ...BASE, combinedIncomeMan: 10002, applicantIncomeMan: 5001 }, 'newlywed').status,
     'ineligible',
   );
   // 합산 초과 + 신청인 미입력은 확정 불가
@@ -92,7 +125,7 @@ test('신혼 버팀목 경계: 혼인 7년·합산 7,500만·신청인 5,000만 
   assert.equal(other.loanMan, 16000);
 });
 
-test('전세 3.3억 예시 분리: 서울시 3,300만·약 67만 / 신혼 8,000만·60.4만 / 은행 6,600만·101.2만', () => {
+test('전세 3.3억 예시 분리: 서울시 3,300만·약 67만 / 신혼 8,000만·60.4만 / 은행 6,600만·101.9만', () => {
   const ex = jeonseDepositExample(33000);
   assert.equal(ex.seoul.loanMan, 29700);
   assert.equal(ex.seoul.requiredCashMan, 3300);
@@ -102,7 +135,7 @@ test('전세 3.3억 예시 분리: 서울시 3,300만·약 67만 / 신혼 8,000�
   assert.equal(ex.newlywed.monthlyInterestExampleMan, 60.4);
   assert.equal(ex.bank.loanMan, 26400);
   assert.equal(ex.bank.requiredCashMan, 6600);
-  assert.equal(ex.bank.monthlyInterestExampleMan, 101.2);
+  assert.equal(ex.bank.monthlyInterestExampleMan, 101.9);
   assert.equal(ex.bank.monthlyInterestLowMan, 96.8);
   assert.equal(ex.bank.monthlyInterestHighMan, 107.8);
 });

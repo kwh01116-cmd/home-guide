@@ -334,6 +334,23 @@ const PATH_HEADLINE: Record<PathId, string> = {
   cheongyak: "청약을 병행하는 게 맞아요",
 };
 
+/**
+ * 전세 추천일 때 붙는 현금 문장. 가진 현금으로 되는 대출이 하나라도 있으면
+ * 부족하다고 말하지 않는다. 서울시 이자지원은 자격 확인 전이라 조건부로만.
+ */
+export function jeonseCashSentence(
+  cash: NonNullable<PathVerdict["jeonseCashMan"]>,
+): string {
+  const { newlywedMan, bankMan, seoulMan, cashMan } = cash;
+  const loanMan = Math.min(newlywedMan ?? Number.POSITIVE_INFINITY, bankMan);
+  const loanName = loanMan === newlywedMan ? "신혼 대출" : "은행 대출";
+  if (loanMan <= cashMan)
+    return `전세는 ${loanName} 기준으로 현금 ${formatMan(loanMan)}이 필요해요. 가진 현금 ${formatMan(cashMan)} 안에 들어요.`;
+  if (seoulMan !== null && seoulMan <= cashMan)
+    return `전세는 서울시 신혼 이자지원 자격이 되면 현금 ${formatMan(seoulMan)}으로 닿아요. ${loanName}만으로는 현금 ${formatMan(loanMan)}이 필요해서 부족해요.`;
+  return `전세도 지금 현금으로는 부족해요. 필요현금이 최소 ${formatMan(Math.min(loanMan, seoulMan ?? loanMan))}인데 가진 현금은 ${formatMan(cashMan)}이에요.`;
+}
+
 export interface GuideFit {
   headline: string;
   headlinePath: PathId | null;
@@ -455,21 +472,15 @@ export function guideFit(args: GuideFitArgs): GuideFit {
   // 밝힌다. 서울시 이자지원으로 닿는 경우와 버팀목·은행만으로는
   // 부족한 경우를 구분해 말한다(자격 확인 전 확정 금지).
   const jeonseCash = recommended?.id === "jeonse" ? recommended.jeonseCashMan : undefined;
-  const jeonseCashLine = !jeonseCash
-    ? ""
-    : jeonseCash.seoulMan !== null && jeonseCash.seoulMan <= jeonseCash.cashMan
-      ? ` 전세는 서울시 신혼 이자지원 자격이 되면 현금 ${formatMan(jeonseCash.seoulMan)}으로 닿지만, 신혼·은행 대출만으로는 필요현금 ${formatMan(Math.min(jeonseCash.newlywedMan, jeonseCash.bankMan))}~${formatMan(Math.max(jeonseCash.newlywedMan, jeonseCash.bankMan))}이라 가진 현금 ${formatMan(jeonseCash.cashMan)}으로는 부족해요.`
-      : Math.min(jeonseCash.newlywedMan, jeonseCash.bankMan) > jeonseCash.cashMan
-        ? ` 전세도 지금 현금으로는 부족해요 — 필요현금이 최소 ${formatMan(Math.min(jeonseCash.newlywedMan, jeonseCash.bankMan))}인데 가진 현금은 ${formatMan(jeonseCash.cashMan)}이에요.`
-        : ` 전세 필요현금은 가진 현금 ${formatMan(jeonseCash.cashMan)} 안에 들어요.`;
+  const jeonseCashLine = jeonseCash ? ` ${jeonseCashSentence(jeonseCash)}` : "";
   const decisive = !recommended
     ? `${recommendation.reason}. 상한 ${ceiling}.`
     : recommended.id === "now"
-      ? `상한 ${ceiling} 안에 드는 후보가 ${affordable.length}곳 있어요.`
+      ? `상한 안에 드는 후보가 ${affordable.length}곳 있어요.`
       : closest && closest.ev.shortfallMan > 0
-        ? `가장 가까운 ${closestKind}는 ${formatMan(closest.candidate.priceMan)}이에요. 대출을 빼고도 필요현금이 ${formatMan(closest.ev.requiredCashMan)}인데 가진 현금은 ${formatMan(closest.ev.requiredCashMan - closest.ev.shortfallMan)}이라 ${formatMan(closest.ev.shortfallMan)} 모자라요. 상한 ${ceiling}.`
+        ? `가장 가까운 ${closestKind}는 ${formatMan(closest.candidate.priceMan)}이에요. 대출을 받아도 필요현금이 ${formatMan(closest.ev.requiredCashMan)}인데 가진 현금은 ${formatMan(closest.ev.requiredCashMan - closest.ev.shortfallMan)}이라 ${formatMan(closest.ev.shortfallMan)} 모자라요.`
         : closest
-          ? `가장 가까운 ${closestKind}는 ${formatMan(closest.candidate.priceMan)}이에요. 필요현금 ${formatMan(closest.ev.requiredCashMan)}은 닿지만 확정 전 확인이 남았어요. 상한 ${ceiling}.`
+          ? `가장 가까운 ${closestKind}는 ${formatMan(closest.candidate.priceMan)}이에요. 필요현금 ${formatMan(closest.ev.requiredCashMan)}은 닿지만 확정 전 확인이 남았어요.`
           : `상한 ${ceiling}. 비교할 후보부터 모을 수 있어요.`;
 
   return {

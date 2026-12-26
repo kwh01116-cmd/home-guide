@@ -47,6 +47,7 @@ import {
   JEONSE_EXAMPLE_DEPOSIT_MAN,
   type MarriageStatus,
 } from "./jeonse.ts";
+import type { JeonseCalcInput } from "./jeonseCalc.ts";
 import {
   isHardRestriction,
   verdictWord,
@@ -1690,9 +1691,11 @@ export interface PathVerdict {
    * 필요현금이 현금을 넘는지 화면이 같은 자리에서 비교할 수 있다.
    * seoulMan은 서울 지역이고 서울시 이자지원이 불가 판정이 아닐 때만
    * 채운다(자격 확인 전이면 '자격이 되면' 조건부로만 말한다).
+   * newlywedMan도 신혼 버팀목이 불가면 null이다. 못 받는 대출의
+   * 필요현금을 보여주면 계산기 결과와 어긋난다.
    */
   jeonseCashMan?: {
-    newlywedMan: number;
+    newlywedMan: number | null;
     bankMan: number;
     seoulMan: number | null;
     cashMan: number;
@@ -1929,13 +1932,56 @@ export function jeonseInputFromConditions(
     marriageStatus: c.marriageStatus,
     marriageYears: c.marriageYears,
     ageYears: c.ageYears,
-    combinedIncomeMan: combinedIncomeOf(c),
+    // 미혼이면 합산이 곧 본인 소득이다.
+    combinedIncomeMan:
+      combinedIncomeOf(c) ??
+      (c.marriageStatus === "unmarried" && c.incomeMan > 0 ? c.incomeMan : undefined),
     applicantIncomeMan: c.incomeMan > 0 ? c.incomeMan : undefined,
+    childCount: c.childCount,
     netAssetsMan: c.netAssetsMan,
     homeCount: c.homeCount,
     depositMan: depositOverrideMan ?? c.jeonseDepositMan,
     homePriceMan: c.jeonseHomePriceMan,
     seniorDebtMan: c.jeonseSeniorDebtMan,
+  };
+}
+
+/** 조건 → 전세대출 계산기 첫 입력. 안 넣은 값은 0이 아니라 빈칸(null)이다. */
+export function jeonseCalcInputFromConditions(
+  conditions: Conditions,
+  today: string,
+): JeonseCalcInput {
+  const c = resolveConditions(conditions);
+  const combined = combinedIncomeOf(c);
+  const single = c.marriageStatus === "unmarried";
+  const spouse =
+    c.spouseIncomeMan ??
+    (combined !== undefined && combined >= c.incomeMan
+      ? combined - c.incomeMan
+      : null);
+  return {
+    applicationDate: today,
+    depositMan: c.jeonseDepositMan || JEONSE_EXAMPLE_DEPOSIT_MAN,
+    // 홈·방법과 같은 현금: 돌려받을 보증금·집 판 돈까지 합친 값
+    cashMan: effectiveCashMan(c),
+    applicantIncomeMan: c.incomeMan > 0 ? c.incomeMan : null,
+    spouseIncomeMan: single ? 0 : spouse,
+    // 신고일은 저장하지 않으므로 기혼이면 혼인기간으로 먼저 본다.
+    marriageDate:
+      single || c.marriageStatus === "planned" ? null : undefined,
+    marriageYears: c.marriageStatus === "married" ? c.marriageYears : undefined,
+    marriagePlannedWithin3Months: c.marriageStatus === "planned",
+    ageYears: c.ageYears ?? null,
+    homeless: c.homeCount === undefined ? null : c.homeCount === 0,
+    region: c.region === "other" ? "local" : c.region,
+    guaranteeType: "unknown",
+    exclusiveAreaM2: 59,
+    childrenCount: c.childCount ?? null,
+    newbornBirthDate: null,
+    netAssetsMan: c.netAssetsMan ?? null,
+    youthSingleHousehold: null,
+    militaryServiceMonths: null,
+    preferential: {},
   };
 }
 
@@ -2095,7 +2141,8 @@ export function evaluatePaths(
       "내 정보 자격 정보에서 혼인기간·합산 소득·순자산·주택 수를 넣으면 개인별 판정이 돼요. " +
       "월세 총비용·전세 비교와 청년 월세 지원 간이 판정은 이 경로를 열면 보여요(2026년 신청은 마감, 다음 공고 미확정).",
     jeonseCashMan: {
-      newlywedMan: newlywed.requiredCashMan ?? 0,
+      newlywedMan:
+        newlywed.status !== "ineligible" ? (newlywed.requiredCashMan ?? 0) : null,
       bankMan: bank.requiredCashMan ?? 0,
       seoulMan:
         c.region === "seoul" && seoul.status !== "ineligible"
@@ -2592,6 +2639,16 @@ export function formatMan(man: number): string {
     return `${sign}${text}억`;
   }
   return `${sign}${abs.toLocaleString("ko-KR")}만원`;
+}
+
+/** 15,000 → "1억 5,000만원". 억과 만 사이는 줄바꿈되지 않게 붙임 공백 */
+export function formatEokMan(man: number): string {
+  if (!Number.isFinite(man)) return "-";
+  const abs = Math.abs(Math.round(man));
+  const eok = Math.floor(abs / 10_000);
+  const rest = abs % 10_000;
+  const parts = [eok ? `${eok}억` : "", rest || !eok ? `${rest.toLocaleString("ko-KR")}만` : ""];
+  return `${man < 0 ? "-" : ""}${parts.filter(Boolean).join("\u00a0")}원`;
 }
 
 /** 70,000 → "70,000만원" (입력값 옆 환산 표기용 보조) */
