@@ -1841,7 +1841,9 @@ export default function App() {
   const remainingExampleGroupCount =
     groupCandidateEntries(remainingExampleEntries).length;
 
-  const examplesSection = showExamples ? (
+  // 예시는 관악구 집뿐이라 다른 지역에서는 0곳이 된다. 그때는 제목도 버튼도 내지 않는다.
+  const hasExamples = remainingExampleGroupCount > 0;
+  const examplesSection = showExamples && hasExamples ? (
     <>
       <h2 className="section-title">
         예시 후보 {remainingExampleGroupCount}곳
@@ -1900,17 +1902,21 @@ export default function App() {
         >
           + 직접 추가
         </button>
-        <span aria-hidden="true">·</span>
-        <button
-          type="button"
-          className="text-btn"
-          aria-expanded={showExamples}
-          onClick={() => setShowExamples((v) => !v)}
-        >
-          {showExamples
-            ? "예시 접기"
-            : `예시 집 ${remainingExampleGroupCount}곳 ›`}
-        </button>
+        {hasExamples && (
+          <>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              className="text-btn"
+              aria-expanded={showExamples}
+              onClick={() => setShowExamples((v) => !v)}
+            >
+              {showExamples
+                ? "예시 접기"
+                : `예시 집 ${remainingExampleGroupCount}곳 ›`}
+            </button>
+          </>
+        )}
       </span>
     </div>
   );
