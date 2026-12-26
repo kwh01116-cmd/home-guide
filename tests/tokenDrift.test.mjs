@@ -78,4 +78,6 @@ test("홈 소식 배너: 전환은 transition 하나로만 (iOS Safari 깜빡임
     assert.doesNotMatch(rule[1], /(^|[\s;])animation\s*:/);
   }
   assert.match(styles, /\.hb-body\.on \{[^}]*transition: opacity/);
+  // 홈 탭 아이콘의 창문 불빛도 같은 조합이라 모션 중에는 transition을 끈다.
+  assert.match(styles, /\.tab-icon-motion \.tm-window \{ transition: none;/);
 });
