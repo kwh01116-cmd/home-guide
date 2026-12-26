@@ -1062,7 +1062,7 @@ export async function askGeocoder(
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), options?.timeoutMs ?? 8_000);
     try {
-      const res = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, {
+      const res = await fetch(`https://nominatim.invalid/search?${params}`, {
         headers: { Accept: "application/json" },
         signal: controller.signal,
       });
