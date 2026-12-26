@@ -104,6 +104,7 @@ import {
   type MeSheet,
   type Tab,
 } from "./route";
+import { isKeptHome, mapHomes } from "./savedHomePins";
 import { inputTarget } from "./ontology/inputs";
 import {
   fillFactPlaceholders,
@@ -1825,6 +1826,12 @@ export default function App() {
   ).length;
   // 담은 집 = 직접 담은 후보 + 북마크(담기)한 예시 후보. 저장·담기·
   // 덱 남기기가 하나의 개념으로 보이게 같은 개수를 쓴다.
+  // 북마크를 눌러 담은 예시 후보. 지도에서도 담은 집으로 센다.
+  const keptExampleIds = new Set(
+    visibleCandidates
+      .filter((c) => isExampleCandidateId(c.id) && marks[c.id] === "saved")
+      .map((c) => c.id),
+  );
   const savedExampleCount = visibleCandidates.filter(
     (c) => isExampleCandidateId(c.id) && marks[c.id] === "saved",
   ).length;
@@ -2625,14 +2632,15 @@ export default function App() {
           <>
             <Suspense fallback={<LazyFallback />}>
               <MapTab
-                candidates={listCandidates}
+                candidates={mapHomes(listCandidates, keptExampleIds, showExamples)}
+                keptExampleIds={keptExampleIds}
                 conditions={conditions}
                 sido={prefs.sido ?? "seoul"}
                 onOpen={openCandidate}
                 onLocate={updateCandidateCoords}
                 hiddenSavedCount={
                   visibleCandidates.filter(
-                    (c) => !isExampleCandidateId(c.id) && !listCandidates.includes(c),
+                    (c) => isKeptHome(c.id, keptExampleIds) && !listCandidates.includes(c),
                   ).length
                 }
                 regionLabel={districtLabel(prefs.districts, prefs.sido ?? "seoul")}

@@ -11,7 +11,7 @@ import {
   type Candidate,
 } from "./data";
 import { geocodeAddress, type GeocodeResult } from "./find";
-import { canFindHome, findHome, homeQuery, mapPinNote } from "./savedHomePins";
+import { canFindHome, findHome, homeQuery, isKeptHome, mapPinNote } from "./savedHomePins";
 import { SIDO_MAP_VIEW, type Sido } from "./regions";
 import {
   canComputeStationDistance,
@@ -48,6 +48,8 @@ interface MapProps {
   onOpen: (id: string) => void;
   /** 위치 미확인 후보의 좌표를 찾았을 때 후보에 저장한다. */
   onLocate?: (id: string, lat: number, lng: number, precision: CoordPrecision) => void;
+  /** 북마크를 눌러 담은 예시 후보 id. 담은 집으로 센다. */
+  keptExampleIds?: ReadonlySet<string>;
   /** 담았지만 지금 검색 조건·단계 필터에 걸려 지도에서 빠진 집 수 */
   hiddenSavedCount?: number;
   /** 핀이 0개일 때 다음 행동(실거래 단지 제안 받기 등) */
@@ -124,6 +126,8 @@ function escapeHtml(value: string): string {
   );
 }
 
+const NO_IDS: ReadonlySet<string> = new Set();
+
 /** 담은 집 위치 조회. 화면을 나갔다 와도 같은 집을 두 번 묻지 않는다. */
 const homeLookups = new Map<string, Promise<GeocodeResult | null>>();
 /** 이번에 앱을 연 동안 못 찾은 집. 다시 묻는 것은 "다시 찾기"를 누를 때뿐이다. */
@@ -135,7 +139,9 @@ function gapText(c: Candidate): string {
   return isDiscoverCandidateId(c.id) ? "괴리 미확인" : "괴리 미입력";
 }
 
-export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocate, hiddenSavedCount = 0, onEmptyAction, regionLabel, suggestions = [], focusSuggestionKey, onAddSuggestion, onShowSuggestions, fitInput, onCompare, compareCount }: MapProps) {
+export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocate, keptExampleIds = NO_IDS, hiddenSavedCount = 0, onEmptyAction, regionLabel, suggestions = [], focusSuggestionKey, onAddSuggestion, onShowSuggestions, fitInput, onCompare, compareCount }: MapProps) {
+  /** 담지 않은 예시 후보인가. 담은 예시는 담은 집으로 다룬다. */
+  const isExample = (id: string) => !isKeptHome(id, keptExampleIds);
   const located = useMemo(
     () =>
       candidates.filter(
@@ -146,7 +152,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
   // 위치를 모르는 집. 담은 집을 예시 후보보다 먼저 보여준다.
   const unlocated = candidates
     .filter((c) => c.lat === undefined || c.lng === undefined)
-    .sort((a, b) => Number(isExampleCandidateId(a.id)) - Number(isExampleCandidateId(b.id)));
+    .sort((a, b) => Number(isExample(a.id)) - Number(isExample(b.id)));
   const locatedSuggestions = suggestions.filter(
     (item) => item.coord.status === "located",
   );
@@ -155,11 +161,11 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
   );
   // 예시 후보 핀은 내 후보 핀과 따로 세어 표시한다(내 후보로 오인 방지).
   const examplePinCount = located.filter((c) =>
-    isExampleCandidateId(c.id),
+    isExample(c.id),
   ).length;
   const myPinCount = located.length - examplePinCount;
   const exampleUnlocatedCount = unlocated.filter((c) =>
-    isExampleCandidateId(c.id),
+    isExample(c.id),
   ).length;
   const representativeOf = (item: SuggestionMapItem) =>
     [...item.variants].sort(
@@ -213,11 +219,13 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
   // 다음부터는 묻지 않는다.
   const [, setMissedTick] = useState(0);
   const findingHomes = onLocate
-    ? unlocated.filter((c) => canFindHome(c) && !missedHomes.has(c.id))
+    ? unlocated.filter(
+        (c) => !isExample(c.id) && canFindHome(c) && !missedHomes.has(c.id),
+      )
     : [];
   const findingIds = new Set(findingHomes.map((c) => c.id));
   const missingHomeCount = unlocated.filter(
-    (c) => !isExampleCandidateId(c.id) && !findingIds.has(c.id),
+    (c) => !isExample(c.id) && !findingIds.has(c.id),
   ).length;
   const nextHome = findingHomes[0];
   useEffect(() => {
@@ -420,13 +428,13 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
       const selected = !isCluster && isSelected(item);
       const minPrice = Math.min(...group.map((g) => g.priceMan));
       const examplePin =
-        item.kind === "candidate" && isExampleCandidateId(item.candidate.id);
+        item.kind === "candidate" && isExample(item.candidate.id);
       const singleHtml =
         item.kind === "candidate"
           ? `<div class="price-pin${examplePin ? " example" : ""}${selected ? " selected" : ""}" aria-label="${examplePin ? "예시 후보 " : ""}${escapeHtml(item.candidate.name)} ${formatEok(item.priceMan)}"><span class="price-pin-price">${formatEok(item.priceMan)}</span><span class="price-pin-meta">${examplePin ? `예시 · ${gapText(item.candidate)}` : `담음${item.candidate.coordApprox ? "(대략)" : ""} · ${escapeHtml(item.candidate.name)}`}</span></div>`
           : `<div class="price-pin suggestion${selected ? " selected" : ""}" aria-label="제안 단지 ${escapeHtml(item.item.name)} 최근 실거래 ${formatEok(item.priceMan)}${item.item.coord.status === "located" && item.item.coord.precision === "dong" ? ", 동 중심 대략 위치" : ""}"><span class="price-pin-price">${formatEok(item.priceMan)}</span><span class="price-pin-meta">제안${item.item.coord.status === "located" && item.item.coord.precision === "dong" ? "(대략)" : ""} · ${escapeHtml(item.item.name)}</span></div>`;
       const clusterExampleCount = group.filter(
-        (g) => g.kind === "candidate" && isExampleCandidateId(g.candidate.id),
+        (g) => g.kind === "candidate" && isExample(g.candidate.id),
       ).length;
       const clusterAllExample = clusterExampleCount === group.length;
       const icon = L.divIcon({

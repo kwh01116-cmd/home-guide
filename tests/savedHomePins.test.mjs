@@ -7,7 +7,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { geocodeAddress } from "../src/find.ts";
-import { canFindHome, findHome, homeQuery, mapPinNote } from "../src/savedHomePins.ts";
+import {
+  canFindHome,
+  findHome,
+  homeQuery,
+  isKeptHome,
+  mapHomes,
+  mapPinNote,
+} from "../src/savedHomePins.ts";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const none = { examples: 0, pinned: 0, finding: 0, missing: 0, hidden: 0 };
@@ -34,9 +41,20 @@ test("찾는 중, 못 찾음, 조건에 안 맞음을 구분해 말한다", () =
   assert.match(mapPinNote({ ...none, hidden: 2 }), /지금 조건에 안 맞아/);
 });
 
-test("내가 담았고 시·군·구를 아는 집만 스스로 찾는다", () => {
+test("담은 집이 있으면 예시는 지도에서 빠진다", () => {
+  const homes = [{ id: "seed-1" }, { id: "seed-2" }, { id: "custom-1" }];
+  const nothing = new Set();
+  const ids = (list) => list.map((h) => h.id);
+  assert.deepEqual(ids(mapHomes(homes, nothing, false)), ["custom-1"]);
+  assert.deepEqual(ids(mapHomes(homes, nothing, true)), ids(homes)); // 예시를 펼쳐 둠
+  assert.deepEqual(ids(mapHomes(homes.slice(0, 2), nothing, false)), ["seed-1", "seed-2"]);
+  // 북마크를 눌러 담은 예시는 담은 집이다
+  assert.equal(isKeptHome("seed-2", new Set(["seed-2"])), true);
+  assert.deepEqual(ids(mapHomes(homes, new Set(["seed-2"]), false)), ["seed-2", "custom-1"]);
+});
+
+test("시·군·구를 아는 집만 스스로 찾는다", () => {
   assert.equal(canFindHome(seowon), true);
-  assert.equal(canFindHome({ ...seowon, id: "seed-1" }), false);
   assert.equal(canFindHome({ ...seowon, address: "" }), false);
   assert.equal(canFindHome({ ...seowon, address: "우리 동네" }), false);
 });

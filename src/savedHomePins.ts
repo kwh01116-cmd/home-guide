@@ -10,9 +10,27 @@ import { entryFromAddress } from "./regions.ts";
 
 type Home = Pick<Candidate, "id" | "name" | "address">;
 
-/** 스스로 찾아도 되는 집인가: 내가 담았고, 주소에서 시·군·구를 알 수 있다. */
+/** 담은 집인가. 예시 후보도 북마크를 누르면 담은 집이다. */
+export function isKeptHome(id: string, keptExampleIds: ReadonlySet<string>): boolean {
+  return !isExampleCandidateId(id) || keptExampleIds.has(id);
+}
+
+/**
+ * 지도에 올릴 집. 담은 집이 있으면 예시는 뺀다. 예시와 한 묶음으로 뭉치면
+ * 담은 집이 안 보인다. 목록에서 예시를 펼쳐 둔 사람에게는 같이 보여준다.
+ */
+export function mapHomes<T extends { id: string }>(
+  homes: T[],
+  keptExampleIds: ReadonlySet<string>,
+  examplesOpen: boolean,
+): T[] {
+  const kept = homes.filter((h) => isKeptHome(h.id, keptExampleIds));
+  return kept.length === 0 || examplesOpen ? homes : kept;
+}
+
+/** 스스로 찾아도 되는 집인가: 주소에서 시·군·구를 알 수 있다. */
 export function canFindHome(home: Home): boolean {
-  return !isExampleCandidateId(home.id) && entryFromAddress(home.address) !== undefined;
+  return entryFromAddress(home.address) !== undefined;
 }
 
 /**
