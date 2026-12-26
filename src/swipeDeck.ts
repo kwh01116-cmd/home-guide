@@ -3,7 +3,7 @@
 // node 테스트가 직접 import할 수 있게 erasable 문법만 쓴다.
 
 import { formatMan, type CandidateEval } from "./calc.ts";
-import { hasKnownGap, type Candidate } from "./data.ts";
+import { hasKnownGap, isDiscoverCandidateId, type Candidate } from "./data.ts";
 
 export type DeckDecision = "save" | "pass";
 
@@ -197,6 +197,43 @@ export function objectParticle(name: string): "을" | "를" | "을(를)" {
 }
 
 /** 덱 진행: 아직 판정 안 한 첫 카드 위치. 전부 판정했으면 길이와 같다. */
+/**
+ * 담은 집(keptIds)을 기준으로 다시 읽은 판정. 한 장씩에서 고른 집과 목록의
+ * 담은 집이 따로 놀지 않게, 담겨 있으면 "save", 고른 뒤 목록에서 지웠으면
+ * "pass"다. keptIds가 없으면(직접 추가한 내 후보를 추리는 중) 판정 그대로.
+ */
+export function deckDecisions(
+  stored: Record<string, DeckDecision>,
+  keptIds?: ReadonlySet<string>,
+): Record<string, DeckDecision> {
+  if (!keptIds) return stored;
+  const out: Record<string, DeckDecision> = {};
+  for (const [id, decision] of Object.entries(stored))
+    out[id] = decision === "save" && !keptIds.has(id) ? "pass" : decision;
+  for (const id of keptIds) out[id] = "save";
+  return out;
+}
+
+/**
+ * 되돌릴 판정의 id. 되돌리면 담은 집에서도 빠지므로, 이번에 고른 집만
+ * 되돌린다(keptHere). 전에 담아 메모까지 적어 둔 집이 ↩ 한 번에 사라지면 안 된다.
+ */
+export function deckUndoId(
+  history: string[],
+  entries: DeckEntry[],
+  decisions: Record<string, DeckDecision>,
+  keptHere: ReadonlySet<string>,
+): string | undefined {
+  const shown = new Set(entries.map((e) => e.candidate.id));
+  return [...history]
+    .reverse()
+    .find(
+      (id) =>
+        shown.has(id) &&
+        !(isDiscoverCandidateId(id) && decisions[id] === "save" && !keptHere.has(id)),
+    );
+}
+
 export function deckIndex(
   entries: DeckEntry[],
   decisions: Record<string, DeckDecision>,

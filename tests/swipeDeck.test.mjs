@@ -4,8 +4,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
+  deckDecisions,
   deckFrontRisks,
   deckIndex,
+  deckUndoId,
   deckRiskItems,
   deckRisks,
   gapChipText,
@@ -276,4 +278,47 @@ test("목적격 조사: 마지막 한글 음절 받침으로 을/를을 고른�
   // 한글 음절이 없으면 을(를)
   assert.equal(objectParticle("ABC123"), "을(를)");
   assert.equal(objectParticle(""), "을(를)");
+});
+
+test("한 장씩에서 고른 집과 담은 집이 하나다", () => {
+  // 전에는 "후보로 유지"를 눌러도 한 장씩 안에서만 "담은 집 1"이고 목록과
+  // 지도에는 없었다(2026-12-27). 이제 담은 집을 기준으로 판정을 읽는다.
+  const stored = { a: "save", b: "pass", c: "save" };
+  assert.deepEqual(deckDecisions(stored, new Set(["a", "d"])), {
+    a: "save",
+    b: "pass",
+    c: "pass", // 골랐다가 목록에서 지운 집은 뺀 집이다
+    d: "save", // 목록에서 담은 집은 다시 묻지 않는다
+  });
+  // 직접 추가한 내 후보를 추리는 중에는 판정 그대로
+  assert.equal(deckDecisions(stored, undefined), stored);
+});
+
+test("되돌리기는 이번에 고른 집만 담은 집에서 뺀다", () => {
+  const a = entry({ id: "custom-discover-a" });
+  const b = entry({ id: "custom-discover-b" });
+  const ids = ["custom-discover-a", "custom-discover-b", "custom-discover-gone"];
+  const saved = { [ids[0]]: "save", [ids[1]]: "save" };
+  assert.equal(deckUndoId(ids, [a, b], saved, new Set([ids[1]])), ids[1]);
+  // 어제 담은 집은 되돌리기로 사라지지 않는다
+  assert.equal(deckUndoId(ids, [a, b], saved, new Set()), undefined);
+  // 뺀 카드는 언제든 되돌린다
+  assert.equal(
+    deckUndoId(ids, [a, b], { ...saved, [ids[0]]: "pass" }, new Set()),
+    ids[0],
+  );
+});
+
+test("한 장씩 연결: 제안을 담아도 남은 제안을 이어 보고, 담은 집은 되묻지 않는다", () => {
+  const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+  const deck = readFileSync(new URL("../src/swipeDeck.tsx", import.meta.url), "utf8");
+  // 제안에서 담은 집만 있으면 덱 재료는 계속 실거래 제안이다
+  assert.match(app, /const deckOwnPool = myList\.some\(\(e\) => !isDiscoverCandidateId/);
+  assert.match(app, /if \(keptEntry\) return \[keptEntry\];/);
+  assert.match(app, /onKeep=\{keepSuggestion\}/);
+  // 담은 집 수는 목록과 같은 담은 집에서 센다
+  assert.match(app, /const deckKept = deckOwnPool \? undefined : togetherEntries;/);
+  assert.match(deck, /\(\) => kept \?\? p\.entries\.filter/);
+  // 담은 집 상세에서 "빼기"를 눌러 지금 카드가 빠지면 안 된다
+  assert.match(deck, /current\?\.candidate\.id === sheet\.candidateId && \(\s*<div className="deck-sheet-actions">/);
 });
