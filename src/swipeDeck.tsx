@@ -168,6 +168,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
   const springingRef = useRef(false);
   const sheetStackRef = useRef<DeckSheet[]>([]);
   sheetStackRef.current = sheetStack;
+  const closingSheetRef = useRef(false);
   const sessionDecisionsRef = useRef(0);
   const enteringRef = useRef<{ id: string; from: DeckDecision } | null>(null);
   const prevCurrentIdRef = useRef<string | null>(null);
@@ -487,19 +488,36 @@ export function SwipeDeck(p: SwipeDeckProps) {
   };
 
   const requestCloseSheet = () => {
-    if (sheetStackRef.current.length === 0) return;
+    if (sheetStackRef.current.length === 0 || closingSheetRef.current) return;
+    closingSheetRef.current = true;
     window.history.back();
     // popstate가 안 오는 경우(히스토리가 바뀐 경우)에도 시트는 닫는다.
+    // 왔으면 더 닫지 않는다(담은 집 목록 위에 연 상세만 닫히게).
     window.setTimeout(() => {
-      if (sheetStackRef.current.length > 0) {
-        setSheetStack((prev) => prev.slice(0, -1));
-        focusCardTitle();
-      }
+      if (!closingSheetRef.current) return;
+      closingSheetRef.current = false;
+      setSheetStack((prev) => prev.slice(0, -1));
+      focusCardTitle();
     }, 350);
   };
 
+  // 상세에서 그 집을 목록에서 빼면 보여줄 것이 없다. 빈 시트가 남아
+  // 뒤로 가기와 키보드가 먹통이 되지 않게 닫는다.
+  const sheetEntry =
+    sheet?.kind === "detail"
+      ? [...p.entries, ...savedEntries].find(
+          (e) => e.candidate.id === sheet.candidateId,
+        )
+      : undefined;
+  const sheetGone = sheet?.kind === "detail" && !sheetEntry;
+  useEffect(() => {
+    if (sheetGone) requestCloseSheet();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sheetGone]);
+
   useEffect(() => {
     const onPopState = () => {
+      closingSheetRef.current = false;
       if (sheetStackRef.current.length === 0) return;
       // 뒤로가기는 시트만 닫고 보던 카드로 돌아간다.
       setSheetStack((prev) => prev.slice(0, -1));
@@ -764,9 +782,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
     <>
       {sheet?.kind === "detail" &&
         (() => {
-          const entry = [...p.entries, ...savedEntries].find(
-            (e) => e.candidate.id === sheet.candidateId,
-          );
+          const entry = sheetEntry;
           if (!entry) return null;
           return (
             <Sheet

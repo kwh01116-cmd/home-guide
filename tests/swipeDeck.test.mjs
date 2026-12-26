@@ -322,3 +322,10 @@ test("한 장씩 연결: 제안을 담아도 남은 제안을 이어 보고, 담
   // 담은 집 상세에서 "빼기"를 눌러 지금 카드가 빠지면 안 된다
   assert.match(deck, /current\?\.candidate\.id === sheet\.candidateId && \(\s*<div className="deck-sheet-actions">/);
 });
+
+test("상세에서 집을 빼면 시트가 닫히고, 목록 위 상세를 닫으면 상세만 닫힌다", () => {
+  const deck = readFileSync(new URL("../src/swipeDeck.tsx", import.meta.url), "utf8");
+  assert.match(deck, /if \(sheetGone\) requestCloseSheet\(\);/);
+  assert.match(deck, /if \(!closingSheetRef\.current\) return;/);
+  assert.match(deck, /const onPopState = \(\) => \{\s*closingSheetRef\.current = false;/);
+});
