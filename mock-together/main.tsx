@@ -39,8 +39,8 @@ function Homes({ compact = false }: { compact?: boolean }) {
 function Topbar({ actions = true }: { actions?: boolean }) {
   return (
     <header className="topbar">
-      <div className="topbar-row">
-        <h1 className="topbar-logo"><button type="button" className="logo-home-btn"><BrandLogo height={26} title="" /></button></h1>
+      <div className="topbar-inner">
+        <h1 className="brand-title"><button type="button" className="logo-home-btn"><BrandLogo height={26} title="" /></button></h1>
         {actions && (
           <div className="topbar-actions">
             <button type="button" className="news-entry-btn">소식</button>
@@ -69,7 +69,7 @@ function Home() {
   return (
     <main className="main">
       <section className="verdict-home">
-        <Verdict label="두 분 상황에선" ceiling decisive="가장 가까운 담은 집은 3.85억이에요." />
+        <Verdict label="두 분 상황에선" ceiling decisive="돈은 닿는데 은행 확인이 남았어요. 대출이 다 나오면 지금 사기, 덜 나오면 저축 후 사기예요." />
         <button type="button" className="receipt-entry tg-new">
           <span className="receipt-entry-main">
             <span className="receipt-entry-title">둘이 같이 보기</span>
@@ -144,7 +144,7 @@ function Received() {
     <main className="main tg-received">
       <h2 className="find-verdict">같이 볼 집이 도착했어요</h2>
       <p className="find-verdict-sub">12월 26일에 보낸 결과예요. 보낸 사람의 숫자로 계산했어요.</p>
-      <Verdict label="보낸 사람 기준 결론" />
+      <Verdict label="보낸 사람 기준 결론" decisive="돈은 닿는데 은행 확인이 남았어요. 대출이 다 나오면 지금 사기, 덜 나오면 저축 후 사기예요." />
       <h3 className="section-title">담은 집 3곳</h3>
       <Homes />
       <p className="section-note">가격은 최근 실거래 기준이에요. 지금 매물이 있다는 뜻은 아니에요.</p>

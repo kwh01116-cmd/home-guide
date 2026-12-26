@@ -18,3 +18,5 @@
 .tg-switch { flex: none; width: 52px; height: 32px; border-radius: 999px; background: var(--faint); padding: 3px; box-sizing: border-box; }
 .tg-switch span { display: block; width: 26px; height: 26px; border-radius: 50%; background: #fffdf6; }
 .tg-received .list-group { margin-top: 0; }
+.tg-received .section-note { margin: var(--space-3) 0 var(--space-4); }
+.tg-received .section-title { margin-bottom: var(--space-3); }
