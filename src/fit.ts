@@ -7,6 +7,7 @@
 
 import {
   combinedIncomeOf,
+  effectiveCashMan,
   evaluateCandidate,
   evaluatePaths,
   formatMan,
@@ -381,7 +382,66 @@ export function jeonseCashSentence(
   return `${none}전세도 지금 현금으로는 부족해요. 필요현금이 최소 ${formatMan(Math.min(loanMan, seoulMan ?? loanMan))}인데 가진 현금은 ${formatMan(cashMan)}이에요.`;
 }
 
+/**
+ * "지금 사기"와 "저축 후 사기"가 비길 때도 결론을 한 문장으로 말한다.
+ * 돈은 닿는데 은행 확인이 남은 집이라 생기는 동률이다. 점수는 recommendPath가
+ * 그대로 정하고, 여기는 비긴 두 길을 사람 말로 옮기기만 한다.
+ */
+export interface TieConclusion {
+  headline: string;
+  /** 제목에서 밑줄 칠 말 */
+  mark: string;
+  /** 방법 탭에서 쓰는 이유 한 줄 */
+  reason: string;
+}
+
+const CHECK_NOW: TieConclusion = {
+  headline: "지금 살 수 있는지 확인이 필요해요",
+  mark: "확인이 필요",
+  reason:
+    "돈은 닿는데 은행 확인이 남았어요. 대출이 다 나오면 지금 사기, 덜 나오면 저축 후 사기예요.",
+};
+
+export const TIE_MARK = CHECK_NOW.mark;
+
+export function tieConclusion(
+  recommendation: Pick<PathRecommendation, "tiedIds">,
+): TieConclusion | null {
+  const ids = recommendation.tiedIds;
+  return ids.length === 2 && ids.includes("now") && ids.includes("save")
+    ? CHECK_NOW
+    : null;
+}
+
+/** 홈·방법·영수증 도장이 같이 쓰는 결론 한 문장 */
+export function conclusionHeadline(
+  paths: PathVerdict[],
+  recommendation: PathRecommendation,
+): string {
+  const id = recommendation.pathId;
+  if (
+    id === "jeonse" &&
+    jeonseCashShort(paths.find((p) => p.id === "jeonse")?.jeonseCashMan)
+  )
+    return CASH_SHORT_HEADLINE;
+  if (id) return PATH_HEADLINE[id];
+  return tieConclusion(recommendation)?.headline ?? "아직 한 경로로 정하기 어려워요";
+}
+
+/** 결론의 기준 집 하나. 홈·영수증·저축 계산이 모두 이 집값에서 시작한다. */
+export interface ConclusionBasis {
+  candidateId: string;
+  name: string;
+  priceMan: number;
+  /** "담은 집" | "예시 후보" */
+  kindLabel: string;
+}
+
 export interface GuideFit {
+  /** 결론의 기준 집. 비교할 집이 없으면 null */
+  basis: ConclusionBasis | null;
+  /** 두 길이 비긴 결론. 비기지 않았으면 null */
+  tie: TieConclusion | null;
   headline: string;
   headlinePath: PathId | null;
   decisive: string;
@@ -501,6 +561,7 @@ export function guideFit(args: GuideFitArgs): GuideFit {
             };
 
   const headlinePath = recommendation.pathId;
+  const tie = tieConclusion(recommendation);
   // 부족액은 가격-상한이 아니라 필요현금-보유현금이다. 가격과 상한을
   // 나란히 놓고 부족액을 붙이면 뺄셈이 안 맞는 문장으로 읽히므로,
   // 필요현금 기준으로 풀어 쓴다(보유현금 = 필요현금 - 부족액).
@@ -512,7 +573,24 @@ export function guideFit(args: GuideFitArgs): GuideFit {
   const jeonseCashLine = jeonseCash
     ? ` ${jeonseCashSentence(jeonseCash, recommended?.jeonseQual)}`
     : "";
-  const decisive = !recommended
+  const basisEntry = affordable[0] ?? closest;
+  const basis: ConclusionBasis | null = basisEntry
+    ? {
+        candidateId: basisEntry.candidate.id,
+        name: basisEntry.candidate.name,
+        priceMan: basisEntry.candidate.priceMan,
+        kindLabel: args.candidateKind === "예시 후보" ? "예시 후보" : "담은 집",
+      }
+    : null;
+  const cashMan = effectiveCashMan(args.conditions);
+  const decisive = tie && closest
+    ? checkNowSentence(
+        closest.candidate.priceMan,
+        args.candidateKind === "예시 후보" ? "예시 후보는" : "담은 집은",
+        closest.ev,
+        cashMan,
+      )
+    : !recommended
     ? `${recommendation.reason}. 상한 ${ceiling}.`
     : recommended.id === "now"
       ? `상한 안에 드는 후보가 ${affordable.length}곳 있어요.`
@@ -523,12 +601,10 @@ export function guideFit(args: GuideFitArgs): GuideFit {
           : `상한 ${ceiling}. 비교할 후보부터 모을 수 있어요.`;
 
   return {
+    basis,
+    tie,
     decisive: decisive + jeonseCashLine,
-    headline: headlinePath
-      ? jeonseCashShort(jeonseCash)
-        ? CASH_SHORT_HEADLINE
-        : PATH_HEADLINE[headlinePath]
-      : "아직 한 경로로 정하기 어려워요",
+    headline: conclusionHeadline(paths, recommendation),
     headlinePath,
     axes: [
       money,
@@ -548,6 +624,26 @@ export function guideFit(args: GuideFitArgs): GuideFit {
     paths,
     recommendation,
   };
+}
+
+/**
+ * 경계인 집의 이유 한 줄. 필요한 현금이 두 값인 까닭(대출이 줄 수 있음)을
+ * 같은 자리에서 밝힌다.
+ */
+function checkNowSentence(
+  priceMan: number,
+  kindWithParticle: string,
+  ev: ReturnType<typeof evaluateCandidate>,
+  cashMan: number,
+): string {
+  const { highMan } = ev.requiredCashRangeMan;
+  const gap = highMan - cashMan;
+  return (
+    `가장 가까운 ${kindWithParticle} ${formatMan(priceMan)}이에요. 대출이 다 나오면 현금 ${formatMan(ev.requiredCashMan)}으로 살 수 있어요.` +
+    (gap > 0
+      ? ` 대출이 덜 나오면(방공제) 등기비용까지 최대 ${formatMan(highMan)}이 필요해서 ${formatMan(gap)} 모자라요.`
+      : " 확정 전 확인이 남았어요.")
+  );
 }
 
 /** 해당 상태일 때만 뜨는 한 줄 경고. 전 사용자 상시 노출 금지. */

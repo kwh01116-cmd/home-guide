@@ -95,6 +95,7 @@
   color: var(--faint);
   font-variant-numeric: tabular-nums;
 }
+.receipt-differs { margin-bottom: var(--space-2); font-weight: 700; color: var(--paper-ink); }
 .receipt-basis {
   display: flex;
   align-items: center;

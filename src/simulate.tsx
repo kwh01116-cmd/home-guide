@@ -69,8 +69,11 @@ export interface SimulatorApplyPatch {
 
 export function Simulator({
   conditions: initialConditions,
+  basis,
   onApply,
 }: {
+  /** 홈 결론의 기준 집. 목표가격이 여기서 시작한다. */
+  basis?: { priceMan: number; kindLabel: string } | null;
   /** 현재 내 정보에서 시작한다. 없으면 예시값. */
   conditions?: Conditions;
   onApply?: (patch: SimulatorApplyPatch) => void;
@@ -81,7 +84,7 @@ export function Simulator({
   const [cashMan, setCashMan] = useState(start.cashMan);
   const [incomeMan, setIncomeMan] = useState(start.incomeMan);
   const [debtMan, setDebtMan] = useState(start.existingDebtMan);
-  const [targetMan, setTargetMan] = useState(50_000); // 예시 목표가격 5억
+  const [targetMan, setTargetMan] = useState(basis?.priceMan ?? 50_000); // 기준 집이 없으면 예시 5억
   const [monthlyMan, setMonthlyMan] = useState(start.monthlySavingMan);
   const [applied, setApplied] = useState(false);
   const markDirty = <T,>(setter: (v: T) => void) => (v: T) => {
@@ -122,6 +125,13 @@ export function Simulator({
           </p>
         )}
 
+        <p className="basis-line">
+          {basis && targetMan === basis.priceMan
+            ? `${formatMan(targetMan)} 집 기준 · 홈과 같은 집값이에요`
+            : basis
+              ? `${formatMan(targetMan)} 집 기준 · 홈 결론은 ${formatMan(basis.priceMan)} 기준이에요`
+              : `${formatMan(targetMan)} 집 기준`}
+        </p>
         <div className="stat-3col">
           <div>
             <p className="stat-label">필요현금</p>
