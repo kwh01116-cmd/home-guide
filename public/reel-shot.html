@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>릴스 촬영대</title>
+<style>html,body{margin:0;background:#777;overflow:hidden}.cell{position:absolute;overflow:hidden;background:#fff}iframe{border:0;position:absolute;transform-origin:0 0}#info{position:absolute;inset:0;margin:0;overflow:auto;background:#fff;font:12px/1.4 monospace;z-index:9;white-space:pre-wrap}</style></head>
+<body><script>
+// 실제 앱을 iframe으로 띄워 정해진 순서로 누르고, 크게 확대해 보여 주는 촬영대.
+// ?c=<상태>,<x>,<y>;... &s=<배율> &h=<앱 화면 높이> &w=<칸 너비(앱 px)> &ch=<칸 높이(앱 px)> &info=1
+const q = new URLSearchParams(location.search);
+const S = +(q.get("s") || 960 / 390), H = +(q.get("h") || 2600), CW = +(q.get("w") || 390), CH = +(q.get("ch") || 403);
+const cells = (q.get("c") || "result,0,0").split(";").map((v) => { const [st, x, y] = v.split(","); return { st, x: +x || 0, y: +y || 0 }; });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const base = { cashMan: 8000, incomeMan: 3500, spouseIncomeMan: 2500, existingDebtMan: 0, marriageStatus: "married", marriageYears: 2, newlywed: true, newlywedOrMultiChild: true, ageYears: 33, childCount: 0, homeCount: 0, netAssetsMan: 15000, userType: "newlywed" };
+function seed() {
+  localStorage.clear();
+  localStorage.setItem("home-guide:theme", "light");
+  localStorage.setItem("home-guide:region-chosen:v1", "1");
+  const conditions = { ...base, region: q.get("region") || "seoul" };
+  if (q.get("cash")) conditions.cashMan = +q.get("cash");
+  localStorage.setItem("home-guide:v1", JSON.stringify({ conditions, conditionsSource: "user", exampleFields: [] }));
+}
+const T = (d, sel, text) => [...d.querySelectorAll(sel)].find((e) => e.textContent.replace(/\s+/g, " ").includes(text));
+async function until(f, ms = 9000) { const t = Date.now(); for (;;) { const v = f(); if (v) return v; if (Date.now() - t > ms) throw new Error("못 찾음: " + f); await sleep(60); } }
+function type(f, el, v) { Object.getOwnPropertyDescriptor(f.contentWindow.HTMLInputElement.prototype, "value").set.call(el, v); el.dispatchEvent(new f.contentWindow.Event("input", { bubbles: true })); }
+const field = (d, label) => { const l = T(d, ".jcalc label", label); return l.closest(".fx-field").querySelector("input"); };
+const fold = (d, title) => { const t = T(d, ".jcalc .fold-title, .jcalc .fold-head, .jcalc .fold button, .jcalc summary", title); return t.closest("button,summary") || t; };
+const setFold = async (d, title, open) => { const b = fold(d, title), f = b.closest(".fold,details"); const is = b.getAttribute("aria-expanded") === "true" || f?.open === true; if (is !== open) { b.click(); await sleep(350); } };
+const chip = (d, text) => [...d.querySelectorAll(".jcalc .chip")].find((e) => e.textContent.trim() === text);
+async function play(f, st) {
+  const d = () => f.contentDocument;
+  const [name, arg = ""] = st.split(":");
+  if (name === "home") { await until(() => d().querySelector(".receipt-entry")); await sleep(1200); return; }
+  if (q.get("via") === "ways") f.contentWindow.location.hash = "#/ways";
+  else (await until(() => T(d(), ".receipt-entry", "전세대출 한도 계산"))).click();
+  await until(() => d().querySelector(".jcalc"));
+  await sleep(500);
+  // 세부 조건: 보증기관 HUG
+  await setFold(d(), "세부 조건", true); chip(d(), "HUG").click(); await sleep(150); await setFold(d(), "세부 조건", false);
+  await setFold(d(), "입력 조건", true);
+  // 입력 상태: in:<보증금>/<현금>/<지역>
+  if (name === "in") {
+    const [dep, cash, reg] = arg.split("/");
+    type(f, field(d(), "전세 보증금"), dep); type(f, field(d(), "내 현금"), cash);
+    chip(d(), reg === "g" ? "경기·인천" : "서울").click();
+    await sleep(500); return;
+  }
+  type(f, field(d(), "전세 보증금"), "30000"); chip(d(), "경기·인천").click(); await sleep(200);
+  if (name === "result" || name === "list") await setFold(d(), "입력 조건", false);
+  if (name === "list") await setFold(d(), "상품별 결과", true);
+  await sleep(500);
+}
+(async () => {
+  const cols = Math.max(1, Math.floor((innerWidth + 1) / (CW * S)));
+  const frames = [];
+  for (const [i, c] of cells.entries()) {
+    seed();
+    const box = document.createElement("div"); box.className = "cell";
+    box.style.cssText = `left:${Math.round((i % cols) * CW * S)}px;top:${Math.round(Math.floor(i / cols) * CH * S)}px;width:${CW * S}px;height:${CH * S}px`;
+    const f = document.createElement("iframe"); f.width = 390; f.height = H; f.style.transform = `scale(${S}) translate(${-c.x}px,${-c.y}px)`;
+    box.append(f); document.body.append(box); f.src = "/#/home";
+    await new Promise((r) => (f.onload = r));
+    try { await play(f, c.st); } catch (e) { document.title = "오류 " + e.message; }
+    frames.push(f);
+  }
+  await document.fonts.ready;
+  if (q.get("info")) {
+    const pre = document.createElement("pre"); pre.id = "info";
+    pre.textContent = frames.map((f, i) => cells[i].st + "\n" + [...f.contentDocument.querySelectorAll(".sheet,.sheet-head,.jcalc-head,.jcalc-result,.jcalc-result *,.jcalc .fold,.jcalc .fx-field,.jcalc .fx-field input,.jcalc-field,.jcalc .chip,.jcalc-submit,.jcalc-submit .btn,.jcalc-product,.jcalc-product *,.receipt-entry,.topbar,.tabbar")].map((e) => { const r = e.getBoundingClientRect(); return `${e.tagName}.${e.className} ${r.left.toFixed(1)},${r.top.toFixed(1)},${r.width.toFixed(1)},${r.height.toFixed(1)} ${e.value ?? ""} ${e.children.length < 3 ? e.textContent.slice(0, 50) : ""}`; }).join("\n")).join("\n\n");
+    document.body.append(pre);
+  }
+  if (!document.title.startsWith("오류")) document.title = "준비됨";
+})();
+</script></body></html>
