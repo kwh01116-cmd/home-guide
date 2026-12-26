@@ -1,8 +1,8 @@
 // '한 장씩' 모드: 후보를 카드 한 장씩 보고 남기기/빼기로 거른다.
 // 목록·지도·전세를 대체하지 않는 1차 선별 화면이다(벤치마크 결론).
-// 재료는 App이 정한다: 담은 후보가 있으면 그 후보, 없으면 조건에 맞는
+// 재료는 App이 정한다: 직접 추가한 후보가 있으면 내 후보, 없으면 조건에 맞는
 // 실거래 단지 제안(Discover)을 자동 조회해 채우고, 제안도 없을 때만
-// 예시 후보로 폴백한다. 새 API·스크래핑·계산 변경 없이 기존
+// 예시 후보로 폴백한다. 제안에서 남기기를 누르면 바로 담은 집이 된다. 새 API·스크래핑·계산 변경 없이 기존
 // /api/discover 제안과 App이 이미 계산한 판정을 재사용하고, 비교는
 // 기존 CompareTable을 그대로 쓴다. 실거래 제안 카드는 기준가가 최근
 // 실거래가라 "실거래 기준 · 호가 미확인"으로 표시하고 괴리 숫자를
@@ -35,9 +35,12 @@ import {
   type GestureState,
 } from "./deckGesture";
 import {
+  deckDecisions,
+  deckEndHint,
   deckFrontRisks,
   deckIndex,
   deckRiskItems,
+  deckUndoId,
   gapChipText,
   gapMarkerPct,
   gapText,
@@ -50,6 +53,8 @@ import {
 } from "./swipeDeck";
 
 const DECK_KEY = "home-guide:swipe-deck:v1";
+/** 예전에 한 장씩에서만 기억하던 고른 집을 담은 집으로 한 번 옮겼는가 */
+const DECK_MOVED_KEY = "home-guide:swipe-deck:moved";
 
 interface DeckState {
   decisions: Record<string, DeckDecision>;
@@ -82,6 +87,15 @@ type DeckSheet =
 
 export interface SwipeDeckProps {
   entries: DeckEntry[];
+  /**
+   * 목록과 같은 담은 집 전부. 있으면 담은 집 수·목록·비교표가 이것을 쓴다.
+   * 직접 추가한 내 후보를 추리는 중이면 없다(판정만 센다).
+   */
+  kept?: DeckEntry[];
+  /** 실거래 제안을 담은 집에 넣는다 */
+  onKeep?: (candidate: Candidate) => void;
+  /** 방금 넣은 집을 되돌린다 */
+  onUnkeep?: (candidateId: string) => void;
   conditions: Conditions;
   /** 덱 재료 이름: "내 후보" · "실거래 제안" · "예시 후보" */
   poolLabel: string;
@@ -155,6 +169,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
   const springingRef = useRef(false);
   const sheetStackRef = useRef<DeckSheet[]>([]);
   sheetStackRef.current = sheetStack;
+  const closingSheetRef = useRef(false);
   const sessionDecisionsRef = useRef(0);
   const enteringRef = useRef<{ id: string; from: DeckDecision } | null>(null);
   const prevCurrentIdRef = useRef<string | null>(null);
@@ -205,20 +220,62 @@ export function SwipeDeck(p: SwipeDeckProps) {
     };
   }, []);
 
-  const idx = deckIndex(p.entries, state.decisions);
+  const { kept } = p;
+  const decisions = useMemo(
+    () =>
+      deckDecisions(
+        state.decisions,
+        kept && new Set(kept.map((e) => e.candidate.id)),
+      ),
+    [state.decisions, kept],
+  );
+  // 이번에 연 동안 고른 제안. 되돌리기는 이 집만 담은 집에서 뺀다.
+  const keptHereRef = useRef<Set<string>>(new Set());
+  const idx = deckIndex(p.entries, decisions);
   const current = p.entries[idx] ?? null;
   const next = p.entries[idx + 1] ?? null;
   const savedEntries = useMemo(
-    () => p.entries.filter((e) => state.decisions[e.candidate.id] === "save"),
-    [p.entries, state.decisions],
+    () => kept ?? p.entries.filter((e) => decisions[e.candidate.id] === "save"),
+    [kept, p.entries, decisions],
   );
   const passedCount = p.entries.filter(
-    (e) => state.decisions[e.candidate.id] === "pass",
+    (e) => decisions[e.candidate.id] === "pass",
   ).length;
   const done = p.entries.length > 0 && current === null;
-  const canUndo = state.history.some((id) =>
-    p.entries.some((e) => e.candidate.id === id),
+  const undoId = deckUndoId(
+    state.history,
+    p.entries,
+    decisions,
+    keptHereRef.current,
   );
+  const canUndo = undoId !== undefined;
+
+  // 전에는 제안에서 고른 집을 한 장씩 안에서만 기억했다. 그때 고른 집을
+  // 처음 한 번 담은 집으로 옮긴다. 지금 제안에 없는 집은 다시 고르게 둔다.
+  useEffect(() => {
+    if (!kept || !p.onKeep) return;
+    if (!p.entries.some((e) => isDiscoverCandidateId(e.candidate.id))) return;
+    if (localStorage.getItem(DECK_MOVED_KEY)) return;
+    safeSetItem(DECK_MOVED_KEY, "1");
+    const shown = new Map(p.entries.map((e) => [e.candidate.id, e.candidate]));
+    const old = Object.keys(state.decisions).filter(
+      (id) => isDiscoverCandidateId(id) && state.decisions[id] === "save",
+    );
+    for (const id of old) {
+      const candidate = shown.get(id);
+      if (candidate) p.onKeep(candidate);
+    }
+    const gone = new Set(old.filter((id) => !shown.has(id)));
+    if (gone.size === 0) return;
+    setState((prev) => ({
+      decisions: Object.fromEntries(
+        Object.entries(prev.decisions).filter(([id]) => !gone.has(id)),
+      ),
+      history: prev.history.filter((id) => !gone.has(id)),
+    }));
+    // 재료가 처음 채워졌을 때 한 번만 돈다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.entries.length > 0]);
   const sheet = sheetStack[sheetStack.length - 1] ?? null;
 
   const reducedMotion = () =>
@@ -267,12 +324,16 @@ export function SwipeDeck(p: SwipeDeckProps) {
 
   const commitDecision = (id: string, decision: DeckDecision) => {
     const entry = p.entries.find((e) => e.candidate.id === id);
-    // 남기기는 목록의 담은 집과 같은 개념이다. 실거래 제안은 아직
-    // 후보로 담은 게 아니라 marks에 넣지 않고(담으면 그때 반영),
-    // 예시·내 후보만 담은 집에 바로 반영한다.
-    if (decision === "save" && entry && !isDiscoverCandidateId(id)) {
-      setCandidateMark(id, "saved");
-      p.onMarkChange?.();
+    // 남기기는 목록의 담은 집과 같은 개념이다. 실거래 제안은 담은 집에
+    // 넣고, 예시·내 후보는 담기 표시를 켠다.
+    if (decision === "save" && entry) {
+      if (!isDiscoverCandidateId(id)) {
+        setCandidateMark(id, "saved");
+        p.onMarkChange?.();
+      } else if (kept) {
+        keptHereRef.current.add(id);
+        p.onKeep?.(entry.candidate);
+      }
     }
     sessionDecisionsRef.current += 1;
     setState((prev) => ({
@@ -288,7 +349,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
         window.clearTimeout(toastTimerRef.current);
       toastTimerRef.current = window.setTimeout(() => setToast(null), 4500);
       const remaining = p.entries.filter(
-        (e) => e.candidate.id !== id && !state.decisions[e.candidate.id],
+        (e) => e.candidate.id !== id && !decisions[e.candidate.id],
       );
       setAnnounce(
         remaining.length > 0
@@ -350,35 +411,27 @@ export function SwipeDeck(p: SwipeDeckProps) {
   };
 
   const undo = () => {
-    if (flying) return;
-    let undoneId: string | undefined;
-    let undoneDecision: DeckDecision | undefined;
-    setState((prev) => {
-      const history = [...prev.history];
-      let last: string | undefined;
-      while (history.length > 0) {
-        last = history.pop();
-        if (last && p.entries.some((e) => e.candidate.id === last)) break;
-        last = undefined;
-      }
-      if (!last) return prev;
-      undoneId = last;
-      undoneDecision = prev.decisions[last];
-      const decisions = { ...prev.decisions };
-      delete decisions[last];
-      return { decisions, history };
-    });
-    if (undoneId && undoneDecision) {
-      if (undoneDecision === "save" && !isDiscoverCandidateId(undoneId)) {
-        setCandidateMark(undoneId, null);
+    if (flying || !undoId) return;
+    const undone = decisions[undoId] ?? "pass";
+    setState((prev) => ({
+      decisions: Object.fromEntries(
+        Object.entries(prev.decisions).filter(([id]) => id !== undoId),
+      ),
+      history: prev.history.filter((id) => id !== undoId),
+    }));
+    if (undone === "save") {
+      if (!isDiscoverCandidateId(undoId)) {
+        setCandidateMark(undoId, null);
         p.onMarkChange?.();
+      } else if (keptHereRef.current.delete(undoId)) {
+        p.onUnkeep?.(undoId);
       }
-      // 나간 방향에서 다시 들어온다 (동작 줄이기면 바로 교체).
-      enteringRef.current = { id: undoneId, from: undoneDecision };
-      setToast(null);
-      const entry = p.entries.find((e) => e.candidate.id === undoneId);
-      if (entry) setAnnounce(`${entry.candidate.name} 판정을 되돌렸습니다.`);
     }
+    // 나간 방향에서 다시 들어온다 (동작 줄이기면 바로 교체).
+    enteringRef.current = { id: undoId, from: undone };
+    setToast(null);
+    const entry = p.entries.find((e) => e.candidate.id === undoId);
+    if (entry) setAnnounce(`${entry.candidate.name} 판정을 되돌렸습니다.`);
   };
 
   const restart = () => {
@@ -436,19 +489,36 @@ export function SwipeDeck(p: SwipeDeckProps) {
   };
 
   const requestCloseSheet = () => {
-    if (sheetStackRef.current.length === 0) return;
+    if (sheetStackRef.current.length === 0 || closingSheetRef.current) return;
+    closingSheetRef.current = true;
     window.history.back();
     // popstate가 안 오는 경우(히스토리가 바뀐 경우)에도 시트는 닫는다.
+    // 왔으면 더 닫지 않는다(담은 집 목록 위에 연 상세만 닫히게).
     window.setTimeout(() => {
-      if (sheetStackRef.current.length > 0) {
-        setSheetStack((prev) => prev.slice(0, -1));
-        focusCardTitle();
-      }
+      if (!closingSheetRef.current) return;
+      closingSheetRef.current = false;
+      setSheetStack((prev) => prev.slice(0, -1));
+      focusCardTitle();
     }, 350);
   };
 
+  // 상세에서 그 집을 목록에서 빼면 보여줄 것이 없다. 빈 시트가 남아
+  // 뒤로 가기와 키보드가 먹통이 되지 않게 닫는다.
+  const sheetEntry =
+    sheet?.kind === "detail"
+      ? [...p.entries, ...savedEntries].find(
+          (e) => e.candidate.id === sheet.candidateId,
+        )
+      : undefined;
+  const sheetGone = sheet?.kind === "detail" && !sheetEntry;
+  useEffect(() => {
+    if (sheetGone) requestCloseSheet();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sheetGone]);
+
   useEffect(() => {
     const onPopState = () => {
+      closingSheetRef.current = false;
       if (sheetStackRef.current.length === 0) return;
       // 뒤로가기는 시트만 닫고 보던 카드로 돌아간다.
       setSheetStack((prev) => prev.slice(0, -1));
@@ -612,7 +682,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
 
   const progressNow = Math.min(idx + 1, p.entries.length);
   const decidedCount = p.entries.filter(
-    (e) => state.decisions[e.candidate.id],
+    (e) => decisions[e.candidate.id],
   ).length;
 
   const topBar = (
@@ -641,7 +711,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
       >
         {p.entries.length > 0 && p.entries.length <= 30 ? (
           p.entries.map((e, i) => {
-            const d = state.decisions[e.candidate.id];
+            const d = decisions[e.candidate.id];
             return (
               <span
                 key={e.candidate.id}
@@ -713,9 +783,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
     <>
       {sheet?.kind === "detail" &&
         (() => {
-          const entry = p.entries.find(
-            (e) => e.candidate.id === sheet.candidateId,
-          );
+          const entry = sheetEntry;
           if (!entry) return null;
           return (
             <Sheet
@@ -732,22 +800,26 @@ export function SwipeDeck(p: SwipeDeckProps) {
               ) : (
                 <DeckDetailExtras entry={entry} />
               )}
-              <div className="deck-sheet-actions">
-                <button
-                  type="button"
-                  className="deck-act pass"
-                  onClick={() => decideFromSheet("pass")}
-                >
-                  <span aria-hidden="true">✕</span> 빼기
-                </button>
-                <button
-                  type="button"
-                  className="deck-act save"
-                  onClick={() => decideFromSheet("save")}
-                >
-                  <span aria-hidden="true">♥</span> 후보로 유지
-                </button>
-              </div>
+              {/* 이 단추는 지금 카드를 넘긴다. 담은 집 상세에서 누르면
+                  엉뚱한 카드가 빠지므로 지금 카드일 때만 낸다. */}
+              {current?.candidate.id === sheet.candidateId && (
+                <div className="deck-sheet-actions">
+                  <button
+                    type="button"
+                    className="deck-act pass"
+                    onClick={() => decideFromSheet("pass")}
+                  >
+                    <span aria-hidden="true">✕</span> 빼기
+                  </button>
+                  <button
+                    type="button"
+                    className="deck-act save"
+                    onClick={() => decideFromSheet("save")}
+                  >
+                    <span aria-hidden="true">♥</span> 후보로 유지
+                  </button>
+                </div>
+              )}
             </Sheet>
           );
         })()}
@@ -851,8 +923,8 @@ export function SwipeDeck(p: SwipeDeckProps) {
         <div className="deck-card deck-message" role="status" aria-busy="true">
           <h2>조건에 맞는 실거래 단지 조회 중</h2>
           <p className="card-meta">
-            담은 후보가 없어, 지금 조건으로 닿는 단지를 최근 실거래에서
-            찾고 있습니다. 실거래 제안은 지금 매물이 있다는 뜻이 아닙니다.
+            지금 조건으로 닿는 단지를 최근 실거래에서 찾고 있습니다.
+            실거래 제안은 지금 매물이 있다는 뜻이 아닙니다.
           </p>
         </div>
       );
@@ -951,14 +1023,15 @@ export function SwipeDeck(p: SwipeDeckProps) {
               <p>
                 담은 집 {savedEntries.length}개 · 뺀 집 {passedCount}개
                 <br />
-                {savedEntries.length >= 2
-                  ? "2곳 이상 남기면 비교표와 임장 순서를 볼 수 있습니다."
-                  : "2개 이상 남기면 비교표가 열립니다. 되돌리기로 다시 볼 수 있습니다."}
+                {deckEndHint(savedEntries.length, canUndo)}
               </p>
               <div className="deck-end-actions">
-                <button type="button" className="btn" onClick={restart}>
-                  처음부터
-                </button>
+                {/* 담은 집은 그대로 두고 뺀 집만 다시 보여준다 */}
+                {(!kept || passedCount > 0) && (
+                  <button type="button" className="btn" onClick={restart}>
+                    {kept ? "뺀 집 다시 보기" : "처음부터"}
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn primary"

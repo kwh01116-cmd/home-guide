@@ -28,6 +28,7 @@ import {
 import {
   CONDITION_CHIPS,
   isCandidateExpired,
+  isDiscoverCandidateId,
   isExampleCandidateId,
   SEED_CANDIDATES,
   type Candidate,
@@ -103,6 +104,7 @@ import {
   type MeSheet,
   type Tab,
 } from "./route";
+import { isKeptHome, lookUpHome, mapHomes } from "./savedHomePins";
 import { inputTarget } from "./ontology/inputs";
 import {
   fillFactPlaceholders,
@@ -1521,6 +1523,9 @@ export default function App() {
     discover.status !== "idle" && discover.forKey !== currentSettingKey;
   const existingSuggestionKeys = new Set(
     candidates.map((c) => {
+      // 제안에서 담은 집은 id에 키가 있다. 주소를 띄어쓰기로 자르면
+      // "성남 분당구 정자동"처럼 두 단어인 지역에서 어긋난다.
+      if (isDiscoverCandidateId(c.id)) return c.id.replace(/^custom-discover-/, "");
       const parts = c.address.split(/\s+/);
       return suggestionKey({
         name: c.name,
@@ -1734,24 +1739,35 @@ export default function App() {
    * 되므로, 이미 있으면 새로 넣지 않고 기존 후보를 연다.
    */
   const addDiscoverCandidate = (candidate: Candidate) => {
+    keepSuggestion(candidate);
+    openCandidate(candidate.id);
+  };
+  /** 제안을 담은 집에 넣기만 한다. 한 장씩은 보던 화면에 그대로 남는다. */
+  const keepSuggestion = (candidate: Candidate) => {
     setCustomCandidates((prev) =>
       prev.some((c) => c.id === candidate.id) ? prev : [...prev, candidate],
     );
-    // 좌표를 찾는 사이 다른 탭으로 옮겼으면 담기만 하고 보던 화면을 둔다.
-    if (parseRoute(window.location.hash).tab === "find") {
-      openCandidate(candidate.id);
+    // 위치는 담은 뒤에 찾는다. 못 찾으면 지도를 열 때 다시 찾는다.
+    if (!candidate.lat || !candidate.lng) {
+      void lookUpHome(candidate).then((found) => {
+        if (found) updateCandidateCoords(candidate.id, found.lat, found.lng, found.precision);
+      });
     }
   };
 
-  const deleteCandidate = (candidate: Candidate) => {
-    if (!window.confirm(`${candidate.name} 후보를 삭제할까요?`)) return;
-    setCustomCandidates((prev) => prev.filter((c) => c.id !== candidate.id));
-    safeRemoveItem(`home-guide:journey:${candidate.id}`);
+  const removeCandidate = (id: string) => {
+    setCustomCandidates((prev) => prev.filter((c) => c.id !== id));
+    safeRemoveItem(`home-guide:journey:${id}`);
     const next = { ...marks };
-    delete next[candidate.id];
+    delete next[id];
     safeSetItem("home-guide:marks", JSON.stringify(next));
     setMarks(next);
-    if (expandedId === candidate.id) closeCandidate();
+    if (expandedId === id) closeCandidate();
+  };
+  const deleteCandidate = (candidate: Candidate): boolean => {
+    if (!window.confirm(`${candidate.name} 후보를 삭제할까요?`)) return false;
+    removeCandidate(candidate.id);
+    return true;
   };
   const renderCandidateCard = (
     candidate: Candidate,
@@ -1821,6 +1837,12 @@ export default function App() {
   ).length;
   // 담은 집 = 직접 담은 후보 + 북마크(담기)한 예시 후보. 저장·담기·
   // 덱 남기기가 하나의 개념으로 보이게 같은 개수를 쓴다.
+  // 북마크를 눌러 담은 예시 후보. 지도에서도 담은 집으로 센다.
+  const keptExampleIds = new Set(
+    visibleCandidates
+      .filter((c) => isExampleCandidateId(c.id) && marks[c.id] === "saved")
+      .map((c) => c.id),
+  );
   const savedExampleCount = visibleCandidates.filter(
     (c) => isExampleCandidateId(c.id) && marks[c.id] === "saved",
   ).length;
@@ -1934,11 +1956,14 @@ export default function App() {
   );
 
   /* ---------- 한 장씩 덱 재료 ----------
-   * 담은 후보(조건 통과)가 있으면 그 후보만 본다. 없으면 조건에 맞는
-   * 실거래 단지 제안(Discover, 닿는 범위 그룹 대표 면적형)을 자동
+   * 직접 추가한 후보(조건 통과)가 있으면 내 후보만 본다. 없으면 조건에
+   * 맞는 실거래 단지 제안(Discover, 닿는 범위 그룹 대표 면적형)을 자동
    * 조회해 채운다 — 빈 화면으로 두지 않는다. 제안이 없거나 조회가
    * 실패했을 때만 예시 후보로 폴백하고, 그 사실을 화면에 밝힌다.
-   * 이미 담은 단지는 제안 덱에서 뺀다(내 후보로 이미 있음). */
+   * 제안에서 담은 집은 덱을 "내 후보"로 바꾸지 않는다. 바꾸면 하나 담는
+   * 순간 남은 제안이 사라진다. 이미 고른 카드로 제자리에 두고 이어서 본다. */
+  const deckOwnPool = myList.some((e) => !isDiscoverCandidateId(e.candidate.id));
+  const deckKept = deckOwnPool ? undefined : togetherEntries;
   const discoverDeckGroupsAll = (discoverGrouping?.groups ?? []).filter(
     (group) =>
       !group.variants.some((v) => existingSuggestionKeys.has(suggestionKey(v))),
@@ -1971,64 +1996,76 @@ export default function App() {
           DISCOVER_MIN_AREA_SQM,
           discoverGrouping.byShortfall,
         ) ?? discoverGrouping.representativeOf(group));
-  const discoverDeckEntries = discoverDeckGroups.map((group) => {
-    const candidate = suggestionToCandidate(deckRepresentative(group));
-    return {
-      candidate,
-      eval: evaluateCandidate(candidate.priceMan, conditions, {
-        exclusiveAreaSqm: candidate.areaSqm,
-      }),
-    };
+  const discoverDeckEntries = (discoverGrouping?.groups ?? []).flatMap((group) => {
+    const keptIds = new Set(group.variants.map(suggestionCandidateId));
+    const keptEntry = deckKept?.find((e) => keptIds.has(e.candidate.id));
+    if (keptEntry) return [keptEntry];
+    if (!discoverDeckGroups.includes(group)) return [];
+    // 이미 찾아 둔 위치가 있으면 같이 담아 지도에 바로 보이게 한다.
+    const coord = suggestionCoords[group.key];
+    const candidate = suggestionToCandidate(
+      deckRepresentative(group),
+      coord?.status === "located" ? coord : null,
+    );
+    return [
+      {
+        candidate,
+        eval: evaluateCandidate(candidate.priceMan, conditions, {
+          exclusiveAreaSqm: candidate.areaSqm,
+        }),
+      },
+    ];
   });
   const deckNeedsDiscover =
-    tab === "find" && findView === "deck" && customLoaded && myList.length === 0;
+    tab === "find" && findView === "deck" && customLoaded && !deckOwnPool;
   const deckDiscoverPending =
     tab === "find" &&
     findView === "deck" &&
-    myList.length === 0 &&
+    !deckOwnPool &&
     (!customLoaded ||
       discover.status === "idle" ||
       discover.status === "loading" ||
       discoverStale);
   const deckDiscoverFailed =
-    myList.length === 0 && discover.status === "error" && !discoverStale;
+    !deckOwnPool && discover.status === "error" && !discoverStale;
   // 거른 뒤 0곳이어도 소형 제안은 있는 경우: 예시 후보로 폴백하지
   // 않고 "소형까지 포함해서 보기"를 고를 수 있는 빈 화면을 낸다.
   const deckSmallOnlyEmpty =
-    myList.length === 0 &&
+    !deckOwnPool &&
     discover.status === "done" &&
     !discoverStale &&
     discoverDeckEntries.length === 0 &&
     deckHiddenSmallCount > 0;
   const deckDiscoverEmpty =
-    myList.length === 0 &&
+    !deckOwnPool &&
     discover.status === "done" &&
     !discoverStale &&
     discoverDeckEntries.length === 0 &&
     !deckSmallOnlyEmpty;
   const deckFromDiscover =
-    myList.length === 0 &&
+    !deckOwnPool &&
     (discoverDeckEntries.length > 0 || deckSmallOnlyEmpty) &&
     !discoverStale;
-  const deckEntries =
-    myList.length > 0
-      ? myList
-      : deckFromDiscover
-        ? discoverDeckEntries
-        : deckDiscoverPending
-          ? []
-          : exampleList;
-  const deckPoolLabel =
-    myList.length > 0
-      ? "내 후보"
-      : deckFromDiscover
-        ? "실거래 제안"
-        : "예시 후보";
+  // 이미 담은 집이 있는 사람에게는 제안이 없어도 예시를 내지 않는다.
+  const deckUsesExamples =
+    !deckFromDiscover && !deckDiscoverPending && myCandidateCount === 0;
+  const deckEntries = deckOwnPool
+    ? myList
+    : deckFromDiscover
+      ? discoverDeckEntries
+      : deckUsesExamples
+        ? exampleList
+        : [];
+  const deckPoolLabel = deckOwnPool
+    ? "내 후보"
+    : deckUsesExamples
+      ? "예시 후보"
+      : "실거래 제안";
   const deckFarCount = discoverGrouping?.farGroups.length ?? 0;
   // 상단 재료 안내는 한 줄 짧은 형태만 내고(말줄임으로 뺀 개수가
   // 가려지지 않게), 긴 설명은 aria-label로 읽힌다.
   const deckPoolNoteLong = deckFromDiscover
-    ? `담은 후보 없음 · 조건에 맞는 실거래 단지 표시. ※ 실거래 기록입니다. 현재 매물이 있다는 뜻이 아닙니다.${discoverDeckEntries.length <= 3 ? ` 닿는 범위(부족액을 월 저축 ${DISCOVER_SAVING_MONTHS}개월 안에 메울 수 있는 단지)가 ${discoverDeckEntries.length}곳뿐입니다. 소형 포함을 켜거나 목록에서 지역·예산을 넓히면 늘어납니다.` : ""}${deckFarCount > 0 ? ` 예산 밖 ${deckFarCount}곳은 추천에서 제외했습니다.` : ""}${deckHiddenSmallCount > 0 ? ` ${DISCOVER_MIN_AREA_SQM}㎡ 미만·유형 미확인 ${deckHiddenSmallCount}곳은 제외했습니다.` : ""}${deckIncludeSmall ? " 소형 포함 표시 중." : ""}`
+    ? `조건에 맞는 실거래 단지 표시. ※ 실거래 기록입니다. 현재 매물이 있다는 뜻이 아닙니다.${discoverDeckEntries.length <= 3 ? ` 닿는 범위(부족액을 월 저축 ${DISCOVER_SAVING_MONTHS}개월 안에 메울 수 있는 단지)가 ${discoverDeckEntries.length}곳뿐입니다. 소형 포함을 켜거나 목록에서 지역·예산을 넓히면 늘어납니다.` : ""}${deckFarCount > 0 ? ` 예산 밖 ${deckFarCount}곳은 추천에서 제외했습니다.` : ""}${deckHiddenSmallCount > 0 ? ` ${DISCOVER_MIN_AREA_SQM}㎡ 미만·유형 미확인 ${deckHiddenSmallCount}곳은 제외했습니다.` : ""}${deckIncludeSmall ? " 소형 포함 표시 중." : ""}`
     : deckEntries.length > 0 && deckDiscoverFailed
       ? "실거래 제안을 불러오지 못해 예시 후보를 표시합니다."
       : deckEntries.length > 0 && deckDiscoverEmpty
@@ -2106,7 +2143,8 @@ export default function App() {
     candidateId: string,
     opts: { onClose: () => void; afterHead: React.ReactNode },
   ) => {
-    if (deckFromDiscover && discoverGrouping && discover.result) {
+    const inKept = deckKept?.some((e) => e.candidate.id === candidateId);
+    if (deckFromDiscover && !inKept && discoverGrouping && discover.result) {
       const group = discoverDeckGroups.find(
         (g) => suggestionCandidateId(deckRepresentative(g)) === candidateId,
       );
@@ -2133,12 +2171,13 @@ export default function App() {
             }
             onAdd={(picked) => {
               const coord = suggestionCoords[group.key];
-              addDiscoverCandidate(
+              keepSuggestion(
                 suggestionToCandidate(
                   picked,
                   coord?.status === "located" ? coord : null,
                 ),
               );
+              opts.onClose();
             }}
             onClose={opts.onClose}
             afterHead={
@@ -2184,7 +2223,9 @@ export default function App() {
           onMarkChange={() => setMarks(loadMarks())}
           onDelete={
             candidate.id.startsWith("custom-")
-              ? () => deleteCandidate(candidate)
+              ? () => {
+                  if (deleteCandidate(candidate)) opts.onClose();
+                }
               : undefined
           }
           onJourneyChange={() => setJourneyVersion((v) => v + 1)}
@@ -2616,11 +2657,17 @@ export default function App() {
           <>
             <Suspense fallback={<LazyFallback />}>
               <MapTab
-                candidates={listCandidates}
+                candidates={mapHomes(listCandidates, keptExampleIds, showExamples)}
+                keptExampleIds={keptExampleIds}
                 conditions={conditions}
                 sido={prefs.sido ?? "seoul"}
                 onOpen={openCandidate}
                 onLocate={updateCandidateCoords}
+                hiddenSavedCount={
+                  visibleCandidates.filter(
+                    (c) => isKeptHome(c.id, keptExampleIds) && !listCandidates.includes(c),
+                  ).length
+                }
                 regionLabel={districtLabel(prefs.districts, prefs.sido ?? "seoul")}
                 suggestions={suggestionMapItems}
                 focusSuggestionKey={focusSuggestionKey}
@@ -2668,6 +2715,9 @@ export default function App() {
             <Suspense fallback={<LazyFallback />}>
               <SwipeDeck
                 entries={deckEntries}
+                kept={deckKept}
+                onKeep={keepSuggestion}
+                onUnkeep={removeCandidate}
                 poolLabel={deckPoolLabel}
                 poolNote={deckPoolNote}
                 poolNoteLong={deckPoolNoteLong}
