@@ -235,7 +235,8 @@ export function suggestionToCandidate(
       risk: "지금 팔리는 매물이 없을 수 있습니다. 호가가 실거래보다 높으면 부족액이 커집니다.",
       nextAction: "플랫폼에서 매물 호가 확인 후 붙여넣어 재분석",
     },
-    ...(coord
+    // 동네 위치는 저장하지 않는다. 담은 뒤에 단지 위치를 따로 찾는다.
+    ...(coord && coord.precision !== "dong"
       ? {
           lat: coord.lat,
           lng: coord.lng,

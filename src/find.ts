@@ -968,6 +968,28 @@ async function waitMyTurn(): Promise<void> {
 }
 
 /**
+ * 서비스가 답을 안 하면(거절·오류·시간 초과) 앱이 스스로 묻는 것은 1분 쉰다.
+ * 답 없는 곳에 제안 단지 수십 곳을 줄줄이 물으면 더 오래 막힐 수 있다.
+ * 사람이 버튼을 눌러 묻는 것은 막지 않는다.
+ */
+const REST_MS = 60_000;
+let restUntil = 0;
+
+export interface GeocodeOptions {
+  timeoutMs?: number;
+  addressOnly?: boolean;
+  skipDistrict?: boolean;
+  /** 사람이 누른 것이 아니라 앱이 스스로 묻는다. 답 없는 동안 쉰다. */
+  auto?: boolean;
+}
+
+export interface GeocodeAnswer {
+  found: GeocodeResult | null;
+  /** 서비스가 끝까지 답했는가. false면 "없는 곳"이 아니라 "모르는 곳"이다. */
+  answered: boolean;
+}
+
+/**
  * 주소를 좌표로 바꾼다. 실패·타임아웃·범위 밖 좌표면 null.
  *
  * 호출 규칙: 사용자가 버튼을 누르거나 지도를 열었을 때만 호출한다.
@@ -978,10 +1000,18 @@ async function waitMyTurn(): Promise<void> {
  */
 export async function geocodeAddress(
   address: string,
-  options?: { timeoutMs?: number; addressOnly?: boolean; skipDistrict?: boolean },
+  options?: GeocodeOptions,
 ): Promise<GeocodeResult | null> {
+  return (await askGeocoder(address, options)).found;
+}
+
+/** geocodeAddress와 같지만, 못 찾은 것과 답이 없던 것을 나눠 알려준다. */
+export async function askGeocoder(
+  address: string,
+  options?: GeocodeOptions,
+): Promise<GeocodeAnswer> {
   const raw = (address ?? "").replace(/\s+/g, " ").trim();
-  if (!raw) return null;
+  if (!raw) return { found: null, answered: true };
 
   // 실측: "서울특별시 … , 대한민국" 형태는 Nominatim에서 빈 결과가 나온다.
   // "관악구 봉천동" / "봉천동 관악구 서울" 형태가 맞는다. 번지까지는 잘 안 잡혀
@@ -1017,10 +1047,13 @@ export async function geocodeAddress(
       arr.findIndex((b) => b.query === a.query) === i,
   );
 
-  for (let i = 0; i < attempts.length; i++) {
+  const noAnswer: GeocodeAnswer = { found: null, answered: false };
+  for (const attempt of attempts) {
+    if (options?.auto && Date.now() < restUntil) return noAnswer;
     await waitMyTurn();
+    if (options?.auto && Date.now() < restUntil) return noAnswer;
     const params = new URLSearchParams({
-      q: attempts[i].query,
+      q: attempt.query,
       format: "jsonv2",
       limit: "1",
       countrycodes: "kr",
@@ -1033,8 +1066,9 @@ export async function geocodeAddress(
         headers: { Accept: "application/json" },
         signal: controller.signal,
       });
-      if (!res.ok) continue;
+      if (!res.ok) throw new Error(`geocoder ${res.status}`);
       const data: unknown = await res.json();
+      restUntil = 0;
       if (!Array.isArray(data) || data.length === 0) continue;
       const first = data[0] as {
         lat?: string;
@@ -1048,18 +1082,23 @@ export async function geocodeAddress(
       const lng = Number(first.lon);
       if (!isKoreaCoord(lat, lng)) continue;
       return {
-        lat,
-        lng,
-        displayName: first.display_name ?? raw,
-        precision: classifyGeocodePrecision(attempts[i].kind, first),
+        found: {
+          lat,
+          lng,
+          displayName: first.display_name ?? raw,
+          precision: classifyGeocodePrecision(attempt.kind, first),
+        },
+        answered: true,
       };
     } catch {
-      continue; // 네트워크 실패·타임아웃이면 다음 형태로
+      // 거절·네트워크 실패·시간 초과. 다른 형태로 물어도 같으니 그만 묻는다.
+      restUntil = Date.now() + REST_MS;
+      return noAnswer;
     } finally {
       clearTimeout(timer);
     }
   }
-  return null;
+  return { found: null, answered: true };
 }
 
 function isKoreaCoord(lat: number, lng: number): boolean {

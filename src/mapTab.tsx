@@ -11,7 +11,17 @@ import {
   type Candidate,
 } from "./data";
 import { geocodeAddress } from "./find";
-import { canFindHome, homeQuery, isKeptHome, lookUpHome, mapPinNote } from "./savedHomePins";
+import { loadDongTable, type DongTable } from "./dongCenters";
+import {
+  canFindHome,
+  homeQuery,
+  isKeptHome,
+  isRoughPin,
+  lookUpHome,
+  mapPinNote,
+  placeRoughly,
+  stackSteps,
+} from "./savedHomePins";
 import { SIDO_MAP_VIEW, type Sido } from "./regions";
 import {
   canComputeStationDistance,
@@ -128,8 +138,14 @@ function escapeHtml(value: string): string {
 
 const NO_IDS: ReadonlySet<string> = new Set();
 
-/** 이번에 앱을 연 동안 못 찾은 집. 다시 묻는 것은 "다시 찾기"를 누를 때뿐이다. */
-const missedHomes = new Set<string>();
+/** 같은 자리 핀을 벌리는 간격. 핀 높이(48px)보다 조금 넓게. */
+const PIN_STEP_PX = 54;
+
+/** 못 찾은 집과 그때 시각. 1분이 지난 뒤 지도를 다시 열면 한 번 더 묻는다. */
+const missedHomes = new Map<string, number>();
+function forgetOldMisses(): void {
+  for (const [id, at] of missedHomes) if (Date.now() - at > 60_000) missedHomes.delete(id);
+}
 
 /** 호가를 모르는 집은 괴리 0%가 아니라 미확인이다(data.ts hasKnownGap). */
 function gapText(c: Candidate): string {
@@ -140,15 +156,30 @@ function gapText(c: Candidate): string {
 export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocate, keptExampleIds = NO_IDS, hiddenSavedCount = 0, onEmptyAction, regionLabel, suggestions = [], focusSuggestionKey, onAddSuggestion, onShowSuggestions, fitInput, onCompare, compareCount }: MapProps) {
   /** 담지 않은 예시 후보인가. 담은 예시는 담은 집으로 다룬다. */
   const isExample = (id: string) => !isKeptHome(id, keptExampleIds);
+  /** 정확한 위치를 아직 모르는 집. 동네 위치를 알면 거기에 대략 찍는다. */
+  const unsure = candidates.filter((c) => c.lat === undefined || c.lng === undefined);
+  const [dongTable, setDongTable] = useState<DongTable | null>(null);
+  const needsDongTable = unsure.length > 0 && !dongTable;
+  useEffect(() => {
+    if (!needsDongTable) return;
+    let shown = true;
+    void loadDongTable().then((table) => {
+      if (shown && table) setDongTable(table);
+    });
+    return () => {
+      shown = false;
+    };
+  }, [needsDongTable]);
+  const placed = useMemo(() => placeRoughly(candidates, dongTable), [candidates, dongTable]);
   const located = useMemo(
     () =>
-      candidates.filter(
+      placed.filter(
         (c): c is Located => typeof c.lat === "number" && typeof c.lng === "number",
       ),
-    [candidates],
+    [placed],
   );
-  // 위치를 모르는 집. 담은 집을 예시 후보보다 먼저 보여준다.
-  const unlocated = candidates
+  // 동네도 몰라 핀을 못 찍는 집. 담은 집을 예시 후보보다 먼저 보여준다.
+  const unlocated = placed
     .filter((c) => c.lat === undefined || c.lng === undefined)
     .sort((a, b) => Number(isExample(a.id)) - Number(isExample(b.id)));
   const locatedSuggestions = suggestions.filter(
@@ -214,10 +245,13 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
   const [locatingId, setLocatingId] = useState<string | null>(null);
   const [locateFailedId, setLocateFailedId] = useState<string | null>(null);
   // 담은 집 위치는 지도를 열면 한 곳씩 스스로 찾는다. 찾으면 후보에 저장돼
-  // 다음부터는 묻지 않는다.
-  const [, setMissedTick] = useState(0);
+  // 다음부터는 묻지 않는다. 그동안은 동네 위치에 대략 찍어 둔다.
+  const [, setMissedTick] = useState(() => {
+    forgetOldMisses();
+    return 0;
+  });
   const findingHomes = onLocate
-    ? unlocated.filter(
+    ? unsure.filter(
         (c) => !isExample(c.id) && canFindHome(c) && !missedHomes.has(c.id),
       )
     : [];
@@ -225,6 +259,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
   const missingHomeCount = unlocated.filter(
     (c) => !isExample(c.id) && !findingIds.has(c.id),
   ).length;
+  const roughHomeCount = located.filter((c) => !isExample(c.id) && isRoughPin(c)).length;
   const nextHome = findingHomes[0];
   useEffect(() => {
     if (!nextHome || !onLocate) return;
@@ -232,7 +267,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
     const { id } = nextHome;
     void lookUpHome(nextHome).then((found) => {
       if (found) onLocate(id, found.lat, found.lng, found.precision);
-      else missedHomes.add(id);
+      else missedHomes.set(id, Date.now());
       if (shown) setMissedTick((v) => v + 1);
     });
     return () => {
@@ -410,23 +445,30 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
         }
       }
     }
+    // 동네 위치로 찍은 집끼리는 좌표가 같다. 묶지 않을 때는 위아래로 벌린다.
+    const steps = clusterEnabled ? null : stackSteps(pinItems);
     const seen = new Set<string>();
     for (const group of clusters) {
       const key = group.map((c) => c.key).sort().join("+");
       seen.add(key);
-      const center: [number, number] = [
+      const isCluster = group.length > 1;
+      const item = group[0];
+      const step = steps?.get(item.key) ?? 0;
+      let center: L.LatLngExpression = [
         group.reduce((a, c) => a + c.lat, 0) / group.length,
         group.reduce((a, c) => a + c.lng, 0) / group.length,
       ];
-      const isCluster = group.length > 1;
-      const item = group[0];
+      if (step !== 0) {
+        const at = map.latLngToContainerPoint(center);
+        center = map.containerPointToLatLng(at.add([0, step * PIN_STEP_PX]));
+      }
       const selected = !isCluster && isSelected(item);
       const minPrice = Math.min(...group.map((g) => g.priceMan));
       const examplePin =
         item.kind === "candidate" && isExample(item.candidate.id);
       const singleHtml =
         item.kind === "candidate"
-          ? `<div class="price-pin${examplePin ? " example" : ""}${selected ? " selected" : ""}" aria-label="${examplePin ? "예시 후보 " : ""}${escapeHtml(item.candidate.name)} ${formatEok(item.priceMan)}"><span class="price-pin-price">${formatEok(item.priceMan)}</span><span class="price-pin-meta">${examplePin ? `예시 · ${gapText(item.candidate)}` : `담음${item.candidate.coordApprox ? "(대략)" : ""} · ${escapeHtml(item.candidate.name)}`}</span></div>`
+          ? `<div class="price-pin${examplePin ? " example" : ""}${selected ? " selected" : ""}" aria-label="${examplePin ? "예시 후보 " : ""}${escapeHtml(item.candidate.name)} ${formatEok(item.priceMan)}"><span class="price-pin-price">${formatEok(item.priceMan)}</span><span class="price-pin-meta">${examplePin ? `예시 · ${gapText(item.candidate)}` : `담음${isRoughPin(item.candidate) ? "(대략)" : ""} · ${escapeHtml(item.candidate.name)}`}</span></div>`
           : `<div class="price-pin suggestion${selected ? " selected" : ""}" aria-label="제안 단지 ${escapeHtml(item.item.name)} 최근 실거래 ${formatEok(item.priceMan)}${item.item.coord.status === "located" && item.item.coord.precision === "dong" ? ", 동 중심 대략 위치" : ""}"><span class="price-pin-price">${formatEok(item.priceMan)}</span><span class="price-pin-meta">제안${item.item.coord.status === "located" && item.item.coord.precision === "dong" ? "(대략)" : ""} · ${escapeHtml(item.item.name)}</span></div>`;
       const clusterExampleCount = group.filter(
         (g) => g.kind === "candidate" && isExample(g.candidate.id),
@@ -703,9 +745,8 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
   // 핀 집합이 바뀌면(조건 변경·새 후보·제안 좌표 확보) 선택과 화면 범위를
   // 다시 맞춘다. 제안 핀이 하나씩 도착할 때는 화면 밖 핀이 생길 때만
   // 전체 보기로 넓혀, 보고 있던 화면을 매번 빼앗지 않는다.
-  const locatedKey = located
-    .map((c) => `${c.id}:${c.lat.toFixed(5)},${c.lng.toFixed(5)}`)
-    .join("|");
+  // 동네에 찍었던 집이 정확한 자리로 옮겨 갈 때는 화면을 다시 맞추지 않는다.
+  const locatedKey = located.map((c) => c.id).join("|");
   const pinKey = pinItems
     .map((i) => `${i.key}:${i.lat.toFixed(5)},${i.lng.toFixed(5)}`)
     .join("|");
@@ -755,7 +796,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
     setLocateFailedId(null);
     const query = homeQuery(c);
     const result = canFindHome(c)
-      ? await lookUpHome(c)
+      ? await lookUpHome(c, {})
       : query
         ? await geocodeAddress(query).catch(() => null)
         : null;
@@ -779,6 +820,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
     pinned: myPinCount,
     finding: findingHomes.length,
     missing: missingHomeCount,
+    rough: roughHomeCount,
     hidden: hiddenSavedCount,
   });
 
@@ -875,6 +917,10 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
               return ` · ${selectedCandidate.name} 두 직장: ${text} (소요시간은 단정하지 않습니다)`;
             })()
           : ""}
+      </p>
+      <p className="section-note" style={{ margin: 0 }}>
+        "대략"이라고 적힌 핀은 단지가 아니라 동네 위치입니다. 동네 위치 자료:
+        통계청 SGIS, vuski/admdongkor(CC BY 4.0), 행정안전부.
       </p>
       {(layers.transport || layers.school || layers.commerce) && (
         <div role="status">
