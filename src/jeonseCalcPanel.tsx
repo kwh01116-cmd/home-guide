@@ -532,6 +532,14 @@ function ProductRow({ p }: { p: JeonseProductResult }) {
         </dl>
       )}
       <Lines items={failed ? p.failReasons : p.checkReasons} />
+      {p.sourceInfo.url && (
+        <p className="jcalc-official">
+          <a href={p.sourceInfo.url} target="_blank" rel="noreferrer">
+            공식 안내 보기 ↗
+          </a>{" "}
+          <span>{p.sourceInfo.source} · 2026-12-27 확인</span>
+        </p>
+      )}
       {!failed && (
         <details className="jcalc-basis">
           <summary>계산 근거 보기</summary>
@@ -853,7 +861,7 @@ function Panel({
         summary={
           result.status === "inputError"
             ? "빈칸을 채우면 바로 계산돼요"
-            : `보증금 ${formatManWon(input.depositMan ?? 0)}${depositNote ? ` (${depositNote})` : ""} · 현금 ${formatManWon(input.cashMan ?? 0)}`
+            : `들어가려는 집 보증금 ${formatManWon(input.depositMan ?? 0)}${depositNote ? ` (${depositNote})` : ""} · 현금 ${formatManWon(input.cashMan ?? 0)}`
         }
         open={inputOpen}
         onOpenChange={setInputOpen}
@@ -861,10 +869,10 @@ function Panel({
         <p className="jcalc-text">
           현금·소득·자격은 내 정보에도 같이 적혀요
           <br />
-          보증금과 집 위치는 이 계산에만 쓰여요
+          들어가려는 집 보증금과 위치는 이 계산에만 쓰여요
         </p>
         {money(
-          "전세 보증금",
+          "들어가려는 집 전세보증금",
           input.depositMan,
           (v) => patchHouse({ depositMan: v }),
           undefined,
@@ -876,7 +884,7 @@ function Panel({
           (v) => patchQual({ heldCashMan: v }),
           extraMan > 0
             ? `돌려받을 돈 ${formatManWon(extraMan)}은 따로 더해서 계산해요`
-            : "돌려받을 전세 보증금 포함",
+            : "지금 가진 돈이에요. 돌려받을 보증금이 있으면 포함하고, 없으면 0으로 두세요",
           cashNote,
         )}
         <Choice

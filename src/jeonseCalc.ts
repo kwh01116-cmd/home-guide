@@ -101,8 +101,8 @@ export const JEONSE_RULE_SOURCES: JeonseRuleSource[] = [
   {
     id: "bank-range",
     product: "은행 전세대출 평균금리·HF 보증한도",
-    source: "한국은행 2026년 10월 금융기관 가중평균금리(2026-11-25 발표, 언론 보도로 확인)",
-    url: null,
+    source: "한국은행 2026년 10월 금융기관 가중평균금리(2026-11-25 발표) · 한국주택금융공사 일반전세자금보증",
+    url: "https://hf.go.kr/ko/sub07/sub07.do?menu=%ED%86%B5%ED%95%A9%EA%B2%80%EC%83%89&qt=%EC%A0%84%EC%84%B8%EB%8C%80%EC%B6%9C",
     basisDate: "2026-10",
     validFrom: null,
     validTo: null,
@@ -679,9 +679,9 @@ function validateInput(input: JeonseCalcInput, today: string): string[] {
   };
   requiredNumber(
     input.depositMan,
-    "전세 보증금",
+    "들어가려는 집 전세보증금",
     (v) => v > 0,
-    "보증금은 0보다 큰 금액이어야 해요",
+    "들어가려는 집 전세보증금은 0보다 큰 금액이어야 해요",
   );
   requiredNumber(
     input.cashMan,
