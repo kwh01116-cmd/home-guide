@@ -28,7 +28,7 @@ import { AxesList } from "./fitUi";
 import type { StationTuple } from "./transport";
 import { TradeLookup } from "./tradeLookup";
 import { RentLookup } from "./rentLookup";
-import { ExcludeButton, JourneyChecklist, loadMarks, SaveIconButton, setCandidateMark } from "./compare";
+import { ExcludeButton, JourneyChecklist, SaveIconButton } from "./compare";
 import { formatGapPct, type TradesResult } from "./trades";
 import {
   classifyHousingType,
@@ -309,6 +309,8 @@ export interface CandidateDetailProps {
   /** 자동 조회 결과 저장 콜백. 시드·직접 추가 후보 모두 저장된다. */
   onTradesUpdate?: (result: TradesResult) => void;
   onMarkChange?: () => void;
+  saved: boolean;
+  onToggleSaved: () => void;
   onDelete?: () => void;
   onJourneyChange?: () => void;
   /** 상황적합 입력(두 직장역·혼인신고 등). 없으면 ? 확인 필요로 판정한다. */
@@ -327,12 +329,8 @@ export interface CandidateDetailProps {
   afterHead?: ReactNode;
 }
 
-export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpdate, onMarkChange, onDelete, onJourneyChange, fitInput, stations, recommendedPathId, inChosenRegion, regionLabel, onFitAction, focusField, onSolveInput, afterHead }: CandidateDetailProps) {
+export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpdate, onMarkChange, saved, onToggleSaved, onDelete, onJourneyChange, fitInput, stations, recommendedPathId, inChosenRegion, regionLabel, onFitAction, focusField, onSolveInput, afterHead }: CandidateDetailProps) {
   const [copied, setCopied] = useState<"idle" | "done" | "fail">("idle");
-  const [kept, setKept] = useState(false);
-  useEffect(() => {
-    setKept(loadMarks()[c.id] === "saved");
-  }, [c.id]);
   const [detailTab, setDetailTab] = useState<"summary" | "money" | "basis" | "area" | "progress">("summary");
   // 전용면적 주소 착지: 편집 UI를 새로 만들지 않고 표시 위치로 이동한다.
   useEffect(() => {
@@ -426,7 +424,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
             <span className="example-tag">예시 후보</span>
           )}
         </div>
-        <SaveIconButton candidateId={c.id} candidateName={c.name} onChange={onMarkChange} />
+        <SaveIconButton candidateName={c.name} saved={saved} onToggle={onToggleSaved} />
         <button type="button" className="sheet-close" onClick={onClose} aria-label="상세 닫기">
           ✕
         </button>
@@ -495,21 +493,18 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
         <>
           <p className="detail-shortfall-note" role="note">
             지금 현금 기준 필요현금 {formatMan(ev.shortfallMan)} 부족.
-            중개사 질문보다 담아두고 가격·조건 변화를 지켜보는 편이 먼저입니다.
+            중개사 질문보다 {saved ? "" : "담아두고 "}가격·조건 변화를 지켜보는 편이 먼저입니다.
           </p>
-          <button
-            type="button"
-            className="btn primary conclusion-primary detail-cta"
-            aria-pressed={kept}
-            onClick={() => {
-              const next = kept ? null : "saved";
-              setCandidateMark(c.id, next);
-              setKept(!kept);
-              onMarkChange?.();
-            }}
-          >
-            {kept ? "담은 집 · 담기 취소" : "담아두고 지켜보기"}
-          </button>
+          {!saved && (
+            <button
+              type="button"
+              className="btn primary conclusion-primary detail-cta"
+              aria-pressed={saved}
+              onClick={onToggleSaved}
+            >
+              담아두고 지켜보기
+            </button>
+          )}
           <button
             type="button"
             className="btn detail-cta-secondary"
@@ -540,7 +535,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
         </button>
       )}
       <p className="detail-exclude-row">
-        <ExcludeButton candidateId={c.id} onChange={onMarkChange} variant="text" />
+        <ExcludeButton key={`${c.id}:${saved}`} candidateId={c.id} onChange={onMarkChange} variant="text" />
       </p>
 
       {/* 상황적합 5축: 돈·두 직장·시기·경로·지역 */}

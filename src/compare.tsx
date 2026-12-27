@@ -333,34 +333,21 @@ export function SaveExcludeButtons({ candidateId, onChange }: SaveExcludeButtons
 
 /** 카드용 저장 아이콘(44px). 제외는 상세 하단에서 한다. */
 export function SaveIconButton({
-  candidateId,
   candidateName,
-  onChange,
+  saved,
+  onToggle,
 }: {
-  candidateId: string;
-  candidateName?: string;
-  onChange?: (mark: CandidateMark) => void;
+  candidateName: string;
+  saved: boolean;
+  onToggle: () => void;
 }) {
-  const [mark, setMark] = useState<CandidateMark>(null);
-  useEffect(() => {
-    setMark(loadMarks()[candidateId] ?? null);
-  }, [candidateId]);
-  const saved = mark === "saved";
   return (
     <button
       type="button"
       className={`save-icon${saved ? " on" : ""}`}
       aria-pressed={saved}
-      aria-label={`${candidateName ?? "후보"} ${saved ? "담기 취소" : "담은 집에 담기"}`}
-      onClick={() => {
-        const value: CandidateMark = saved ? null : "saved";
-        const marks = loadMarks();
-        if (value === null) delete marks[candidateId];
-        else marks[candidateId] = value;
-        writeJson(MARKS_KEY, marks);
-        setMark(value);
-        onChange?.(value);
-      }}
+      aria-label={`${candidateName} ${saved ? "담기 취소" : "담은 집에 담기"}`}
+      onClick={onToggle}
     >
       <Icon name="bookmark" size={22} />
     </button>

@@ -14,6 +14,7 @@ import {
   findHome,
   homeQuery,
   isKeptHome,
+  isSavedHome,
   isRoughPin,
   lookUpHome,
   mapHomes,
@@ -251,4 +252,17 @@ test("제안의 동네 위치는 담은 집에 저장하지 않고, 단지 위�
   // 제안 단지도 동네 위치표부터 본다. 답이 없어도 지도에 대략 찍힌다.
   assert.match(read("src/App.tsx"), /const center = await dongCenter\(list\[0\]!\.dongQuery\)/);
   assert.match(read("src/mapTab.tsx"), /통계청 SGIS, vuski\/admdongkor\(CC BY 4\.0\), 행정안전부/);
+});
+
+test("isSavedHome: custom 집은 표시 없이도 담은 집, excluded면 아니다", () => {
+  for (const id of ["custom-discover-a", "custom-123"]) {
+    assert.equal(isSavedHome(id, undefined), true, id);
+    assert.equal(isSavedHome(id, null), true, id);
+    assert.equal(isSavedHome(id, "saved"), true, id);
+    assert.equal(isSavedHome(id, "excluded"), false, id);
+  }
+  assert.equal(isSavedHome("muhak", "saved"), true);
+  assert.equal(isSavedHome("muhak", undefined), false);
+  assert.equal(isSavedHome("muhak", null), false);
+  assert.equal(isSavedHome("muhak", "excluded"), false);
 });

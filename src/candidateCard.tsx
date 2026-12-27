@@ -22,7 +22,8 @@ export interface CandidateCardProps {
   ceilingMan?: number;
   matchFailures?: PrefsMatchItem[];
   onOpen: () => void;
-  onMarkChange?: () => void;
+  saved: boolean;
+  onToggleSaved: () => void;
   variantSelector?: React.ReactNode;
 }
 
@@ -171,7 +172,7 @@ export function CandidateCard(p: CandidateCardProps) {
           <span className="cand-outside">조건 밖: {p.matchFailures.map((f) => f.text).join("·")}</span>
         )}
       </button>
-      <SaveIconButton candidateId={c.id} candidateName={c.name} onChange={p.onMarkChange} />
+      <SaveIconButton candidateName={c.name} saved={p.saved} onToggle={p.onToggleSaved} />
       </div>
       {p.variantSelector}
     </article>
