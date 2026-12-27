@@ -60,6 +60,7 @@ interface MapProps {
   onLocate?: (id: string, lat: number, lng: number, precision: CoordPrecision) => void;
   /** 북마크를 눌러 담은 예시 후보 id. 담은 집으로 센다. */
   keptExampleIds?: ReadonlySet<string>;
+  onToggleSaved: (candidate: Candidate) => void;
   /** 담았지만 지금 검색 조건·단계 필터에 걸려 지도에서 빠진 집 수 */
   hiddenSavedCount?: number;
   /** 핀이 0개일 때 다음 행동(실거래 단지 제안 받기 등) */
@@ -153,7 +154,7 @@ function gapText(c: Candidate): string {
   return isDiscoverCandidateId(c.id) ? "괴리 미확인" : "괴리 미입력";
 }
 
-export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocate, keptExampleIds = NO_IDS, hiddenSavedCount = 0, onEmptyAction, regionLabel, suggestions = [], focusSuggestionKey, onAddSuggestion, onShowSuggestions, fitInput, onCompare, compareCount }: MapProps) {
+export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocate, keptExampleIds = NO_IDS, onToggleSaved, hiddenSavedCount = 0, onEmptyAction, regionLabel, suggestions = [], focusSuggestionKey, onAddSuggestion, onShowSuggestions, fitInput, onCompare, compareCount }: MapProps) {
   /** 담지 않은 예시 후보인가. 담은 예시는 담은 집으로 다룬다. */
   const isExample = (id: string) => !isKeptHome(id, keptExampleIds);
   /** 정확한 위치를 아직 모르는 집. 동네 위치를 알면 거기에 대략 찍는다. */
@@ -1172,6 +1173,8 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
                   shortfallMan={evaluateCandidate(selected.priceMan, conditions, { exclusiveAreaSqm: selected.areaSqm }).shortfallMan}
                   verdict={evaluateCandidate(selected.priceMan, conditions, { exclusiveAreaSqm: selected.areaSqm }).verdict}
                   onOpen={() => onOpen(selected.id)}
+                  saved={isKeptHome(selected.id, keptExampleIds)}
+                  onToggleSaved={() => onToggleSaved(selected)}
                 />
               </div>
             )}

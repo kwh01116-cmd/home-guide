@@ -18,6 +18,14 @@ export function isKeptHome(id: string, keptExampleIds: ReadonlySet<string>): boo
   return !isExampleCandidateId(id) || keptExampleIds.has(id);
 }
 
+export function isSavedHome(
+  id: string,
+  mark: "saved" | "excluded" | null | undefined,
+): boolean {
+  if (mark === "excluded") return false;
+  return !isExampleCandidateId(id) || mark === "saved";
+}
+
 /**
  * 지도에 올릴 집. 담은 집이 있으면 예시는 뺀다. 예시와 한 묶음으로 뭉치면
  * 담은 집이 안 보인다. 목록에서 예시를 펼쳐 뒀어도 지도에는 안 올린다.

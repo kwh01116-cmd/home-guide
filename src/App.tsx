@@ -105,7 +105,8 @@ import {
   type Tab,
 } from "./route";
 import { dongCenter } from "./dongCenters";
-import { isKeptHome, lookUpHome, mapHomes } from "./savedHomePins";
+import { isKeptHome, isSavedHome, lookUpHome, mapHomes } from "./savedHomePins";
+import { objectParticle } from "./swipeDeck.ts";
 import { inputTarget } from "./ontology/inputs";
 import {
   fillFactPlaceholders,
@@ -195,6 +196,7 @@ import {
   JudgmentReport,
   loadJourney,
   loadMarks,
+  setCandidateMark,
   type CandidateMark,
 } from "./compare";
 import type { ConsultApplyPatch } from "./consult";
@@ -1774,6 +1776,24 @@ export default function App() {
     removeCandidate(candidate.id);
     return true;
   };
+
+  const isSaved = (candidate: Candidate) =>
+    isSavedHome(candidate.id, marks[candidate.id]);
+
+  /** 책갈피 한 번. 담은 집이 지워졌으면 true(열린 상세를 닫아야 한다). */
+  const toggleSaved = (candidate: Candidate): boolean => {
+    const { id, name } = candidate;
+    const saved = isSaved(candidate);
+    if (saved && !isExampleCandidateId(id)) {
+      if (!window.confirm(`${name}${objectParticle(name)} 담은 집에서 뺄까요? 적어 둔 내용도 같이 지워져요.`))
+        return false;
+      removeCandidate(id);
+      return true;
+    }
+    setCandidateMark(id, saved || !isExampleCandidateId(id) ? null : "saved");
+    setMarks(loadMarks());
+    return false;
+  };
   const renderCandidateCard = (
     candidate: Candidate,
     ev: ReturnType<typeof evaluateCandidate>,
@@ -1788,7 +1808,8 @@ export default function App() {
       ceilingMan={ceiling}
       matchFailures={showOutsideFilter ? matchOf(candidate).failures : undefined}
       onOpen={() => openCandidate(candidate.id)}
-      onMarkChange={() => setMarks(loadMarks())}
+      saved={isSaved(candidate)}
+      onToggleSaved={() => toggleSaved(candidate)}
       variantSelector={variantSelector}
     />
   );
@@ -2226,6 +2247,8 @@ export default function App() {
           onSolveInput={(inputId) => goToInput(inputId, candidate.id)}
           onClose={opts.onClose}
           onMarkChange={() => setMarks(loadMarks())}
+          saved={isSaved(candidate)}
+          onToggleSaved={() => { if (toggleSaved(candidate)) opts.onClose(); }}
           onDelete={
             candidate.id.startsWith("custom-")
               ? () => {
@@ -2664,6 +2687,7 @@ export default function App() {
               <MapTab
                 candidates={mapHomes(listCandidates, keptExampleIds)}
                 keptExampleIds={keptExampleIds}
+                onToggleSaved={toggleSaved}
                 conditions={conditions}
                 sido={prefs.sido ?? "seoul"}
                 onOpen={openCandidate}
@@ -3213,6 +3237,8 @@ export default function App() {
               }}
               onClose={closeCandidate}
               onMarkChange={() => setMarks(loadMarks())}
+              saved={isSaved(sheetCandidate)}
+              onToggleSaved={() => toggleSaved(sheetCandidate)}
               onDelete={
                 sheetCandidate.id.startsWith("custom-")
                   ? () => deleteCandidate(sheetCandidate)
