@@ -206,7 +206,7 @@ export function JeonseLoanSection({
         </ul>
       </div>
 
-      {numField("jeonseDepositMan", "전세 보증금", "상품별 보증금 상한·대출액 계산")}
+      {numField("jeonseDepositMan", "이사 갈 집 보증금", "상품별 보증금 상한·대출액 계산")}
       {numField(
         "jeonseHomePriceMan",
         "주택가격",
