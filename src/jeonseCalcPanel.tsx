@@ -861,7 +861,7 @@ function Panel({
         summary={
           result.status === "inputError"
             ? "빈칸을 채우면 바로 계산돼요"
-            : `들어가려는 집 보증금 ${formatManWon(input.depositMan ?? 0)}${depositNote ? ` (${depositNote})` : ""} · 현금 ${formatManWon(input.cashMan ?? 0)}`
+            : `이사 갈 집 보증금 ${formatManWon(input.depositMan ?? 0)}${depositNote ? ` (${depositNote})` : ""} · 현금 ${formatManWon(input.cashMan ?? 0)}`
         }
         open={inputOpen}
         onOpenChange={setInputOpen}
@@ -869,13 +869,13 @@ function Panel({
         <p className="jcalc-text">
           현금·소득·자격은 내 정보에도 같이 적혀요
           <br />
-          들어가려는 집 보증금과 위치는 이 계산에만 쓰여요
+          이사 갈 집 보증금과 위치는 이 계산에만 쓰여요
         </p>
         {money(
-          "들어가려는 집 전세보증금",
+          "이사 갈 집 보증금",
           input.depositMan,
           (v) => patchHouse({ depositMan: v }),
-          undefined,
+          "들어가려는 집의 전세보증금이에요",
           depositNote,
         )}
         {money(

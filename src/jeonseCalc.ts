@@ -679,9 +679,9 @@ function validateInput(input: JeonseCalcInput, today: string): string[] {
   };
   requiredNumber(
     input.depositMan,
-    "들어가려는 집 전세보증금",
+    "이사 갈 집 보증금",
     (v) => v > 0,
-    "들어가려는 집 전세보증금은 0보다 큰 금액이어야 해요",
+    "이사 갈 집 보증금은 0보다 큰 금액이어야 해요",
   );
   requiredNumber(
     input.cashMan,
