@@ -2,6 +2,7 @@
 // 실패하면 이 시드로 폴백한다. 금액 단위는 만원.
 
 import type { Trade, TradeMatchInfo } from "./trades";
+import { formatDateKoYear } from "./format.ts";
 import type { CoordPrecision } from "./transport";
 
 export type { CoordPrecision } from "./transport";
@@ -112,8 +113,8 @@ export const SEED_CANDIDATES: Candidate[] = [
     strength: "남향, 75.65㎡",
     weakness: "언덕 최상단 · 역 11분",
     detail: {
-      verdict: "역 도보 11분 · 언덕 최상단 · 가격 괴리 최대.",
-      priceBasis: "호가 7억 vs 실거래 5.15억 (2024-09-06), +35.9%.",
+      verdict: "역 도보 11분 · 언덕 최상단 · 호가·실거래 차이 최대.",
+      priceBasis: "호가 7억 vs 실거래 5.15억 (2024년 9월 6일), +35.9%.",
       neighborhood: "봉천동 언덕 최상단. 역 도보 11분.",
       risk: "임차인 승계 여부 확인 필요. 19세대 소규모.",
       nextAction: "임차인·명도 조건을 중개사에 먼저 확인.",
@@ -144,8 +145,8 @@ export const SEED_CANDIDATES: Candidate[] = [
     strength: "역 도보 5분",
     weakness: "언덕",
     detail: {
-      verdict: "괴리는 상승률로 대부분 설명됨. 언덕만 감수하면 후보.",
-      priceBasis: "호가 6.7억 vs 실거래 5.9억 (2024-02-19), +13.6%. 상승률 적용 시 +1.1%.",
+      verdict: "호가·실거래 차이는 상승률로 대부분 설명됨. 언덕만 감수하면 후보.",
+      priceBasis: "호가 6.7억 vs 실거래 5.9억 (2024년 2월 19일), +13.6%. 상승률 적용 시 +1.1%.",
       neighborhood: "봉천동, 역 도보 5분. 다만 언덕.",
       risk: "1998년식 81세대. 언덕 체감은 임장 확인 필요.",
       nextAction: "언덕 경사·겨울 동선을 임장에서 확인.",
@@ -175,7 +176,7 @@ export const SEED_CANDIDATES: Candidate[] = [
     weakness: "주차 0.51대/세대 · 저층",
     detail: {
       verdict: "유일한 평지 후보. 주차와 저층이 약점.",
-      priceBasis: "호가 7억 vs 실거래 6.3억 (2025-11-13), +11.1%.",
+      priceBasis: "호가 7억 vs 실거래 6.3억 (2025년 11월 13일), +11.1%.",
       neighborhood: "봉천동 평지, 신봉초 인접, 역 도보 9분.",
       risk: "주차 0.51대/세대. 남동향 저층 채광 확인 필요.",
       nextAction: "저층 채광·주차 실태를 임장에서 확인.",
@@ -205,7 +206,7 @@ export const SEED_CANDIDATES: Candidate[] = [
     weakness: "급경사",
     detail: {
       verdict: "필요현금이 가장 적음. 급경사가 대가.",
-      priceBasis: "호가 5.65억 vs 실거래 5억 (2026-08-30), +13.0%.",
+      priceBasis: "호가 5.65억 vs 실거래 5억 (2026년 8월 30일), +13.0%.",
       neighborhood: "신림동, 역 도보 10분. 급경사 구간 있음.",
       risk: "급경사 입지. 같은 단지 다른 매물과 가격·수리 상태 비교 필요.",
       nextAction: "급경사 동선·실거래 대비 호가 근거 확인",
@@ -233,11 +234,11 @@ export const SEED_CANDIDATES: Candidate[] = [
     households: 12,
     orientation: "남동향",
     floor: "4층/7층",
-    strength: "사당역 3분 · 평지 · 괴리 +2.2%",
+    strength: "사당역 3분 · 평지 · 호가·실거래 차이 +2.2%",
     weakness: "연립 · 세입자 거주",
     detail: {
-      verdict: "괴리 가장 작고 입지 최상. 단, 연립이고 실거래·좌표 미검증.",
-      priceBasis: "호가 6.85억 vs 실거래 6.7억 (2026-05-22), +2.2%. 실거래 검증 전.",
+      verdict: "호가·실거래 차이 가장 작고 입지 최상. 단, 연립이고 실거래·좌표 미검증.",
+      priceBasis: "호가 6.85억 vs 실거래 6.7억 (2026년 5월 22일), +2.2%. 실거래 검증 전.",
       neighborhood: "남현동 평지, 사당역 도보 3분.",
       risk: "12세대 연립, 세입자 거주 중. 좌표 미확인.",
       nextAction: "실거래 원본과 좌표, 세입자 만기부터 확인.",
@@ -303,14 +304,14 @@ export function candidateSourceLine(candidate: Candidate): string {
   }
   parts.push(
     isValidDateString(candidate.checkedAt)
-      ? `${candidate.checkedAt} 확인`
+      ? `${formatDateKoYear(candidate.checkedAt)} 확인`
       : "확인일 미입력",
   );
   if (isValidDateString(candidate.expiresAt)) {
     parts.push(
       isCandidateExpired(candidate)
-        ? `${candidate.expiresAt} 만료됨`
-        : `${candidate.expiresAt} 만료 예정`,
+        ? `${formatDateKoYear(candidate.expiresAt)} 만료됨`
+        : `${formatDateKoYear(candidate.expiresAt)} 만료 예정`,
     );
   }
   return parts.join(" · ");

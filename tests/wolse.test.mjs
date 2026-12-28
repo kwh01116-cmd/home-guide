@@ -312,7 +312,10 @@ test("핸들러: 넓은 지역은 최근 2개월로 줄이고, 서울 전역은 
     assert.match(wideBody.note, /최근 2개월/);
     assert.equal(calls.length, 8); // 4개 구 × 2개월
 
-    const all = await handleApiRequest(req({}), env);
+    // 빈 본문은 조용히 서울 전역으로 조회하지 않는다(B3). 서울 전역은 명시한다.
+    const empty = await handleApiRequest(req({}), env);
+    assert.equal(empty.status, 400);
+    const all = await handleApiRequest(req({ sido: "seoul" }), env);
     const allBody = await all.json();
     assert.equal(allBody.districtCount, 25);
     assert.equal(allBody.stats.length, 25);

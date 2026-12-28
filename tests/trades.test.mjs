@@ -22,7 +22,7 @@ import {
   areaGroupStats,
   fetchTrades,
   formatGapPct,
-  formatTradeDiagnostic,
+  formatTradeFailure,
   isNonApartmentName,
   medianMan,
   monthlyTrend,
@@ -364,15 +364,12 @@ test("업스트림 키 오류는 진단 코드와 함께 502, 키는 새지 않�
       assert.equal(body.error.code, "TRADE_UPSTREAM_ERROR");
       assert.match(body.error.message, /조회 권한/);
       assert.doesNotMatch(body.error.message, /30|SERVICE_KEY/);
-      assert.equal(body.error.details.diagnostic.stage, "auth");
-      assert.equal(body.error.details.diagnostic.returnReasonCode, "30");
-      assert.equal(
-        body.error.details.diagnostic.errMsg,
-        "SERVICE_KEY_IS_NOT_REGISTERED_ERROR",
-      );
-      assert.equal(body.error.details.diagnostic.lawdCd, "11620");
+      // 원본 진단은 응답에 싣지 않고 사유 분류만 준다(B3).
+      assert.equal(body.error.details.reason, "auth");
+      assert.equal(body.error.details.diagnostic, undefined);
+      assert.ok(!text.includes("SERVICE_KEY_IS_NOT_REGISTERED_ERROR"));
       assert.ok(!text.includes(TEST_KEY));
-      assert.equal(calls, 4, "키 거부면 첫 묶음 뒤 나머지 월은 부르지 않는다");
+      assert.equal(calls, 8, "키 거부면 동시 상한(C3: 8) 뒤 나머지 월은 부르지 않는다");
     },
   );
 });
@@ -434,9 +431,8 @@ test("업스트림 HTTP 오류는 상태·본문 코드 진단과 함께 한 번
       );
       assert.equal(res.status, 502);
       const body = await res.json();
-      assert.equal(body.error.details.diagnostic.stage, "http");
-      assert.equal(body.error.details.diagnostic.httpStatus, 503);
-      assert.equal(body.error.details.diagnostic.returnReasonCode, "30");
+      assert.equal(body.error.details.reason, "auth");
+      assert.equal(body.error.details.diagnostic, undefined);
       assert.equal(calls, 2);
     },
   );
@@ -464,8 +460,8 @@ test("일부 월만 실패하면 부분 결과를 warnings와 함께 돌려준�
       const body = await res.json();
       assert.equal(body.trades.length, 1);
       assert.equal(body.warnings.failedMonths, 1);
-      assert.equal(body.warnings.diagnostic.httpStatus, 403);
-      assert.equal(body.warnings.diagnostic.rootTag, "html");
+      assert.equal(body.warnings.reason, "upstream");
+      assert.equal(body.warnings.diagnostic, undefined);
       assert.ok(!JSON.stringify(body).includes(TEST_KEY));
     },
   );
@@ -487,7 +483,8 @@ test("D1 캐시: 히트하면 업스트림을 다시 부르지 않고, 만료되
       );
       assert.equal(first.status, 200);
       assert.equal(calls, 1);
-      assert.equal(db.rows.size, 1);
+      // 단지 결과 캐시 + 구·월 원본 캐시(discover와 공유, C3) 2건.
+      assert.equal(db.rows.size, 2);
 
       const second = await handleApiRequest(
         tradesReq({ name: "무학 아파트", district: "관악구", months: 1 }),
@@ -568,16 +565,7 @@ test("fetchTrades: 성공 매핑과 503 오류 코드 전달", async () => {
         error: {
           code: "TRADE_UPSTREAM_ERROR",
           message: "공공데이터포털이 인증키를 거부했어요.",
-          details: {
-            diagnostic: {
-              stage: "auth",
-              httpStatus: 200,
-              returnReasonCode: "30",
-              errMsg: "SERVICE_KEY_IS_NOT_REGISTERED_ERROR",
-              lawdCd: "11620",
-              dealYmd: "202612",
-            },
-          },
+          details: { reason: "auth" },
         },
       }),
       { status: 502, headers: { "Content-Type": "application/json" } },
@@ -586,9 +574,11 @@ test("fetchTrades: 성공 매핑과 503 오류 코드 전달", async () => {
     fetchTrades({ name: "무학아파트", district: "관악구" }, upstreamFetch),
     (err) =>
       err instanceof TradesError &&
-      err.diagnostic?.returnReasonCode === "30" &&
-      /조회 권한/.test(formatTradeDiagnostic(err.diagnostic)) &&
-      !formatTradeDiagnostic(err.diagnostic).includes("30"),
+      err.reason === "auth" &&
+      /조회 권한/.test(formatTradeFailure(err.reason)) &&
+      !formatTradeFailure(err.reason).includes("30") &&
+      // 서버 오류 원문은 화면 문구로 새지 않는다(B3).
+      !err.message.includes("인증키를 거부"),
   );
 });
 
@@ -658,18 +648,13 @@ test("면적 폴백과 연립·빌라 미지원 경고", () => {
   assert.ok(warnings.some((w) => w.includes("±3㎡")));
 });
 
-test("진단 문구는 코드 없이 사용자 말로 바뀐다", () => {
-  for (const d of [
-    { stage: "auth", returnReasonCode: "30", errMsg: "SERVICE_KEY_IS_NOT_REGISTERED_ERROR" },
-    { stage: "http", httpStatus: 503 },
-    { stage: "timeout" },
-    { stage: "parse", resultCode: "99" },
-  ]) {
-    const text = formatTradeDiagnostic(d);
+test("실패 사유 문구는 코드 없이 사용자 말로 바뀐다", () => {
+  for (const reason of ["auth", "upstream", "timeout", "network"]) {
+    const text = formatTradeFailure(reason);
     assert.ok(text.length > 0);
     assert.doesNotMatch(text, /HTTP|응답 코드|SERVICE_KEY|stage|503|99/);
   }
-  assert.equal(formatTradeDiagnostic(null), "");
+  assert.equal(formatTradeFailure(null), "");
 });
 
 test("조회 기간 6/24개월이 서버 호출 수와 응답에 반영된다", async () => {
@@ -721,14 +706,18 @@ test("실거래 단지 제안 집계: 단지·면적형별 묶고 예산 중앙�
   assert.equal(within[0].areaSqm, 59.9);
 });
 
-test("단지 제안 API: 지역 미선택은 서울 전역, 잘못된 지역만 400, 키 없으면 503", async () => {
+test("단지 제안 API: 지역 미선택은 400, 서울 전역 명시·잘못된 지역·키 없음 구분", async () => {
   const req = (body) => new Request("https://example.com/api/discover", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  // 미선택은 400이 아니라 서울 전역 조회로 가서 키 없음 503에 닿는다.
-  assert.equal((await handleApiRequest(req({ districts: [] }), {})).status, 503);
+  // 미선택을 조용히 서울 전역으로 조회하지 않는다(B3). 명시하면 키 없음 503.
+  assert.equal((await handleApiRequest(req({ districts: [] }), {})).status, 400);
+  assert.equal(
+    (await handleApiRequest(req({ sido: "seoul", districts: [] }), {})).status,
+    503,
+  );
   assert.equal((await handleApiRequest(req({ districts: ["서울 전역"] }), {})).status, 503);
   assert.equal((await handleApiRequest(req({ districts: ["없는구"] }), {})).status, 400);
   assert.equal(
@@ -767,7 +756,7 @@ test("단지 제안 API: 서울 전역은 25개 구·최근 2개월로 제한하
     },
     async () => {
       const res = await handleApiRequest(
-        req({ districts: [], budgetMan: 70_000, months: 6 }),
+        req({ sido: "seoul", districts: [], budgetMan: 70_000, months: 6 }),
         { MOLIT_SERVICE_KEY: TEST_KEY, DB: db },
       );
       assert.equal(res.status, 200);
@@ -779,7 +768,7 @@ test("단지 제안 API: 서울 전역은 25개 구·최근 2개월로 제한하
   assert.equal(body.months, 2); // 6개월 요청이어도 전역은 2개월로 제한
   assert.equal(lawdCodes.size, 25);
   assert.equal(calls, 50); // 25개 구 × 2개월
-  assert.ok(maxConcurrent <= 4, `동시 호출 ${maxConcurrent} > 4`);
+  assert.ok(maxConcurrent <= 8, `동시 호출 ${maxConcurrent} > 8`); // C3 동시 상한
   assert.ok(body.suggestions.length > 0);
   assert.ok(body.suggestions.every((s) => s.medianPriceMan <= 70_000));
 
@@ -792,7 +781,7 @@ test("단지 제안 API: 서울 전역은 25개 구·최근 2개월로 제한하
     },
     async () => {
       const res = await handleApiRequest(
-        req({ districts: [], budgetMan: 70_000, months: 6 }),
+        req({ sido: "seoul", districts: [], budgetMan: 70_000, months: 6 }),
         { MOLIT_SERVICE_KEY: TEST_KEY, DB: db },
       );
       assert.equal(res.status, 200);

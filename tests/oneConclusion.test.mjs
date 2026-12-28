@@ -72,7 +72,7 @@ test("담은 집이 없으면 가장 가까운 예시 집이 기준이다", () =
 test("영수증 아래 한 줄이 도장과 어긋나지 않는다", () => {
   const line = (cashMan, price) =>
     receiptCashLine(buildReceipt(price, person("newlywed-buy", cashMan, 7_000), { source: "user" }));
-  assert.equal(line(15_000, 56_500), "가진 현금보다 1억 2,561만원 모자라요.");
+  assert.equal(line(15_000, 56_500), "가진 현금보다 1억\u00a02,561만원 모자라요.");
   assert.equal(
     line(15_000, 38_500),
     "대출이 다 나오면 가진 현금 안에 들어요. 대출이 덜 나오고 등기비용까지 들면 최대 2,823만원 모자라요.",

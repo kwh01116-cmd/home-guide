@@ -13,6 +13,7 @@
 //   설명은 사용자 화면에 병기하지 않는다(Kim 지시 2026-12-22).
 
 import type { ApplyhomeNotice } from "./rents";
+import { formatDateShort, formatDday, formatDdayLabel } from "./format.ts";
 
 /** 청약홈 공급지역명 17개(광주·전남 분리 유지 — regions.ts 실측 주석 참고). */
 export const APPLYHOME_AREAS = [
@@ -29,26 +30,36 @@ export const COLLECT_DELAYED_HOURS = 2;
 /** 목록을 내리고 청약홈 링크만 보여주는 기준(시간). */
 export const COLLECT_STALE_HOURS = 24;
 
-/** ISO 시각 → KST "MM.DD HH:mm". 깨진 값이면 null. */
+/** ISO 시각 → KST "12.26 09:30" (format.ts 좁은 자리형). 깨진 값이면 null. */
 export function kstDateTimeLabel(iso: string | null): string | null {
   if (!iso) return null;
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return null;
   const kst = new Date(ms + 9 * 60 * 60 * 1000);
-  const mm = String(kst.getUTCMonth() + 1).padStart(2, "0");
-  const dd = String(kst.getUTCDate()).padStart(2, "0");
   const hh = String(kst.getUTCHours()).padStart(2, "0");
   const min = String(kst.getUTCMinutes()).padStart(2, "0");
-  return `${mm}.${dd} ${hh}:${min}`;
+  return `${kst.getUTCMonth() + 1}.${kst.getUTCDate()} ${hh}:${min}`;
 }
 
 export type CollectFreshness = "fresh" | "delayed" | "stale" | "never";
+
+/** 변경 감지로 숨긴 필드의 화면 이름. 서버 APPLYHOME_FIELD_LABELS와 같은 값. */
+export const APPLYHOME_HIDDEN_FIELD_LABELS: Record<string, string> = {
+  receiptPhases: "접수 일정",
+  winnerDate: "당첨자 발표일",
+  contractBegin: "계약 시작일",
+  contractEnd: "계약 종료일",
+  totalHouseholds: "공급세대",
+  houseTypeDetails: "주택형별 세대·금액",
+  minPriceMan: "분양가",
+  maxPriceMan: "분양가",
+};
 
 /**
  * 수집 신선도 판정(PR #52 선별 이식 A블록). collectedAt은 마지막 수집
  * 성공 시각(ISO). 2시간 이내 fresh, 2시간 초과 delayed(경고 크게),
  * 24시간 초과 stale(목록 대신 청약홈 링크만), 기록 없음 never.
- * 아직 화면에 연결하지 않았다 — 읽기 경로 전환(E블록)에서 쓴다.
+ * 읽기 경로 전환(E블록)부터 서버 판정과 같은 기준으로 쓴다.
  */
 export function collectFreshness(
   collectedAt: string | null,
@@ -84,9 +95,8 @@ type NoticeDates = Pick<
     Pick<ApplyhomeNotice, "winnerDate" | "contractBegin" | "contractEnd">
   >;
 
-function shortDate(d: string): string {
-  return `${Number(d.slice(5, 7))}.${Number(d.slice(8, 10))}`;
-}
+// 좁은 자리 날짜는 format.ts 규칙 하나로 통일(D2).
+const shortDate = formatDateShort;
 
 /**
  * D-day 앵커 라벨. 서버 statusLabel과 같은 규칙을 클라이언트 오늘(KST)
@@ -100,31 +110,29 @@ export function noticeDdayLabel(notice: NoticeDates, today: string): string {
   }
   if (receiptBegin && today < receiptBegin) {
     const d = dayDiffISO(today, receiptBegin);
-    return d === 1 ? "내일 접수 시작" : `접수 시작 D-${d}`;
+    return formatDdayLabel(d, "접수 시작");
   }
   if (receiptEnd && today > receiptEnd) {
     if (notice.winnerDate && notice.winnerDate >= today) {
       const d = dayDiffISO(today, notice.winnerDate);
       return d === 0
         ? "오늘 당첨자 발표"
-        : `발표 대기 · 발표 ${shortDate(notice.winnerDate)} (D-${d})`;
+        : `발표 대기 · 발표 ${shortDate(notice.winnerDate)} (${formatDday(d)})`;
     }
     const contractEnd = notice.contractEnd ?? notice.contractBegin;
     if (contractEnd && contractEnd >= today) {
       const begin = notice.contractBegin;
       return begin && begin > today
-        ? `계약 대기 · 계약 ${shortDate(begin)}부터 (D-${dayDiffISO(today, begin)})`
+        ? `계약 대기 · 계약 ${shortDate(begin)}부터 (${formatDday(dayDiffISO(today, begin))})`
         : `계약 기간 · ${begin ? `${shortDate(begin)}~` : ""}${shortDate(contractEnd)}`;
     }
     return "접수 종료";
   }
   if (receiptEnd) {
     const left = dayDiffISO(today, receiptEnd);
-    if (left === 0) return "오늘 접수 마감";
-    if (left === 1) return "내일 접수 마감";
-    return receiptBegin
-      ? `접수 마감 D-${left}`
-      : `접수 마감 D-${left} · 시작일 미확인`;
+    // 서버 statusLabel과 같은 문장 유지: 오늘/내일 마감은 시작일 미확인을 붙이지 않는다.
+    if (left <= 1 || receiptBegin) return formatDdayLabel(left, "접수 마감");
+    return `${formatDdayLabel(left, "접수 마감")} · 시작일 미확인`;
   }
   return "접수 중 · 마감일 미확인";
 }
@@ -208,7 +216,7 @@ export interface WeekDay {
   date: string;
   /** "오늘" | "내일" | 요일 한 글자 */
   label: string;
-  /** "12.21" */
+  /** "12.21" (format.ts 좁은 자리형) */
   short: string;
   starts: number;
   /** 그날 마감하는 공고 중 이미 접수 중인 것(온도계와 같은 기준) */
@@ -227,7 +235,7 @@ export function weekStrip(notices: NoticeDates[], today: string): WeekDay[] {
     return {
       date,
       label: i === 0 ? "오늘" : i === 1 ? "내일" : weekday,
-      short: `${Number(date.slice(5, 7))}.${Number(date.slice(8, 10))}`,
+      short: formatDateShort(date),
       starts: notices.filter((n) => n.receiptBegin === date).length,
       ends: notices.filter(
         (n) =>

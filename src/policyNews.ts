@@ -520,7 +520,7 @@ export async function fetchPolicyNews(): Promise<PolicyNewsResult> {
     headers: { "content-type": "application/json" },
     body: "{}",
   });
-  if (!res.ok) throw new Error(`policy-news ${res.status}`);
+  if (!res.ok) throw new Error("policy-news unavailable");
   return (await res.json()) as PolicyNewsResult;
 }
 

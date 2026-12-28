@@ -207,7 +207,7 @@ export function SearchPrefsEditor({ prefs, onChange, ceilingMan, regionOnly }: S
         <p className="section-note" role={budgetOverCeiling ? "alert" : undefined}>
           {`${budgetRangeText} · 앱 계산 기준 상한 ${formatMan(ceilingMan)}`}
           {budgetOverCeiling
-            ? ` — 예산이 상한보다 ${formatMan(prefs.budgetMan - ceilingMan)} 높습니다. 조건을 충족해도 지금 현금으로는 못 살 수 있습니다.`
+            ? ` — 예산이 상한보다 ${formatMan(prefs.budgetMan - ceilingMan)} 높아요. 조건을 충족해도 지금 현금으로는 못 살 수 있어요.`
             : prefs.budgetMan > 0
               ? " — 예산 상한 안."
               : ""}

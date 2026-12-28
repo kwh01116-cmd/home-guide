@@ -2,12 +2,15 @@
 // 서버(POST /api/remndr-compare)가 같은 단지·인근 단지·전세 기준을
 // 계산해 주고, 여기서는 배지 문구와 인근 신축 분양가(청약 목록에서
 // 바로 계산, 추가 조회 없음)를 맡는다.
-// 목록 일괄 조회는 하지 않는다: 카드가 보일 때·상세를 열 때 1건씩 부르고
-// 같은 공고는 세션 안에서 재사용한다.
+// 신청 가능한 무순위 카드는 목록에 오르면 스크롤 없이 조회를 시작한다
+// (C1 — 검수 중요 3: 스크롤해야 판정이 시작되던 문제). 접수 끝난
+// 공고는 카드가 보일 때 부른다. 동시 조회는 아래 상한으로 묶고, 같은
+// 공고는 세션 안에서 재사용한다.
 
 import { evaluateCandidate, formatMan, type Conditions } from "./calc.ts";
 import type { ApplyhomeNotice } from "./rents";
 import { entryFromAddress, premiseRegionForSido } from "./regions.ts";
+import { serverErrorCode, userFacingErrorMessage } from "./userError.ts";
 
 export interface RemndrCompareBasis {
   name: string;
@@ -301,9 +304,59 @@ export function nearbyNewPrices(
     .slice(0, limit);
 }
 
-// ── 조회 (lazy + 세션 캐시) ──────────────────────────────────────────────
+/** 접수 끝난 상태인가. 발표·계약 대기(waiting)와 접수 종료(closed). */
+export function isEndedNoticeStatus(
+  status: ApplyhomeNotice["status"],
+): boolean {
+  return status === "waiting" || status === "closed";
+}
+
+/**
+ * 무순위 목록의 접수 상태 구분. 칩 건수는 전체를 세고(목록 길이와 같은
+ * 숫자), 화면 안내가 신청 가능한 건수와 접수 끝난 건수를 나눠 말한다.
+ * 일정 미확인(unknown)은 어느 쪽으로도 단정하지 않는다.
+ */
+export function remndrReceiptSplit(
+  notices: Pick<ApplyhomeNotice, "category" | "status">[],
+): { actionable: number; ended: number; unknown: number } {
+  const split = { actionable: 0, ended: 0, unknown: 0 };
+  for (const n of notices) {
+    if (n.category !== "remndr") continue;
+    if (isEndedNoticeStatus(n.status)) split.ended += 1;
+    else if (n.status === "unknown") split.unknown += 1;
+    else split.actionable += 1;
+  }
+  return split;
+}
+
+// ── 조회 (신청 가능 카드는 즉시, 접수 끝난 카드는 보일 때 + 세션 캐시) ──
+
+/**
+ * 동시 조회 상한. 신청 가능한 무순위를 한꺼번에 부르기 시작해도 서버
+ * (공공데이터 월 단위 조회)가 한 번에 몰리지 않게 3건씩 나눠 부른다.
+ * 순서는 부른 순서 그대로다 — 목록 위쪽(마감 임박·신청 가능)이 먼저다.
+ */
+export const REMNDR_COMPARE_CONCURRENCY = 3;
 
 const cache = new Map<string, Promise<RemndrCompareResult>>();
+let compareInFlight = 0;
+const compareQueue: (() => void)[] = [];
+
+function runCompareQueued<T>(task: () => Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const start = () => {
+      compareInFlight += 1;
+      task()
+        .then(resolve, reject)
+        .finally(() => {
+          compareInFlight -= 1;
+          compareQueue.shift()?.();
+        });
+    };
+    if (compareInFlight < REMNDR_COMPARE_CONCURRENCY) start();
+    else compareQueue.push(start);
+  });
+}
 
 export function fetchRemndrCompare(
   notice: ApplyhomeNotice,
@@ -312,7 +365,7 @@ export function fetchRemndrCompare(
   const key = `${notice.houseManageNo}:${notice.pblancNo}`;
   const hit = cache.get(key);
   if (hit) return hit;
-  const promise = (async (): Promise<RemndrCompareResult> => {
+  const promise = runCompareQueued(async (): Promise<RemndrCompareResult> => {
     const res = await fetchFn("/api/remndr-compare", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -331,10 +384,12 @@ export function fetchRemndrCompare(
       unknown
     > | null;
     if (!res.ok || !record || record.ok !== true) {
+      // 서버 오류는 {error:{code}} 형태다. 원문은 내보내지 않는다(B3).
       throw new Error(
-        typeof record?.message === "string"
-          ? record.message
-          : "실거래 비교를 불러오지 못했습니다.",
+        userFacingErrorMessage(
+          { code: serverErrorCode(record) },
+          "실거래 비교를 불러오지 못했어요. 잠시 뒤 다시 조회하면 볼 수 있어요.",
+        ),
       );
     }
     return {
@@ -350,7 +405,7 @@ export function fetchRemndrCompare(
           ? ((record.warnings as { failedMonths: number }).failedMonths)
           : 0,
     };
-  })();
+  });
   cache.set(key, promise);
   // 실패는 캐시에 남기지 않는다. 다시 보이면 다시 시도한다.
   promise.catch(() => cache.delete(key));

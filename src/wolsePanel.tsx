@@ -18,6 +18,7 @@ import {
 } from "./wolse";
 import { entryByName, SIDO_LABEL, sidoFromRegionLabel } from "./regions";
 import { Fold } from "./ui";
+import { formatDateKoYear, formatManDecimal } from "./format";
 import { AmountField } from "./amountField";
 import { MAX_MONEY_MAN, MAX_MONEY_MESSAGE } from "./inputFx";
 import { JEONSE_EXAMPLE_DEPOSIT_MAN } from "./jeonse";
@@ -141,7 +142,9 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
     setStats({ kind: "loading" });
     try {
       const result = await fetchWolseStats({
-        sido: wholeSido,
+        // 지역을 안 골랐으면 서울 전역이 화면 기본값이다. 서버의 조용한
+        // 기본값에 기대지 않고 명시해서 보낸다(B3).
+        sido: wholeSido ?? (selectedDistricts.length ? undefined : "seoul"),
         districts: selectedDistricts.length ? selectedDistricts : undefined,
         months: selectedDistricts.length ? 6 : 2,
       });
@@ -152,7 +155,7 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
         message:
           err instanceof WolseError
             ? err.message
-            : "월세 실거래 집계를 조회하지 못했습니다. 위 입력 기반 계산은 그대로 사용할 수 있습니다.",
+            : "월세 실거래 집계를 조회하지 못했어요. 위 입력으로 한 계산은 그대로 볼 수 있어요.",
       });
     }
   };
@@ -190,14 +193,14 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
       <div className="stat-3col">
         <div>
           <p className="stat-label">월세 월 총비용</p>
-          <p className="stat-num nowrap">{cmp.wolseMonthlyTotalMan}만원</p>
+          <p className="stat-num nowrap">{formatManDecimal(cmp.wolseMonthlyTotalMan)}</p>
           <p className="stat-note">
             월세 {rentMan}만 + 보증금 자금비용 {cmp.wolseDepositCostMan}만
           </p>
         </div>
         <div>
           <p className="stat-label">전세 월 총비용</p>
-          <p className="stat-num nowrap">{cmp.jeonseMonthlyTotalMan}만원</p>
+          <p className="stat-num nowrap">{formatManDecimal(cmp.jeonseMonthlyTotalMan)}</p>
           <p className="stat-note">
             대출 {formatMan(cmp.jeonseLoanMan)} 월이자 {cmp.jeonseLoanInterestMan}만 + 현금{" "}
             {formatMan(cmp.jeonseCashMan)} 기회비용 {cmp.jeonseCashCostMan}만
@@ -210,20 +213,20 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
           </p>
           <p className="stat-note">
             {cmp.breakevenRentMan !== null
-              ? `손익분기 월세 ${cmp.breakevenRentMan}만원 · 자금비용률 ${fundingRatePct}%보다 전환율이 낮으면 월세가 싸요`
-              : "전세 보증금이 월세 보증금보다 커야 계산됩니다"}
+              ? `손익분기 월세 ${formatManDecimal(cmp.breakevenRentMan)} · 자금비용률 ${fundingRatePct}%보다 전환율이 낮으면 월세가 싸요`
+              : "전세 보증금이 월세 보증금보다 커야 계산돼요"}
           </p>
         </div>
       </div>
       <p className="section-note" style={{ marginTop: 0 }}>
-        2년 차이 {cmp.diff24Man > 0 ? `월세가 ${cmp.diff24Man}만원 절약` : cmp.diff24Man < 0 ? `전세가 ${Math.abs(cmp.diff24Man)}만원 절약` : "없음"}.
+        2년 차이 {cmp.diff24Man > 0 ? `월세가 ${formatManDecimal(cmp.diff24Man)} 절약` : cmp.diff24Man < 0 ? `전세가 ${formatManDecimal(Math.abs(cmp.diff24Man))} 절약` : "없음"}.
       </p>
       <Fold
         title="전세대출 전제"
         summary={`은행 예시 80%·최대 4억 · 법정 상한 ${LEGAL_CONVERSION_CAP_PCT}%`}
       >
         <p className="section-note" style={{ margin: 0 }}>
-          은행 예시 기준. 정책대출이 되면 자금비용률을 그 금리로 낮춰 비교할 수 있습니다.{" "}
+          은행 예시 기준. 정책대출이 되면 자금비용률을 그 금리로 낮춰 비교할 수 있어요.{" "}
           {LEGAL_CONVERSION_NOTE}
         </p>
       </Fold>
@@ -231,7 +234,9 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
       <p className="field-label" style={{ marginTop: 16 }}>
         청년 월세 지원 간이 판정
         <span className="field-hint">
-          둘 다 2026년 신청 마감 · 2027년 공고 미확정 — 지금 신청할 수 있는 회차는 없습니다
+          {new Date().getFullYear() <= 2026
+            ? "둘 다 2026년 신청 마감 · 다음 공고 미확정 — 지금 신청할 수 있는 회차는 없어요"
+            : "신청 회차는 공고마다 달라요 — 올해 공고 확인이 필요해요"}
         </span>
       </p>
       <div className="table-scroll"><p className="scroll-hint" style={{ position: "sticky", left: 0 }}>표는 옆으로 밀어 보기 →</p>
@@ -290,13 +295,13 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
       {anySupportPossible && rentMan > 0 && (
         <>
           <p className="section-note">
-            참고: 지원을 받으면 월 총비용은 {cmp.wolseMonthlyTotalMan}만원 → 약{" "}
-            {Math.round((cmp.wolseMonthlyTotalMan - supportMonthly) * 10) / 10}만원(월{" "}
-            {supportMonthly}만원 차감).
+            참고: 지원을 받으면 월 총비용은 {formatManDecimal(cmp.wolseMonthlyTotalMan)} → 약{" "}
+            {formatManDecimal(cmp.wolseMonthlyTotalMan - supportMonthly)}(월{" "}
+            {formatManDecimal(supportMonthly)} 차감).
           </p>
           <Fold title="지원 참고 전제" summary="다음 공고·선정 전제">
             <p className="section-note" style={{ margin: 0 }}>
-              다음 공고·선정 전제 참고값입니다. 주거급여·월세 세액공제는 별도 제도라 미반영입니다.
+              다음 공고·선정 전제 참고값이에요. 주거급여·월세 세액공제는 별도 제도라 미반영이에요.
             </p>
           </Fold>
         </>
@@ -321,7 +326,7 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
           {stats.kind === "loading" ? "조회 중…" : "시군구별 월세 통계 조회"}
         </button>
         <span className="section-note" role="status">
-          조회가 안 돼도 위 계산은 그대로 사용할 수 있습니다
+          조회가 안 돼도 위 계산은 그대로 사용할 수 있어요
         </span>
       </div>
       {stats.kind === "error" && (
@@ -330,7 +335,7 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
       {stats.kind === "done" && stats.result.status !== "ok" && (
         <p className="section-note" role="status">
           {stats.result.note ??
-            "월세 실거래 집계는 공공데이터 활용신청이 끝나면 이 자리에 표시됩니다."}{" "}
+            "월세 실거래 집계는 공공데이터 활용신청이 끝나면 이 자리에 표시돼요."}{" "}
           <a href={stats.result.applyUrl} target="_blank" rel="noreferrer">
             아파트 전월세 실거래 활용신청
           </a>
@@ -371,7 +376,7 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
                       </td>
                       <td style={td}>
                         {s.medianMonthlyRentMan !== null
-                          ? `${s.medianMonthlyRentMan}만원`
+                          ? formatManDecimal(s.medianMonthlyRentMan)
                           : "-"}
                       </td>
                       <td style={td}>
@@ -407,16 +412,16 @@ export function WolsePanel({ conditions }: { conditions: Conditions }) {
               summary={`최근 ${stats.result.months}개월 · 신고 지연 가능`}
             >
               <p className="section-note" style={{ margin: 0 }}>
-                최근 {stats.result.months}개월 신고자료입니다. 최근 계약은 신고 지연으로 빠질 수 있습니다.
+                최근 {stats.result.months}개월 신고자료예요. 최근 계약은 신고 지연으로 빠질 수 있어요.
               </p>
             </Fold>
           </div>
         </>
       )}
 
-      <Fold title="간이 판정 한계" summary={`${WOLSE_AS_OF} 기준`}>
+      <Fold title="간이 판정 한계" summary={`${formatDateKoYear(WOLSE_AS_OF)} 기준`}>
         <p className="section-note" style={{ margin: 0 }}>
-          ※ {WOLSE_AS_OF} 기준 간이 판정이라 실제 심사와 다를 수 있습니다. 신청 전 공고 재확인이 필요합니다.
+          ※ {formatDateKoYear(WOLSE_AS_OF)} 기준 간이 판정이라 실제 심사와 다를 수 있습니다. 신청 전 공고 재확인이 필요합니다.
         </p>
       </Fold>
     </section>

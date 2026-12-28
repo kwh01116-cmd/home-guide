@@ -117,7 +117,7 @@ const entry = (name, priceMan, gapPct, lastTradeMan, stationWalkMin, shortfallMa
 test("후보 정렬: 사실상 같은 정렬(호가순·상한차이순) 없음, 문구와 순서 일치", () => {
   assert.deepEqual(
     CANDIDATE_SORTS.map((s) => s.label),
-    ["부족액 적은 순", "실거래 괴리 작은 순", "역 도보 짧은 순"],
+    ["부족액 적은 순", "호가·실거래 차이 작은 순", "역 도보 짧은 순"],
   );
   const entries = [
     entry("가", 60000, 10, 54000, 5, 3000),
@@ -140,7 +140,7 @@ test("후보 정렬: 사실상 같은 정렬(호가순·상한차이순) 없음,
   );
   // 화면 문구는 같은 상수에서 온다
   assert.match(app, /정렬 ▾/); // 필터 줄은 정렬, 현재 순서는 정렬 시트에서 표시
-  assert.equal(candidateSortLabel("gap"), "실거래 괴리 작은 순");
+  assert.equal(candidateSortLabel("gap"), "호가·실거래 차이 작은 순");
   // 원본 배열은 건드리지 않는다
   assert.equal(entries[0].candidate.name, "가");
 });

@@ -100,7 +100,7 @@ test("단지 제안 제목: 경계를 \"살 수 없다\"로 묶지 않는다", (
   const mixed = discoverHeadline({ shown: 5, affordable: 0, borderline: 2 });
   assert.equal(mixed.title, "경계 2곳 · 저축하면 닿는 단지 3곳");
   assert.doesNotMatch(mixed.note, /살 수 있는 곳은 없습니다/);
-  assert.match(mixed.note, /확인이 필요합니다/);
+  assert.match(mixed.note, /확인이 필요해요/);
   assert.equal(
     discoverHeadline({ shown: 4, affordable: 1, borderline: 1 }).title,
     "지금 살 수 있는 단지 1곳 · 경계 1곳 · 저축하면 닿는 단지 2곳",

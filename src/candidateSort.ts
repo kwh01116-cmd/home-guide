@@ -6,7 +6,7 @@ export type CandidateSortId = "shortfall" | "gap" | "walk";
 
 export const CANDIDATE_SORTS: { id: CandidateSortId; label: string }[] = [
   { id: "shortfall", label: "부족액 적은 순" },
-  { id: "gap", label: "실거래 괴리 작은 순" },
+  { id: "gap", label: "호가·실거래 차이 작은 순" },
   { id: "walk", label: "역 도보 짧은 순" },
 ];
 

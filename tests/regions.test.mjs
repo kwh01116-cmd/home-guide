@@ -143,9 +143,9 @@ test("검색 문구·플랫폼 링크 경기 반영", () => {
   };
   assert.ok(searchPhrase(prefs).startsWith("성남 분당구 "));
   const naver = platformSearches(prefs)[0];
-  assert.match(decodeURIComponent(naver.href), /성남 분당구 아파트/);
+  assert.match(decodeURIComponent(naver.href), /성남 분당구 아파트 네이버부동산 매물/);
   const all = platformSearches({ ...prefs, districts: [] })[0];
-  assert.equal(all.label, "네이버부동산 경기 전역");
+  assert.equal(all.label, "네이버 매물 검색 경기 전역");
 });
 
 test("후보 필터: 타 시도 위반, 행정주소 매칭", () => {

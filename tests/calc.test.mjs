@@ -349,7 +349,7 @@ test('H2 전제 문구는 한 줄 요약으로 실제 조건을 반영한다', (
   assert.match(regulatedNotFirst, /방공제 면제 미확인/);
   const example = assumptionText(EXAMPLE);
   assert.match(example, /서울·규제지역·생애최초/);
-  assert.match(example, /2026-12-22 기준/);
+  assert.match(example, /2026년 12월 22일 기준/);
   // 공식·모델값·출처 줄글은 화면 문구에 넣지 않는다.
   for (const t of [text, regulatedNotFirst, example]) {
     assert.ok(t.length < 80, `전제 문구가 한 줄을 넘음: ${t.length}자`);
@@ -393,7 +393,7 @@ test('지적1 방공제: DSR 병목이면 구간 상단에서 5,500만원이 빠
   // LTV 3.85억 - 방공제 5,500만 = 3.30억 > DSR 2.538억 → 영향 0.
   assert.equal(ev.bangGongjeImpactMan, 0);
   assert.equal(ev.requiredCashRangeMan.highMan, ev.requiredCashMan + 380);
-  assert.match(ev.verdictReasons.map((r) => r.text).join(' '), /DSR 병목이라.*실제 대출 감소 영향 없음/);
+  assert.match(ev.verdictReasons.map((r) => r.text).join(' '), /DSR가 먼저 막혀.*실제 대출 감소 영향 없음/);
   // loanDeductionMan(구 이름)도 LTV 항 차감으로 재해석된다.
   assert.equal(
     requiredCashMan(55000, DSR_CAP, { conditions: EXAMPLE, loanDeductionMan: 5500 }),
@@ -549,7 +549,7 @@ test('교육2일차① 신혼 1인 소득특례: 합산 초과를 불가로 닫�
   const bogeum = couple.find((p) => p.id === 'bogeumjari');
   assert.equal(bogeum.incomeOk, true);
   assert.equal(bogeum.incomeStatus, 'single-income-exception');
-  assert.match(bogeum.verdict.text, /2026-10-19/);
+  assert.match(bogeum.verdict.text, /2026년 10월 19일/);
   // 부부 모두 1인 상한 초과면 특례도 닫힌다.
   const both = evaluatePolicyLoans({
     ...EXAMPLE, incomeMan: 9000, spouseIncomeMan: 9000, newlywed: true, childCount: 0,

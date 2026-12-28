@@ -96,9 +96,9 @@ curl -X POST "$BASE/api/trades" -H 'Content-Type: application/json' \
 - 결과는 D1 `trade_cache`에 24시간 캐시한다. 테이블이 없으면
   (마이그레이션 `0004` 미적용) 조용히 캐시 없이 동작한다.
 - 키 미등록은 `503 TRADE_KEY_NOT_SET`(프론트는 수동 입력 유지).
-  업스트림·키 오류는 `502 TRADE_UPSTREAM_ERROR`이며, `error.details.diagnostic`에
-  단계·HTTP 상태·공공데이터 응답 코드/메시지·조회월·지역코드만 담는다.
-  인증키와 키가 든 URL은 응답·로그 어디에도 넣지 않는다.
+  업스트림·키 오류는 `502 TRADE_UPSTREAM_ERROR`이며, `error.details.reason`에
+  사유 분류(`auth`/`timeout`/`network`/`upstream`)만 담는다. 원본 진단은
+  서버 로그에만 남기고, 인증키와 키가 든 URL은 응답·로그 어디에도 넣지 않는다.
 - Encoding/Decoding 키 모두 받는다. 서버가 Decoding 형태로 풀어
   `URLSearchParams`로 정확히 한 번만 인코딩한다.
 - 일부 월만 실패하면 성공한 월의 부분 결과를 `warnings`와 함께 돌려주고
@@ -174,8 +174,8 @@ curl -X POST "$BASE/api/trades" -H 'Content-Type: application/json' \
 - 0건 자가 복구(2026-12-22): 조건 조회 결과가 현재 공고 0건이면
   조건 없는 조회(마지막 페이지 포함)로 다시 찾고, 그래도 비면
   청약홈 공식 공고 목록 원문을 파싱해 채운다(`source`·`note`에
-  표시). 응답 `diagnostics`에 업스트림 원본 건수(`totalCount`·
-  `fetchedItems`)와 복구 경로를 키 없이 남긴다.
+  표시). 업스트림 원본 건수와 복구 경로는 응답에 싣지 않고 서버 로그에만
+  남긴다(B3). 빈 본문은 조용히 서울로 보지 않고 400이다.
 
 ### `POST /api/public-rental` (게스트 허용)
 
@@ -185,7 +185,7 @@ curl -X POST "$BASE/api/trades" -H 'Content-Type: application/json' \
 활용신청은 API별로 따로라, 일부가 미신청이면 `sources[]`에 상태만 표시하고
 나머지 결과는 그대로 보여준다(부분 실패는 캐시하지 않음).
 
-- 입력 `sido`(시도 id, 기본 `seoul`).
+- 입력 `sido`(시도 id, 필수. 없으면 400 — 조용한 기본값 없음).
 - 출력 `notices[]`: 모집 중·예정 공고(공고명·단지·공급유형·지역·모집 일정·
   공급호수·최소/기본 임대보증금 `minDepositWon`·월임대료 `minMonthlyWon`(원)·
   금액 성격 `amountNote`·공고 원문 `url`). 마이홈 모집공고가 기관 공고를
@@ -193,7 +193,6 @@ curl -X POST "$BASE/api/trades" -H 'Content-Type: application/json' \
 - 금액이 비어 있으면 단지정보 기본금액(`bassRentGtn`/`bassMtRntchrg`)을
   단지명 매칭으로 붙이고 "단지 기본금액, 공고문과 다를 수 있음"으로 표기한다.
 - 자격(소득·자산·무주택) 구조화 필드는 어느 API에도 없어 판정하지 않는다.
-- `fieldCheck`는 실응답 필드명 요약(값 아님)이다.
 - 결과는 30분 캐시, 업스트림 실패 시 24시간 이내 캐시를 `stale: true`로 돌려준다.
 
 ### `GET /api/health`
@@ -217,11 +216,11 @@ D1 미연결이면 `503` + `"db": "not_bound"`, 쿼리 실패면 `503` + `"db": 
 | 413 | `PAYLOAD_TOO_LARGE` | 본문 크기 초과 (인증 16KB, state 512KB) |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | `Content-Type: application/json` 아님 |
 | 400 | `DISTRICT_NOT_FOUND` | 실거래 조회에서 서울 구를 특정 못 함 |
-| 502 | `TRADE_UPSTREAM_ERROR` | 실거래 업스트림·키 오류 (`error.details.diagnostic` 포함, 키 제외) |
+| 502 | `TRADE_UPSTREAM_ERROR` | 실거래 업스트림·키 오류 (`error.details.reason` 분류만) |
 | 503 | `DB_NOT_BOUND` | D1 바인딩 없음 |
 | 503 | `TRADE_KEY_NOT_SET` | 실거래 인증키(`MOLIT_SERVICE_KEY`) 미등록 |
 | 503 | `COMPLEX_INFO_KEY_NOT_SET` | 단지 정보 조회 인증키(`MOLIT_SERVICE_KEY`) 미등록 |
-| 502 | `RENT_UPSTREAM_ERROR` | 전월세 업스트림 오류 (`error.details.diagnostic` 포함, 키 제외) |
+| 502 | `RENT_UPSTREAM_ERROR` | 전월세 업스트림 오류 (`error.details.reason` 분류만) |
 | 500 | `INTERNAL_ERROR` | 그 외 서버 오류 (상세는 노출하지 않음) |
 
 ## 보안 조치

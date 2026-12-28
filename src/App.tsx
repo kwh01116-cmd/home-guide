@@ -1,4 +1,5 @@
 import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { formatDateKoYear } from "./format";
 import { BrandLogo } from "./brand/BrandLogo";
 import { Icon } from "./brand/Icon";
 import { TabIcon, type TabIconName } from "./brand/TabIcon";
@@ -290,10 +291,10 @@ function loadThemePref(): ThemePref {
   try {
     const v = localStorage.getItem(THEME_KEY);
     // 저장된 설정(시스템/라이트/다크)은 그대로 존중하고, 처음 온 경우만
-    // 판정서형 기본인 라이트로 시작한다. 키는 바꾸지 않는다.
-    return v === "light" || v === "dark" || v === "system" ? v : "light";
+    // 기기 설정을 따른다(시스템 다크면 다크로 시작). 키는 바꾸지 않는다.
+    return v === "light" || v === "dark" || v === "system" ? v : "system";
   } catch {
-    return "light";
+    return "system";
   }
 }
 function applyTheme(pref: ThemePref) {
@@ -470,7 +471,7 @@ function applySeedTrades(
       ...candidate.detail,
       priceBasis:
         reference && gap !== null
-          ? `호가 ${formatMan(candidate.priceMan)} vs 자동 조회 실거래 ${formatMan(reference.priceMan)} (${reference.date}), ${gap >= 0 ? "+" : ""}${gap}%`
+          ? `호가 ${formatMan(candidate.priceMan)} vs 자동 조회 실거래 ${formatMan(reference.priceMan)} (${formatDateKoYear(reference.date)}), ${gap >= 0 ? "+" : ""}${gap}%`
           : candidate.detail.priceBasis,
     },
   };
@@ -1214,8 +1215,8 @@ export default function App() {
     setCardReturnCandidate(null);
     setCardNotice(
       cardPath === "cheongyak"
-        ? "링크의 카드를 찾을 수 없습니다. 청약 탭으로 돌아왔습니다."
-        : "링크의 카드를 찾을 수 없습니다. 방법 화면으로 돌아왔습니다.",
+        ? "링크의 카드를 찾지 못했어요. 청약 탭으로 돌아왔어요."
+        : "링크의 카드를 찾지 못했어요. 방법 화면으로 돌아왔어요.",
     );
     setCardId(null);
     setCardPath(null);
@@ -1273,16 +1274,21 @@ export default function App() {
       } else if (cardReturnCandidateRef.current) {
         setCardReturnCandidate(null);
       }
-      setTab((prev) => {
-        if (prev !== route.tab && !route.cardId && !returningToKeptDetail) {
-          window.scrollTo({ top: 0 });
-        }
-        return route.tab;
-      });
+      // 영수증 주소(#/receipt)는 시트만 얹는다. 배경 탭·상세를 홈으로
+      // 바꾸면 상세에서 연 맥락이 끊긴다(검수 사소 15). 직접 진입이면
+      // 초기 탭이 홈이라 그대로 홈 위에 뜬다.
+      if (!route.receipt) {
+        setTab((prev) => {
+          if (prev !== route.tab && !route.cardId && !returningToKeptDetail) {
+            window.scrollTo({ top: 0 });
+          }
+          return route.tab;
+        });
+        setGuidePath(route.waysPath);
+        setExpandedId(route.candidateId);
+      }
       // 상세 주소(#/find/<id>)는 목록/지도 중 어디서 열었는지 담지 않으므로 지금 보기를 유지한다.
-      setFindView((prev) => (route.candidateId ? prev : route.findView));
-      setGuidePath(route.waysPath);
-      setExpandedId(route.candidateId);
+      setFindView((prev) => (route.candidateId || route.receipt ? prev : route.findView));
       setCardId(route.cardId);
       setCardPath(route.cardPath);
       setMeSheet(route.meSheet);
@@ -1360,7 +1366,7 @@ export default function App() {
                 ...c.detail,
                 priceBasis:
                   reference && gap !== null
-                    ? `호가 ${formatMan(c.priceMan)} vs 자동 조회 실거래 ${formatMan(reference.priceMan)} (${reference.date}), ${gap >= 0 ? "+" : ""}${gap}%`
+                    ? `호가 ${formatMan(c.priceMan)} vs 자동 조회 실거래 ${formatMan(reference.priceMan)} (${formatDateKoYear(reference.date)}), ${gap >= 0 ? "+" : ""}${gap}%`
                     : c.detail.priceBasis,
               },
             },
@@ -1485,7 +1491,7 @@ export default function App() {
       if (discoverRunRef.current !== run) return;
       setDiscover({
         status: "error",
-        error: err instanceof Error ? err.message : "단지 제안을 불러오지 못했습니다.",
+        error: err instanceof Error ? err.message : "단지 제안을 불러오지 못했어요. 잠시 뒤 다시 조회하면 볼 수 있어요.",
         forKey: key,
       });
     }
@@ -2091,11 +2097,11 @@ export default function App() {
   // 상단 재료 안내는 한 줄 짧은 형태만 내고(말줄임으로 뺀 개수가
   // 가려지지 않게), 긴 설명은 aria-label로 읽힌다.
   const deckPoolNoteLong = deckFromDiscover
-    ? `조건에 맞는 실거래 단지 표시. ※ 실거래 기록입니다. 현재 매물이 있다는 뜻이 아닙니다.${discoverDeckEntries.length <= 3 ? ` 닿는 범위(부족액을 월 저축 ${DISCOVER_SAVING_MONTHS}개월 안에 메울 수 있는 단지)가 ${discoverDeckEntries.length}곳뿐입니다. 소형 포함을 켜거나 목록에서 지역·예산을 넓히면 늘어납니다.` : ""}${deckFarCount > 0 ? ` 예산 밖 ${deckFarCount}곳은 추천에서 제외했습니다.` : ""}${deckHiddenSmallCount > 0 ? ` ${DISCOVER_MIN_AREA_SQM}㎡ 미만·유형 미확인 ${deckHiddenSmallCount}곳은 제외했습니다.` : ""}${deckIncludeSmall ? " 소형 포함 표시 중." : ""}`
+    ? `조건에 맞는 실거래 단지 표시. ※ 실거래 기록입니다. 현재 매물이 있다는 뜻이 아닙니다.${discoverDeckEntries.length <= 3 ? ` 닿는 범위(부족액을 월 저축 ${DISCOVER_SAVING_MONTHS}개월 안에 메울 수 있는 단지)가 ${discoverDeckEntries.length}곳뿐이에요. 소형 포함을 켜거나 목록에서 지역·예산을 넓히면 늘어나요.` : ""}${deckFarCount > 0 ? ` 예산 밖 ${deckFarCount}곳은 추천에서 제외했어요.` : ""}${deckHiddenSmallCount > 0 ? ` ${DISCOVER_MIN_AREA_SQM}㎡ 미만·유형 미확인 ${deckHiddenSmallCount}곳은 제외했어요.` : ""}${deckIncludeSmall ? " 소형 포함 표시 중." : ""}`
     : deckEntries.length > 0 && deckDiscoverFailed
-      ? "실거래 제안을 불러오지 못해 예시 후보를 표시합니다."
+      ? "실거래 제안을 불러오지 못해 예시 후보를 표시해요."
       : deckEntries.length > 0 && deckDiscoverEmpty
-        ? `닿는 범위 실거래 제안이 없어 예시 후보를 표시합니다.${deckFarCount > 0 ? ` 예산 밖 ${deckFarCount}곳은 목록에서 볼 수 있습니다(추천 아님).` : ""}`
+        ? `닿는 범위 실거래 제안이 없어 예시 후보를 표시해요.${deckFarCount > 0 ? ` 예산 밖 ${deckFarCount}곳은 목록에서 볼 수 있어요(추천 아님).` : ""}`
         : undefined;
   const deckHiddenParts = [
     deckHiddenSmallCount > 0 ? `소형·미확인 ${deckHiddenSmallCount}곳` : null,
@@ -2483,8 +2489,8 @@ export default function App() {
       {expandedId && !detailCandidate && customLoaded && (
         <div className="storage-banner" role="status">
           <p>
-            링크의 후보를 이 기기에서 찾을 수 없습니다. 직접 추가한 후보는 추가한
-            기기·계정에만 있습니다.
+            링크의 후보를 이 기기에서 찾지 못했어요. 직접 추가한 후보는 추가한
+            기기·계정에만 있어요.
           </p>
           <button type="button" className="chip-btn" onClick={closeCandidate}>
             닫기
@@ -2864,7 +2870,7 @@ export default function App() {
                 {keptRow}
                 {showDiscover && discover.status === "error" && !discoverStale && (
                   <div className="card" role="alert" style={{ marginBottom: 12 }}>
-                    <h3>단지 제안을 받지 못했습니다</h3>
+                    <h3>단지 제안 조회 결과</h3>
                     <p className="card-meta">{discover.error}</p>
                   </div>
                 )}
@@ -2888,7 +2894,7 @@ export default function App() {
                       </span>
                       <span className="discover-entry-sub">
                         지금 살 수 있거나 저축으로 닿는 범위의 단지. 지금
-                        매물이 있다는 뜻은 아니며, 방·역도보·언덕은 실거래로 알 수 없습니다.
+                        매물이 있다는 뜻은 아니며, 방·역도보·언덕은 실거래로 알 수 없어요.
                         {prefs.districts.length === 0
                           ? ` ${SIDO_LABEL[prefs.sido ?? "seoul"]} 전역은 최근 ${queryMonthsCap(
                               entriesForSido(prefs.sido ?? "seoul").length,
@@ -2929,7 +2935,7 @@ export default function App() {
             )}
             {expiredCandidates.length > 0 && listFilter === "all" && (
               <p className="section-note">
-                만료 {expiredCandidates.length}곳은 목록 맨 뒤에 있고 홈·비교 계산에서 빠집니다.
+                만료 {expiredCandidates.length}곳은 목록 맨 뒤에 있고 홈·비교 계산에서 빠져요.
               </p>
             )}
             {listCandidates.length > 0 && (
@@ -3070,8 +3076,8 @@ export default function App() {
           </Sheet>
         )}
         {meToolSheet === "factors" && (
-          <Sheet label="요인 219개" onClose={() => setMeToolSheet(null)}>
-            <SheetHead title="요인 219개" onClose={() => setMeToolSheet(null)} />
+          <Sheet label="요인 라이브러리" onClose={() => setMeToolSheet(null)}>
+            <SheetHead title="요인 라이브러리" onClose={() => setMeToolSheet(null)} />
             <Suspense fallback={<LazyFallback />}><FactorLibrary /></Suspense>
           </Sheet>
         )}
@@ -3402,7 +3408,7 @@ export function LoanWaterfall({
   return (
     <div
       role="group"
-      aria-label={`대출 한도 비교. 병목은 ${wf.bottleneckLabel}. ${wf.rows
+      aria-label={`대출 한도 비교. 가장 먼저 막히는 곳은 ${wf.bottleneckLabel}. ${wf.rows
         .map((r) => `${r.label} ${r.man === null ? "확인 필요" : formatMan(r.man)}`)
         .join(", ")}`}
       style={{ marginTop: 12 }}
@@ -3421,7 +3427,7 @@ export function LoanWaterfall({
         >
           <span style={{ color: "var(--muted)", wordBreak: "keep-all" }}>
             {r.label}
-            {r.binding ? " · 병목" : ""}
+            {r.binding ? " · 먼저 막힘" : ""}
           </span>
           <span
             aria-hidden="true"
@@ -3462,16 +3468,15 @@ export function LoanWaterfall({
         </div>
       ))}
       <p className="card-meta" style={{ marginTop: 8 }}>
-        대출은 가장 작은 항으로 정해집니다. 방공제는 LTV 항에서만 빠집니다
+        대출은 가장 작은 항으로 정해져요. 방공제는 LTV 항에서만 빠져요
         {wf.bangUnconfirmed ? " — 면제(MCI·MCG) 확인 전, 차감 가정" : ""}.
         {isExample ? " 예시 숫자 기준." : ""}
       </p>
-      <Fold title="용어 풀이" summary="방공제·LTV·DSR·괴리">
+      <Fold title="용어 풀이" summary="방공제·LTV·DSR">
         <p className="section-note">
           방공제: 세입자 보증금을 먼저 떼어 대출 한도에서 빼는 금액.
           LTV: 집값 대비 빌릴 수 있는 비율. DSR: 소득 대비 갚아야
-          하는 빚 비율로 정해지는 한도. 괴리: 호가가 최근 실거래가보다
-          얼마나 비싼지. 규제지역: 대출 한도가 더 빡빡한 지역.
+          하는 빚 비율로 정해지는 한도. 규제지역: 대출 한도가 더 빡빡한 지역.
         </p>
       </Fold>
     </div>
@@ -3737,8 +3742,8 @@ function WaysTab(p: {
         <button type="button" className="way-card" onClick={p.onGoJeonse}>
           <span className="path-name">전세 단지 찾기</span>
           <span className="path-reason">
-            최근 3개월 전세 계약으로 보증금 예산 안의 단지를 봅니다. 집 찾기
-            탭 &lsquo;전세&rsquo;에 있습니다.
+            최근 3개월 전세 계약으로 보증금 예산 안의 단지를 봐요. 집 찾기
+            탭 &lsquo;전세&rsquo;에 있어요.
           </span>
           <span className="path-next">열기 ›</span>
         </button>
@@ -3748,7 +3753,7 @@ function WaysTab(p: {
           <span className="path-name">청약 탭에서 공고 보기</span>
           <span className="path-reason">
             청약 대시보드(분양·무순위·오피스텔)와 공공임대·청년안심 공고는
-            청약 탭에 모아 뒀습니다.
+            청약 탭에 모아 뒀어요.
           </span>
           <span className="path-next">열기 ›</span>
         </button>
@@ -3949,57 +3954,11 @@ function WaysTab(p: {
 }
 
 /**
- * 대시보드 스타일 시도: 홈 상한 숫자만 1회 카운트업(600ms 이내).
- * 최종값은 aria-label로 고정하고 움직이는 숫자는 aria-hidden이라
- * 스크린리더는 최종값만 읽는다. prefers-reduced-motion이면 끈다.
- * 목록 숫자에는 쓰지 않는다. 방법 핵심 숫자는 "약 N개월" 같은 텍스트
- * 라벨이라 파싱 없이 셀 수 없어 이번 시도에서 제외했다.
+ * 상한 결론 숫자. 카운트업 중간값(0→1.01억→…)이 캡처·빠른 이동에서
+ * 틀린 결론으로 읽혀(2026-12-26 검수 사소 17) 최종값만 바로 보여준다.
  */
 function CountUpMan(p: { valueMan: number; className?: string }) {
-  const [display, setDisplay] = useState(0);
-  const displayRef = useRef(0);
-  useEffect(() => {
-    const target = p.valueMan;
-    const reduced =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduced || !(target > 0)) {
-      displayRef.current = target;
-      setDisplay(target);
-      return;
-    }
-    // 시작값은 0 아래로 내리지 않는다(0 이하 값이 displayRef에 남았어도).
-    const from = Math.max(0, displayRef.current);
-    const start = performance.now();
-    const duration = 600;
-    let raf = 0;
-    const tick = (now: number) => {
-      // rAF 타임스탬프는 프레임 시작 시각이라 effect 실행 시각(start)보다
-      // 앞설 수 있다. t가 음수면 이징도 음수가 돼 표시값이 시작값 아래
-      // (음수)로 내려가므로, t도 0 아래로 내리지 않는다.
-      const t = Math.min(1, Math.max(0, (now - start) / duration));
-      const eased = 1 - Math.pow(1 - t, 3);
-      const value = Math.round(from + (target - from) * eased);
-      displayRef.current = value;
-      setDisplay(value);
-      if (t < 1) raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    // 탭이 가려져 rAF가 멈춰도 최종값에 닿게 한다.
-    const fallback = window.setTimeout(() => {
-      displayRef.current = target;
-      setDisplay(target);
-    }, duration + 150);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.clearTimeout(fallback);
-    };
-  }, [p.valueMan]);
-  return (
-    <span className={p.className} aria-label={formatMan(p.valueMan)}>
-      <span aria-hidden="true">{formatMan(display)}</span>
-    </span>
-  );
+  return <span className={p.className}>{formatMan(p.valueMan)}</span>;
 }
 
 /** 다섯 축 접힘 요약: 기호 대신 말로. 예: 막힘: 돈·지역 · 확인 필요: 두 직장·시기 */
@@ -4086,7 +4045,7 @@ function TodayTab(p: TodayProps) {
             : p.affordableCount >= 1
               ? {
                   label: "후보 집 보기",
-                  hint: "호가와 최근 실거래의 차이(괴리)부터 표시",
+                  hint: "호가와 최근 실거래의 차이부터 표시",
                   onClick: p.onSeeCandidates,
                 }
               : {
@@ -4907,7 +4866,7 @@ function ConditionsTab(p: ConditionsProps) {
               : ""}
           </span>
         </p>
-        {reqField("cashMan", "보유 현금", "지금 쓸 수 있는 돈. 병목 변수")}
+        {reqField("cashMan", "보유 현금", "지금 쓸 수 있는 돈. 상한을 가장 먼저 막는 값")}
         {showJeonseReturn && (
           <>
             {optField(
@@ -5223,7 +5182,11 @@ function ConditionsTab(p: ConditionsProps) {
         </div>
         <p className="section-note" style={{ marginBottom: 0 }}>
           {c.userType
-            ? `${userTypeLabel(c.userType)} · ${USER_TYPES.find((t) => t.id === c.userType)?.hint}. 적용 버튼을 눌러야 반영돼요.`
+            ? `${userTypeLabel(c.userType)}${
+                USER_TYPES.find((t) => t.id === c.userType)?.hint
+                  ? ` · ${USER_TYPES.find((t) => t.id === c.userType)?.hint}`
+                  : ""
+              }. 적용 버튼을 눌러야 반영돼요.`
             : "고르면 경로 순서·추천·기본값이 맞춰져요. 안 골라도 사용할 수 있어요."}
         </p>
       </div>

@@ -27,6 +27,8 @@ import {
   type HousingType,
 } from "./housingType.ts";
 import type { CoordPrecision } from "./transport.ts";
+import { naverAreaSearchUrl } from "./externalLinks.ts";
+import { formatMan, formatManFull } from "./format.ts";
 
 export type { CoordPrecision } from "./transport.ts";
 
@@ -206,10 +208,10 @@ export function chipsFromPrefs(p: SearchPrefs): string[] {
     p.budgetMan > 0
       ? p.budgetMan % 100 === 0
         ? `${trimEok(p.budgetMan)} 이하`
-        : `${p.budgetMan}만원 이하`
+        : `${formatManFull(p.budgetMan)} 이하`
       : "예산 무관",
   );
-  if ((p.budgetMinMan ?? 0) > 0) chips.push(`예산 하한 ${p.budgetMinMan}만원`);
+  if ((p.budgetMinMan ?? 0) > 0) chips.push(`예산 하한 ${formatManFull(p.budgetMinMan)}`);
   chips.push(p.rooms > 0 ? `방 ${p.rooms}개` : "방 무관");
   chips.push(p.walkMin > 0 ? `역 도보 ${p.walkMin}분` : "역 도보 무관");
   const types = (p.housingTypes ?? []).filter((t) =>
@@ -271,9 +273,10 @@ export interface PlatformSearch {
 }
 
 /**
- * 플랫폼별 찾기 링크·문구. 검색어 전달이 확인된 패턴(네이버부동산
- * /search/result/{검색어})만 검색어를 실어 보내고, 나머지는 홈/목록
- * 링크 + 복사 문구로 연결한다. 확인 안 된 검색 URL은 만들지 않는다.
+ * 플랫폼별 찾기 링크·문구. 네이버부동산 검색 URL은 "검색결과 없음"으로
+ * 착지하는 것을 확인해(2026-12-29) 네이버 통합검색 결과로 연결하고,
+ * 직방은 모바일에서 앱스토어 유도로 가서 링크를 두지 않는다.
+ * 호갱노노·아실은 홈 착지가 확인돼 홈 링크 + 복사 문구로 연결한다.
  * 구가 여럿이면 네이버는 구별로 나눠 문구를 만든다(한 번에 한 구 검색).
  */
 export function platformSearches(p: SearchPrefs): PlatformSearch[] {
@@ -283,22 +286,15 @@ export function platformSearches(p: SearchPrefs): PlatformSearch[] {
   const sidoName = SIDO_LABEL[p.sido ?? "seoul"];
   const districts = p.districts.length ? p.districts : [sidoName];
   const naver = districts.map((d) => ({
-    platform: "네이버부동산",
-    label: `네이버부동산 ${d === sidoName ? `${sidoName} 전역` : d}`,
-    href: `https://m.land.naver.com/search/result/${encodeURIComponent(`${d} ${typeLabel}`)}`,
+    platform: "네이버 검색",
+    label: `네이버 매물 검색 ${d === sidoName ? `${sidoName} 전역` : d}`,
+    href: naverAreaSearchUrl(d, typeLabel),
     phrase: searchPhrase({ ...p, districts: d === sidoName ? [] : [d] }),
-    note: "지역·유형은 검색어로 전달 · 예산·방·도보는 플랫폼 필터 적용",
+    note: "네이버 검색 결과로 열려요 · 지역·유형은 검색어로 전달, 예산·방·도보는 결과에서 확인",
   }));
   const phrase = searchPhrase(p);
   return [
     ...naver,
-    {
-      platform: "직방",
-      label: "직방 아파트 목록",
-      href: "https://www.zigbang.com/home/apt/item-catalog",
-      phrase,
-      note: "검색어 전달 링크 미확인 · 문구 복사 후 붙여넣기",
-    },
     {
       platform: "호갱노노",
       label: "호갱노노 홈",
@@ -316,10 +312,8 @@ export function platformSearches(p: SearchPrefs): PlatformSearch[] {
   ];
 }
 
-function trimEok(man: number): string {
-  const eok = man / 10_000;
-  return `${Number.isInteger(eok) ? eok : eok.toFixed(2).replace(/0$/, "")}억`;
-}
+// 검색 문구·칩 금액도 기본형 하나로 통일(D2). 칩 파서는 억·만원 둘 다 읽는다.
+const trimEok = formatMan;
 
 /* ------------------------------------------------------------------ */
 /* 붙여넣기 파싱                                                        */
@@ -536,10 +530,10 @@ function areasFromText(t: string): { areaSqm: number; supplyAreaSqm: number; not
     const barePyeong = t.match(/([\d.]+)\s*평(?![형])/);
     if (pyeongType) {
       supplyAreaSqm = round1(Number(pyeongType[1]) * PYEONG);
-      notes.push("평형 표기는 공급 기준일 수 있습니다. 전용면적 확인이 필요합니다");
+      notes.push("평형 표기는 공급 기준일 수 있어요. 전용면적 확인이 필요해요");
     } else if (barePyeong) {
       areaSqm = round1(Number(barePyeong[1]) * PYEONG);
-      notes.push("평을 ㎡로 환산한 값입니다. 전용면적인지 확인이 필요합니다");
+      notes.push("평을 ㎡로 환산한 값이에요. 전용면적인지 확인이 필요해요");
     }
   } else if (!areaSqm && supplyAreaSqm) {
     notes.push("공급면적만 확인됨 · 전용면적 직접 입력 필요");
@@ -717,7 +711,7 @@ export function parseListing(text: string): ParsedListing {
 
   if (sourceKind === "url") {
     signals.push(
-      `${sourceLabel || "링크"} 링크만으로는 단지명·가격을 알 수 없습니다. 매물 화면 텍스트를 함께 붙여넣거나 직접 입력하시기 바랍니다`,
+      `${sourceLabel || "링크"} 링크만으로는 단지명·가격을 알 수 없어요. 매물 화면 텍스트를 함께 붙여넣거나 직접 입력하면 읽을 수 있어요`,
     );
   }
 
@@ -872,18 +866,18 @@ export function parseListing(text: string): ParsedListing {
           : "";
   if (t && !priceMan && tradeType === "전세") {
     signals.push(
-      `전세 매물로 보여요. 보증금 ${depositMan.toLocaleString()}만원은 매매가가 아닙니다 — 매수 후보로 넣으려면 매매가 직접 입력이 필요합니다`,
+      `전세 매물로 보여요. 보증금 ${formatMan(depositMan)}은 매매가가 아니에요 — 매수 후보로 넣으려면 매매가 직접 입력이 필요해요`,
     );
   } else if (t && !priceMan && tradeType === "월세") {
     signals.push(
-      `월세 매물로 보여요. 보증금 ${depositMan.toLocaleString()}만원·월세 ${monthlyRentMan.toLocaleString()}만원은 매매가가 아니에요`,
+      `월세 매물로 보여요. 보증금 ${formatMan(depositMan)}·월세 ${formatMan(monthlyRentMan)}은 매매가가 아니에요`,
     );
   } else if (t && !priceMan) {
     signals.push("가격 미확인 · 직접 입력 필요");
   }
   if (priceMan && depositMan > 0 && hasTenant) {
     signals.push(
-      `전세 보증금 ${depositMan.toLocaleString()}만원 승계 단서 — 갭(매매가−보증금)·만기 확인 필요`,
+      `전세 보증금 ${formatMan(depositMan)} 승계 단서 — 갭(매매가−보증금)·만기 확인 필요`,
     );
   }
 
@@ -1066,7 +1060,7 @@ export async function askGeocoder(
         headers: { Accept: "application/json" },
         signal: controller.signal,
       });
-      if (!res.ok) throw new Error(`geocoder ${res.status}`);
+      if (!res.ok) throw new Error("geocoder unavailable");
       const data: unknown = await res.json();
       restUntil = 0;
       if (!Array.isArray(data) || data.length === 0) continue;
@@ -1228,12 +1222,12 @@ export function validateDraft(draft: DraftLike): string[] {
   const errors: string[] = [];
   const name = (draft.name ?? "").trim();
   if (!name) errors.push("단지명 입력 필요");
-  else if (name.length > 60) errors.push("단지명은 60자 이하입니다");
+  else if (name.length > 60) errors.push("단지명은 60자 이하여야 해요");
 
   const price = draft.priceMan ?? 0;
   if (!Number.isFinite(price) || price <= 0) errors.push("가격 입력 필요");
-  else if (price < 1_000) errors.push("가격이 너무 낮습니다. 만원 단위인지 확인이 필요합니다 (예: 5억 = 50000)");
-  else if (price > 2_000_000) errors.push("가격이 너무 높습니다. 만원 단위인지 확인이 필요합니다 (200억 초과)");
+  else if (price < 1_000) errors.push("가격이 너무 낮아요. 만원 단위인지 확인이 필요해요 (예: 5억 = 50000)");
+  else if (price > 2_000_000) errors.push("가격이 너무 높아요. 만원 단위인지 확인이 필요해요 (200억 초과)");
 
   const area = draft.areaSqm ?? 0;
   if (area !== 0 && (!Number.isFinite(area) || area < 10 || area > 500)) {
@@ -1264,7 +1258,7 @@ export function validateDraft(draft: DraftLike): string[] {
   if (hasLat !== hasLng) {
     errors.push("좌표는 위도·경도 함께 입력 필요");
   } else if (hasLat && hasLng && !isKoreaCoord(draft.lat as number, draft.lng as number)) {
-    errors.push("좌표가 한국 범위 밖입니다. 위도·경도 순서 확인이 필요합니다");
+    errors.push("좌표가 한국 범위 밖이에요. 위도·경도 순서 확인이 필요해요");
   }
 
   return errors;

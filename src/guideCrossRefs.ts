@@ -20,7 +20,7 @@ export const GUIDE_CROSS_REFS: GuideCrossRef[] = [
   { kind: "me-qual", from: "jeonse-alt", label: "내 정보 자격 정보에서 개인별 판정", sheet: "qual" },
   { kind: "wolse-panel", from: "wolse-compare", label: "월세 계산 패널에서 자금비용률 바꿔 비교" },
   { kind: "wolse-panel", from: "wolse-support", label: "월세 계산 패널에서 간이 판정" },
-  { kind: "route", from: "transaction-gap", route: "#/find", label: "집 찾기 후보에서 괴리 % 보기" },
+  { kind: "route", from: "transaction-gap", route: "#/find", label: "집 찾기 후보에서 호가·실거래 차이 % 보기" },
   { kind: "me-qual", from: "marriage-timing", label: "내 정보에서 혼인신고 여부 넣기", sheet: "qual" },
   { kind: "card", from: "joint-name", to: "marriage-timing" },
   { kind: "solve-route", from: "jeonse-loan-holder", route: "#/me/money/hasJeonseLoan", label: "내 정보에서 전세대출 보유 입력" },

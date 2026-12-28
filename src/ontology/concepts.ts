@@ -76,7 +76,7 @@ const ROWS: ConceptRow[] = [
   ["concept:prepayment-fee", "중도상환수수료", "measure", "card:prepay", ["중도상환 수수료", "조기상환수수료"]],
   ["concept:jeonse-wolse-conversion", "전월세전환율", "measure", "card:wolse-compare", ["전월세 전환율", "전환율"]],
   ["concept:jeonse-ratio", "전세가율", "measure", null, ["보증금 비율"], GAP_RELATED],
-  ["concept:transaction-gap", "실거래 괴리", "measure", "card:transaction-gap", ["호가 괴리", "실거래가 차이"]],
+  ["concept:transaction-gap", "호가·실거래 차이", "measure", "card:transaction-gap", ["실거래 괴리", "호가 괴리", "실거래가 차이"]],
   // 상품·제도 13
   ["concept:policy-loan", "정책대출", "product", "card:policy-loans", ["정책 대출", "기금 대출"]],
   ["concept:didimdol", "디딤돌", "product", "card:policy-loans", ["디딤돌대출", "내집마련 디딤돌"]],

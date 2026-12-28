@@ -17,10 +17,11 @@
 
 import { FACTS, expiredFactNotice } from "./ontology/facts.ts";
 import { JEONSE_BANK } from "./jeonseCalc.ts";
+import { formatMan, formatManDecimal } from "./format.ts";
 
 export const WOLSE_AS_OF = "2026-12-22";
 export const WOLSE_SOURCE =
-  "국토교통부 청년월세 지원사업(정책브리핑 2026-03-18)·복지로 공지 2026-03-20 · 서울주거포털 청년월세지원(2026년 공고)";
+  "국토교통부 청년월세 지원사업(정책브리핑 2026년 3월 18일)·복지로 공지 2026년 3월 20일 · 서울주거포털 청년월세지원(2026년 공고)";
 
 /** 2026년 기준 중위소득(만원/월). 서울주거포털 2026년 표 기준. */
 export const MEDIAN_INCOME_2026_MAN: Record<number, number> = {
@@ -114,10 +115,10 @@ export function compareWolseJeonse(input: WolseCompareInput): WolseCompareResult
     verdictLabel = "월 총비용 거의 동일 — 현금 묶임·이사 계획으로 선택";
   } else if (diffMonthlyMan > 0) {
     verdict = "wolse";
-    verdictLabel = `월세가 월 ${diffMonthlyMan}만원 싸요 (자금비용률 연 ${input.fundingRatePct}% 전제)`;
+    verdictLabel = `월세가 월 ${formatManDecimal(diffMonthlyMan)} 싸요 (자금비용률 연 ${input.fundingRatePct}% 전제)`;
   } else {
     verdict = "jeonse";
-    verdictLabel = `전세가 월 ${Math.abs(diffMonthlyMan)}만원 싸요 (자금비용률 연 ${input.fundingRatePct}% 전제)`;
+    verdictLabel = `전세가 월 ${formatManDecimal(Math.abs(diffMonthlyMan))} 싸요 (자금비용률 연 ${input.fundingRatePct}% 전제)`;
   }
 
   return {
@@ -237,7 +238,7 @@ export function evaluateWolseSupport(
   if (income.monthlyMan === null) nCheck("소득 미입력 — 청년가구 중위 60% 이하 확인 필요");
   else if (income.monthlyMan > nIncomeCap)
     nFail(
-      `${income.label} 연소득 월환산 ${round1(income.monthlyMan)}만원 > 청년가구 상한 월 ${round1(nIncomeCap)}만원(중위 60%, ${income.householdSize}인) — 소득평가액 공제 적용 시 달라질 수 있어 복지로 자가진단 확인`,
+      `${income.label} 연소득 월환산 ${formatManDecimal(income.monthlyMan)} > 청년가구 상한 월 ${formatManDecimal(nIncomeCap)}(중위 60%, ${income.householdSize}인) — 소득평가액 공제 적용 시 달라질 수 있어 복지로 자가진단 확인`,
     );
   if (input.netAssetsMan === undefined) nCheck("순자산 미입력 — 청년가구 재산 1.22억 이하 확인 필요");
   else if (input.netAssetsMan > 12_200)
@@ -248,7 +249,7 @@ export function evaluateWolseSupport(
     nCheck("원가구(부모 포함) 소득 중위 100%·재산 4.7억 이하 확인 필요");
   }
   nReasons.push(
-    "보증금·월세 금액 상한 없음(2024-04-12 폐지) · 부모 별도거주·전입신고, 2촌 이내 주택 임차·공공임대·중복수혜 제외는 별도 확인",
+    "보증금·월세 금액 상한 없음(2024년 4월 12일 폐지) · 부모 별도거주·전입신고, 2촌 이내 주택 임차·공공임대·중복수혜 제외는 별도 확인",
   );
 
   /* --- 서울시 --- */
@@ -274,18 +275,18 @@ export function evaluateWolseSupport(
   if (input.depositMan === undefined || input.monthlyRentMan === undefined) {
     sCheck("보증금·월세 미입력 — 보증금 8,000만·월세 60만 이하 확인 필요");
   } else if (input.depositMan > 8_000) {
-    sFail(`보증금 ${input.depositMan.toLocaleString("ko-KR")}만원 > 상한 8,000만원이라 불가`);
+    sFail(`보증금 ${formatMan(input.depositMan)} > 상한 8,000만원이라 불가`);
   } else if (input.monthlyRentMan > 60) {
     const converted =
       input.monthlyRentMan +
       (input.depositMan * (SEOUL_SUPPORT_CONVERSION_PCT / 100)) / 12;
     if (converted > 90)
       sFail(
-        `월세 60만원 초과 + 환산 합계 월 ${round1(converted)}만원(환산율 4.5%) > 90만원이라 불가`,
+        `월세 60만원 초과 + 환산 합계 월 ${formatManDecimal(converted)}(환산율 4.5%) > 90만원이라 불가`,
       );
     else
       sReasons.push(
-        `월세 60만원 초과지만 환산 합계 월 ${round1(converted)}만원(환산율 4.5%) ≤ 90만원이라 주택 조건 안`,
+        `월세 60만원 초과지만 환산 합계 월 ${formatManDecimal(converted)}(환산율 4.5%) ≤ 90만원이라 주택 조건 안`,
       );
   }
   const sIncomeLow = median * 0.48;
@@ -293,11 +294,11 @@ export function evaluateWolseSupport(
   if (income.monthlyMan === null) sCheck("소득 미입력 — 중위 48% 초과~150% 이하 확인 필요");
   else if (income.monthlyMan <= sIncomeLow)
     sFail(
-      `${income.label} 연소득 월환산 ${round1(income.monthlyMan)}만원 ≤ 중위 48%(월 ${round1(sIncomeLow)}만원) — 서울시 사업은 48% 초과만 해당, 주거급여·국토부 확인 필요`,
+      `${income.label} 연소득 월환산 ${formatManDecimal(income.monthlyMan)} ≤ 중위 48%(월 ${formatManDecimal(sIncomeLow)}) — 서울시 사업은 48% 초과만 해당, 주거급여·국토부 확인 필요`,
     );
   else if (income.monthlyMan > sIncomeHigh)
     sFail(
-      `${income.label} 연소득 월환산 ${round1(income.monthlyMan)}만원 > 중위 150% 상한 월 ${round1(sIncomeHigh)}만원이라 불가`,
+      `${income.label} 연소득 월환산 ${formatManDecimal(income.monthlyMan)} > 중위 150% 상한 월 ${formatManDecimal(sIncomeHigh)}이라 불가`,
     );
   if (input.netAssetsMan === undefined) sCheck("순자산 미입력 — 일반재산 1.3억 이하 확인 필요");
   else if (input.netAssetsMan > 13_000)

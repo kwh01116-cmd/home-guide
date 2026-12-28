@@ -5,6 +5,8 @@
 // 첨부 공고문 PDF 안에 있어 검수 전이면 null로 두고 지어내지 않는다.
 // 모집 종료일이 지난 공고는 클라이언트 날짜 기준으로 자동 숨김한다.
 
+import { formatDday } from "./format.ts";
+
 export interface YouthNotice {
   id: string;
   /** 단지·공고 이름 (예: "교대역 도무스서초 최초모집") */
@@ -116,12 +118,13 @@ export function youthDDay(applyEnd: string, today: string): number {
 
 export function youthDDayLabel(applyEnd: string, today: string): string {
   const d = youthDDay(applyEnd, today);
-  return d <= 0 ? "오늘 마감" : `D-${d}`;
+  // 본문 라벨 규칙(format.ts): 당일은 말로, 그 외 D-n. 지난 공고도 오늘 마감으로 막는다.
+  return d <= 0 ? "오늘 마감" : formatDday(d);
 }
 
-/** 요약 행·핵심 숫자용 D-n 표기 (마감 당일 D-0) */
+/** 요약 행·핵심 숫자용 D-n 표기 (마감 당일 D-0, format.ts 규칙) */
 export function youthDDayShort(applyEnd: string, today: string): string {
-  return `D-${Math.max(0, youthDDay(applyEnd, today))}`;
+  return formatDday(youthDDay(applyEnd, today));
 }
 
 /**

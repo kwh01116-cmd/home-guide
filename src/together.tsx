@@ -265,8 +265,8 @@ export function TogetherPage({ hash, onStart }: { hash: string; onStart: () => v
           <h2 className="section-title">담은 집 {share.homes.length}곳</h2>
           <HomeRows homes={share.homes} />
           <p className="section-note">
-            가격은 보낸 사람이 집을 담을 때의 값입니다. 지금 매물이 있다는 뜻은
-            아닙니다.
+            가격은 보낸 사람이 집을 담을 때의 값이에요. 지금 매물이 있다는 뜻은
+            아니에요.
           </p>
         </>
       )}

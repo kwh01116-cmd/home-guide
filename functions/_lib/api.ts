@@ -73,13 +73,17 @@ import {
   applyhomeStoreKey,
   confirmApplyhomeChange,
   confirmEmptyFillChanges,
+  effectiveHiddenFields,
   finishApplyhomeRun,
   isEmptyTrackedValue,
+  readApplyhomeChangesForKeys,
   readApplyhomeRuns,
   readApplyhomeStore,
+  readPublicApplyhomeStore,
   readUnconfirmedChanges,
   startApplyhomeRun,
   syncApplyhomeStore,
+  toPublicApplyhomeNotice,
   trackedFieldHashes,
   type ApplyhomeSyncInput,
 } from "./applyhomeStore.ts";
@@ -927,7 +931,51 @@ const TRADE_ROWS_PER_PAGE = 1000;
 const TRADE_MAX_PAGES_PER_MONTH = 5; // 한 달 5,000건까지만 따라간다.
 const TRADE_MAX_RESULTS = 30;
 const TRADE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+// stale 표기 통일(B3): 실거래류 24시간 캐시는 절반(12시간)을 넘긴 결과를
+// "이전 조회 결과"로 표시한다. 청약·공공임대는 업스트림 실패 시 낡은
+// 캐시를 돌려줄 때 stale=true인 기존 규칙을 유지한다.
+const STALE_AFTER_MS = 12 * 60 * 60 * 1000;
+
+function isStaleFetchedAt(fetchedAt: string): boolean {
+  const ms = Date.parse(fetchedAt);
+  return Number.isFinite(ms) && Date.now() - ms > STALE_AFTER_MS;
+}
+
+/**
+ * 캐시 결과를 돌려줄 때 stale 플래그를 현재 나이로 다시 계산한다.
+ * 낡은 월 원본으로 만든 결과(stale=true로 저장됨)는 집계 캐시가
+ * 살아 있는 동안 그 표시를 유지한다 — 나이만으로 지우면 낡은 숫자가
+ * 새 조회처럼 보인다(C3 stale-while-revalidate).
+ */
+function withStaleFlag<T extends { fetchedAt: string; stale?: boolean }>(
+  payload: T,
+): T & { stale: boolean } {
+  return {
+    ...payload,
+    stale: payload.stale === true || isStaleFetchedAt(payload.fetchedAt),
+  };
+}
 const TRADE_FETCH_TIMEOUT_MS = 8_000;
+/**
+ * 공공데이터 구·월 동시 호출 상한(C3). 실측(2026-12-29 라이브 콜드):
+ * 구·월 1건이 약 3~4초라 동시 4개에서는 12개월 조회가 3웨이브로
+ * 쪼개져 9.5초, 6개월 discover가 2웨이브 6.6초였다. 프론트 전세
+ * 조회는 이미 청크 3병렬 × 서버 동시 4개 = 최대 12개를 동시에
+ * 부르므로, 한 요청 안 동시 8개는 그보다 적다. 호출 총량은 그대로라
+ * 일일 무료 한도(10,000건)에는 영향이 없다.
+ */
+const MOLIT_CONCURRENCY = 8;
+/**
+ * 월 원본 캐시 stale-while-revalidate 유예(C3). 24시간 TTL을 넘겨도
+ * 이 기간 안이면 낡은 원본으로 먼저 답하고(화면에는 stale 표시),
+ * 갱신은 waitUntil 백그라운드로 돌린다. 유예를 넘기면 콜드 조회다.
+ */
+const MONTH_CACHE_STALE_GRACE_MS = 48 * 60 * 60 * 1000;
+
+/** Pages Functions 실행 맥락 중 백그라운드 갱신에 필요한 부분만. */
+export interface ApiContext {
+  waitUntil(promise: Promise<unknown>): void;
+}
 
 /**
  * 시군구 코드표는 src/regions.ts가 단일 원천이다(전국 16개 시도·256개,
@@ -1025,8 +1073,9 @@ export function resolveLawdCd(
 
 /**
  * 요청의 시도 전역 선택을 읽는다. body.sido(id) 또는 districts 안의
- * "부산 전역" 표기를 받고, districts가 비고 sido도 없으면 서울 전역
- * (기존 호환)이다. 시군구가 명시됐으면 전역이 아니다.
+ * "부산 전역" 표기를 받는다. districts가 비고 sido도 없으면 조용히
+ * 서울 전역으로 조회하지 않고 null을 돌려 호출부가 검증 오류로
+ * 끊는다(B3 조용한 기본값 제거). 시군구가 명시됐으면 전역이 아니다.
  */
 function wholeSidoFromRequest(
   sidoValue: unknown,
@@ -1039,7 +1088,7 @@ function wholeSidoFromRequest(
     if (sido) return sido;
   }
   if (rawDistricts.length === 0) {
-    return isSido(sidoValue) ? sidoValue : "seoul";
+    return isSido(sidoValue) ? sidoValue : null;
   }
   return null;
 }
@@ -1499,10 +1548,12 @@ interface TradesPayload {
   fetchedAt: string;
   lawdCd: string;
   months: number;
+  /** 이전 조회 결과를 보여주는 중이면 true (전 API 공통 표기) */
+  stale?: boolean;
   /** 일부 월 조회가 실패해 부분 결과만 돌려줄 때만 붙는다. */
   warnings?: {
     failedMonths: number;
-    diagnostic: TradeUpstreamDiagnostic;
+    reason: "auth" | "timeout" | "network" | "upstream";
   };
 }
 
@@ -1591,6 +1642,374 @@ async function writePayloadCache(
   }
 }
 
+const CACHE_SELECT_SQL =
+  "SELECT payload_json, fetched_at FROM trade_cache WHERE cache_key = ?";
+const CACHE_UPSERT_SQL =
+  "INSERT INTO trade_cache (cache_key, payload_json, fetched_at) VALUES (?, ?, ?) " +
+  "ON CONFLICT(cache_key) DO UPDATE SET payload_json = excluded.payload_json, " +
+  "fetched_at = excluded.fetched_at";
+/** D1 batch 한 번에 묶는 문장 수 상한. 구·월 작업은 최대 약 50개다. */
+const CACHE_BATCH_CHUNK = 40;
+
+interface PayloadCacheEntry<T> {
+  payload: T;
+  /** TTL 안이면 true. 유예 기간 안의 낡은 항목이면 false(SWR 대상). */
+  fresh: boolean;
+}
+
+/**
+ * 캐시 여러 건을 한 번에 읽는다(C3). 전에는 구·월 작업마다 D1 조회가
+ * 1회씩 임계 경로에 끼어, 넓은 조회에서 D1 왕복만 수십 회였다.
+ * batch()가 있으면 1회(청크당)로 묶고, 없으면 병렬 조회로 대체한다.
+ * graceMs 안의 만료 항목도 fresh=false로 함께 돌려준다(SWR용).
+ */
+async function readPayloadCacheMany<T extends { fetchedAt: string }>(
+  env: Env,
+  cacheKeys: string[],
+  validate: (value: unknown) => value is T,
+  ttlMs: number = TRADE_CACHE_TTL_MS,
+  graceMs: number = 0,
+): Promise<Map<string, PayloadCacheEntry<T>>> {
+  const found = new Map<string, PayloadCacheEntry<T>>();
+  if (!env.DB || cacheKeys.length === 0) return found;
+  await ensureTradeCacheTable(env);
+  const now = Date.now();
+  const accept = (
+    cacheKey: string,
+    row: { payload_json: string; fetched_at: string } | null | undefined,
+  ) => {
+    if (!row) return;
+    const fetchedAtMs = Date.parse(row.fetched_at);
+    if (!Number.isFinite(fetchedAtMs)) return;
+    const ageMs = now - fetchedAtMs;
+    if (ageMs > ttlMs + graceMs) return;
+    try {
+      const payload: unknown = JSON.parse(row.payload_json);
+      if (validate(payload)) found.set(cacheKey, { payload, fresh: ageMs <= ttlMs });
+    } catch {
+      // 깨진 캐시는 없는 것으로 본다.
+    }
+  };
+  try {
+    if (env.DB.batch) {
+      for (let i = 0; i < cacheKeys.length; i += CACHE_BATCH_CHUNK) {
+        const chunk = cacheKeys.slice(i, i + CACHE_BATCH_CHUNK);
+        const results = await env.DB.batch(
+          chunk.map((key) => env.DB!.prepare(CACHE_SELECT_SQL).bind(key)),
+        );
+        results.forEach((result, index) => {
+          const rows = (result as { results?: unknown[] } | null)?.results;
+          accept(
+            chunk[index] as string,
+            (Array.isArray(rows) ? rows[0] : null) as
+              | { payload_json: string; fetched_at: string }
+              | null,
+          );
+        });
+      }
+    } else {
+      await Promise.all(
+        cacheKeys.map(async (key) => {
+          const row = await env.DB!.prepare(CACHE_SELECT_SQL)
+            .bind(key)
+            .first<{ payload_json: string; fetched_at: string }>();
+          accept(key, row);
+        }),
+      );
+    }
+  } catch {
+    // 테이블 없음 등 — 캐시 없이 동작하면 된다. 이미 읽은 것은 쓴다.
+  }
+  return found;
+}
+
+/** 캐시 여러 건을 한 번에 저장한다(C3). 실패해도 응답에는 영향이 없다. */
+async function writePayloadCacheMany(
+  env: Env,
+  entries: { cacheKey: string; payload: { fetchedAt: string } }[],
+): Promise<void> {
+  if (!env.DB || entries.length === 0) return;
+  await ensureTradeCacheTable(env);
+  try {
+    if (env.DB.batch) {
+      for (let i = 0; i < entries.length; i += CACHE_BATCH_CHUNK) {
+        await env.DB.batch(
+          entries
+            .slice(i, i + CACHE_BATCH_CHUNK)
+            .map((entry) =>
+              env.DB!.prepare(CACHE_UPSERT_SQL).bind(
+                entry.cacheKey,
+                JSON.stringify(entry.payload),
+                entry.payload.fetchedAt,
+              ),
+            ),
+        );
+      }
+    } else {
+      await Promise.all(
+        entries.map((entry) =>
+          env.DB!.prepare(CACHE_UPSERT_SQL)
+            .bind(entry.cacheKey, JSON.stringify(entry.payload), entry.payload.fetchedAt)
+            .run(),
+        ),
+      );
+    }
+  } catch {
+    // 테이블 없음 등 — 캐시 없이 동작하면 된다.
+  }
+}
+
+// ── 구·월 원본 공통 조회 (C3) ─────────────────────────────────────────────
+// trades·discover·remndr-compare는 매매 월 원본(discover-month)을,
+// rents·wolse는 전월세 월 원본(rents-month/wolse-month)을 공유한다.
+// 전에는 핸들러마다 작업 풀을 따로 구현해 trades가 월 캐시를 아예
+// 쓰지 않았고(단지 12개월 콜드마다 상류 12건), wolse가 rents가 받아
+// 둔 달을 다시 불렀다. 여기로 모으고, 캐시 읽기·쓰기는 batch로,
+// 만료 직후 원본은 stale-while-revalidate로 처리한다.
+
+interface MonthTask {
+  lawdCd: string;
+  district: string;
+  dealYmd: string;
+}
+
+interface MonthFetchOutcome<T> {
+  /** 작업 순서대로의 성공 행. 실패한 작업은 빠진다. */
+  rows: { district: string; rows: T[] }[];
+  failures: { diagnostic: TradeUpstreamDiagnostic; task: MonthTask }[];
+  succeededTasks: number;
+  /** 낡은(SWR) 원본으로 답한 작업 수. 0보다 크면 결과에 stale 표시. */
+  staleMonths: number;
+  authFailed: boolean;
+}
+
+type MonthPayload = { fetchedAt: string } & Record<string, unknown>;
+
+/** 같은 isolate에서 같은 월 원본을 백그라운드로 두 번 갱신하지 않는다. */
+const monthRefreshInFlight = new Set<string>();
+
+async function fetchDistrictMonths<T>(
+  env: Env,
+  ctx: ApiContext | undefined,
+  normalizedKey: string,
+  tasks: MonthTask[],
+  options: {
+    cachePrefix: string;
+    /** 같은 상류 자료의 다른 캐시 접두사(예: wolse가 rents-month 재사용). */
+    altCachePrefix?: string;
+    endpoint: string;
+    parse: (xml: string) => MolitXmlResult<T>;
+    validate: (value: unknown) => value is MonthPayload;
+    rowsOf: (payload: MonthPayload) => T[];
+    altValidate?: (value: unknown) => value is MonthPayload;
+    altRowsOf?: (payload: MonthPayload) => T[];
+    wrap: (rows: T[]) => MonthPayload;
+    concurrency?: number;
+  },
+): Promise<MonthFetchOutcome<T>> {
+  const graceMs = ctx ? MONTH_CACHE_STALE_GRACE_MS : 0;
+  const cacheKeyOf = (task: MonthTask) =>
+    `${options.cachePrefix}:${task.lawdCd}:${task.dealYmd}`;
+  const cached = await readPayloadCacheMany(
+    env,
+    tasks.map(cacheKeyOf),
+    options.validate,
+    TRADE_CACHE_TTL_MS,
+    graceMs,
+  );
+  // 주 캐시에 없는 작업만 대체 캐시에서 찾는다.
+  let altCached = new Map<string, PayloadCacheEntry<MonthPayload>>();
+  if (options.altCachePrefix && options.altValidate) {
+    const missing = tasks.filter((task) => !cached.has(cacheKeyOf(task)));
+    if (missing.length > 0) {
+      altCached = await readPayloadCacheMany(
+        env,
+        missing.map(
+          (task) => `${options.altCachePrefix}:${task.lawdCd}:${task.dealYmd}`,
+        ),
+        options.altValidate,
+        TRADE_CACHE_TTL_MS,
+        graceMs,
+      );
+    }
+  }
+
+  const byIndex = new Map<number, { district: string; rows: T[] }>();
+  const failures: MonthFetchOutcome<T>["failures"] = [];
+  const cacheWrites: { cacheKey: string; payload: MonthPayload }[] = [];
+  let staleMonths = 0;
+  let authFailed = false;
+  const pending: { task: MonthTask; index: number }[] = [];
+
+  const scheduleRefresh = (task: MonthTask) => {
+    if (!ctx || !normalizedKey) return;
+    const cacheKey = cacheKeyOf(task);
+    if (monthRefreshInFlight.has(cacheKey)) return;
+    monthRefreshInFlight.add(cacheKey);
+    ctx.waitUntil(
+      (async () => {
+        try {
+          const rows = await fetchMolitMonth(
+            normalizedKey,
+            task.lawdCd,
+            task.dealYmd,
+            options.endpoint,
+            options.parse,
+          );
+          await writePayloadCache(env, cacheKey, options.wrap(rows));
+        } catch {
+          // 백그라운드 갱신 실패는 다음 조회에서 다시 시도한다.
+        } finally {
+          monthRefreshInFlight.delete(cacheKey);
+        }
+      })(),
+    );
+  };
+
+  tasks.forEach((task, index) => {
+    const hit = cached.get(cacheKeyOf(task));
+    if (hit) {
+      byIndex.set(index, { district: task.district, rows: options.rowsOf(hit.payload) });
+      if (!hit.fresh) {
+        staleMonths += 1;
+        scheduleRefresh(task);
+      }
+      return;
+    }
+    const altHit = options.altCachePrefix
+      ? altCached.get(`${options.altCachePrefix}:${task.lawdCd}:${task.dealYmd}`)
+      : undefined;
+    if (altHit && options.altRowsOf) {
+      byIndex.set(index, {
+        district: task.district,
+        rows: options.altRowsOf(altHit.payload),
+      });
+      if (!altHit.fresh) {
+        staleMonths += 1;
+        scheduleRefresh(task);
+      }
+      return;
+    }
+    pending.push({ task, index });
+  });
+
+  let cursor = 0;
+  const worker = async () => {
+    while (!authFailed) {
+      const next = pending[cursor];
+      cursor += 1;
+      if (!next) return;
+      const { task, index } = next;
+      if (!normalizedKey) {
+        // 키가 없는 환경에서는 캐시에 있는 달만으로 답한다.
+        failures.push({
+          diagnostic: upstreamDiagnostic(
+            { lawdCd: task.lawdCd, dealYmd: task.dealYmd, pageNo: 1 },
+            { stage: "auth" },
+            "",
+          ),
+          task,
+        });
+        continue;
+      }
+      try {
+        const rows = await fetchMolitMonth(
+          normalizedKey,
+          task.lawdCd,
+          task.dealYmd,
+          options.endpoint,
+          options.parse,
+        );
+        byIndex.set(index, { district: task.district, rows });
+        cacheWrites.push({ cacheKey: cacheKeyOf(task), payload: options.wrap(rows) });
+      } catch (err) {
+        const diagnostic =
+          err instanceof TradeUpstreamError
+            ? err.diagnostic
+            : upstreamDiagnostic(
+                { lawdCd: task.lawdCd, dealYmd: task.dealYmd, pageNo: 1 },
+                { stage: "network" },
+                normalizedKey,
+              );
+        failures.push({ diagnostic, task });
+        if (diagnostic.stage === "auth") authFailed = true;
+      }
+    }
+  };
+  await Promise.all(
+    Array.from(
+      { length: Math.min(options.concurrency ?? MOLIT_CONCURRENCY, pending.length) },
+      worker,
+    ),
+  );
+  // 성공한 구·월 원본은 부분 실패여도 남긴다. 재조회 때 빠진 곳만 부른다.
+  await writePayloadCacheMany(env, cacheWrites);
+
+  const rows = tasks
+    .map((_, index) => byIndex.get(index))
+    .filter((row): row is { district: string; rows: T[] } => row !== undefined);
+  return {
+    rows,
+    failures,
+    succeededTasks: rows.length,
+    staleMonths,
+    authFailed,
+  };
+}
+
+/**
+ * 실패한 구·월만 동시 2개로 한 번 다시 시도해 합친다. 시간 초과로
+ * 빠진 달이 전체 결과를 부분 결과로 만드는 것을 줄인다. 재시도
+ * 결과의 실패 목록이 최종 warnings 근거가 된다.
+ */
+async function retryFailedMonths<T>(
+  env: Env,
+  ctx: ApiContext | undefined,
+  normalizedKey: string,
+  first: MonthFetchOutcome<T>,
+  options: Parameters<typeof fetchDistrictMonths<T>>[4],
+): Promise<MonthFetchOutcome<T>> {
+  if (first.authFailed || first.failures.length === 0 || first.succeededTasks === 0) {
+    return first;
+  }
+  const retry = await fetchDistrictMonths(
+    env,
+    ctx,
+    normalizedKey,
+    first.failures.map((failure) => failure.task),
+    { ...options, concurrency: 2 },
+  );
+  return {
+    rows: [...first.rows, ...retry.rows],
+    failures: retry.failures,
+    succeededTasks: first.succeededTasks + retry.succeededTasks,
+    staleMonths: first.staleMonths + retry.staleMonths,
+    authFailed: retry.authFailed,
+  };
+}
+
+/** 월 원본 캐시 형태 검사({fetchedAt, [field]: 행 배열}). */
+function isRowsMonthPayload(
+  field: string,
+): (value: unknown) => value is MonthPayload {
+  return (value: unknown): value is MonthPayload =>
+    isPlainObject(value) &&
+    typeof value.fetchedAt === "string" &&
+    Array.isArray(value[field]);
+}
+
+/** 원본 진단은 로그에만 남기고, 응답에는 사유 분류만 싣는다(B3). */
+function upstreamFailureReason(
+  diagnostic: TradeUpstreamDiagnostic,
+): "auth" | "timeout" | "network" | "upstream" {
+  if (diagnostic.returnReasonCode === "30" || diagnostic.stage === "auth") {
+    return "auth";
+  }
+  if (diagnostic.stage === "timeout") return "timeout";
+  if (diagnostic.stage === "network") return "network";
+  return "upstream";
+}
+
 function tradeUpstreamMessage(diagnostic: TradeUpstreamDiagnostic): string {
   // 응답 코드·원문 메시지는 사용자에게 내보내지 않는다(진단은 로그에만).
   if (diagnostic.returnReasonCode === "30" || diagnostic.stage === "auth") {
@@ -1609,7 +2028,11 @@ function tradeUpstreamMessage(diagnostic: TradeUpstreamDiagnostic): string {
   return "실거래 자료를 불러오지 못했어요. 잠시 후 다시 시도하거나 실거래를 직접 입력해 주세요.";
 }
 
-async function handleTrades(request: Request, env: Env): Promise<Response> {
+async function handleTrades(
+  request: Request,
+  env: Env,
+  ctx?: ApiContext,
+): Promise<Response> {
   const body = await readJsonObjectBody(request, TRADE_BODY_MAX_BYTES);
   if (!body.ok) return body.response;
 
@@ -1652,48 +2075,50 @@ async function handleTrades(request: Request, env: Env): Promise<Response> {
   // codes1: 지번 코드(sggCd 등) 보존 전 캐시는 단지 정보 조회에 못 쓰므로 버전을 올린다.
   const cacheKey = `${resolved.lawdCd}:${normalizeAptName(name)}:${months}:${requestedDong}:codes1`;
   const cached = await readPayloadCache(env, cacheKey, isTradesPayload);
-  if (cached) return jsonResponse(200, cached);
+  if (cached) return jsonResponse(200, withStaleFlag(cached));
 
-  const serviceKey = env.MOLIT_SERVICE_KEY?.trim();
-  if (!serviceKey) {
-    return errorResponse(
-      503,
-      "TRADE_KEY_NOT_SET",
-      "실거래 자동 조회 키가 아직 등록되지 않았어요. 아래 칸에 실거래를 직접 입력해 주세요.",
-    );
-  }
+  // 키가 없어도 월 원본 캐시(discover·remndr와 공유)에 있는 달만으로
+  // 답할 수 있다. 캐시까지 비어 있으면 아래에서 503으로 드러낸다.
+  const serviceKey = env.MOLIT_SERVICE_KEY?.trim() ?? "";
+  const normalizedKey = serviceKey ? normalizeServiceKey(serviceKey) : "";
+  const monthOptions = {
+    cachePrefix: "discover-month:codes1",
+    endpoint: MOLIT_ENDPOINT,
+    parse: parseMolitTradesXml,
+    validate: isRowsMonthPayload("trades"),
+    rowsOf: (payload: MonthPayload) => payload.trades as MolitTrade[],
+    wrap: (trades: MolitTrade[]) => ({
+      fetchedAt: new Date().toISOString(),
+      trades,
+    }),
+  };
+  const outcome = await retryFailedMonths(
+    env,
+    ctx,
+    normalizedKey,
+    await fetchDistrictMonths(
+      env,
+      ctx,
+      normalizedKey,
+      recentDealYmds(months).map((dealYmd) => ({
+        lawdCd: resolved.lawdCd,
+        district: resolved.district,
+        dealYmd,
+      })),
+      monthOptions,
+    ),
+    monthOptions,
+  );
+  const failures = outcome.failures.map((failure) => failure.diagnostic);
 
-  const normalizedKey = normalizeServiceKey(serviceKey);
-  const dealYmds = recentDealYmds(months);
-  const successes: MolitTrade[][] = [];
-  const failures: TradeUpstreamDiagnostic[] = [];
-  // 12개월을 한꺼번에 때리지 않게 4개씩 나눠 조회한다.
-  for (let i = 0; i < dealYmds.length; i += 4) {
-    const settled = await Promise.allSettled(
-      dealYmds
-        .slice(i, i + 4)
-        .map((dealYmd) => fetchMolitMonth(normalizedKey, resolved.lawdCd, dealYmd)),
-    );
-    for (const result of settled) {
-      if (result.status === "fulfilled") {
-        successes.push(result.value);
-      } else if (result.reason instanceof TradeUpstreamError) {
-        failures.push(result.reason.diagnostic);
-      } else {
-        failures.push(
-          upstreamDiagnostic(
-            { lawdCd: resolved.lawdCd, dealYmd: dealYmds[i] ?? "", pageNo: 1 },
-            { stage: "network" },
-            normalizedKey,
-          ),
-        );
-      }
+  if (outcome.succeededTasks === 0) {
+    if (!serviceKey) {
+      return errorResponse(
+        503,
+        "TRADE_KEY_NOT_SET",
+        "실거래 자동 조회 키가 아직 등록되지 않았어요. 아래 칸에 실거래를 직접 입력해 주세요.",
+      );
     }
-    // 키가 거부되면 나머지 월도 같은 결과라 더 부르지 않는다.
-    if (failures.some((failure) => failure.stage === "auth")) break;
-  }
-
-  if (successes.length === 0) {
     const diagnostic = failures[0] as TradeUpstreamDiagnostic;
     // Cloudflare 로그에도 같은 진단만 남긴다. 키·URL은 없다.
     console.error("trade upstream failed", diagnostic);
@@ -1702,24 +2127,32 @@ async function handleTrades(request: Request, env: Env): Promise<Response> {
       "TRADE_UPSTREAM_ERROR",
       tradeUpstreamMessage(diagnostic),
       {},
-      { diagnostic },
+      { reason: upstreamFailureReason(diagnostic) },
     );
   }
 
-  const detailed = matchTradesDetailed(successes.flat(), name, TRADE_MAX_RESULTS, requestedDong);
+  const detailed = matchTradesDetailed(
+    outcome.rows.flatMap((row) => row.rows),
+    name,
+    TRADE_MAX_RESULTS,
+    requestedDong,
+  );
   const payload: TradesPayload = {
     ok: true,
     trades: detailed.trades,
     match: detailed.match,
     source: MOLIT_SOURCE,
     fetchedAt: new Date().toISOString(),
+    stale: outcome.staleMonths > 0,
     lawdCd: resolved.lawdCd,
     months,
     ...(failures.length > 0
       ? {
           warnings: {
             failedMonths: failures.length,
-            diagnostic: failures[0] as TradeUpstreamDiagnostic,
+            reason: upstreamFailureReason(
+              failures[0] as TradeUpstreamDiagnostic,
+            ),
           },
         }
       : {}),
@@ -1765,7 +2198,7 @@ const RENT_MAX_RESULTS = 30;
 const RENT_SUGGESTION_LIMIT = 30;
 // 개별 선택 상한 — 가장 큰 시도(경기 47개)를 전부 골라도 받는 값.
 const RENT_MAX_DISTRICTS = 50;
-const RENT_CONCURRENCY = 4;
+const RENT_CONCURRENCY = MOLIT_CONCURRENCY;
 
 export interface MolitRent {
   date: string; // 계약일 YYYY-MM-DD
@@ -2057,6 +2490,8 @@ interface RentsPayload {
   /** 요청한 개월 수 — 넓은 지역이면 months가 이보다 짧을 수 있다. */
   requestedMonths?: number;
   note?: string;
+  /** 이전 조회 결과를 보여주는 중이면 true (전 API 공통 표기) */
+  stale?: boolean;
   /** 부분 실패 시 빠진 시군구명까지 — 전체 조회에서 어디가 비었는지 드러낸다. */
   warnings?: { failedMonths: number; failedDistricts?: string[] };
 }
@@ -2103,6 +2538,7 @@ function rentsStatusPayload(
     source: MOLIT_RENT_SOURCE,
     applyUrl: MOLIT_RENT_APPLY_URL,
     fetchedAt: new Date().toISOString(),
+    stale: false,
     districts,
     ...(districtCount !== undefined ? { districtCount } : {}),
     months,
@@ -2114,7 +2550,11 @@ function rentsStatusPayload(
   };
 }
 
-async function handleRents(request: Request, env: Env): Promise<Response> {
+async function handleRents(
+  request: Request,
+  env: Env,
+  ctx?: ApiContext,
+): Promise<Response> {
   const body = await readJsonObjectBody(request, TRADE_BODY_MAX_BYTES);
   if (!body.ok) return body.response;
 
@@ -2244,100 +2684,66 @@ async function handleRents(request: Request, env: Env): Promise<Response> {
       : `rents-agg:v3:${scopeKey}:${budgetMan}:${months}`;
   const cached = await readPayloadCache(env, cacheKey, isRentsPayload);
   // requestedMonths는 이번 요청 기준이라 캐시 값으로 덮지 않는다.
-  if (cached) return jsonResponse(200, { ...cached, requestedMonths });
+  if (cached) return jsonResponse(200, { ...withStaleFlag(cached), requestedMonths });
 
-  const serviceKey = env.MOLIT_SERVICE_KEY?.trim();
-  if (!serviceKey) {
-    return jsonResponse(
-      200,
-      rentsStatusPayload(
-        "key_not_set",
-        mode,
-        displayDistricts,
-        months,
-        resolved.length,
-        requestedMonths,
-      ),
-    );
-  }
-  const normalizedKey = normalizeServiceKey(serviceKey);
+  // 키가 없어도 월 원본 캐시에 있는 달만으로 답한다. 캐시까지
+  // 비어 있으면 아래에서 key_not_set 상태로 드러낸다.
+  const serviceKey = env.MOLIT_SERVICE_KEY?.trim() ?? "";
+  const normalizedKey = serviceKey ? normalizeServiceKey(serviceKey) : "";
   const dealYmds = recentDealYmds(months);
-  const tasks = resolved.flatMap((district) =>
-    dealYmds.map((dealYmd) => ({ district, dealYmd })),
-  );
-  const rows: { district: string; rents: MolitRent[] }[] = [];
-  let failures: {
-    diagnostic: TradeUpstreamDiagnostic;
-    task: (typeof tasks)[number];
-  }[] = [];
-  let succeededTasks = 0;
-  let authFailed = false;
-  const runTasks = async (
-    taskList: typeof tasks,
-    concurrency: number,
-  ): Promise<void> => {
-    let cursor = 0;
-    const worker = async () => {
-      while (!authFailed) {
-        const task = taskList[cursor];
-        cursor += 1;
-        if (!task) return;
-        // 구·월 원본 캐시(24시간): 부분 실패해도 성공한 구·월은 남아
-        // 재조회 때 빠진 곳만 다시 부른다. 전체를 다시 조회하면
-        // 실패 구가 매번 바뀌어 순위가 흔들린다(블라인드테스트).
-        const monthCacheKey = `rents-month:v1:${task.district.lawdCd}:${task.dealYmd}`;
-        const monthCached = await readPayloadCache(
-          env,
-          monthCacheKey,
-          isRentsMonthCachePayload,
-        );
-        if (monthCached) {
-          rows.push({ district: task.district.district, rents: monthCached.rents });
-          succeededTasks += 1;
-          continue;
-        }
-        try {
-          const rents = await fetchMolitMonth(
-            normalizedKey,
-            task.district.lawdCd,
-            task.dealYmd,
-            MOLIT_RENT_ENDPOINT,
-            parseMolitRentsXml,
-          );
-          rows.push({ district: task.district.district, rents });
-          succeededTasks += 1;
-          await writePayloadCache(env, monthCacheKey, {
-            fetchedAt: new Date().toISOString(),
-            rents,
-          });
-        } catch (err) {
-          const diagnostic =
-            err instanceof TradeUpstreamError
-              ? err.diagnostic
-              : upstreamDiagnostic(
-                  { lawdCd: task.district.lawdCd, dealYmd: task.dealYmd, pageNo: 1 },
-                  { stage: "network" },
-                  normalizedKey,
-                );
-          failures.push({ diagnostic, task });
-          if (diagnostic.stage === "auth") authFailed = true;
-        }
-      }
-    };
-    await Promise.all(
-      Array.from({ length: Math.min(concurrency, taskList.length) }, worker),
-    );
+  const monthOptions = {
+    cachePrefix: "rents-month:v1",
+    endpoint: MOLIT_RENT_ENDPOINT,
+    parse: parseMolitRentsXml,
+    validate: isRowsMonthPayload("rents"),
+    rowsOf: (payload: MonthPayload) => payload.rents as MolitRent[],
+    wrap: (rents: MolitRent[]) => ({
+      fetchedAt: new Date().toISOString(),
+      rents,
+    }),
+    concurrency: RENT_CONCURRENCY,
   };
-  await runTasks(tasks, RENT_CONCURRENCY);
   // 넓은 지역은 일부 구·월만 빠지기 쉬워, 빠진 것만 동시 2개로 한 번
-  // 다시 시도한다(월세 집계와 같은 규칙). 그래도 빠지면 warnings로 드러낸다.
-  if (!authFailed && failures.length > 0 && succeededTasks > 0) {
-    const retryTasks = failures.map((f) => f.task);
-    failures = [];
-    await runTasks(retryTasks, 2);
-  }
+  // 다시 시도한다. 그래도 빠지면 warnings로 드러낸다.
+  const outcome = await retryFailedMonths(
+    env,
+    ctx,
+    normalizedKey,
+    await fetchDistrictMonths(
+      env,
+      ctx,
+      normalizedKey,
+      resolved.flatMap((district) =>
+        dealYmds.map((dealYmd) => ({
+          lawdCd: district.lawdCd,
+          district: district.district,
+          dealYmd,
+        })),
+      ),
+      monthOptions,
+    ),
+    monthOptions,
+  );
+  const rows = outcome.rows.map((row) => ({
+    district: row.district,
+    rents: row.rows,
+  }));
+  const failures = outcome.failures;
 
   if (rows.length === 0) {
+    if (!serviceKey) {
+      return jsonResponse(
+        200,
+        rentsStatusPayload(
+          "key_not_set",
+          mode,
+          displayDistricts,
+          months,
+          resolved.length,
+          requestedMonths,
+        ),
+      );
+    }
     const diagnostic = failures[0]?.diagnostic as TradeUpstreamDiagnostic;
     console.error("rent upstream failed", diagnostic);
     // 키 거부 = 이 API 활용신청 미완료로 보고 신청 안내를 돌려준다.
@@ -2359,7 +2765,7 @@ async function handleRents(request: Request, env: Env): Promise<Response> {
       "RENT_UPSTREAM_ERROR",
       tradeUpstreamMessage(diagnostic),
       {},
-      { diagnostic },
+      { reason: upstreamFailureReason(diagnostic) },
     );
   }
 
@@ -2368,7 +2774,7 @@ async function handleRents(request: Request, env: Env): Promise<Response> {
       ? {
           failedMonths: failures.length,
           failedDistricts: [
-            ...new Set(failures.map((f) => f.task.district.district)),
+            ...new Set(failures.map((f) => f.task.district)),
           ],
         }
       : undefined;
@@ -2390,6 +2796,7 @@ async function handleRents(request: Request, env: Env): Promise<Response> {
             source: MOLIT_RENT_SOURCE,
             applyUrl: MOLIT_RENT_APPLY_URL,
             fetchedAt: new Date().toISOString(),
+            stale: outcome.staleMonths > 0,
             districts: districtNames,
             districtCount: resolved.length,
             months,
@@ -2408,6 +2815,7 @@ async function handleRents(request: Request, env: Env): Promise<Response> {
             source: MOLIT_RENT_SOURCE,
             applyUrl: MOLIT_RENT_APPLY_URL,
             fetchedAt: new Date().toISOString(),
+            stale: outcome.staleMonths > 0,
             districts: displayDistricts,
             districtCount: resolved.length,
             budgetMan,
@@ -2438,7 +2846,7 @@ async function handleRents(request: Request, env: Env): Promise<Response> {
 
 // ── 월세 시군구별 집계 (전월세 실거래에서 월세만 분리) ────────────────────
 // POST /api/wolse { sido?: string, districts?: string[], months?: number }
-// - districts를 비우면 sido 전역(없으면 서울 전역, 기존 호환). "부산 전역"
+// - districts를 비우면 sido 전역. sido도 비면 검증 오류다(B3). "부산 전역"
 //   표기도 받는다. 개별 시군구는 전국 resolveLawdCd로 받되 최대 25개까지다.
 // - 호출량 제한(discover 패턴): 3개 지역 이하는 최대 12개월(기본 3),
 //   그보다 넓으면 시군구·월 총량 약 50 이내로 개월을 줄이고
@@ -2452,7 +2860,7 @@ async function handleRents(request: Request, env: Env): Promise<Response> {
 const WOLSE_DEFAULT_MONTHS = 3;
 const WOLSE_MAX_MONTHS = 12;
 const WOLSE_MAX_DISTRICTS = 25;
-const WOLSE_CONCURRENCY = 4;
+const WOLSE_CONCURRENCY = MOLIT_CONCURRENCY;
 
 interface WolsePayload {
   ok: true;
@@ -2466,6 +2874,8 @@ interface WolsePayload {
   months: number;
   requestedMonths: number;
   note?: string;
+  /** 이전 조회 결과를 보여주는 중이면 true (전 API 공통 표기) */
+  stale?: boolean;
   warnings?: { failedMonths: number };
 }
 
@@ -2509,6 +2919,7 @@ function wolseStatusPayload(
     source: MOLIT_RENT_SOURCE,
     applyUrl: MOLIT_RENT_APPLY_URL,
     fetchedAt: new Date().toISOString(),
+    stale: false,
     districts: districtNames,
     districtCount: districtNames.length,
     months,
@@ -2520,7 +2931,11 @@ function wolseStatusPayload(
   };
 }
 
-async function handleWolse(request: Request, env: Env): Promise<Response> {
+async function handleWolse(
+  request: Request,
+  env: Env,
+  ctx?: ApiContext,
+): Promise<Response> {
   const body = await readJsonObjectBody(request, TRADE_BODY_MAX_BYTES);
   if (!body.ok) return body.response;
 
@@ -2551,6 +2966,13 @@ async function handleWolse(request: Request, env: Env): Promise<Response> {
         );
       }
       if (!resolved.some((r) => r.lawdCd === hit.lawdCd)) resolved.push(hit);
+    }
+    if (resolved.length === 0) {
+      return errorResponse(
+        400,
+        "DISTRICT_NOT_FOUND",
+        "지역 이름이 맞는지 확인해 주세요. 비워 두면 선택 시도 전역으로 조회해요. 예: 관악구, 부산 해운대구, 성남 분당구",
+      );
     }
     if (resolved.length > WOLSE_MAX_DISTRICTS) {
       return errorResponse(
@@ -2589,102 +3011,78 @@ async function handleWolse(request: Request, env: Env): Promise<Response> {
   const cacheKey = `wolse:v2:${scopeKey}:${months}`;
   const cached = await readPayloadCache(env, cacheKey, isWolsePayload);
   // requestedMonths는 이번 요청 기준이라 캐시 값으로 덮지 않는다.
-  if (cached) return jsonResponse(200, { ...cached, requestedMonths });
+  if (cached) return jsonResponse(200, { ...withStaleFlag(cached), requestedMonths });
 
-  const serviceKey = env.MOLIT_SERVICE_KEY?.trim();
-  if (!serviceKey) {
-    return jsonResponse(
-      200,
-      wolseStatusPayload("key_not_set", districtNames, months, requestedMonths),
-    );
-  }
-  const normalizedKey = normalizeServiceKey(serviceKey);
+  // 키가 없어도 월 원본 캐시에 있는 달만으로 답한다. 캐시까지
+  // 비어 있으면 아래에서 key_not_set 상태로 드러낸다.
+  const serviceKey = env.MOLIT_SERVICE_KEY?.trim() ?? "";
+  const normalizedKey = serviceKey ? normalizeServiceKey(serviceKey) : "";
   const dealYmds = recentDealYmds(months);
-  const tasks = resolved.flatMap((district) =>
-    dealYmds.map((dealYmd) => ({ district, dealYmd })),
+  // 집계에 필요한 필드만 남겨 캐시 크기를 줄인다.
+  const slim = (rent: MolitRent): WolseRentInput => ({
+    depositMan: rent.depositMan,
+    monthlyRentMan: rent.monthlyRentMan,
+    areaSqm: rent.areaSqm,
+    aptNm: rent.aptNm,
+    dong: rent.dong,
+    contractType: rent.contractType,
+  });
+  const monthOptions = {
+    cachePrefix: "wolse-month:v1",
+    // 전세 조회가 받아 둔 rents-month 원본(같은 상류 자료)도 재사용한다(C3).
+    altCachePrefix: "rents-month:v1",
+    endpoint: MOLIT_RENT_ENDPOINT,
+    parse: (xml: string) => {
+      const parsed = parseMolitRentsXml(xml);
+      return { ...parsed, trades: parsed.trades.map(slim) };
+    },
+    validate: isRowsMonthPayload("rents"),
+    rowsOf: (payload: MonthPayload) => payload.rents as WolseRentInput[],
+    altValidate: isRowsMonthPayload("rents"),
+    altRowsOf: (payload: MonthPayload) =>
+      (payload.rents as MolitRent[]).map(slim),
+    wrap: (rents: WolseRentInput[]) => ({
+      fetchedAt: new Date().toISOString(),
+      rents,
+    }),
+    concurrency: WOLSE_CONCURRENCY,
+  };
+  // 시간 초과 등으로 빠진 구·월은 동시 2개로 한 번만 다시 시도한다.
+  const outcome = await retryFailedMonths(
+    env,
+    ctx,
+    normalizedKey,
+    await fetchDistrictMonths(
+      env,
+      ctx,
+      normalizedKey,
+      resolved.flatMap((district) =>
+        dealYmds.map((dealYmd) => ({
+          lawdCd: district.lawdCd,
+          district: district.district,
+          dealYmd,
+        })),
+      ),
+      monthOptions,
+    ),
+    monthOptions,
   );
   const rowsByDistrict = new Map<string, WolseRentInput[]>(
     districtNames.map((district) => [district, []]),
   );
-  let succeededTasks = 0;
-  let failures: {
-    diagnostic: TradeUpstreamDiagnostic;
-    task: (typeof tasks)[number];
-  }[] = [];
-  let authFailed = false;
-
-  const runTasks = async (
-    taskList: typeof tasks,
-    concurrency: number,
-  ): Promise<void> => {
-    let cursor = 0;
-    const worker = async () => {
-      while (!authFailed) {
-        const task = taskList[cursor];
-        cursor += 1;
-        if (!task) return;
-        const monthCacheKey = `wolse-month:v1:${task.district.lawdCd}:${task.dealYmd}`;
-        const monthCached = await readPayloadCache(
-          env,
-          monthCacheKey,
-          isWolseMonthCachePayload,
-        );
-        if (monthCached) {
-          rowsByDistrict.get(task.district.district)?.push(...monthCached.rents);
-          succeededTasks += 1;
-          continue;
-        }
-        try {
-          const rents = await fetchMolitMonth(
-            normalizedKey,
-            task.district.lawdCd,
-            task.dealYmd,
-            MOLIT_RENT_ENDPOINT,
-            parseMolitRentsXml,
-          );
-          // 집계에 필요한 필드만 남겨 캐시 크기를 줄인다.
-          const slim: WolseRentInput[] = rents.map((rent) => ({
-            depositMan: rent.depositMan,
-            monthlyRentMan: rent.monthlyRentMan,
-            areaSqm: rent.areaSqm,
-            aptNm: rent.aptNm,
-            dong: rent.dong,
-            contractType: rent.contractType,
-          }));
-          rowsByDistrict.get(task.district.district)?.push(...slim);
-          succeededTasks += 1;
-          await writePayloadCache(env, monthCacheKey, {
-            fetchedAt: new Date().toISOString(),
-            rents: slim,
-          });
-        } catch (err) {
-          const diagnostic =
-            err instanceof TradeUpstreamError
-              ? err.diagnostic
-              : upstreamDiagnostic(
-                  { lawdCd: task.district.lawdCd, dealYmd: task.dealYmd, pageNo: 1 },
-                  { stage: "network" },
-                  normalizedKey,
-                );
-          failures.push({ diagnostic, task });
-          if (diagnostic.stage === "auth") authFailed = true;
-        }
-      }
-    };
-    await Promise.all(
-      Array.from({ length: Math.min(concurrency, taskList.length) }, worker),
-    );
-  };
-
-  await runTasks(tasks, WOLSE_CONCURRENCY);
-  // 시간 초과 등으로 빠진 구·월은 동시 2개로 한 번만 다시 시도한다.
-  if (!authFailed && failures.length > 0 && succeededTasks > 0) {
-    const retryTasks = failures.map((f) => f.task);
-    failures = [];
-    await runTasks(retryTasks, 2);
+  for (const row of outcome.rows) {
+    rowsByDistrict.get(row.district)?.push(...row.rows);
   }
+  const succeededTasks = outcome.succeededTasks;
+  const failures = outcome.failures;
 
   if (succeededTasks === 0) {
+    if (!serviceKey) {
+      return jsonResponse(
+        200,
+        wolseStatusPayload("key_not_set", districtNames, months, requestedMonths),
+      );
+    }
     const diagnostic = failures[0]?.diagnostic as TradeUpstreamDiagnostic;
     console.error("wolse upstream failed", diagnostic);
     if (diagnostic.stage === "auth" || diagnostic.returnReasonCode === "30") {
@@ -2703,7 +3101,7 @@ async function handleWolse(request: Request, env: Env): Promise<Response> {
       "RENT_UPSTREAM_ERROR",
       tradeUpstreamMessage(diagnostic),
       {},
-      { diagnostic },
+      { reason: upstreamFailureReason(diagnostic) },
     );
   }
 
@@ -2716,13 +3114,14 @@ async function handleWolse(request: Request, env: Env): Promise<Response> {
         rents: rowsByDistrict.get(district) ?? [],
         // 0건이 실제 0인지 조회 결측인지 화면이 구분할 수 있게 실패 달을 넘긴다.
         totalMonths: dealYmds.length,
-        failedMonths: failures.filter((f) => f.task.district.district === district)
+        failedMonths: failures.filter((f) => f.task.district === district)
           .length,
       })),
     ),
     source: MOLIT_RENT_SOURCE,
     applyUrl: MOLIT_RENT_APPLY_URL,
     fetchedAt: new Date().toISOString(),
+    stale: outcome.staleMonths > 0,
     districts: districtNames,
     districtCount: districtNames.length,
     months,
@@ -2849,6 +3248,8 @@ interface DiscoverPayload {
   budgetMan: number;
   months: number;
   note: string;
+  /** 이전 조회 결과를 보여주는 중이면 true (전 API 공통 표기) */
+  stale?: boolean;
   warnings?: { failedMonths: number };
 }
 
@@ -2864,8 +3265,8 @@ function isDiscoverPayload(value: unknown): value is DiscoverPayload {
 
 const DISCOVER_DEFAULT_MONTHS = 6;
 const DISCOVER_MAX_MONTHS = 12;
-/** 공공데이터 동시 호출 상한. 구·월 작업을 이 개수씩만 병렬로 돌린다. */
-const DISCOVER_CONCURRENCY = 4;
+/** 공공데이터 동시 호출 상한(MOLIT_CONCURRENCY와 같은 값). */
+const DISCOVER_CONCURRENCY = MOLIT_CONCURRENCY;
 const DISCOVER_SUGGESTION_LIMIT = 30;
 
 interface DiscoverMonthCachePayload {
@@ -2883,12 +3284,16 @@ function isDiscoverMonthCachePayload(
   );
 }
 
-async function handleDiscover(request: Request, env: Env): Promise<Response> {
+async function handleDiscover(
+  request: Request,
+  env: Env,
+  ctx?: ApiContext,
+): Promise<Response> {
   const body = await readJsonObjectBody(request, TRADE_BODY_MAX_BYTES);
   if (!body.ok) return body.response;
 
   const rawDistricts = Array.isArray(body.value.districts) ? body.value.districts : [];
-  // 시도 전역: body.sido(id) 또는 "부산 전역" 표기. 없으면 서울(기존 호환).
+  // 시도 전역: body.sido(id) 또는 "부산 전역" 표기. 둘 다 없으면 검증 오류(B3).
   // 전국 일괄 조회는 받지 않는다 — 전역은 선택 시도까지만이다.
   const wholeSido = wholeSidoFromRequest(body.value.sido, rawDistricts);
   const resolved: { lawdCd: string; district: string }[] = [];
@@ -2945,120 +3350,64 @@ async function handleDiscover(request: Request, env: Env): Promise<Response> {
     : districts.map((d) => d.lawdCd).join(",");
   const cacheKey = `discover:codes2:${scopeKey}:${budgetMan}:${months}`;
   const cached = await readPayloadCache(env, cacheKey, isDiscoverPayload);
-  if (cached) return jsonResponse(200, cached);
+  if (cached) return jsonResponse(200, withStaleFlag(cached));
 
-  const serviceKey = env.MOLIT_SERVICE_KEY?.trim();
-  if (!serviceKey) {
-    return errorResponse(
-      503,
-      "TRADE_KEY_NOT_SET",
-      "실거래 자동 조회 키가 아직 등록되지 않았어요. 검색어로 플랫폼에서 직접 찾아 붙여넣어 주세요.",
-    );
-  }
-  const normalizedKey = normalizeServiceKey(serviceKey);
+  // 키가 없어도 월 원본 캐시(trades·remndr와 공유)에 있는 달만으로
+  // 답한다. 캐시까지 비어 있으면 아래에서 503으로 드러낸다.
+  const serviceKey = env.MOLIT_SERVICE_KEY?.trim() ?? "";
+  const normalizedKey = serviceKey ? normalizeServiceKey(serviceKey) : "";
   const dealYmds = recentDealYmds(months);
-  const tasks = districts.flatMap((district) =>
-    dealYmds.map((dealYmd) => ({ district, dealYmd })),
-  );
-  const rows: { district: string; trades: MolitTrade[] }[] = [];
-  let failures: {
-    diagnostic: TradeUpstreamDiagnostic;
-    task: (typeof tasks)[number];
-  }[] = [];
-  let authFailed = false;
-  let cursor = 0;
-  // 구별 순차 큐를 동시 4개까지만 돌리고, 구·월 원본은 D1에 캐시해
-  // 예산만 바꿔 다시 조회할 때 공공데이터를 다시 때리지 않는다.
-  const worker = async () => {
-    while (!authFailed) {
-      const task = tasks[cursor];
-      cursor += 1;
-      if (!task) return;
-      const monthCacheKey =
-        `discover-month:codes1:${task.district.lawdCd}:${task.dealYmd}`;
-      const monthCached = await readPayloadCache(
-        env,
-        monthCacheKey,
-        isDiscoverMonthCachePayload,
-      );
-      if (monthCached) {
-        rows.push({ district: task.district.district, trades: monthCached.trades });
-        continue;
-      }
-      try {
-        const trades = await fetchMolitMonth(
-          normalizedKey,
-          task.district.lawdCd,
-          task.dealYmd,
-        );
-        rows.push({ district: task.district.district, trades });
-        await writePayloadCache(env, monthCacheKey, {
-          fetchedAt: new Date().toISOString(),
-          trades,
-        });
-      } catch (err) {
-        const diagnostic =
-          err instanceof TradeUpstreamError
-            ? err.diagnostic
-            : upstreamDiagnostic(
-                { lawdCd: task.district.lawdCd, dealYmd: task.dealYmd, pageNo: 1 },
-                { stage: "network" },
-                normalizedKey,
-              );
-        failures.push({ diagnostic, task });
-        if (diagnostic.stage === "auth") authFailed = true;
-      }
-    }
+  const monthOptions = {
+    cachePrefix: "discover-month:codes1",
+    endpoint: MOLIT_ENDPOINT,
+    parse: parseMolitTradesXml,
+    validate: isRowsMonthPayload("trades"),
+    rowsOf: (payload: MonthPayload) => payload.trades as MolitTrade[],
+    wrap: (trades: MolitTrade[]) => ({
+      fetchedAt: new Date().toISOString(),
+      trades,
+    }),
+    concurrency: DISCOVER_CONCURRENCY,
   };
-  await Promise.all(
-    Array.from({ length: Math.min(DISCOVER_CONCURRENCY, tasks.length) }, worker),
-  );
   // 시간 초과로 빠진 구·월은 동시 2개로 한 번만 다시 시도한다.
   // 전역 조회에서 한 달치가 통째로 빠지는 것을 막기 위해서다.
-  if (!authFailed && failures.length > 0 && rows.length > 0) {
-    const retryTasks = failures.map((f) => f.task);
-    failures = [];
-    cursor = 0;
-    const retryWorker = async () => {
-      while (!authFailed) {
-        const task = retryTasks[cursor];
-        cursor += 1;
-        if (!task) return;
-        try {
-          const trades = await fetchMolitMonth(
-            normalizedKey,
-            task.district.lawdCd,
-            task.dealYmd,
-          );
-          rows.push({ district: task.district.district, trades });
-          await writePayloadCache(
-            env,
-            `discover-month:codes1:${task.district.lawdCd}:${task.dealYmd}`,
-            { fetchedAt: new Date().toISOString(), trades },
-          );
-        } catch (err) {
-          const diagnostic =
-            err instanceof TradeUpstreamError
-              ? err.diagnostic
-              : upstreamDiagnostic(
-                  { lawdCd: task.district.lawdCd, dealYmd: task.dealYmd, pageNo: 1 },
-                  { stage: "network" },
-                  normalizedKey,
-                );
-          failures.push({ diagnostic, task });
-          if (diagnostic.stage === "auth") authFailed = true;
-        }
-      }
-    };
-    await Promise.all(
-      Array.from({ length: Math.min(2, retryTasks.length) }, retryWorker),
-    );
-  }
+  const outcome = await retryFailedMonths(
+    env,
+    ctx,
+    normalizedKey,
+    await fetchDistrictMonths(
+      env,
+      ctx,
+      normalizedKey,
+      districts.flatMap((district) =>
+        dealYmds.map((dealYmd) => ({
+          lawdCd: district.lawdCd,
+          district: district.district,
+          dealYmd,
+        })),
+      ),
+      monthOptions,
+    ),
+    monthOptions,
+  );
+  const rows = outcome.rows.map((row) => ({
+    district: row.district,
+    trades: row.rows,
+  }));
+  const failures = outcome.failures;
+
   if (rows.length === 0) {
+    if (!serviceKey) {
+      return errorResponse(
+        503,
+        "TRADE_KEY_NOT_SET",
+        "실거래 자동 조회 키가 아직 등록되지 않았어요. 검색어로 플랫폼에서 직접 찾아 붙여넣어 주세요.",
+      );
+    }
     const diagnostic = failures[0].diagnostic as TradeUpstreamDiagnostic;
     console.error("discover upstream failed", diagnostic);
     return errorResponse(502, "TRADE_UPSTREAM_ERROR", tradeUpstreamMessage(diagnostic), {}, {
-      diagnostic,
+      reason: upstreamFailureReason(diagnostic),
     });
   }
   const payload: DiscoverPayload = {
@@ -3066,6 +3415,7 @@ async function handleDiscover(request: Request, env: Env): Promise<Response> {
     suggestions: aggregateDiscoverTrades(rows, budgetMan, DISCOVER_SUGGESTION_LIMIT),
     source: MOLIT_SOURCE,
     fetchedAt: new Date().toISOString(),
+    stale: outcome.staleMonths > 0,
     districts: wholeSido ? [`${SIDO_LABEL[wholeSido]} 전역`] : districts.map((d) => d.district),
     districtCount: districts.length,
     budgetMan,
@@ -3255,13 +3605,37 @@ export function buildRemndrCompare(input: {
   );
   const same = basisFromTrades(sameTrades, REMNDR_SAME_MONTHS);
 
-  // 법정동: 주소에서 먼저 읽고, 도로명 주소라 못 읽으면 같은 단지
-  // 거래의 동으로 채운다. 둘 다 없으면 인근 비교를 하지 않는다.
+  // 법정동: 주소에서 먼저 읽고, 도로명 주소라 못 읽으면 같은 단지의
+  // 매매·전월세 기록에 적힌 동으로 채운다(C1). e편한세상 시흥장현처럼
+  // 같은 단지 전세 기준에는 동(군자동)이 있는데 주소에서 못 읽어 인근
+  // 탐색을 통째로 건너뛰던 경우를 막는다. 동을 알아내는 데만 쓰고
+  // 가격 기준(거래 건수·면적·기간)은 그대로다. 같은 이름이 여러 동에
+  // 있으면 기록이 가장 많은 동을 고르고, 동률이면 최근 기록의 동이다.
+  // 직거래·다른 면적·월세 기록도 동 확인에는 쓴다(가격에는 안 쓴다).
+  const sameNameDong = (): string => {
+    const tally = new Map<string, { count: number; latest: string }>();
+    const add = (dong: string, date: string) => {
+      if (!dong) return;
+      const entry = tally.get(dong) ?? { count: 0, latest: "" };
+      entry.count += 1;
+      if (date > entry.latest) entry.latest = date;
+      tally.set(dong, entry);
+    };
+    for (const t of input.trades) {
+      if (normalizeAptName(t.aptNm) === query) add(t.dong, t.date);
+    }
+    for (const r of input.rents) {
+      if (normalizeAptName(r.aptNm) === query) add(r.dong, r.date);
+    }
+    return (
+      [...tally.entries()].sort(
+        (a, b) =>
+          b[1].count - a[1].count || b[1].latest.localeCompare(a[1].latest),
+      )[0]?.[0] ?? ""
+    );
+  };
   const dong =
-    dongForCompare(input.address) ||
-    same?.dong ||
-    usableTrades.find((t) => normalizeAptName(t.aptNm) === query)?.dong ||
-    "";
+    dongForCompare(input.address) || same?.dong || sameNameDong();
 
   // 2) 인근 단지: 같은 동네, 최근 6개월, 단지별 중앙값.
   // 문래동3가·문래동5가처럼 동 뒤 숫자+가가 붙은 법정동은 같은 동
@@ -3398,56 +3772,26 @@ async function fetchMonthRows<T>(
   rowsOf: (payload: { fetchedAt: string } & Record<string, unknown>) => T[],
   wrap: (rows: T[]) => { fetchedAt: string } & Record<string, unknown>,
 ): Promise<{ rows: T[]; failures: TradeUpstreamDiagnostic[] }> {
-  const rows: T[] = [];
-  const failures: TradeUpstreamDiagnostic[] = [];
-  let authFailed = false;
-  let cursor = 0;
-  const worker = async () => {
-    while (!authFailed) {
-      const dealYmd = dealYmds[cursor];
-      cursor += 1;
-      if (!dealYmd) return;
-      const monthCacheKey = `${cachePrefix}:${lawdCd}:${dealYmd}`;
-      const monthCached = await readPayloadCache(env, monthCacheKey, validate);
-      if (monthCached) {
-        rows.push(...rowsOf(monthCached));
-        continue;
-      }
-      if (!normalizedKey) {
-        // 키가 없는 환경(프리뷰 등)에서는 캐시에 있는 달만으로 답한다.
-        failures.push(
-          upstreamDiagnostic({ lawdCd, dealYmd, pageNo: 1 }, { stage: "auth" }, ""),
-        );
-        continue;
-      }
-      try {
-        const fetched = await fetchMolitMonth(
-          normalizedKey,
-          lawdCd,
-          dealYmd,
-          endpoint,
-          parse,
-        );
-        rows.push(...fetched);
-        await writePayloadCache(env, monthCacheKey, wrap(fetched));
-      } catch (err) {
-        const diagnostic =
-          err instanceof TradeUpstreamError
-            ? err.diagnostic
-            : upstreamDiagnostic(
-                { lawdCd, dealYmd, pageNo: 1 },
-                { stage: "network" },
-                normalizedKey,
-              );
-        failures.push(diagnostic);
-        if (diagnostic.stage === "auth") authFailed = true;
-      }
-    }
-  };
-  await Promise.all(
-    Array.from({ length: Math.min(4, dealYmds.length) }, worker),
+  // stale 표기가 없는 화면이라 SWR 없이 신선한 원본만 쓴다(ctx 미전달).
+  const outcome = await fetchDistrictMonths(
+    env,
+    undefined,
+    normalizedKey,
+    dealYmds.map((dealYmd) => ({ lawdCd, district: "", dealYmd })),
+    {
+      cachePrefix,
+      endpoint,
+      parse,
+      validate,
+      rowsOf,
+      wrap,
+      concurrency: 4,
+    },
   );
-  return { rows, failures };
+  return {
+    rows: outcome.rows.flatMap((row) => row.rows),
+    failures: outcome.failures.map((failure) => failure.diagnostic),
+  };
 }
 
 async function handleRemndrCompare(
@@ -3502,7 +3846,8 @@ async function handleRemndrCompare(
     .map((h) => `${h.type}:${h.topAmountMan}`)
     .join(",");
   const cacheKey =
-    `remndr-compare:v3:${resolved.lawdCd}:${normalizeAptName(name)}:${dongForCompare(address)}:${typeKey}`;
+    // v4: 같은 단지 전월세 기록의 동 재사용(C1) 전 캐시(dong:"")를 버린다.
+    `remndr-compare:v4:${resolved.lawdCd}:${normalizeAptName(name)}:${dongForCompare(address)}:${typeKey}`;
   const cached = await readPayloadCache(env, cacheKey, isRemndrComparePayload);
   if (cached) return jsonResponse(200, cached);
 
@@ -3511,20 +3856,38 @@ async function handleRemndrCompare(
   const serviceKey = env.MOLIT_SERVICE_KEY?.trim() ?? "";
   const normalizedKey = serviceKey ? normalizeServiceKey(serviceKey) : "";
 
-  const tradeResult = await fetchMonthRows<MolitTrade>(
-    env,
-    normalizedKey,
-    resolved.lawdCd,
-    recentDealYmds(REMNDR_SAME_MONTHS),
-    "discover-month:codes1",
-    MOLIT_ENDPOINT,
-    parseMolitTradesXml,
-    isDiscoverMonthCachePayload as (
-      value: unknown,
-    ) => value is { fetchedAt: string } & Record<string, unknown>,
-    (payload) => (payload as DiscoverMonthCachePayload).trades,
-    (trades) => ({ fetchedAt: new Date().toISOString(), trades }),
-  );
+  // 매매(12개월)와 전세(6개월)는 서로 독립이라 병렬로 받는다(C3).
+  // 전에는 순차라 콜드에서 두 구간 시간이 그대로 더해졌다.
+  const [tradeResult, rentResult] = await Promise.all([
+    fetchMonthRows<MolitTrade>(
+      env,
+      normalizedKey,
+      resolved.lawdCd,
+      recentDealYmds(REMNDR_SAME_MONTHS),
+      "discover-month:codes1",
+      MOLIT_ENDPOINT,
+      parseMolitTradesXml,
+      isDiscoverMonthCachePayload as (
+        value: unknown,
+      ) => value is { fetchedAt: string } & Record<string, unknown>,
+      (payload) => (payload as DiscoverMonthCachePayload).trades,
+      (trades) => ({ fetchedAt: new Date().toISOString(), trades }),
+    ),
+    fetchMonthRows<MolitRent>(
+      env,
+      normalizedKey,
+      resolved.lawdCd,
+      recentDealYmds(REMNDR_JEONSE_MONTHS),
+      "rents-month:v1",
+      MOLIT_RENT_ENDPOINT,
+      parseMolitRentsXml,
+      isRentsMonthCachePayload as (
+        value: unknown,
+      ) => value is { fetchedAt: string } & Record<string, unknown>,
+      (payload) => (payload as RentsMonthCachePayload).rents,
+      (rents) => ({ fetchedAt: new Date().toISOString(), rents }),
+    ),
+  ]);
   if (tradeResult.rows.length === 0 && tradeResult.failures.length > 0) {
     if (!normalizedKey) {
       return errorResponse(
@@ -3540,25 +3903,10 @@ async function handleRemndrCompare(
       "TRADE_UPSTREAM_ERROR",
       tradeUpstreamMessage(diagnostic),
       {},
-      { diagnostic },
+      { reason: upstreamFailureReason(diagnostic) },
     );
   }
   // 전세는 보조 기준이라 실패해도 매매 비교는 그대로 보여준다.
-  const rentResult = await fetchMonthRows<MolitRent>(
-    env,
-    normalizedKey,
-    resolved.lawdCd,
-    recentDealYmds(REMNDR_JEONSE_MONTHS),
-    "rents-month:v1",
-    MOLIT_RENT_ENDPOINT,
-    parseMolitRentsXml,
-    isRentsMonthCachePayload as (
-      value: unknown,
-    ) => value is { fetchedAt: string } & Record<string, unknown>,
-    (payload) => (payload as RentsMonthCachePayload).rents,
-    (rents) => ({ fetchedAt: new Date().toISOString(), rents }),
-  );
-
   const compare = buildRemndrCompare({
     name,
     address,
@@ -4928,27 +5276,24 @@ interface ApplyhomePayload {
   stale?: boolean;
   /** 일부 조회 실패로 빠진 공고가 있을 수 있을 때 true. */
   partial?: boolean;
+  /** 수집 저장소를 읽은 경우 마지막 수집 성공 시각. 직접 조회면 없다. */
+  collectedAt?: string;
+  /** 마지막 수집 성공이 2시간을 넘겼을 때 true(수집 지연 경고). */
+  collectDelayed?: boolean;
+  /** "store"=수집 저장소, "live"=요청 시 직접 조회(폴백 포함). */
+  dataSource?: "store" | "live";
   note?: string;
-  /**
-   * 업스트림 원본 건수 진단(키·URL 없음). 0건이 서버 필터 결과인지
-   * 업스트림 원본 자체가 0인지 화면 밖에서 분리하기 위한 메타다.
-   */
-  diagnostics?: {
-    recruitFrom: string;
-    fallback: "none" | "odcloud-unconditioned" | "applyhome-html";
-    upstream: {
-      category: ApplyhomeCategory;
-      status: string;
-      totalCount: number | null;
-      fetchedItems: number;
-    }[];
-    mergedNotices: number;
-  };
+  // 업스트림 진단은 응답에 싣지 않는다(B3). 서버 로그에만 남긴다.
 }
 
 // D1 trade_cache 테이블이 없는 환경(마이그레이션 미적용)에서도 갱신 주기를
 // 지키기 위한 isolate 메모리 캐시. D1이 있으면 D1이 우선이고, 메모리는 보조다.
 const applyhomeMemoryCache = new Map<string, { fetchedAt: string; payload: unknown }>();
+
+/** 테스트 전용: isolate 메모리 캐시를 비운다(운영 코드에서는 부르지 않는다). */
+export function clearApplyhomeMemoryCacheForTest(): void {
+  applyhomeMemoryCache.clear();
+}
 
 function readApplyhomeMemoryCache<T extends { fetchedAt: string }>(
   cacheKey: string,
@@ -5629,8 +5974,12 @@ function recomputeApplyhomePayload(
   // 표시 목록에서 빠진 건수(일정 종료)만큼 전체도 줄인다. 상한 때문에
   // 표시 목록보다 많던 전체를 그대로 두면 분모가 실제보다 커진다.
   const dropped = payload.notices.length - notices.length;
+  // 옛 캐시에 남은 진단 필드는 응답에 다시 싣지 않는다(B3).
+  const { diagnostics: _diagnostics, ...rest } = payload as ApplyhomePayload & {
+    diagnostics?: unknown;
+  };
   return {
-    ...payload,
+    ...rest,
     notices,
     counts: {
       total: Math.max(
@@ -5647,12 +5996,109 @@ function recomputeApplyhomePayload(
   };
 }
 
+
+/** 수집 지연 경고 기준(2시간)·폴백 기준(24시간). src/cheongyak.ts와 같은 값. */
+const APPLYHOME_COLLECT_DELAYED_MS = 2 * 60 * 60 * 1000;
+const APPLYHOME_COLLECT_STALE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * 수집 저장소(D1) 읽기 경로(E블록). 성공하면 payload를, 읽을 수
+ * 없으면 null을 돌려 호출부가 기존 요청 시 조회로 폴백한다.
+ * 폴백 조건: D1 없음, 테이블 없음·읽기 실패, 수집 성공 기록 없음,
+ * 마지막 성공이 24시간 초과(stale), 현재 공고 0건.
+ * 격리·사라진 공고는 저장소 조회에서 빠지고, 바뀐 필드는 운영자
+ * 확인 전까지 비운다(빈값 채움 제외). 건수·정렬은 직접 조회와 같은
+ * filterUpcomingNotices로 계산해 숫자 기준을 하나로 유지한다.
+ */
+async function tryApplyhomeStorePayload(
+  env: Env,
+  opts: {
+    nationwide: boolean;
+    areaNames: string[] | null;
+    scope: string;
+    areaName: string;
+    kstToday: string;
+  },
+): Promise<{ payload: ApplyhomePayload } | { reason: string }> {
+  if (!env.DB) return { reason: "db-not-bound" };
+  try {
+    const runs = await readApplyhomeRuns(env.DB);
+    const collectedAt = runs.lastSuccess?.finishedAt ?? null;
+    if (!collectedAt) return { reason: "never-collected" };
+    const ageMs = Date.now() - Date.parse(collectedAt);
+    if (!Number.isFinite(ageMs) || ageMs > APPLYHOME_COLLECT_STALE_MS) {
+      return { reason: "collect-stale" };
+    }
+    const rows = await readPublicApplyhomeStore(env.DB, opts.areaNames);
+    if (rows.length === 0) return { reason: "store-empty" };
+    const keys = rows.map((row) => row.noticeKey);
+    const [unconfirmed, confirmed] = await Promise.all([
+      readApplyhomeChangesForKeys(env.DB, keys, false),
+      readApplyhomeChangesForKeys(env.DB, keys, true),
+    ]);
+    const noticesAll = rows.map((row) =>
+      toPublicApplyhomeNotice(
+        { ...row, hiddenFields: effectiveHiddenFields(row, unconfirmed.get(row.noticeKey) ?? []) },
+        confirmed.get(row.noticeKey) ?? [],
+      ),
+    );
+    const allCurrent = filterUpcomingNotices(
+      noticesAll,
+      opts.kstToday,
+      Number.MAX_SAFE_INTEGER,
+    );
+    if (allCurrent.length === 0) return { reason: "store-no-current" };
+    const listLimit = opts.nationwide
+      ? APPLYHOME_LIST_LIMIT_NATIONWIDE
+      : APPLYHOME_LIST_LIMIT_SIDO;
+    const collectDelayed = ageMs > APPLYHOME_COLLECT_DELAYED_MS;
+    const partial = runs.latest?.status === "partial";
+    return {
+      payload: {
+        ok: true,
+        status: "ok",
+        scope: opts.scope,
+        notices: allCurrent.slice(0, listLimit),
+        counts: {
+          total: allCurrent.length,
+          closing: allCurrent.filter((n) => n.status === "closing").length,
+          open: allCurrent.filter((n) => n.status === "open").length,
+          upcoming: allCurrent.filter((n) => n.status === "upcoming").length,
+          waiting: allCurrent.filter((n) => n.status === "waiting").length,
+          unknown: allCurrent.filter((n) => n.status === "unknown").length,
+          remndr: allCurrent.filter((n) => n.category === "remndr").length,
+        },
+        source: APPLYHOME_SOURCE,
+        applyUrl: APPLYHOME_APPLY_URL,
+        fetchedAt: new Date().toISOString(),
+        collectedAt,
+        collectDelayed,
+        dataSource: "store",
+        areaName: opts.areaName,
+        refreshMinutes: APPLYHOME_REFRESH_MINUTES,
+        stale: false,
+        partial,
+        note:
+          "접수 일정·자격은 청약홈 공고 원문이 기준이에요. 분양가는 주택형별 분양최고금액 범위예요." +
+          (collectDelayed
+            ? " 공고 수집이 늦어지고 있어 최신 공고가 빠져 있을 수 있어요."
+            : "") +
+          (partial ? " 일부 수집이 실패해 빠진 공고가 있을 수 있어요." : ""),
+      },
+    };
+  } catch {
+    // 테이블 없음 등. 사유 코드는 진단에만 남기고 직접 조회로 폴백한다.
+    return { reason: "store-read-failed" };
+  }
+}
+
 async function handleApplyhome(request: Request, env: Env): Promise<Response> {
   const body = await readJsonObjectBody(request, TRADE_BODY_MAX_BYTES);
   if (!body.ok) return body.response;
 
   // 범위: scope="nationwide"면 전국 일괄, sido면 해당 시도만.
-  // 옛 클라이언트(areaName 문자열·빈 본문)는 기존처럼 서울로 본다.
+  // 옛 클라이언트 areaName 문자열은 받되, 빈 본문을 조용히 서울로
+  // 보지 않고 검증 오류로 끊는다(B3 조용한 기본값 제거).
   // 전남광주통합특별시는 청약홈이 "광주"·"전남"으로 분리 유지해
   // (2026-12-15 실측) 두 지역을 모두 조회해 합친다.
   const nationwide = body.value.scope === "nationwide" || body.value.sido === "all";
@@ -5663,15 +6109,27 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
   const legacyAreaName = knownAreaNames.has(legacyAreaNameRaw)
     ? legacyAreaNameRaw
     : null;
+  if (!nationwide && !sido && !legacyAreaName) {
+    return errorResponse(
+      400,
+      "VALIDATION_ERROR",
+      "조회 범위를 알려주세요. scope=nationwide 또는 sido가 필요합니다.",
+    );
+  }
   const areaNames = nationwide
     ? null
     : sido
       ? APPLYHOME_AREA_BY_SIDO[sido]
-      : [legacyAreaName ?? "서울"];
-  const scope = nationwide ? "nationwide" : (sido ?? "seoul");
+      : [legacyAreaName as string];
+  const scope = nationwide
+    ? "nationwide"
+    : (sido ??
+      (Object.entries(APPLYHOME_AREA_BY_SIDO).find(([, names]) =>
+        names.includes(legacyAreaName as string),
+      )?.[0] as string));
   const areaName = nationwide ? "전국" : (areaNames as string[]).join("·");
   const kstToday = kstDateString();
-  const cacheKey = `applyhome:v5:${nationwide ? "nationwide" : (areaNames as string[]).join("+")}`;
+  const cacheKey = `applyhome:v6:${nationwide ? "nationwide" : (areaNames as string[]).join("+")}`;
   const cached =
     (await readApplyhomeEdgeCache(cacheKey, isApplyhomePayload, APPLYHOME_CACHE_TTL_MS)) ??
     readApplyhomeMemoryCache(cacheKey, isApplyhomePayload, APPLYHOME_CACHE_TTL_MS) ??
@@ -5682,6 +6140,23 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
       stale: false,
     });
   }
+
+  // E블록: 수집 저장소를 먼저 읽는다. 실패·stale·빈 저장소면
+  // 아래 기존 요청 시 조회로 폴백한다(빈 화면 후퇴 방지).
+  const storeResult = await tryApplyhomeStorePayload(env, {
+    nationwide,
+    areaNames,
+    scope,
+    areaName,
+    kstToday,
+  });
+  if ("payload" in storeResult) {
+    writeApplyhomeMemoryCache(cacheKey, storeResult.payload);
+    await writeApplyhomeEdgeCache(cacheKey, storeResult.payload);
+    await writePayloadCache(env, cacheKey, storeResult.payload);
+    return jsonResponse(200, storeResult.payload);
+  }
+  const storeFallbackReason = storeResult.reason;
 
   const statusPayload = (
     status: ApplyhomePayload["status"],
@@ -5926,21 +6401,28 @@ async function handleApplyhome(request: Request, env: Env): Promise<Response> {
     refreshMinutes: APPLYHOME_REFRESH_MINUTES,
     stale: false,
     partial,
+    dataSource: "live",
     note:
       "접수 일정·자격은 청약홈 공고 원문이 기준이에요. 분양가는 주택형별 분양최고금액 범위예요." +
+      // 폴백 응답에는 변경 숨김이 적용되지 않았음을 화면에 알린다.
+      " 수집 저장소를 읽지 못해 직접 조회했어요. 바뀐 내용은 확인 전일 수 있어요." +
       (partial ? " 일부 조회가 실패해 빠진 공고가 있을 수 있어요." : ""),
-    diagnostics: {
-      recruitFrom,
-      fallback,
-      upstream: results.map((r) => ({
-        category: r.op.category,
-        status: r.status,
-        totalCount: r.totalCount,
-        fetchedItems: r.items.length,
-      })),
-      mergedNotices: merged.length,
-    },
   };
+  // 업스트림 진단은 서버 로그에만 남긴다(B3). 0건이 서버 필터 결과인지
+  // 업스트림 원본 자체가 0인지 여기서 분리한다.
+  console.log("applyhome upstream", {
+    recruitFrom,
+    fallback,
+    upstream: results.map((r) => ({
+      category: r.op.category,
+      status: r.status,
+      totalCount: r.totalCount,
+      fetchedItems: r.items.length,
+    })),
+    mergedNotices: merged.length,
+    source: "live-fallback",
+    reason: storeFallbackReason,
+  });
   // 부분 실패·0건 결과는 캐시하지 않는다. 다음 조회에서 다시 시도한다.
   if (!partial && counts.total > 0) {
     writeApplyhomeMemoryCache(cacheKey, payload);
@@ -6014,8 +6496,7 @@ interface PublicRentalPayload {
   notices: PublicRentalNotice[];
   counts: { total: number; open: number; upcoming: number; withAmount: number };
   sources: PublicRentalSourceState[];
-  /** 실응답 필드명 요약(값 아님). 어느 API에서 금액·자격 필드가 나오는지 검증용. */
-  fieldCheck: Record<string, string[]>;
+  // 실응답 필드명 요약은 응답에 싣지 않는다(B3).
   source: string;
   applyUrl: string;
   fetchedAt: string;
@@ -6095,10 +6576,6 @@ export function collectObjectRows(value: unknown, depth = 0): Record<string, str
     }
   }
   return rows;
-}
-
-function fieldNamesOf(rows: Record<string, string>[]): string[] {
-  return [...new Set(rows.flatMap((row) => Object.keys(row)))].sort().slice(0, 80);
 }
 
 /** 모집 일정으로 상태 분류. 날짜가 없으면 상태명 힌트만 쓰고 단정하지 않는다. */
@@ -6377,7 +6854,14 @@ function sortPublicRentalNotices(notices: PublicRentalNotice[]): PublicRentalNot
 async function handlePublicRental(request: Request, env: Env): Promise<Response> {
   const body = await readJsonObjectBody(request, TRADE_BODY_MAX_BYTES);
   if (!body.ok) return body.response;
-  const sido: Sido = isSido(body.value.sido) ? body.value.sido : "seoul";
+  if (!isSido(body.value.sido)) {
+    return errorResponse(
+      400,
+      "VALIDATION_ERROR",
+      "조회 지역을 알려주세요. sido가 필요합니다.",
+    );
+  }
+  const sido: Sido = body.value.sido;
   const areaName = SIDO_LABEL[sido];
   const today = kstDateString();
   const cacheKey = `public-rental:v1:${sido}`;
@@ -6385,7 +6869,12 @@ async function handlePublicRental(request: Request, env: Env): Promise<Response>
     (await readApplyhomeEdgeCache(cacheKey, isPublicRentalPayload, PUBLIC_RENTAL_CACHE_TTL_MS)) ??
     readApplyhomeMemoryCache(cacheKey, isPublicRentalPayload, PUBLIC_RENTAL_CACHE_TTL_MS) ??
     (await readPayloadCache(env, cacheKey, isPublicRentalPayload, PUBLIC_RENTAL_CACHE_TTL_MS));
-  if (cached) return jsonResponse(200, { ...cached, stale: false });
+  if (cached) {
+    const { fieldCheck: _fieldCheck, ...rest } = cached as PublicRentalPayload & {
+      fieldCheck?: unknown;
+    };
+    return jsonResponse(200, { ...rest, stale: false });
+  }
 
   const basePayload = (
     status: PublicRentalPayload["status"],
@@ -6398,7 +6887,6 @@ async function handlePublicRental(request: Request, env: Env): Promise<Response>
     notices: [],
     counts: { total: 0, open: 0, upcoming: 0, withAmount: 0 },
     sources: [],
-    fieldCheck: {},
     source: PUBLIC_RENTAL_SOURCE,
     applyUrl: PUBLIC_RENTAL_APPLY_URL,
     fetchedAt: new Date().toISOString(),
@@ -6415,8 +6903,11 @@ async function handlePublicRental(request: Request, env: Env): Promise<Response>
       readApplyhomeMemoryCache(cacheKey, isPublicRentalPayload, PUBLIC_RENTAL_STALE_TTL_MS) ??
       (await readPayloadCache(env, cacheKey, isPublicRentalPayload, PUBLIC_RENTAL_STALE_TTL_MS));
     if (stale) {
+      const { fieldCheck: _fieldCheck, ...rest } = stale as PublicRentalPayload & {
+        fieldCheck?: unknown;
+      };
       return jsonResponse(200, {
-        ...stale,
+        ...rest,
         stale: true,
         note: "새로 불러오지 못해 이전 조회 결과를 보여줘요. 일정·자격은 공고 원문을 확인하세요.",
       });
@@ -6430,7 +6921,6 @@ async function handlePublicRental(request: Request, env: Env): Promise<Response>
   }
   const key = normalizeServiceKey(serviceKey);
   const areaCodes = publicRentalAreaCodes(sido);
-  const fieldCheck: Record<string, string[]> = {};
   const sources: PublicRentalSourceState[] = [];
 
   // 마이홈 모집공고: 최근 2개월 공고월 창. 지역 코드는 시도 단위.
@@ -6448,7 +6938,6 @@ async function handlePublicRental(request: Request, env: Env): Promise<Response>
     ),
   );
   const myhomeRows = myhomeResults.flatMap((r) => r.rows);
-  fieldCheck.myhomeNotice = fieldNamesOf(myhomeRows);
   const myhomeStatus = myhomeResults.some((r) => r.status === "ok")
     ? "ok"
     : myhomeResults.some((r) => r.status === "not_registered")
@@ -6485,7 +6974,6 @@ async function handlePublicRental(request: Request, env: Env): Promise<Response>
     ),
   );
   const lhRows = lhResults.flatMap((r) => r.rows).filter((row) => row.PAN_NM);
-  fieldCheck.lhList = fieldNamesOf(lhRows);
   const lhStatus = lhResults.some((r) => r.status === "ok")
     ? "ok"
     : lhResults.some((r) => r.status === "not_registered")
@@ -6558,8 +7046,6 @@ async function handlePublicRental(request: Request, env: Env): Promise<Response>
       }
     }),
   );
-  fieldCheck.lhDetail = fieldNamesOf(detailFieldRows);
-  fieldCheck.lhSupply = fieldNamesOf(supplyFieldRows);
   sources.push(
     { id: "lh-detail", label: "LH 공고별 상세정보", status: lhDetailStatus, count: detailTargets.length },
     { id: "lh-supply", label: "LH 공고별 공급정보", status: lhSupplyStatus, count: detailTargets.length },
@@ -6607,7 +7093,6 @@ async function handlePublicRental(request: Request, env: Env): Promise<Response>
       complexRows.push(...outcome.rows);
     }),
   );
-  fieldCheck.myhomeComplex = fieldNamesOf(complexRows);
   sources.push({
     id: "myhome-complex",
     label: "마이홈 공공임대주택 단지정보",
@@ -6650,7 +7135,6 @@ async function handlePublicRental(request: Request, env: Env): Promise<Response>
       ).length,
     },
     sources,
-    fieldCheck,
     source: PUBLIC_RENTAL_SOURCE,
     applyUrl: PUBLIC_RENTAL_APPLY_URL,
     fetchedAt: new Date().toISOString(),
@@ -7074,7 +7558,11 @@ async function handleAdminApplyhomeConfirm(
 
 // ── 라우터 ──────────────────────────────────────────────────────────────────
 
-type Handler = (request: Request, env: Env) => Promise<Response>;
+type Handler = (
+  request: Request,
+  env: Env,
+  ctx?: ApiContext,
+) => Promise<Response>;
 
 const ROUTES: Record<string, Record<string, Handler>> = {
   "/api/health": { GET: (_request, env) => handleHealth(env) },
@@ -7107,7 +7595,11 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   },
 };
 
-export async function handleApiRequest(request: Request, env: Env): Promise<Response> {
+export async function handleApiRequest(
+  request: Request,
+  env: Env,
+  ctx?: ApiContext,
+): Promise<Response> {
   try {
     const { pathname } = new URL(request.url);
     const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
@@ -7129,7 +7621,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     ) {
       return errorResponse(403, "FORBIDDEN", "교차 출처 요청은 허용되지 않습니다.");
     }
-    return await handler(request, env);
+    return await handler(request, env, ctx);
   } catch {
     // 내부 오류 상세(SQL 등)는 클라이언트에 노출하지 않는다.
     return errorResponse(500, "INTERNAL_ERROR", "서버 오류가 발생했습니다.");

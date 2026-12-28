@@ -135,7 +135,7 @@ export function buildNewsConclusion(input: {
   }
   if (noticesState === "failed") {
     return {
-      headline: "마감 공고를 불러오지 못했습니다",
+      headline: "마감 공고를 불러오지 못했어요",
       coreLine,
       action: summaryAction,
     };

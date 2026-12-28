@@ -685,7 +685,7 @@ function fitTriggers(
   if (args.contractCandidateName) {
     triggers.push({
       id: "order",
-      line: `※ 계약 단계 후보(${args.contractCandidateName})가 있습니다. 대출 사전심사와 배우자 확인 전 계약금 지급은 하지 마시기 바랍니다.`,
+      line: `※ 계약 단계 후보(${args.contractCandidateName})가 있습니다. 대출 사전심사와 배우자 확인 전에는 계약금 지급이 안 됩니다.`,
     });
   } else if (args.fit.marriageRegistered === false) {
     triggers.push({
@@ -713,7 +713,7 @@ function fitTriggers(
   if (cliffLimit !== undefined && combined !== undefined) {
     triggers.push({
       id: "cliff",
-      line: `합산소득 ${formatMan(combined)} · 정책대출 경계 ${formatMan(cliffLimit)} 근처. 소득 상승 시 자격이 닫힐 수 있습니다.`,
+      line: `합산소득 ${formatMan(combined)} · 정책대출 경계 ${formatMan(cliffLimit)} 근처. 소득 상승 시 자격이 닫힐 수 있어요.`,
     });
   } else if (c.marriageYears !== undefined && c.marriageYears >= 6 && c.marriageYears <= 7) {
     triggers.push({
@@ -744,7 +744,7 @@ function fitTriggers(
   ) {
     triggers.push({
       id: "total-cost",
-      line: `집값만으론 닿아 보여도 세금·중개·등기 포함 필요현금은 ${formatMan(closest.ev.requiredCashRangeMan.highMan)}입니다.`,
+      line: `집값만으론 닿아 보여도 세금·중개·등기 포함 필요현금은 ${formatMan(closest.ev.requiredCashRangeMan.highMan)}이에요.`,
     });
   }
 

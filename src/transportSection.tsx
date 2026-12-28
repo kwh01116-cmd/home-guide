@@ -63,7 +63,7 @@ export function TransportLine({
   if (lat === undefined || lng === undefined) {
     return (
       <p className="section-note">
-        가장 가까운 역: 좌표가 없어 계산할 수 없습니다.
+        가장 가까운 역: 좌표가 없어 계산할 수 없어요.
       </p>
     );
   }
@@ -71,14 +71,14 @@ export function TransportLine({
     return (
       <p className="section-note">
         가장 가까운 역: 좌표가 {coordPrecisionLabel(precision)}이라 거리를
-        계산하지 않습니다. 단지 좌표가 확인되면 표시됩니다.
+        계산하지 않아요. 단지 좌표가 확인되면 표시돼요.
       </p>
     );
   }
   if (failed) {
     return (
       <p className="section-note">
-        가장 가까운 역: 역 데이터를 불러오지 못했습니다.
+        가장 가까운 역: 역 데이터를 불러오지 못했어요.
       </p>
     );
   }
@@ -93,7 +93,7 @@ export function TransportLine({
         직선 {formatDistanceM(nearest.distanceM)}
       </p>
       <p className="section-note" style={{ margin: 0 }}>
-        직선거리 기준. 도보 시간·실제 경로는 다릅니다.
+        직선거리 기준. 도보 시간·실제 경로는 달라요.
       </p>
     </div>
   );

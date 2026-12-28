@@ -174,17 +174,9 @@ export function buildReceipt(
   };
 }
 
-/** 필요한 현금 표시: 18,724 → "1억 8,724만원" (영수증 합계용) */
-export function formatReceiptMan(man: number): string {
-  const abs = Math.abs(Math.round(man));
-  const sign = man < 0 ? "-" : "";
-  if (abs < 10_000) return `${sign}${abs.toLocaleString("ko-KR")}만원`;
-  const eok = Math.floor(abs / 10_000);
-  const rest = abs % 10_000;
-  return rest === 0
-    ? `${sign}${eok}억`
-    : `${sign}${eok}억 ${rest.toLocaleString("ko-KR")}만원`;
-}
+/** 필요한 현금 표시 — src/format.ts 정확형 별칭(D2): 18,724 → "1억 8,724만원" */
+export { formatManExact as formatReceiptMan } from "./format.ts";
+import { formatManExact as formatReceiptMan } from "./format.ts";
 
 /**
  * 영수증 아래 한 줄: 가진 현금으로 되는지.

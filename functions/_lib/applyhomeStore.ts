@@ -404,6 +404,15 @@ export async function syncApplyhomeStore(
     if (prev && !quarantined) {
       for (const field of APPLYHOME_TRACKED_FIELDS) {
         if (prev.fieldHashes[field] === hashes[field]) continue;
+        // 빈값이 채워지는 것은 변경이 아니라 보강이다. 첫 수집에서
+        // 주택형 조회를 미룬 공고의 분양가가 다음 수집에서 채워질 때
+        // 숨기면 분양가가 전부 비어 보인다(2026-12-29 실측 589건).
+        if (
+          isEmptyTrackedValue(prev.notice[field]) &&
+          !isEmptyTrackedValue(merged[field])
+        ) {
+          continue;
+        }
         // 해시가 없던 옛 행은 기준이 없어 변경으로 단정하지 않는다.
         if (!(field in prev.fieldHashes)) continue;
         statements.push(
@@ -793,6 +802,85 @@ export async function confirmEmptyFillChanges(
   }
   await runApplyhomeStatements(db, updates);
   return targets.length;
+}
+
+
+/**
+ * 공개 목록용 저장 행. 격리·사라진 공고는 SQL에서 빼고, 시도 조회는
+ * 공급지역명으로 거른다. 전국 공고가 수백 건 규모라 행 읽기는
+ * 요청당 수백 행 이하이고, 호출부의 30분 캐시가 그마저 줄인다.
+ * areaNames가 null이면 전국이다.
+ */
+export async function readPublicApplyhomeStore(
+  db: D1DatabaseLike,
+  areaNames: string[] | null,
+): Promise<ApplyhomeStoreRow[]> {
+  const where = ["missing_since IS NULL", "quarantine_reason IS NULL"];
+  const params: string[] = [];
+  if (areaNames && areaNames.length > 0) {
+    where.push(
+      `json_extract(data_json, '$.areaName') IN (${areaNames.map(() => "?").join(", ")})`,
+    );
+    params.push(...areaNames);
+  }
+  const result = await db
+    .prepare(
+      `SELECT ${NOTICE_COLUMNS} FROM applyhome_notices WHERE ${where.join(" AND ")}`,
+    )
+    .bind(...params)
+    .all<RawNoticeRow>();
+  return result.results
+    .map(rowFromRaw)
+    .filter((row): row is ApplyhomeStoreRow => row !== null);
+}
+
+/**
+ * 공고 키 목록의 변경 기록(확인 여부 지정). 표시할 공고만 조회해
+ * 변경 이력이 쌓여도 행 읽기가 폭증하지 않게 한다. 바인드 상한을
+ * 넘지 않게 50키씩 나눈다.
+ */
+export async function readApplyhomeChangesForKeys(
+  db: D1DatabaseLike,
+  noticeKeys: string[],
+  confirmed: boolean,
+): Promise<Map<string, ApplyhomeChangeRow[]>> {
+  const byKey = new Map<string, ApplyhomeChangeRow[]>();
+  const KEY_CHUNK = 50;
+  for (let i = 0; i < noticeKeys.length; i += KEY_CHUNK) {
+    const chunk = noticeKeys.slice(i, i + KEY_CHUNK);
+    const result = await db
+      .prepare(
+        "SELECT id, notice_key, field, old_value, new_value, detected_at, confirmed_at " +
+          `FROM applyhome_changes WHERE confirmed_at IS ${confirmed ? "NOT NULL" : "NULL"} ` +
+          `AND notice_key IN (${chunk.map(() => "?").join(", ")}) ` +
+          "ORDER BY detected_at, id LIMIT 1000",
+      )
+      .bind(...chunk)
+      .all<RawChangeRow>();
+    for (const raw of result.results) {
+      const change = changeFromRaw(raw);
+      const list = byKey.get(change.noticeKey) ?? [];
+      list.push(change);
+      byKey.set(change.noticeKey, list);
+    }
+  }
+  return byKey;
+}
+
+/**
+ * 실제로 숨겨야 할 필드. 빈값 채움으로만 기록된 숨김은 제외한다
+ * (일괄 확인 전에도 분양가가 비어 보이지 않게). 옛 값이 있던
+ * 미확인 변경이 하나라도 있으면 숨긴다.
+ */
+export function effectiveHiddenFields(
+  row: ApplyhomeStoreRow,
+  unconfirmed: ApplyhomeChangeRow[],
+): string[] {
+  return row.hiddenFields.filter((field) =>
+    unconfirmed.some(
+      (c) => c.field === field && !isEmptyTrackedValue(c.oldValue),
+    ),
+  );
 }
 
 /**

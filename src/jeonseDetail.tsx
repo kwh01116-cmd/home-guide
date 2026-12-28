@@ -9,6 +9,9 @@
 // 생활(역·학교·상권)은 전세 제안에 연결된 데이터가 아직 없어 블록을
 // 만들지 않는다(추측 숫자 금지). 체크리스트의 현장 확인 항목으로 남긴다.
 
+import { fetchedDateLabel } from "./freshness";
+import { formatDateKoYear, formatDateShortYear } from "./format";
+import { naverComplexSearchUrl } from "./externalLinks";
 import { useEffect, useState } from "react";
 import {
   effectiveCashMan,
@@ -160,7 +163,7 @@ export function JeonseDetailSheet({
             message:
               err instanceof Error
                 ? err.message
-                : "전월세 계약을 불러오지 못했습니다.",
+                : "전월세 계약을 불러오지 못했어요. 잠시 뒤 다시 조회하면 볼 수 있어요.",
           });
         }
       });
@@ -180,7 +183,7 @@ export function JeonseDetailSheet({
             message:
               err instanceof Error
                 ? err.message
-                : "매매 실거래를 불러오지 못했습니다.",
+                : "매매 실거래를 불러오지 못했어요. 잠시 뒤 다시 조회하면 볼 수 있어요.",
           });
         }
       });
@@ -266,7 +269,7 @@ export function JeonseDetailSheet({
       : renewalOnly
         ? `갱신 계약 ${s.jeonseCount}건만 있어요. 보증금 중앙값 ${formatMan(s.medianDepositMan)}은 현재 시세보다 낮을 수 있어요.`
     : ratioPct !== null && ratioPct >= 80
-      ? `※ 전세가율 ${ratioPct}%. 집값 하락 시 보증금 회수가 어려울 수 있습니다. 반환보증 가입 가능 여부를 먼저 확인하시기 바랍니다.`
+      ? `※ 전세가율 ${ratioPct}%. 집값 하락 시 보증금 회수가 어려울 수 있습니다. 반환보증 가입 가능 여부 확인이 먼저 필요합니다.`
       : ratioPct !== null
         ? `${budgetOk ? `예산 ${formatMan(budgetMan)} 안에서 ` : ""}전세가율 ${ratioPct}%로 ${ratioPct >= 70 ? "높은 편" : "무난한 편"}. ※ 반환보증 가입 가능액은 계약 전 확인이 필요합니다.`
         : `${s.jeonseCount <= 1 ? "전세 계약 1건" : `전세 중앙값 · 계약 ${s.jeonseCount}건`} ${formatMan(s.medianDepositMan)} · 최근 ${aggregateMonths}개월. 같은 면적 매매 표본 부족으로 전세가율 미산출.`;
@@ -364,7 +367,7 @@ export function JeonseDetailSheet({
         {rentsLoad.kind === "done" && rentsLoad.result.status !== "ok" && (
           <p className="section-note" role="status">
             {rentsLoad.result.note ??
-              "아파트 전월세 실거래는 공공데이터 활용신청이 필요합니다."}{" "}
+              "아파트 전월세 실거래는 공공데이터 활용신청이 필요해요."}{" "}
             <a href={rentsLoad.result.applyUrl} target="_blank" rel="noreferrer">
               활용신청
             </a>
@@ -376,14 +379,14 @@ export function JeonseDetailSheet({
               <p className="section-note">
                 단지명이 정확히 같은 계약을 못 찾아 이름이 비슷한 단지(
                 {rentsLoad.result.match.matchedNames.join(", ")}) 계약을
-                표시합니다. 같은 단지인지 확인이 필요합니다.
+                표시해요. 같은 단지인지 확인이 필요해요.
               </p>
             )}
             {rentsLoad.result.match?.dongStatus === "mismatch" && (
               <p className="section-note">
                 {s.dong} 계약이 없어 다른 동(
                 {rentsLoad.result.match.tradeDongs.join(", ")}) 계약을
-                표시합니다. 같은 단지인지 확인이 필요합니다.
+                표시해요. 같은 단지인지 확인이 필요해요.
               </p>
             )}
             {trend.length > 0 ? (
@@ -414,7 +417,7 @@ export function JeonseDetailSheet({
               </>
             ) : (
               <p className="section-note">
-                같은 면적형 전세 계약이 없어 추이를 그리지 않았습니다.
+                같은 면적형 전세 계약이 없어 추이를 그리지 않았어요.
               </p>
             )}
             {contractPool.length > 0 ? (
@@ -434,7 +437,7 @@ export function JeonseDetailSheet({
                         key={`${r.date}-${r.floor ?? ""}-${r.depositMan}-${r.monthlyRentMan}-${r.contractType}-${i}`}
                       >
                         <td className="jeonse-contract-date">
-                          {r.date.slice(2)}
+                          {formatDateShortYear(r.date)}
                         </td>
                         <td>
                           {r.monthlyRentMan > 0 ? "월세" : "전세"}
@@ -471,14 +474,14 @@ export function JeonseDetailSheet({
               </div>
             ) : (
               <p className="section-note">
-                최근 {DETAIL_MONTHS}개월 이 단지 전월세 계약을 찾지 못했습니다.
+                최근 {DETAIL_MONTHS}개월 이 단지 전월세 계약을 찾지 못했어요.
               </p>
             )}
             <p className="section-note">
               갱신 계약은 시세보다 낮을 수 있어 따로 표시. 카드 중앙값은
               최근 {aggregateMonths}개월, 상세는 최근 {DETAIL_MONTHS}개월
-              조회 기준이라 다를 수 있습니다. 최근 계약은 신고 지연으로 빠질 수
-              있습니다.
+              조회 기준이라 다를 수 있어요. 최근 계약은 신고 지연으로 빠질 수
+              있어요.
             </p>
           </>
         )}
@@ -563,7 +566,7 @@ export function JeonseDetailSheet({
         ) : (
           tradesLoad.kind === "done" && (
             <p className="section-note">
-              같은 면적형 표본이 모자라 전세가율을 내지 않았습니다 (전세{" "}
+              같은 면적형 표본이 모자라 전세가율을 내지 않았어요 (전세{" "}
               {jeonseBasisCount}건 · 매매 {tradeSame.length}건, 각{" "}
               {RATIO_MIN_SAMPLE}건 이상 필요).
             </p>
@@ -595,7 +598,7 @@ export function JeonseDetailSheet({
             <p>
               보증금 상한 {capital ? "수도권" : "비수도권"}{" "}
               {formatMan(hugCapMan)} 안이지만, 주택가격 표본이 없어 90%
-              규칙은 계산하지 않았습니다.
+              규칙은 계산하지 않았어요.
             </p>
           )}
           <p className="section-note" style={{ margin: 0 }}>
@@ -610,8 +613,8 @@ export function JeonseDetailSheet({
         <h3 className="jeonse-block-title">단지 기본</h3>
         {complex.kind === "idle" && tradesLoad.kind === "done" && (
           <p className="section-note">
-            단지 정보를 연결할 지번 코드가 없어 이 블록은 비워뒀습니다. 없는
-            숫자는 만들지 않습니다.
+            단지 정보를 연결할 지번 코드가 없어 이 블록은 비워뒀어요. 없는
+            숫자는 만들지 않아요.
           </p>
         )}
         {(complex.kind === "loading" || tradesLoad.kind === "loading") && (
@@ -621,7 +624,7 @@ export function JeonseDetailSheet({
         )}
         {complex.kind === "error" && (
           <p className="section-note" role="alert">
-            단지 정보를 불러오지 못했습니다.{" "}
+            단지 정보를 불러오지 못했어요.{" "}
             <button
               type="button"
               className="text-btn"
@@ -634,8 +637,8 @@ export function JeonseDetailSheet({
         {complex.kind === "done" && complex.result.status !== "ok" && (
           <p className="section-note">
             {complex.result.status === "not_registered"
-              ? "건축물대장·공동주택 기본정보는 공공데이터 활용신청이 필요합니다."
-              : "이 단지의 건축물대장·공동주택 정보를 찾지 못했습니다."}
+              ? "건축물대장·공동주택 기본정보는 공공데이터 활용신청이 필요해요."
+              : "이 단지의 건축물대장·공동주택 정보를 찾지 못했어요."}
           </p>
         )}
         {complex.kind === "done" &&
@@ -676,12 +679,12 @@ export function JeonseDetailSheet({
               </>
             ) : (
               <p className="section-note">
-                보여줄 단지 정보 항목이 없어 비워뒀습니다.
+                보여줄 단지 정보 항목이 없어 비워뒀어요.
               </p>
             );
           })()}
         <p className="section-note">
-          관리비 미연결 — 매물·관리사무소에서 확인하시기 바랍니다.
+          관리비 미연결 — 매물·관리사무소에서 확인하면 알 수 있어요.
         </p>
       </section>
 
@@ -764,7 +767,7 @@ export function JeonseDetailSheet({
         <p className="section-note">
           앱 계산 기준입니다. 심사 전이라 은행 승인 금액이 아닙니다.
           <br />
-          {`${JEONSE_AS_OF} 확인 · ${JEONSE_SOURCE}`.replace(/ · /g, "\u00a0· ")}
+          {`${formatDateKoYear(JEONSE_AS_OF)} 확인 · ${JEONSE_SOURCE}`.replace(/ · /g, "\u00a0· ")}
         </p>
       </section>
 
@@ -797,7 +800,7 @@ export function JeonseDetailSheet({
           }}
         >
           {copied === "done"
-            ? "복사했습니다"
+            ? "복사했어요"
             : copied === "fail"
               ? "복사 실패 — 길게 눌러 복사"
               : "질문 복사하기"}
@@ -808,9 +811,9 @@ export function JeonseDetailSheet({
         출처: 국토교통부 아파트 전월세·매매 실거래가 자료, 건축물대장·공동주택
         기본정보 (공공데이터포털)
         {rentsLoad.kind === "done" && rentsLoad.result.fetchedAt
-          ? ` · 조회 ${rentsLoad.result.fetchedAt.slice(0, 10)}`
+          ? ` · ${fetchedDateLabel(rentsLoad.result.fetchedAt, rentsLoad.result.stale)}`
           : ""}
-        . 표본 수와 조회 기간을 숫자 옆에 함께 표시합니다.
+        . 표본 수와 조회 기간을 숫자 옆에 함께 표시해요.
       </p>
 
       <div className="sheet-footer jeonse-detail-footer">
@@ -818,9 +821,9 @@ export function JeonseDetailSheet({
           className="btn primary link-btn"
           target="_blank"
           rel="noreferrer"
-          href={`https://m.land.naver.com/search/result/${encodeURIComponent(`${s.district} ${s.dong} ${s.name}`)}`}
+          href={naverComplexSearchUrl(s.district, s.dong, s.name)}
         >
-          네이버부동산 매물 보기
+          네이버에서 매물 검색
         </a>
         <button type="button" className="btn" onClick={onClose}>
           닫기

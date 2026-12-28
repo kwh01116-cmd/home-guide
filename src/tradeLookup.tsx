@@ -4,10 +4,11 @@
 
 import { useState, type CSSProperties } from "react";
 import { formatMan } from "./calc";
+import { formatDateShortYear } from "./format";
 import {
   fetchTrades,
   formatGapPct,
-  formatTradeDiagnostic,
+  formatTradeFailure,
   isNonApartmentName,
   pickReferenceTrade,
   tradeGapPct,
@@ -17,6 +18,7 @@ import {
   type TradeMatchInfo,
   type TradesResult,
 } from "./trades";
+import { fetchedDateLabel } from "./freshness";
 
 const thStyle: CSSProperties = {
   textAlign: "left",
@@ -55,7 +57,7 @@ export function TradesTable({
             <th style={thStyle}>층</th>
             <th style={thStyle}>가격</th>
             <th style={thStyle}>전용</th>
-            <th style={thStyle}>호가 괴리</th>
+            <th style={thStyle}>호가·실거래 차이</th>
             <th style={thStyle}>단지</th>
           </tr>
         </thead>
@@ -65,7 +67,7 @@ export function TradesTable({
             const isReference = reference === t;
             return (
               <tr key={`${t.date}-${t.floor ?? ""}-${t.priceMan}-${t.areaSqm}-${i}`}>
-                <td style={tdStyle}>{t.date}</td>
+                <td style={tdStyle}>{formatDateShortYear(t.date)}</td>
                 <td style={tdStyle}>{t.floor !== null ? `${t.floor}층` : "-"}</td>
                 <td style={{ ...tdStyle, fontWeight: 700 }}>{formatMan(t.priceMan)}</td>
                 <td style={tdStyle}>{t.areaSqm > 0 ? `${t.areaSqm}㎡` : "-"}</td>
@@ -125,7 +127,7 @@ type LookupState =
   | { kind: "idle" }
   | { kind: "loading" }
   | { kind: "done"; result: TradesResult }
-  | { kind: "error"; message: string; code: string; diagnostic: string };
+  | { kind: "error"; message: string; code: string; detail: string };
 
 export function TradeLookup({
   name,
@@ -173,10 +175,10 @@ export function TradeLookup({
         message:
           err instanceof TradesError
             ? err.message
-            : "실거래를 조회하지 못했습니다. 수동 입력을 이용해 주시기 바랍니다.",
+            : "실거래를 조회하지 못했어요. 실거래를 직접 입력하면 계산은 그대로 돼요.",
         code: err instanceof TradesError ? err.code : "TRADE_FETCH_FAILED",
-        diagnostic:
-          err instanceof TradesError ? formatTradeDiagnostic(err.diagnostic) : "",
+        detail:
+          err instanceof TradesError ? formatTradeFailure(err.reason) : "",
       });
     }
   };
@@ -188,7 +190,7 @@ export function TradeLookup({
       ? tradeMatchWarnings({ result: state.result, name, areaSqm })
       : isNonApartmentName(name)
         ? [
-            "아파트 실거래만 조회됩니다. 연립·빌라·다세대는 이 조회에 나오지 않을 수 있어 실거래 직접 입력이 필요합니다.",
+            "아파트 실거래만 조회돼요. 연립·빌라·다세대는 이 조회에 나오지 않을 수 있어 실거래 직접 입력이 필요해요.",
           ]
         : [];
   return (
@@ -230,12 +232,12 @@ export function TradeLookup({
           <p className="section-note" style={{ margin: 0 }}>
             {state.message}
             {state.code === "TRADE_KEY_NOT_SET"
-              ? " 자동 조회가 켜지기 전까지는 수동 입력이 그대로 동작합니다."
+              ? " 자동 조회가 켜지기 전까지는 수동 입력이 그대로 동작해요."
               : ""}
           </p>
-          {state.diagnostic && state.diagnostic !== state.message && (
+          {state.detail && state.detail !== state.message && (
             <p className="section-note" style={{ margin: "8px 0 0" }}>
-              {state.diagnostic}
+              {state.detail}
             </p>
           )}
         </div>
@@ -243,8 +245,8 @@ export function TradeLookup({
 
       {state.kind === "done" && state.result.warnings && (
         <p className="section-note" role="status">
-          일부 기간 조회가 안 돼 부분 결과만 보여요. 기간을 넓히거나 잠시 후
-          다시 조회해 주시기 바랍니다.
+          일부 기간 조회가 안 돼 부분 결과만 보여요. 기간을 넓히거나 잠시 뒤
+          다시 조회하면 전체를 볼 수 있어요.
         </p>
       )}
 
@@ -260,7 +262,7 @@ export function TradeLookup({
 
       {state.kind === "done" && state.result.trades.length === 0 && (
         <p className="section-note" role="status">
-          최근 {state.result.months}개월 신고된 거래를 찾지 못했습니다. 단지명과
+          최근 {state.result.months}개월 신고된 거래를 찾지 못했어요. 단지명과
           주소(구·동) 확인 또는 조회 기간 확대 필요.
         </p>
       )}
@@ -271,14 +273,14 @@ export function TradeLookup({
           <p className="section-note" style={{ marginTop: 8 }}>
             출처: {state.result.source}
             {state.result.fetchedAt
-              ? ` · 조회 ${state.result.fetchedAt.slice(0, 10)}`
+              ? ` · ${fetchedDateLabel(state.result.fetchedAt, state.result.stale)}`
               : ""}
             {temporaryNote ? " · 이 결과는 이 화면에서만 보여요(저장 안 됨)" : ""}
           </p>
         </>
       )}
 
-      <p className="section-note">최근 거래는 신고 지연으로 빠질 수 있습니다 · 해제 거래 제외</p>
+      <p className="section-note">최근 거래는 신고 지연으로 빠질 수 있어요 · 해제 거래 제외</p>
     </div>
   );
 }

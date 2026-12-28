@@ -138,7 +138,7 @@ test("상호참조 10건의 출발·도착 카드가 실제로 있다", () => {
   assert.equal(crossRefsFor("wolse-support")[0].kind, "wolse-panel");
   // ⑨ 실거래 괴리 카드는 집 찾기 후보로 잇는다.
   assert.deepEqual(crossRefsFor("transaction-gap"), [
-    { kind: "route", from: "transaction-gap", route: "#/find", label: "집 찾기 후보에서 괴리 % 보기" },
+    { kind: "route", from: "transaction-gap", route: "#/find", label: "집 찾기 후보에서 호가·실거래 차이 % 보기" },
   ]);
   // 본문에 매달린 참조 문구가 남지 않는다
   for (const dangling of ["총 필요현금 카드 참고", "빌라 대출 카드)", "위 월세 계산 패널"]) {

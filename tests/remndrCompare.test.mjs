@@ -404,6 +404,10 @@ import {
   priceDiff,
   verdictBar,
   verdictPillText,
+  fetchRemndrCompare,
+  isEndedNoticeStatus,
+  remndrReceiptSplit,
+  REMNDR_COMPARE_CONCURRENCY,
 } from "../src/remndrCompare.ts";
 import { evaluateCandidate } from "../src/calc.ts";
 
@@ -672,4 +676,121 @@ test("필요한 현금: evaluateCandidate 기준에서 중개보수만 뺀다", 
   );
   assert.equal(mullae.region, "seoul");
   assert.equal(mullae.regulated, true);
+});
+
+// ── C1: 무순위 판정 커버리지 (2026-12-29) ─────────────────────────────────
+
+test("C1 도로명 주소: 같은 단지 전세 기록의 동으로 인근 탐색 (시흥장현 형태)", () => {
+  const nearbyTrades = [52000, 54000, 56000].map((priceMan) =>
+    trade({
+      aptNm: "군자어딘가",
+      dong: "군자동",
+      buildYear: 2022,
+      areaSqm: 84.9,
+      priceMan,
+    }),
+  );
+  const result = buildRemndrCompare({
+    name: "e편한세상 시흥장현 퍼스트베뉴",
+    address: "경기도 시흥시 장현천로155(시흥장현 공공주택지구 B-10블록)",
+    houseTypes: [{ type: "084.9903C", households: null, topAmountMan: 45700 }],
+    trades: nearbyTrades,
+    rents: [35000, 45000, 50000].map((depositMan) =>
+      rent({
+        aptNm: "e편한세상시흥장현퍼스트베뉴",
+        dong: "군자동",
+        buildYear: 2024,
+        areaSqm: 84.99,
+        depositMan,
+      }),
+    ),
+    now: NOW,
+  });
+  assert.ok(result);
+  // 주소에서 못 읽은 동을 같은 단지 전세 기록에서 채워 인근까지 찾는다.
+  assert.equal(result.dong, "군자동");
+  assert.equal(result.nearby.length, 1);
+  assert.equal(result.nearby[0]?.name, "군자어딘가");
+  assert.equal(result.jeonse?.kind, "same");
+});
+
+test("C1 도로명 주소: 전세 1건뿐이어도 동은 채우고, 기준 숫자는 그대로", () => {
+  const result = buildRemndrCompare({
+    name: "동탄어딘가",
+    address: "경기도 화성시 동탄구 동탄신리천로8길 46",
+    houseTypes: [{ type: "084.9856B", households: 4, topAmountMan: 49180 }],
+    trades: [60000, 61000].map((priceMan) =>
+      trade({ aptNm: "인근단지", dong: "신동", areaSqm: 84.9, priceMan }),
+    ),
+    rents: [
+      rent({ aptNm: "동탄어딘가", dong: "신동", areaSqm: 59.9, monthlyRentMan: 80 }),
+    ],
+    now: NOW,
+  });
+  assert.ok(result);
+  assert.equal(result.dong, "신동");
+  // 인근 거래 2건은 여전히 기준이 되지 않는다(3건 미만 규칙 유지).
+  assert.equal(result.nearby.length, 0);
+  assert.equal(result.jeonse, null);
+  // 동을 알았으므로 사유는 "동네를 읽지 못해"가 아니라 거래 부족이다.
+  assert.match(
+    unknownReasonText(compareVerdict({ ...result, jeonse: null })),
+    /3건이 안 돼요/,
+  );
+});
+
+test("C1 접수 상태 구분: 신청 가능·접수 끝남·일정 미확인", () => {
+  const notices = [
+    { category: "remndr", status: "closing" },
+    { category: "remndr", status: "upcoming" },
+    { category: "remndr", status: "waiting" },
+    { category: "remndr", status: "closed" },
+    { category: "remndr", status: "unknown" },
+    { category: "apt", status: "waiting" },
+  ];
+  assert.deepEqual(remndrReceiptSplit(notices), {
+    actionable: 2,
+    ended: 2,
+    unknown: 1,
+  });
+  assert.equal(isEndedNoticeStatus("waiting"), true);
+  assert.equal(isEndedNoticeStatus("closed"), true);
+  assert.equal(isEndedNoticeStatus("upcoming"), false);
+});
+
+test("C1 조회 큐: 한꺼번에 불러도 동시 조회는 상한까지만", async () => {
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const fetchFn = async () => {
+    inFlight += 1;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    inFlight -= 1;
+    return {
+      ok: true,
+      json: async () => ({
+        ok: true,
+        compare: null,
+        source: "테스트",
+        fetchedAt: "2026-12-29T00:00:00Z",
+        district: "예시구",
+      }),
+    };
+  };
+  const notices = Array.from({ length: 7 }, (_, i) => ({
+    houseManageNo: `c1-queue-${i}`,
+    pblancNo: "1",
+    name: `예시단지${i}`,
+    address: "서울특별시 예시구 예시동 1",
+    houseTypeDetails: [{ type: "084.9A", households: 1, topAmountMan: 50000 }],
+  }));
+  const results = await Promise.all(
+    notices.map((n) => fetchRemndrCompare(n, fetchFn)),
+  );
+  assert.equal(results.length, 7);
+  assert.ok(
+    maxInFlight <= REMNDR_COMPARE_CONCURRENCY,
+    `동시 조회 ${maxInFlight}건이 상한 ${REMNDR_COMPARE_CONCURRENCY}건을 넘음`,
+  );
+  assert.ok(maxInFlight > 1, "병렬 조회 자체는 유지된다");
 });

@@ -6,6 +6,7 @@
 // Product Principle "One thing per One page"(https://toss.tech/article/mydoc).
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Fold } from "./ui";
+import { formatDateKoYear } from "./format";
 import { FACTS, fillFactPlaceholders } from "./ontology/facts";
 import { safeSetItem } from "./storage";
 import {
@@ -61,12 +62,12 @@ function loadConditions(): LoadedConditions {
 const BANKS = [
   { name: "신한은행", type: "변동", rate: "4.34~5.97%", note: "우대 최대 1.4% (급여 0.3·카드 0.2·전자계약 0.3·사회적지원 0.6 포함)" },
   { name: "우리은행", type: "변동(우대 후)", rate: "4.42~5.14%", note: "우대 전 5.62~6.34%, 우대 최대 1.2%" },
-  { name: "KB국민은행 스타", type: "혼합", rate: "4.82~5.32%", note: "실적연동 우대 없음, 공시 최저 도달 어려움. 주택구입자금 건당 최대 3억 제한 보도(2026-07-10~, 유지 여부 확인 필요)" },
+  { name: "KB국민은행 스타", type: "혼합", rate: "4.82~5.32%", note: "실적연동 우대 없음, 공시 최저 도달 어려움. 주택구입자금 건당 최대 3억 제한 보도(2026년 7월 10일~, 유지 여부 확인 필요)" },
   { name: "KB국민은행 영업점", type: "변동", rate: "4.74~6.51%", note: "우대 최고 1.4%p (카드 0.3·급여 0.3·자동이체 0.1 등)" },
   { name: "하나은행", type: "변동", rate: "5.147~6.953%", note: "35년 조건, 직접 비교 불가" },
   { name: "카카오뱅크", type: "5년 변동", rate: "4.715~6.548%", note: "생애최초 0.25%+비거치 0.2%" },
-  { name: "NH농협은행", type: "5년 주기형(인하 전)", rate: "4.91~6.01%", note: "2026-12-03부터 비대면 최대 0.35%p 인하" },
-  { name: "토스뱅크", type: "6개월 변동", rate: "4.44~8.95%", note: "2026-10-27 출시 기준. 상단 넓음, 최저는 마케팅 하단. 생애최초+청년 각 0.1%p" },
+  { name: "NH농협은행", type: "5년 주기형(인하 전)", rate: "4.91~6.01%", note: "2026년 12월 3일부터 비대면 최대 0.35%p 인하" },
+  { name: "토스뱅크", type: "6개월 변동", rate: "4.44~8.95%", note: "2026년 10월 27일 출시 기준. 상단 넓음, 최저는 마케팅 하단. 생애최초+청년 각 0.1%p" },
 ];
 
 type ProductVerdictCode =
@@ -78,7 +79,7 @@ const PRODUCTS: {
   verdict?: string; verdictCode?: ProductVerdictCode; policyId?: string;
 }[] = [
   { name: "은행 주택담보대출", rate: "공시 4.3~6.9%대", limit: "DSR·DTI·LTV 중 작은 쪽", income: "요건 없음", price: "상한표 적용", verdict: "주력", verdictCode: "product-verdict:main" },
-  { name: "보금자리론", rate: "아낌e 5.00~5.30% 고정 (2026-12 동결)", limit: "일반 {fact:bogeumjari.loan-limit.base} · 생애최초 {fact:bogeumjari.loan-limit.first-home}", income: "합산 기본 {fact:bogeumjari.income-cap.base} · 신혼 무자녀 {fact:bogeumjari.income-cap.newlywed} · 1자녀 {fact:bogeumjari.income-cap.one-child} · 2자녀 이상 {fact:bogeumjari.income-cap.two-children} 이하 (신혼 1인 특례 {fact:bogeumjari.income-cap.single-exception})", price: "{fact:bogeumjari.price-cap} 이하", policyId: "bogeumjari" },
+  { name: "보금자리론", rate: "아낌e 5.00~5.30% 고정 (2026년 12월 동결)", limit: "일반 {fact:bogeumjari.loan-limit.base} · 생애최초 {fact:bogeumjari.loan-limit.first-home}", income: "합산 기본 {fact:bogeumjari.income-cap.base} · 신혼 무자녀 {fact:bogeumjari.income-cap.newlywed} · 1자녀 {fact:bogeumjari.income-cap.one-child} · 2자녀 이상 {fact:bogeumjari.income-cap.two-children} 이하 (신혼 1인 특례 {fact:bogeumjari.income-cap.single-exception})", price: "{fact:bogeumjari.price-cap} 이하", policyId: "bogeumjari" },
   { name: "디딤돌대출", rate: "2.85~4.15%", limit: "일반 {fact:didimdol.loan-limit.base} · 생애최초 {fact:didimdol.loan-limit.first-home} · 신혼·2자녀 {fact:didimdol.loan-limit.raised}", income: "생애최초·2자녀 합산 {fact:didimdol.income-cap.first-home} · 신혼 {fact:didimdol.income-cap.raised} 이하 (신혼 1인 특례 {fact:didimdol.income-cap.single-exception})", price: "{fact:didimdol.price-cap} 이하 (신혼·2자녀 {fact:didimdol.price-cap.raised} 이하)", policyId: "didimdol" },
   { name: "신생아 특례 디딤돌", rate: "{fact:newborn.rate-range}", limit: "{fact:newborn.loan-limit}", income: "합산 {fact:newborn.income-cap.base} · 맞벌이 {fact:newborn.income-cap.dual-income} 이하", price: "{fact:newborn.price-cap} 이하", policyId: "newborn" },
   { name: "청년 주택드림대출", rate: "신혼 {fact:youth-dream.rate-range.newlywed:2}", limit: "신혼 {fact:youth-dream.loan-limit}", income: "미혼 {fact:youth-dream.income-cap.single} · 신혼 합산 {fact:youth-dream.income-cap.newlywed} 이하", price: "{fact:youth-dream.price-cap} 이하", policyId: "youth-dream" },
@@ -130,11 +131,11 @@ const COSTS = [
   { item: "MCG 보증료", amount: `연 ${FACTS["fact:mcg.fee-rate"].value[0].toFixed(2)}~${FACTS["fact:mcg.fee-rate"].value[1].toFixed(2)}% (HF 공식)`, payer: "차주" },
   { item: "근저당 설정비", amount: "", payer: "원칙 은행" },
   { item: "감정평가료", amount: "", payer: "원칙 은행" },
-  { item: "중도상환수수료", amount: "3년 경과 시 0원, 2025-01-13 이후 신규 약 0.55~0.65%, 연 10% 면제 특약 사례 있음", payer: "차주" },
+  { item: "중도상환수수료", amount: "3년 경과 시 0원, 2025년 1월 13일 이후 신규 약 0.55~0.65%, 연 10% 면제 특약 사례 있음", payer: "차주" },
 ];
 
 const TRAPS = [
-  "방공제는 LTV 병목일 때만 대출을 줄여요. MCI/MCG 가입 시 면제",
+  "방공제는 LTV 한도가 먼저 막힐 때만 대출을 줄여요. MCI/MCG 가입 시 면제",
   "계약~실행 사이 금리·스트레스 DSR로 한도 축소 (금리는 실행일 기준, 상담 3.9%→실행 4.3% 후기)",
   "실행 전 할부·신규부채·이직·연체로 본심사 부결",
   "1억 초과 상태로 받은 신용대출은 실행일부터 1년, 그 안에 갚아도 규제지역 구입 제한 유지 — 실행일 확인 (잔액 기준, 마이너스통장은 약정한도)",
@@ -213,7 +214,7 @@ export function LoanDashboard() {
     <section aria-label="대출 대시보드">
       <p className="section-note">
         {isExample ? "예시 숫자" : "내 숫자"} · 보유 현금 {formatMan(cond.cashMan)} · 본인 연소득{" "}
-        {formatMan(cond.incomeMan)} · 기존대출 {formatMan(cond.existingDebtMan)} · {AS_OF}
+        {formatMan(cond.incomeMan)} · 기존대출 {formatMan(cond.existingDebtMan)} · {formatDateKoYear(AS_OF)}
       </p>
       <p style={s.verdict}>
         같은 약정금리(4.5% 가정) 기준 한도 순서: 고정 &gt; 주기 &gt; 혼합 &gt; 변동
@@ -224,7 +225,7 @@ export function LoanDashboard() {
 
       <Section summary={`${rateTypeLimits(cond).length}종`}
         title="금리 유형별 한도 (DSR·가격상한 중 작은 쪽)"
-        source={`${AS_OF} 기준 · DSR 상한은 추정값`}
+        source={`${formatDateKoYear(AS_OF)} 기준 · DSR 상한은 추정값`}
       >
         {rateTypeLimits(cond).map((r) => {
           return (
@@ -236,7 +237,7 @@ export function LoanDashboard() {
                   {cond.existingDebtMan > 0
                     ? ` · 기존대출 차감 ${formatMan(r.debtDeduction.appliedMan)}`
                     : ""}
-                  {r.bottleneck === "priceCap" ? " · 병목은 가격별 상한" : " · 병목은 DSR 상한"}
+                  {r.bottleneck === "priceCap" ? " · 먼저 막히는 곳은 가격별 상한" : " · 먼저 막히는 곳은 DSR 상한"}
                 </p>
               </div>
               <div style={{ textAlign: "right" }}>
@@ -253,7 +254,7 @@ export function LoanDashboard() {
 
       <Section summary={`${BANKS.length}곳`}
         title="은행 금리표"
-        source={`은행 공시 2026-12-11 · ${AS_OF} 정리`}
+        source={`은행 공시 2026년 12월 11일 · ${formatDateKoYear(AS_OF)} 정리`}
       >
         <p style={s.warn}>조건이 달라 최저금리만 비교하면 안 됩니다. 우대는 매월 재산정됩니다.</p>
         {BANKS.map((b) => (
@@ -269,7 +270,7 @@ export function LoanDashboard() {
 
       <Section summary={`${PRODUCTS.length}종`}
         title="상품 자격"
-        source={`${AS_OF} 기준`}
+        source={`${formatDateKoYear(AS_OF)} 기준`}
       >
         {PRODUCTS.map((p) => {
           const policy = p.policyId ? policyById.get(p.policyId) : undefined;
@@ -299,7 +300,7 @@ export function LoanDashboard() {
 
       <Section summary={`${LIMIT_CHECKLIST.length}개`}
         title="한도 요인"
-        source={`${AS_OF} 기준`}
+        source={`${formatDateKoYear(AS_OF)} 기준`}
       >
         <ul style={{ margin: 0, paddingLeft: 20 }}>
           {LIMIT_CHECKLIST.map((item) => (
@@ -315,7 +316,7 @@ export function LoanDashboard() {
       <Section
         summary={`${checked.size}/${DOCUMENTS.length}`}
         title="서류"
-        source={`${AS_OF} 기준 · 체크는 이 기기에만 저장`}
+        source={`${formatDateKoYear(AS_OF)} 기준 · 체크는 이 기기에만 저장`}
       >
         <p style={s.warn}>신청 직전 일괄 발급. 일찍 떼면 유효기간이 지나요.</p>
         {DOCUMENTS.map((d) => (
@@ -338,7 +339,7 @@ export function LoanDashboard() {
 
       <Section summary="D-30 신청"
         title="잔금 일정"
-        source={`${AS_OF} 기준`}
+        source={`${formatDateKoYear(AS_OF)} 기준`}
       >
         {TIMELINE.map((t) => (
           <div key={t.stage} style={s.row}>
@@ -354,7 +355,7 @@ export function LoanDashboard() {
         </p>
       </Section>
 
-      <Section summary="인지세·채권" title="비용" source={`${AS_OF} 기준`}>
+      <Section summary="인지세·채권" title="비용" source={`${formatDateKoYear(AS_OF)} 기준`}>
         {COSTS.map((c) => (
           <div key={c.item} style={s.row}>
             <div style={s.rowMain}>
@@ -366,7 +367,7 @@ export function LoanDashboard() {
         ))}
       </Section>
 
-      <Section summary={`${TRAPS.length}개`} title="함정" source={`${AS_OF} 기준`}>
+      <Section summary={`${TRAPS.length}개`} title="함정" source={`${formatDateKoYear(AS_OF)} 기준`}>
         {TRAPS.map((t) => (
           <div key={t} style={s.row}>
             <p style={{ ...s.rowTitle, fontWeight: 600 }}>{t}</p>

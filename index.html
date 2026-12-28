@@ -32,7 +32,7 @@
           var pref = localStorage.getItem("home-guide:theme");
           var dark =
             pref === "dark" ||
-            (pref === "system" &&
+            (pref !== "light" &&
               window.matchMedia("(prefers-color-scheme: dark)").matches);
           document.documentElement.dataset.theme = dark ? "dark" : "light";
           document
