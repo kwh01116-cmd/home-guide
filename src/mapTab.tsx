@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { evaluateCandidate, formatMan, type Conditions } from "./calc";
+import { formatDateKoYear } from "./format";
 import {
   hasKnownGap,
   isCandidateExpired,
@@ -126,10 +127,8 @@ function loadStations(): Promise<StationTuple[]> {
   return stationsPromise;
 }
 
-function formatEok(priceMan: number): string {
-  const eok = priceMan / 10_000;
-  return `${Number.isInteger(eok) ? eok.toFixed(0) : eok.toFixed(2).replace(/0$/, "")}억`;
-}
+// 핀 가격도 기본형 하나로 통일(D2): 1억 미만은 "5,000만원".
+const formatEok = formatMan;
 
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (ch) =>
@@ -150,8 +149,8 @@ function forgetOldMisses(): void {
 
 /** 호가를 모르는 집은 괴리 0%가 아니라 미확인이다(data.ts hasKnownGap). */
 function gapText(c: Candidate): string {
-  if (hasKnownGap(c)) return `괴리 ${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%`;
-  return isDiscoverCandidateId(c.id) ? "괴리 미확인" : "괴리 미입력";
+  if (hasKnownGap(c)) return `호가·실거래 차이 ${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%`;
+  return isDiscoverCandidateId(c.id) ? "호가·실거래 차이 미확인" : "호가·실거래 차이 미입력";
 }
 
 export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocate, keptExampleIds = NO_IDS, onToggleSaved, hiddenSavedCount = 0, onEmptyAction, regionLabel, suggestions = [], focusSuggestionKey, onAddSuggestion, onShowSuggestions, fitInput, onCompare, compareCount }: MapProps) {
@@ -839,7 +838,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
         )}
         {tileFailed && (
           <div className="map-tile-error" role="status">
-            <p>지도를 불러오지 못했습니다. 아래 목록에서 후보를 볼 수 있습니다.</p>
+            <p>지도를 불러오지 못했어요. 아래 목록에서 후보를 볼 수 있어요.</p>
             <button
               type="button"
               className="chip-btn"
@@ -915,12 +914,12 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
                     : `${l.who} ${l.stationName} 직선 ${formatDistanceM(l.distanceM)} ${l.relation}`,
                 )
                 .join(" · ");
-              return ` · ${selectedCandidate.name} 두 직장: ${text} (소요시간은 단정하지 않습니다)`;
+              return ` · ${selectedCandidate.name} 두 직장: ${text} (소요시간은 단정하지 않아요)`;
             })()
           : ""}
       </p>
       <p className="section-note" style={{ margin: 0 }}>
-        "대략"이라고 적힌 핀은 단지가 아니라 동네 위치입니다. 동네 위치 자료:
+        "대략"이라고 적힌 핀은 단지가 아니라 동네 위치예요. 동네 위치 자료:
         통계청 SGIS, vuski/admdongkor(CC BY 4.0), 행정안전부.
       </p>
       {(layers.transport || layers.school || layers.commerce) && (
@@ -928,14 +927,14 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
           {layers.transport && (
             <p className="card-meta">
               {stationPoints.length > 0
-                ? `교통: 후보·제안 단지 ${stationPoints.length}곳의 가장 가까운 역만 표시합니다. 역 핀을 누르면 역명과 직선거리가 보입니다.`
-                : "교통: 좌표가 정확한 후보·제안 단지가 없어 최근접 역을 표시할 수 없습니다. 동·구 중심점 좌표로는 거리를 계산하지 않습니다."}
+                ? `교통: 후보·제안 단지 ${stationPoints.length}곳의 가장 가까운 역만 표시해요. 역 핀을 누르면 역명과 직선거리가 보여요.`
+                : "교통: 좌표가 정확한 후보·제안 단지가 없어 최근접 역을 표시할 수 없어요. 동·구 중심점 좌표로는 거리를 계산하지 않아요."}
             </p>
           )}
           {layers.school && (
             <p className="card-meta">
               학교: 화면 안 학교 위치. <strong>배정 학교 아님.</strong>{" "}
-              배정은 주소 기준 학구도 확인이 필요합니다.
+              배정은 주소 기준 학구도 확인이 필요해요.
             </p>
           )}
           {layers.commerce && (
@@ -948,14 +947,14 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
             >
               {!selectedCandidate ||
               !canComputeStationDistance(resolveCoordPrecision(selectedCandidate))
-                ? "상권: 후보 좌표가 정확해야 반경 개수를 셀 수 있습니다."
+                ? "상권: 후보 좌표가 정확해야 반경 개수를 셀 수 있어요."
                 : commerce?.status === "ok" && commerce.counts
                   ? `상권: ${selectedCandidate.name} 반경 1km 마트 ${commerce.counts.mart}곳 · 병원 ${commerce.counts.hospital}곳 · 학원 ${commerce.counts.academy}곳 (상가정보 기준${commerce.truncated ? ", 점포가 많아 개수는 최소값" : ""})${commerceLoading ? " · 다시 조회 중…" : ""}`
                   : commerceLoading
-                    ? "상권: 반경 1km 점포 전수 집계 중. 오래 걸릴 수 있습니다 — 지도와 아래 목록부터 확인할 수 있습니다."
+                    ? "상권: 반경 1km 점포 전수 집계 중. 오래 걸릴 수 있어요 — 지도와 아래 목록부터 확인할 수 있어요."
                     : commerce?.status === "not_registered"
-                      ? "상권: 상가정보 API 활용신청이 아직 안 돼 있습니다."
-                      : "상권: 지금은 조회할 수 없습니다. 잠시 뒤 다시 켜 주시기 바랍니다."}
+                      ? "상권: 상가정보 API 활용신청이 아직 안 돼 있어요."
+                      : "상권: 지금은 조회할 수 없어요. 잠시 뒤 다시 켜면 볼 수 있어요."}
               {commerce?.status === "not_registered" && commerce.applyUrl && (
                 <>
                   {" "}
@@ -972,7 +971,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
       </div>
       {isDesktop && (
         <p className="map-sync-note">
-          핀을 누르면 목록에서, 목록을 누르면 지도에서 같이 표시됩니다
+          핀을 누르면 목록에서, 목록을 누르면 지도에서 같이 표시돼요
         </p>
       )}
       {pinItems.length === 0 && (
@@ -996,7 +995,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
               : suggestions.length > 0
               ? "제안 단지는 있으나 위치 미확인으로 핀 미표시. 아래 위치 미확인 목록 확인 필요."
               : candidates.length === 0
-                ? `${regionLabel ?? "이 지역"}에서 비교할 집을 먼저 모을 수 있습니다. 지금 살 수 있거나 저축으로 닿는 범위의 단지를 제안합니다.`
+                ? `${regionLabel ?? "이 지역"}에서 비교할 집을 먼저 모을 수 있어요. 지금 살 수 있거나 저축으로 닿는 범위의 단지를 제안해요.`
                 : "위치를 못 찾았어요. 아래 목록에서 다시 찾을 수 있어요."}
           </p>
           {candidates.length === 0 && suggestions.length === 0 && onEmptyAction && (
@@ -1057,7 +1056,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
               <div>
                 <p className="stat-label">최근 실거래</p>
                 <p className="stat-num">{formatMan(rep.latestPriceMan)}</p>
-                <p className="stat-note">{rep.latestDate}</p>
+                <p className="stat-note">{formatDateKoYear(rep.latestDate)}</p>
               </div>
               <div>
                 <p className="stat-label">부족액</p>
@@ -1076,7 +1075,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
                 {item.variants
                   .map(
                     (v) =>
-                      `전용 ${v.areaSqm}㎡ ${formatMan(v.latestPriceMan)} (${v.latestDate})`,
+                      `전용 ${v.areaSqm}㎡ ${formatMan(v.latestPriceMan)} (${formatDateKoYear(v.latestDate)})`,
                   )
                   .join(" · ")}
               </p>
@@ -1085,7 +1084,7 @@ export function MapTab({ candidates, conditions, sido = "seoul", onOpen, onLocat
               ※ 최근 실거래 기준입니다. 현재 매물이 있다는 뜻이 아닙니다.
               {item.coord.status === "located" &&
               item.coord.precision === "dong"
-                ? " 핀은 동 중심점이라 실제 단지 위치와 다를 수 있습니다."
+                ? " 핀은 동 중심점이라 실제 단지 위치와 다를 수 있어요."
                 : ""}
               {item.coord.status === "unlocated"
                 ? ` ${item.coord.reason}.`

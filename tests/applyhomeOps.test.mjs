@@ -69,6 +69,16 @@ async function seededDb() {
     }],
     { now: LATER, completeCategories: new Set() },
   );
+  // E블록 동기화 수정 전에는 빈값 채움도 변경으로 기록됐다.
+  // 운영 DB에 남은 레거시 기록을 재현해 일괄 확인을 검증한다.
+  for (const field of ["houseTypeDetails", "minPriceMan", "maxPriceMan"]) {
+    db.sqlite.prepare(
+      "INSERT INTO applyhome_changes (notice_key, field, old_value, new_value, detected_at, confirmed_at) VALUES ('1:1', ?, 'null', '50000', ?, NULL)",
+    ).run(field, LATER);
+  }
+  db.sqlite.prepare(
+    "UPDATE applyhome_notices SET hidden_fields_json = ? WHERE notice_key = '1:1'",
+  ).run(JSON.stringify(["houseTypeDetails", "minPriceMan", "maxPriceMan", "winnerDate"]));
   return db;
 }
 

@@ -17,6 +17,7 @@ import {
   JEONSE_EXAMPLE_DEPOSIT_MAN,
 } from "./jeonse";
 import { Fold } from "./ui";
+import { formatDateKoYear, formatManDecimal, formatManDecimalCompact } from "./format";
 import { AmountField } from "./amountField";
 import { MAX_MONEY_MAN, MAX_MONEY_MESSAGE } from "./inputFx";
 
@@ -191,17 +192,17 @@ export function JeonseLoanSection({
           <li>
             서울시 신혼 이자지원(서울 전용, 예시 금리 {example.seoul.exampleRatePct}%): 현금{" "}
             {formatMan(example.seoul.requiredCashMan ?? 0)} · 월 약{" "}
-            {example.seoul.monthlyInterestExampleMan}만원
+            {formatManDecimal(example.seoul.monthlyInterestExampleMan)}
           </li>
           <li>
             신혼부부전용 버팀목(자격 가능 시, 예시 금리 2.9%): 현금{" "}
             {formatMan(example.newlywed.requiredCashMan ?? 0)} · 월{" "}
-            {example.newlywed.monthlyInterestExampleMan}만원
+            {formatManDecimal(example.newlywed.monthlyInterestExampleMan)}
           </li>
           <li>
             은행 전세대출(예시 금리 {example.bank.exampleRatePct}%): 현금{" "}
             {formatMan(example.bank.requiredCashMan ?? 0)} · 월{" "}
-            {example.bank.monthlyInterestExampleMan}만원
+            {formatManDecimal(example.bank.monthlyInterestExampleMan)}
           </li>
         </ul>
       </div>
@@ -210,12 +211,12 @@ export function JeonseLoanSection({
       {numField(
         "jeonseHomePriceMan",
         "주택가격",
-        "전세가율·반환보증 90% 규칙용. 빌라는 공시가격 140%가 기준이 될 수 있습니다",
+        "전세가율·반환보증 90% 규칙용. 빌라는 공시가격 140%가 기준이 될 수 있어요",
       )}
       {numField(
         "jeonseSeniorDebtMan",
         "선순위채권",
-        "근저당 등. 없으면 0을 입력해야 90% 규칙이 확정됩니다",
+        "근저당 등. 없으면 0을 입력해야 90% 규칙이 확정돼요",
       )}
 
       <ReturnGuaranteeBadge
@@ -285,10 +286,10 @@ export function JeonseLoanSection({
                 <td style={td}>
                   {r.monthlyInterestLowMan !== null ? (
                     <>
-                      {r.monthlyInterestLowMan}~{r.monthlyInterestHighMan}만원
+                      {formatManDecimalCompact(r.monthlyInterestLowMan)}~{formatManDecimal(r.monthlyInterestHighMan)}
                       {r.monthlyInterestExampleMan !== null && (
                         <div style={small}>
-                          {r.rateFromIncome ? "내 소득 기준" : "예시"} {r.monthlyInterestExampleMan}만원
+                          {r.rateFromIncome ? "내 소득 기준" : "예시"} {formatManDecimal(r.monthlyInterestExampleMan)}
                         </div>
                       )}
                     </>
@@ -298,7 +299,7 @@ export function JeonseLoanSection({
                 </td>
                 <td style={td}>
                   {r.guaranteeFee2yLowMan !== null
-                    ? `${r.guaranteeFee2yLowMan}~${r.guaranteeFee2yHighMan}만원`
+                    ? `${formatManDecimalCompact(r.guaranteeFee2yLowMan)}~${formatManDecimal(r.guaranteeFee2yHighMan)}`
                     : "-"}
                 </td>
                 <td style={td}>
@@ -331,9 +332,9 @@ export function JeonseLoanSection({
       <p className="section-note">
         승인 보장이 아니므로 신청 전 주택도시기금·취급은행 재확인이 필요합니다.
       </p>
-      <Fold title="기준일·제외 항목" summary={`${JEONSE_AS_OF} 기준`}>
+      <Fold title="기준일·제외 항목" summary={`${formatDateKoYear(JEONSE_AS_OF)} 기준`}>
         <p className="section-note" style={{ margin: 0 }}>
-          {JEONSE_AS_OF} 기준 · 필요현금은 중개·이사·보증료 제외 · 은행 금리는 예시 구간
+          {formatDateKoYear(JEONSE_AS_OF)} 기준 · 필요현금은 중개·이사·보증료 제외 · 은행 금리는 예시 구간
         </p>
       </Fold>
     </div>

@@ -12,6 +12,8 @@ import {
 } from "./rents";
 import { isNonApartmentName } from "./trades";
 import { ReturnGuaranteeBadge } from "./jeonsePanel";
+import { fetchedDateLabel } from "./freshness";
+import { formatDateKoYear, formatDateShortYear } from "./format";
 
 const thStyle: CSSProperties = {
   textAlign: "left",
@@ -71,7 +73,7 @@ export function RentLookup({
         message:
           err instanceof SupplyError
             ? err.message
-            : "전월세 실거래를 조회하지 못했습니다. 잠시 후 다시 시도해 주시기 바랍니다.",
+            : "전월세 실거래를 조회하지 못했어요. 잠시 뒤 다시 조회하면 볼 수 있어요.",
       });
     }
   };
@@ -85,12 +87,12 @@ export function RentLookup({
   if (result && result.status === "ok" && result.rents.length > 0) {
     if (result.match?.kind === "partial") {
       matchWarnings.push(
-        `단지명이 정확히 같은 계약을 못 찾아 이름이 비슷한 단지(${result.match.matchedNames.join(", ")}) 계약을 표시합니다. 같은 단지인지 확인이 필요합니다.`,
+        `단지명이 정확히 같은 계약을 못 찾아 이름이 비슷한 단지(${result.match.matchedNames.join(", ")}) 계약을 표시해요. 같은 단지인지 확인이 필요해요.`,
       );
     }
     if (result.match?.dongStatus === "mismatch") {
       matchWarnings.push(
-        `주소 법정동(${result.match.requestedDong}) 계약이 없어 다른 동(${result.match.tradeDongs.join(", ")}) 계약을 표시합니다. 같은 단지인지 확인이 필요합니다.`,
+        `주소 법정동(${result.match.requestedDong}) 계약이 없어 다른 동(${result.match.tradeDongs.join(", ")}) 계약을 표시해요. 같은 단지인지 확인이 필요해요.`,
       );
     }
   }
@@ -131,7 +133,7 @@ export function RentLookup({
 
       {isNonApartmentName(name) && (
         <p className="section-note">
-          아파트 전월세만 조회됩니다. 연립·빌라·다세대는 이 조회에 나오지 않을 수 있습니다.
+          아파트 전월세만 조회돼요. 연립·빌라·다세대는 이 조회에 나오지 않을 수 있어요.
         </p>
       )}
 
@@ -144,7 +146,7 @@ export function RentLookup({
       {result && result.status !== "ok" && (
         <p className="section-note" role="status">
           {result.note ??
-            "전월세 실거래는 공공데이터 활용신청이 필요합니다. 신청이 끝나면 이 자리에 바로 표시됩니다."}{" "}
+            "전월세 실거래는 공공데이터 활용신청이 필요해요. 신청이 끝나면 이 자리에 바로 표시돼요."}{" "}
           <a href={result.applyUrl} target="_blank" rel="noreferrer">
             아파트 전월세 실거래 활용신청
           </a>
@@ -153,7 +155,7 @@ export function RentLookup({
 
       {result && result.status === "ok" && result.warnings && (
         <p className="section-note" role="status">
-          일부 기간 조회 불가 · 부분 결과만 표시. 기간을 넓히거나 잠시 후 다시 조회해 주시기 바랍니다.
+          일부 기간 조회 불가 · 부분 결과만 표시해요. 기간을 넓히거나 잠시 뒤 다시 조회하면 전체를 볼 수 있어요.
         </p>
       )}
 
@@ -167,7 +169,7 @@ export function RentLookup({
 
       {result && result.status === "ok" && result.rents.length === 0 && (
         <p className="section-note" role="status">
-          최근 {result.months}개월 신고된 전월세 계약을 찾지 못했습니다. 단지명과
+          최근 {result.months}개월 신고된 전월세 계약을 찾지 못했어요. 단지명과
           주소(구·동) 확인 또는 조회 기간 확대 필요.
         </p>
       )}
@@ -207,7 +209,7 @@ export function RentLookup({
               </p>
               <p className="stat-note">
                 {summary.latestJeonse
-                  ? `최근 전세 ${summary.latestJeonse.date} ${formatMan(summary.latestJeonse.depositMan)}`
+                  ? `최근 전세 ${formatDateKoYear(summary.latestJeonse.date)} ${formatMan(summary.latestJeonse.depositMan)}`
                   : "최근 전세 없음"}
               </p>
             </div>
@@ -249,7 +251,7 @@ export function RentLookup({
               <tbody>
                 {result.rents.slice(0, 10).map((r, i) => (
                   <tr key={`${r.date}-${r.floor ?? ""}-${r.depositMan}-${r.monthlyRentMan}-${i}`}>
-                    <td style={tdStyle}>{r.date}</td>
+                    <td style={tdStyle}>{formatDateShortYear(r.date)}</td>
                     <td style={tdStyle}>
                       {r.monthlyRentMan > 0 ? "월세" : "전세"}
                       {r.contractType ? ` · ${r.contractType}` : ""}
@@ -281,12 +283,14 @@ export function RentLookup({
           )}
           <p className="section-note" style={{ marginTop: 8 }}>
             출처: {result.source}
-            {result.fetchedAt ? ` · 조회 ${result.fetchedAt.slice(0, 10)}` : ""}
+            {result.fetchedAt
+              ? ` · ${fetchedDateLabel(result.fetchedAt, result.stale)}`
+              : ""}
           </p>
         </>
       )}
 
-      <p className="section-note">최근 계약은 신고 지연으로 빠질 수 있습니다 · 중앙값은 신규 계약 우선</p>
+      <p className="section-note">최근 계약은 신고 지연으로 빠질 수 있어요 · 중앙값은 신규 계약 우선</p>
     </div>
   );
 }

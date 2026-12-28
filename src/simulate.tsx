@@ -108,7 +108,7 @@ export function Simulator({
   const shortfall = ev.shortfallMan;
   const months =
     shortfall === 0 ? 0 : monthlyMan > 0 ? Math.ceil(shortfall / monthlyMan) : null;
-  const bottleneck = `병목: ${diagnosis.bottleneckLabel} — ${diagnosis.explanation}`;
+  const bottleneck = `가장 먼저 막히는 곳: ${diagnosis.bottleneckLabel} — ${diagnosis.explanation}`;
 
   return (
     <section aria-label="조건 시뮬레이터">
@@ -178,7 +178,7 @@ export function Simulator({
           label="보유 현금"
           hint={
             cashBreakdown(conditions).totalMan > cashMan
-              ? `반환·매도 포함분까지 합산 ${cashBreakdown(conditions).totalMan.toLocaleString()}만원 기준`
+              ? `반환·매도 포함분까지 합산 ${formatMan(cashBreakdown(conditions).totalMan)} 기준`
               : undefined
           }
           value={cashMan}
@@ -240,8 +240,8 @@ export function Simulator({
             </button>
             {applied && (
               <p className="section-note" role="status">
-                현금·본인 연소득·기존대출·월저축을 내 정보에 반영했습니다. 목표가격은
-                시뮬레이션용이라 적용하지 않습니다.
+                현금·본인 연소득·기존대출·월저축을 내 정보에 반영했어요. 목표가격은
+                시뮬레이션용이라 적용하지 않아요.
               </p>
             )}
           </>

@@ -3,6 +3,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatMan, type Conditions } from "./calc";
+import { formatDateKoYear } from "./format";
 import type { Candidate } from "./data";
 import {
   ADD_DRAFT_KEY,
@@ -233,7 +234,7 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
       setGeoState("done");
     } else {
       setGeoState("fail");
-      setGeoName("좌표를 찾지 못했습니다. 주소를 구체적으로 쓰거나 좌표를 직접 입력해 주시기 바랍니다");
+      setGeoName("좌표를 찾지 못했어요. 주소를 구체적으로 쓰거나 좌표를 직접 입력하면 위치를 잡을 수 있어요.");
     }
   };
 
@@ -360,7 +361,7 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
       : unknownLabels.length > 0
         ? `${unknownLabels.join("·")} 확인 필요.`
         : analysis.gapPct !== null && analysis.gapPct >= GAP_WARN_PCT
-          ? "실거래 괴리 확인 필요."
+          ? "호가·실거래 차이 확인 필요."
           : analysis.affordable
             ? "조건 충족 · 방공제·등기비용 포함 지금 현금으로 가능."
             : analysis.affordabilityVerdict === "borderline"
@@ -387,7 +388,7 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
       .filter(Boolean)
       .join(" · ") || "역·주소·좌표";
   const tradeSummary = draft.lastTradeMan
-    ? `${formatMan(draft.lastTradeMan)}${draft.lastTradeDate ? ` · ${draft.lastTradeDate}` : ""}`
+    ? `${formatMan(draft.lastTradeMan)}${draft.lastTradeDate ? ` · ${formatDateKoYear(draft.lastTradeDate)}` : ""}`
     : "자동 조회·직접 입력";
   const copiedIn = (label: string) => copied.startsWith(label) ? copied : "";
 
@@ -433,7 +434,7 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
         )}
         <p className="section-note">
           문구에는 지역·방·예산·역 도보·유형이 들어가요. 여기서 고친 조건은
-          목록·지도 필터에도 바로 적용됩니다.
+          목록·지도 필터에도 바로 적용돼요.
         </p>
       </Fold>
 
@@ -468,7 +469,7 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
             </span>
           </label>
           <p className="section-note">
-            링크 페이지는 열어 읽지 않습니다 — 단지명·가격은 아래 칸에 직접 입력.
+            링크 페이지는 열어 읽지 않아요 — 단지명·가격은 아래 칸에 직접 입력.
             {parsedInfo?.sourceLabel ? ` 출처 ${parsedInfo.sourceLabel}` : ""}
             {parsedInfo?.sourceArticleId ? ` · 매물번호 ${parsedInfo.sourceArticleId}` : ""}
           </p>
@@ -494,7 +495,7 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
           </div>
           <Fold title="링크 입력 자세히" summary="설명 복사 방법">
             <p className="section-note">
-              링크만으로는 읽을 수 없습니다. 단지명·가격을 직접 입력하거나 설명을 복사해 붙여넣어 주시기 바랍니다.
+              링크만으로는 읽을 수 없어요. 단지명·가격을 직접 입력하거나 설명을 복사해 붙여넣으면 읽을 수 있어요.
             </p>
           </Fold>
         </>
@@ -547,7 +548,7 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
         <ol className="section-note" style={{ margin: "0 0 8px", paddingLeft: 20, lineHeight: 1.7 }}>
           <li>네이버부동산·직방 등에서 매물 열기</li>
           <li><strong>단지명부터 정보 표까지</strong> 복사</li>
-          <li>텍스트 탭에 붙여넣기. 링크도 함께 붙이면 출처가 남습니다.</li>
+          <li>텍스트 탭에 붙여넣기. 링크도 함께 붙이면 출처가 남아요.</li>
           <li>링크만 있으면 단지명·가격 직접 입력</li>
         </ol>
         <div className="chip-row">
@@ -568,8 +569,8 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
           )}
         </div>
         <p className="section-note">
-          {restored ? "이전 초안을 복원했습니다. " : ""}입력 중 자동 저장돼 시트를
-          닫아도 이어서 쓸 수 있습니다. 추가하면 초안은 지워집니다.
+          {restored ? "이전 초안을 복원했어요. " : ""}입력 중 자동 저장돼 시트를
+          닫아도 이어서 쓸 수 있어요. 추가하면 초안은 지워져요.
         </p>
       </Fold>
 
@@ -600,7 +601,7 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
         onResult={onTradeResult}
       />
       {lookup && lookup.trades.length > 0 && (
-        <p className="section-note" role="status">추가하면 조회 결과도 함께 저장됩니다.</p>
+        <p className="section-note" role="status">추가하면 조회 결과도 함께 저장돼요.</p>
       )}
       <h4 className="find-title">전월세·전세가율</h4>
       <RentLookup
@@ -699,7 +700,7 @@ export function FindPanel({ prefs, onPrefsChange, ceilingMan, conditions, existi
               </p>
             </div>
             <div>
-              <p className="stat-label">실거래 괴리</p>
+              <p className="stat-label">호가·실거래 차이</p>
               <p className="stat-num nowrap">
                 {analysis.gapPct !== null
                   ? `${analysis.gapPct >= 0 ? "+" : ""}${analysis.gapPct}%`

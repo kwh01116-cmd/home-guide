@@ -2,6 +2,8 @@
 // 숫자는 여기 한 곳에만 두고 계산 상수와 카드 문장이 이 값을 참조한다.
 // 값·법령은 공식 원문으로 확인한 것만 등록하고 출처 URL과 확인일을 남긴다.
 
+import { formatManCompact } from "../format.ts";
+
 export interface FactSource {
   id: string;
   name: string;
@@ -42,7 +44,7 @@ export interface Fact {
 export const FACT_SOURCES: Record<string, FactSource> = {
   "source:hf.fee-regulation": {
     id: "source:hf.fee-regulation",
-    name: "한국주택금융공사 보증료 등의 운용규정·운용세칙 (개정 2026-06-01, 시행 2026-06-22)",
+    name: "한국주택금융공사 보증료 등의 운용규정·운용세칙 (개정 2026년 6월 1일, 시행 2026년 6월 22일)",
     url: "https://www.hf.go.kr/ko/sub02/sub02_09_01.do?articleNo=600016&mode=view",
     checkedAt: "2026-12-17",
   },
@@ -54,7 +56,7 @@ export const FACT_SOURCES: Record<string, FactSource> = {
   },
   "source:law.bank-supervision-appendix6": {
     id: "source:law.bank-supervision-appendix6",
-    name: "은행업감독규정 별표 6 제13호 고액 신용대출 취급제한 (개정 2026-01-02)",
+    name: "은행업감독규정 별표 6 제13호 고액 신용대출 취급제한 (개정 2026년 1월 2일)",
     url: "https://www.law.go.kr/LSW/flDownload.do?flSeq=169824033",
     checkedAt: "2026-12-17",
   },
@@ -63,7 +65,7 @@ export const FACT_SOURCES: Record<string, FactSource> = {
   // 지정 시 이 제한이 기존 규정에 따라 적용된다고 밝힌 금융위 자료다.
   "source:fsc.regulated-area-credit-loan": {
     id: "source:fsc.regulated-area-credit-loan",
-    name: "금융위원회 규제지역 추가 지정 관련 긴급 가계부채 점검회의 (2026-06-30, 1억원 초과 신용대출 대출실행일부터 1년간 규제지역 주택 구입 제한)",
+    name: "금융위원회 규제지역 추가 지정 관련 긴급 가계부채 점검회의 (2026년 6월 30일, 1억원 초과 신용대출 대출실행일부터 1년간 규제지역 주택 구입 제한)",
     url: "https://fsc.go.kr/po010106/87222",
     checkedAt: "2026-12-22",
   },
@@ -75,19 +77,19 @@ export const FACT_SOURCES: Record<string, FactSource> = {
   },
   "source:kabl.fee-standard": {
     id: "source:kabl.fee-standard",
-    name: "대한법무사협회 법무사 보수기준 (2024-09-12 시행)",
+    name: "대한법무사협회 법무사 보수기준 (2024년 9월 12일 시행)",
     url: "https://judir.kabl.kr/modules/kabl/html/bosupyo2024.html?v=20240920",
     checkedAt: "2026-12-22",
   },
   "source:law.stamp-tax": {
     id: "source:law.stamp-tax",
-    name: "인지세법 제3조제1항제1호 (시행 2026-01-02)",
+    name: "인지세법 제3조제1항제1호 (시행 2026년 1월 2일)",
     url: "https://law.go.kr/LSW/lsLinkCommonInfo.do?chrClsCd=010202&lsJoLnkSeq=1031596119",
     checkedAt: "2026-12-22",
   },
   "source:law.registration-fee": {
     id: "source:law.registration-fee",
-    name: "등기사항증명서 등 수수료규칙 제5조의2·제5조의5 (시행 2026-11-23)",
+    name: "등기사항증명서 등 수수료규칙 제5조의2·제5조의5 (시행 2026년 11월 23일)",
     url: "https://law.go.kr/lsLinkCommonInfo.do?lspttninfSeq=112847",
     checkedAt: "2026-12-22",
   },
@@ -96,13 +98,13 @@ export const FACT_SOURCES: Record<string, FactSource> = {
   // 포털이다(guideSources.ts). 딥링크를 지어내지 않고 문서명은 name에 남긴다.
   "source:law.lease-decree-10": {
     id: "source:law.lease-decree-10",
-    name: "주택임대차보호법 시행령 제10조 최우선변제금 (2023-02-21 개정 현행)",
+    name: "주택임대차보호법 시행령 제10조 최우선변제금 (2023년 2월 21일 개정 현행)",
     url: "https://www.law.go.kr/lsInfoP.do?lsiSeq=280995",
     checkedAt: "2026-12-22",
   },
   "source:hf.bogeumjari-guide": {
     id: "source:hf.bogeumjari-guide",
-    name: "한국주택금융공사 보금자리론 상품소개(업무처리기준 2026-07-20 개정·신혼소득특례 2026-09-28 발표 반영)",
+    name: "한국주택금융공사 보금자리론 상품소개(업무처리기준 2026년 7월 20일 개정·신혼소득특례 2026년 9월 28일 발표 반영)",
     url: "https://www.hf.go.kr/ko/sub01/sub01_02_01.do",
     checkedAt: "2026-12-19",
   },
@@ -126,7 +128,7 @@ export const FACT_SOURCES: Record<string, FactSource> = {
   },
   "source:seoul.newlywed-interest": {
     id: "source:seoul.newlywed-interest",
-    name: "서울특별시공고 제2025-3067호 신혼부부 임차보증금 이자지원사업 변경계획 공고(2025-10-31)",
+    name: "서울특별시공고 제2025-3067호 신혼부부 임차보증금 이자지원사업 변경계획 공고(2025년 10월 31일)",
     url: "https://housing.seoul.go.kr/site/main/file/download/uu/dd2ac64daadb47af88d851d41105b2b1",
     checkedAt: "2026-12-22",
   },
@@ -138,7 +140,7 @@ export const FACT_SOURCES: Record<string, FactSource> = {
   },
   "source:kfb.cofix": {
     id: "source:kfb.cofix",
-    name: "전국은행연합회 COFIX 공시 (2026년 11월, 2026-12-15 공시)",
+    name: "전국은행연합회 COFIX 공시 (2026년 11월, 2026년 12월 15일 공시)",
     url: "https://portal.kfb.or.kr/fingoods/cofix.php",
     checkedAt: "2026-12-26",
   },
@@ -150,31 +152,31 @@ export const FACT_SOURCES: Record<string, FactSource> = {
   },
   "source:wolse-support.2026": {
     id: "source:wolse-support.2026",
-    name: "복지로 2026년 청년월세 지원 신청 안내(국토교통부, 신청 2026-03-30~05-29)",
+    name: "복지로 2026년 청년월세 지원 신청 안내(국토교통부, 신청 2026년 3월 30일~5월 29일)",
     url: "https://www.bokjiro.go.kr/ssis-tbu/cms/pc/customer/notice/1309500_1141.html",
     checkedAt: "2026-12-22",
   },
   "source:wolse-support.seoul-2026": {
     id: "source:wolse-support.seoul-2026",
-    name: "서울특별시공고 제2026-1440호 2026년 서울시 청년월세지원 사업 공고(신청 2026-05-06~05-19)",
+    name: "서울특별시공고 제2026-1440호 2026년 서울시 청년월세지원 사업 공고(신청 2026년 5월 6일~5월 19일)",
     url: "https://www.seoul.go.kr/news/news_notice.do?nttNo=457234&tr_code=snews",
     checkedAt: "2026-12-22",
   },
   "source:molit.land-permit": {
     id: "source:molit.land-permit",
-    name: "국토교통부 서울 전역·경기 12곳 토지거래허가구역 지정 6개월 연장 발표(2026-12-18, 정책브리핑 전재). 종전 지정 공고 제2025-1219호의 연장·재지정이며 새 공고 번호는 원문에서 확인되지 않음",
+    name: "국토교통부 서울 전역·경기 12곳 토지거래허가구역 지정 6개월 연장 발표(2026년 12월 18일, 정책브리핑 전재). 종전 지정 공고 제2025-1219호의 연장·재지정이며 새 공고 번호는 원문에서 확인되지 않음",
     url: "https://www.korea.kr/news/policyNewsView.do?newsId=148978329",
     checkedAt: "2026-12-22",
   },
   "source:law.special-tax-92": {
     id: "source:law.special-tax-92",
-    name: "조세특례제한법 제92조 혼인에 대한 세액공제 (2024-12-31 신설, 2026-12-31 이전 혼인신고분)",
+    name: "조세특례제한법 제92조 혼인에 대한 세액공제 (2024년 12월 31일 신설, 2026년 12월 31일 이전 혼인신고분)",
     url: "https://law.go.kr/LSW/lsLinkProc.do?joNo=009200&lsNm=%EC%A1%B0%EC%84%B8%ED%8A%B9%EB%A1%80%EC%A0%9C%ED%95%9C%EB%B2%95&mode=11",
     checkedAt: "2026-12-22",
   },
   "source:mogef.marriage-grant-2027": {
     id: "source:mogef.marriage-grant-2027",
-    name: "성평등가족부 2027년 예산안 가칭 혼인지원금 (2027-01-01 이후 혼인신고 부부 개인별 50만원, 2027 하반기 개시 예정). 예산안 안내라 신청 방법·최종 확정은 공고 전",
+    name: "성평등가족부 2027년 예산안 가칭 혼인지원금 (2027년 1월 1일 이후 혼인신고 부부 개인별 50만원, 2027 하반기 개시 예정). 예산안 안내라 신청 방법·최종 확정은 공고 전",
     url: "https://www.mogef.go.kr/nw/enw/nw_enw_s001d.do?bbtSn=714188",
     checkedAt: "2026-12-22",
   },
@@ -198,7 +200,7 @@ export const FACT_SOURCES: Record<string, FactSource> = {
   },
   "source:nhuf.net-asset-2027": {
     id: "source:nhuf.net-asset-2027",
-    name: "주택도시기금 기금대출 순자산 기준 변경 안내(2026-12-15, 2027-01-01 신규 접수분부터 구입자금 5.39억원·전월세자금 3.74억원)",
+    name: "주택도시기금 기금대출 순자산 기준 변경 안내(2026년 12월 15일, 2027년 1월 1일 신규 접수분부터 구입자금 5.39억원·전월세자금 3.74억원)",
     url: "https://nhuf.molit.go.kr/FP/FP08/FP0804/FP080402.jsp?id=3&mode=S&articleId=1325",
     checkedAt: "2026-12-22",
   },
@@ -260,7 +262,7 @@ export const FACTS = {
     about: ["concept:closing-costs"],
     scope: {
       region: ["region:sido.seoul"],
-      when: "4.5억~7억 예시, 공시=시세 65~70%, 채권 할인율 약 14.3%(2026-12-03 고시) 전제",
+      when: "4.5억~7억 예시, 공시=시세 65~70%, 채권 할인율 약 14.3%(2026년 12월 3일 고시) 전제",
     },
     source: [
       "source:law.housing-fund-decree",
@@ -278,7 +280,7 @@ export const FACTS = {
     about: ["concept:bang-gongje"],
     scope: {
       region: ["region:sido.seoul"],
-      when: "서울 최우선변제금. LTV 한도에서만 차감하므로 DSR·DTI·가격상한이 병목이면 필요현금 영향 없음(5.5억·DSR 병목 예시)",
+      when: "서울 최우선변제금. LTV 한도에서만 차감하므로 DSR·DTI·가격상한이 먼저 막히면 필요현금 영향 없음(5.5억·DSR 상한이 먼저 막히는 예시)",
     },
     source: ["source:law.lease-decree-10"],
     checkedAt: "2026-12-22",
@@ -371,7 +373,7 @@ export const FACTS = {
     about: ["concept:bogeumjari", "concept:combined-income"],
     scope: {
       product: "product:policy.bogeumjari",
-      when: "신혼 1인 소득특례 채무자 1인 상한(2026-10-19 신청분부터). 기본 상한과 값이 같아도 별개 사실",
+      when: "신혼 1인 소득특례 채무자 1인 상한(2026년 10월 19일 신청분부터). 기본 상한과 값이 같아도 별개 사실",
     },
     source: ["source:hf.bogeumjari-guide"],
     checkedAt: "2026-12-16",
@@ -503,7 +505,7 @@ export const FACTS = {
     about: ["concept:didimdol", "concept:combined-income"],
     scope: {
       product: "product:policy.didimdol",
-      when: "신혼가구 및 2자녀 이상 가구 대상주택 평가액 상한(마이홈 원문 명시, 2026-12-22 확인)",
+      when: "신혼가구 및 2자녀 이상 가구 대상주택 평가액 상한(마이홈 원문 명시, 2026년 12월 22일 확인)",
     },
     source: ["source:nhuf.didimdol"],
     checkedAt: "2026-12-22",
@@ -739,7 +741,7 @@ export const FACTS = {
     about: ["concept:beotimmok", "concept:net-assets"],
     scope: {
       product: "product:jeonse.beotimmok",
-      when: "2026년 순자산 상한. 2027-01-01 신규 접수분부터 3.74억원으로 상향(주택도시기금 공지 2026-12-15). 청년안심주택 순자산 기준과 값이 같아도 별개 사실",
+      when: "2026년 순자산 상한. 2027년 1월 1일 신규 접수분부터 3.74억원으로 상향(주택도시기금 공지 2026년 12월 15일). 청년안심주택 순자산 기준과 값이 같아도 별개 사실",
     },
     source: ["source:nhuf.beotimmok", "source:nhuf.net-asset-2027"],
     checkedAt: "2026-12-22",
@@ -753,7 +755,7 @@ export const FACTS = {
     about: ["concept:beotimmok", "concept:net-assets"],
     scope: {
       product: "product:jeonse.beotimmok",
-      when: "2027-01-01 신규 접수분부터 적용하는 순자산 상한(주택도시기금 공지 2026-12-15)",
+      when: "2027년 1월 1일 신규 접수분부터 적용하는 순자산 상한(주택도시기금 공지 2026년 12월 15일)",
     },
     source: ["source:nhuf.net-asset-2027"],
     checkedAt: "2026-12-22",
@@ -814,7 +816,7 @@ export const FACTS = {
     about: ["concept:land-permit"],
     scope: {
       region: ["region:sido.seoul"],
-      when: "서울 전역·경기 12곳 2027-01-01~2027-06-30 연장·재지정(국토부 2026-12-18 발표), 투기과열지구·조정대상지역 유지. 화성 동탄·용인 기흥·구리는 2027-12-31까지. 기한이 지나면 재확인 필요 표시",
+      when: "서울 전역·경기 12곳 2027년 1월 1일~2027년 6월 30일 연장·재지정(국토부 2026년 12월 18일 발표), 투기과열지구·조정대상지역 유지. 화성 동탄·용인 기흥·구리는 2027년 12월 31일까지. 기한이 지나면 재확인 필요 표시",
     },
     source: ["source:molit.land-permit"],
     checkedAt: "2026-12-22",
@@ -826,7 +828,7 @@ export const FACTS = {
     unit: "만원",
     about: ["concept:marriage-tax-credit", "concept:marriage-registration"],
     scope: {
-      when: "2024-01-01~2026-12-31 혼인신고분, 1인 50만원·생애 1회, 신고한 해 종합소득산출세액에서 공제",
+      when: "2024년 1월 1일~2026년 12월 31일 혼인신고분, 1인 50만원·생애 1회, 신고한 해 종합소득산출세액에서 공제",
     },
     source: ["source:law.special-tax-92"],
     checkedAt: "2026-12-22",
@@ -841,7 +843,7 @@ export const FACTS = {
     unit: "만원",
     about: ["concept:marriage-tax-credit", "concept:marriage-registration"],
     scope: {
-      when: "2027-01-01 이후 혼인신고 부부 개인별 50만원·부부 100만원, 2027 하반기 개시 예정(2027 예산안). 신청 방법 공고 전이라 확정 아님",
+      when: "2027년 1월 1일 이후 혼인신고 부부 개인별 50만원·부부 100만원, 2027 하반기 개시 예정(2027 예산안). 신청 방법 공고 전이라 확정 아님",
     },
     source: ["source:mogef.marriage-grant-2027"],
     checkedAt: "2026-12-22",
@@ -932,13 +934,8 @@ export const EXAMPLE_PERSONA = {
   monthlySavingMan: 200,
 } as const;
 
-function formatManValue(man: number): string {
-  if (man >= 10_000) {
-    const eok = man / 10_000;
-    return `${Number.isInteger(eok) ? eok : eok.toFixed(2).replace(/0$/, "")}억`;
-  }
-  return `${Math.round(man).toLocaleString("ko-KR")}만`;
-}
+// 문구 속 생략형은 src/format.ts 하나로 통일(D2).
+const formatManValue = formatManCompact;
 
 /** 사실 값을 카드 문구 표기로 바꾼다. decimals는 % 소수 자릿수 고정용. */
 export function formatFactValue(fact: Fact, decimals?: number): string {
@@ -965,7 +962,7 @@ export function formatFactValue(fact: Fact, decimals?: number): string {
 }
 
 const FACT_PLACEHOLDER = /\{(fact:[a-z0-9.-]+)(?::(\d))?\}/g;
-const PERSONA_PLACEHOLDER = /\{persona:(cash|income|monthlySaving)\}/g;
+const PERSONA_PLACEHOLDER = /\{persona:([a-zA-Z]+)\}/g;
 
 const PERSONA_VALUES: Record<string, number> = {
   cash: EXAMPLE_PERSONA.cashMan,
@@ -981,18 +978,21 @@ export function factIdsInText(text: string): string[] {
 /**
  * 카드 문구 자리표시자를 사실 값으로 채운다.
  * 예: "{fact:bang-gongje.seoul}" → "5,500만", "{fact:mcg.fee-rate:2}" → "0.05~0.30%"
- * 등록되지 않은 사실은 지어내지 않고 그대로 둔다(테스트가 잡는다).
+ * 등록되지 않은 사실은 지어내지 않되, 내부 식별자가 화면에 새지 않게
+ * "확인 필요"로 바꾼다(B3). 등록 누락 자체는 테스트가 잡는다.
  */
 export function fillFactPlaceholders(text: string): string {
   return text
-    .replace(FACT_PLACEHOLDER, (whole, id: string, decimals?: string) => {
+    .replace(FACT_PLACEHOLDER, (_whole, id: string, decimals?: string) => {
       const fact = (FACTS as Record<string, Fact>)[id];
       return fact
         ? formatFactValue(fact, decimals === undefined ? undefined : Number(decimals))
-        : whole;
+        : "확인 필요";
     })
     .replace(PERSONA_PLACEHOLDER, (_whole, field: string) =>
-      formatManValue(PERSONA_VALUES[field]),
+      field in PERSONA_VALUES
+        ? formatManValue(PERSONA_VALUES[field]!)
+        : "확인 필요",
     );
 }
 
@@ -1054,7 +1054,7 @@ export function marriageTaxLine(
   today: string = new Date().toISOString().slice(0, 10),
 ): string {
   if (today <= FACTS["fact:marriage-tax-credit.amount"].validUntil) {
-    return "세금: 결혼세액공제는 2026-12-31까지 혼인신고하면 1인 {fact:marriage-tax-credit.amount}·생애 1회, 신고한 해 종합소득산출세액에서 공제. 낼 세금이 적으면 전액 사용 불가. 2027년 신고분부터는 혼인지원금(개인별 {fact:marriage-grant.amount})이 예산안에 담겼지만 신청 방법은 공고 전이라 확정으로 볼 수 없습니다";
+    return "세금: 결혼세액공제는 2026년 12월 31일까지 혼인신고하면 1인 {fact:marriage-tax-credit.amount}·생애 1회, 신고한 해 종합소득산출세액에서 공제. 낼 세금이 적으면 전액 사용 불가. 2027년 신고분부터는 혼인지원금(개인별 {fact:marriage-grant.amount})이 예산안에 담겼지만 신청 방법은 공고 전이라 확정으로 볼 수 없습니다";
   }
   return "세금: 결혼세액공제는 2026년 혼인신고분까지(1인 {fact:marriage-tax-credit.amount}·생애 1회). 2027년 신고분부터는 혼인지원금(개인별 {fact:marriage-grant.amount})이 예산안에 담겼지만 신청 방법은 공고 전이라 확정으로 볼 수 없습니다";
 }

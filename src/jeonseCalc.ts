@@ -46,7 +46,7 @@ export const JEONSE_RULE_SOURCES: JeonseRuleSource[] = [
     basisDate: "2026-10-19",
     validFrom: null,
     validTo: null,
-    note: "금리표 일반 12칸·신혼 16칸 일치 확인 (2026-12-25)",
+    note: "금리표 일반 12칸·신혼 16칸 일치 확인 (2026년 12월 25일)",
   },
   {
     id: "newlywed-guarantee-cap",
@@ -66,7 +66,7 @@ export const JEONSE_RULE_SOURCES: JeonseRuleSource[] = [
     basisDate: "2026-10-19",
     validFrom: null,
     validTo: null,
-    note: "금리표 4칸 일치 확인 (2026-12-25)",
+    note: "금리표 4칸 일치 확인 (2026년 12월 25일)",
   },
   {
     id: "newborn",
@@ -76,7 +76,7 @@ export const JEONSE_RULE_SOURCES: JeonseRuleSource[] = [
     basisDate: "2026-11-26",
     validFrom: null,
     validTo: null,
-    note: "금리표 36칸 일치 확인 (2026-12-25). 우대 합계 상한 0.5%p, 최종 하한 연 1.0%",
+    note: "금리표 36칸 일치 확인 (2026년 12월 25일). 우대 합계 상한 0.5%p, 최종 하한 연 1.0%",
   },
   {
     id: "electronic-contract",
@@ -86,7 +86,7 @@ export const JEONSE_RULE_SOURCES: JeonseRuleSource[] = [
     basisDate: "2026-10-19",
     validFrom: null,
     validTo: "2026-12-31",
-    note: "2026-12-31 접수까지만. 연장 공지 확인 전 2027년 접수에는 적용하지 않음",
+    note: "2026년 12월 31일 접수까지만. 연장 공지 확인 전 2027년 접수에는 적용하지 않음",
   },
   {
     id: "seoul",
@@ -101,7 +101,7 @@ export const JEONSE_RULE_SOURCES: JeonseRuleSource[] = [
   {
     id: "bank-range",
     product: "은행 전세대출 평균금리·HF 보증한도",
-    source: "한국은행 2026년 10월 금융기관 가중평균금리(2026-11-25 발표) · 한국주택금융공사 일반전세자금보증",
+    source: "한국은행 2026년 10월 금융기관 가중평균금리(2026년 11월 25일 발표) · 한국주택금융공사 일반전세자금보증",
     url: "https://hf.go.kr/ko/sub07/sub07.do?menu=%ED%86%B5%ED%95%A9%EA%B2%80%EC%83%89&qt=%EC%A0%84%EC%84%B8%EB%8C%80%EC%B6%9C",
     basisDate: "2026-10",
     validFrom: null,
@@ -562,24 +562,11 @@ type ValidJeonseCalcInput = Omit<
 // 내부 도우미
 // ---------------------------------------------------------------------------
 
-/**
- * 금액 표시(만원 단위 입력). 억으로 딱 떨어지면 "3억원",
- * 아니면 "3억 4,501만원"으로 표시한다.
- */
-export function formatManWon(man: number): string {
-  const rounded = Math.round(man);
-  if (rounded >= 10_000) {
-    const eok = Math.floor(rounded / 10_000);
-    const rest = rounded % 10_000;
-    if (rest === 0) return `${eok}억원`;
-    return `${eok}억 ${rest.toLocaleString("ko-KR")}만원`;
-  }
-  return `${rounded.toLocaleString("ko-KR")}만원`;
-}
+/** 금액 표시(만원 단위 입력) — src/format.ts 정확형 별칭(D2). */
+export { formatManExact as formatManWon } from "./format.ts";
+import { formatManExact } from "./format.ts";
 
-function fmtMan(man: number): string {
-  return formatManWon(man);
-}
+const fmtMan = formatManExact;
 
 /** YYYY-MM-DD가 실제 달력 날짜인지 확인하고 UTC 밀리초로 바꾼다. */
 function parseDateMs(value: unknown): number | null {
@@ -898,7 +885,7 @@ function electronicContractLine(
   if (!ctx.electronicContractEligible)
     return {
       pct: 0,
-      line: "부동산 전자계약 우대는 2026-12-31 접수까지만 — 적용 안 됨",
+      line: "부동산 전자계약 우대는 2026년 12월 31일 접수까지만 — 적용 안 됨",
     };
   return { pct: 0.1, line: "부동산 전자계약 -0.1%p" };
 }
@@ -1180,7 +1167,7 @@ function commonPolicyChecks(
 ): void {
   if (ctx.rulesUnconfirmed)
     draft.checkReasons.push(
-      "접수일이 2028-01-01 이후입니다. 그때 기준은 아직 확인 전입니다",
+      "접수일이 2028년 1월 1일 이후입니다. 그때 기준은 아직 확인 전입니다",
     );
   if (!input.homeless)
     draft.failReasons.push("세대원 전원 무주택 요건 — 주택 보유 시 불가");
@@ -1590,7 +1577,7 @@ function evaluateSeoul(
   // 순자산·전용면적 기준은 없다. 버팀목 공통 자격을 쓰지 않는다.
   if (ctx.rulesUnconfirmed)
     draft.checkReasons.push(
-      "접수일이 2028-01-01 이후입니다. 그때 기준은 아직 확인 전입니다",
+      "접수일이 2028년 1월 1일 이후입니다. 그때 기준은 아직 확인 전입니다",
     );
   if (!input.homeless)
     draft.failReasons.push("본인·배우자 무주택 요건 — 주택 보유 시 불가");
@@ -1630,7 +1617,7 @@ function evaluateBank(input: ValidJeonseCalcInput): JeonseProductResult {
       "은행 상품은 신용·소득·보증 심사에 따라 달라져 상담 확인이 필요합니다",
     ],
     warnings: [
-      "연 4.63%는 한국은행 2026년 10월 금융기관 가중평균금리 전세자금대출 신규취급액 평균이에요(2026-11-25 발표)",
+      "연 4.63%는 한국은행 2026년 10월 금융기관 가중평균금리 전세자금대출 신규취급액 평균이에요(2026년 11월 25일 발표)",
       "HF 보증한도 4억원(무주택), 실제 대출액은 소득·부채 심사에 따라 다릅니다",
     ],
     incomeCapMan: null,
@@ -1780,7 +1767,7 @@ export function evaluateJeonseCalc(
     status = "needsCheck";
     pendingConclusion = chooseCandidate(pending).product;
     conclusionReason = ctx.rulesUnconfirmed
-      ? "접수일이 2028-01-01 이후예요. 그때 기준은 아직 확인 전이에요."
+      ? "접수일이 2028년 1월 1일 이후예요. 그때 기준은 아직 확인 전이에요."
       : "확인할 항목이 남아 있어요.";
   } else {
     status = "ineligible";

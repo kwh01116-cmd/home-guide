@@ -79,7 +79,7 @@ test("표3: 2027-01-01 접수 → 전자계약 우대 없음, 2.5억, 3.30%, 월
   assert.equal(p.preferentialDiscountPct, 0);
   assert.equal(p.finalRatePct, 3.3);
   assert.equal(p.monthlyInterestWon, 687_500);
-  assert.match(p.preferentialLines.join(" "), /2026-12-31 접수까지만/);
+  assert.match(p.preferentialLines.join(" "), /2026년 12월 31일 접수까지만/);
 });
 
 test("표4: 신청인 4,500만+배우자 4,000만 → 신혼 소득 예외 가능, 3.50%, 월 729,167원", () => {
@@ -134,7 +134,7 @@ test("표8: 순자산 37,401만, 2027-01-01 → 불가", () => {
   assert.equal(product(r, "newlywed").eligible, false);
   assert.match(
     product(r, "newlywed").failReasons.join(" "),
-    /순자산 3억 7,401만원이 상한 3억 7,400만원 초과/,
+    /순자산 3억\u00a07,401만원이 상한 3억\u00a07,400만원 초과/,
   );
 });
 
@@ -674,11 +674,11 @@ test("공통 확인사항: 계약금 5%, 3개월 신청, 세대원 기존 대출
 
 test("금액 표시: 억으로 딱 떨어지지 않으면 '3억 4,501만원' 형식", () => {
   assert.equal(formatManWon(30_000), "3억원");
-  assert.equal(formatManWon(34_501), "3억 4,501만원");
+  assert.equal(formatManWon(34_501), "3억\u00a04,501만원");
   assert.equal(formatManWon(40_000), "4억원");
   assert.equal(formatManWon(8_000), "8,000만원");
-  assert.equal(formatManWon(22_200), "2억 2,200만원");
-  assert.equal(formatManWon(25_000), "2억 5,000만원");
+  assert.equal(formatManWon(22_200), "2억\u00a02,200만원");
+  assert.equal(formatManWon(25_000), "2억\u00a05,000만원");
 });
 
 // --- 2차 수정 확인표 ----------------------------------------------------------

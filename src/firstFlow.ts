@@ -78,7 +78,7 @@ export function exampleBannerText(
 /** 결론 아래 "왜" 한 줄. 병목 코드(calc의 diagnose)를 쉬운 말로만 바꾼다. */
 export function conclusionWhyLine(bottleneck: Bottleneck): string {
   if (bottleneck === "cash") {
-    return "현금이 먼저 막혀요. 현금이 늘면 살 수 있는 값도 같이 늘어납니다.";
+    return "현금이 먼저 막혀요. 현금이 늘면 살 수 있는 값도 같이 늘어나요.";
   }
   if (bottleneck === "existingDebt") {
     return "이미 있는 대출이 빌릴 수 있는 돈을 줄이고 있어요.";

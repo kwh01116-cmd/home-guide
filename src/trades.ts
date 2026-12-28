@@ -1,6 +1,9 @@
 // 실거래(국토교통부 아파트 매매 실거래가) 클라이언트 헬퍼 + 순수 계산.
-// import 없는 순수 모듈이라 tests/trades.test.mjs가 그대로 import해 검증한다.
-// 금액 단위는 만원, 날짜는 YYYY-MM-DD.
+// tests/trades.test.mjs가 그대로 import해 검증한다. 금액 단위는 만원,
+// 날짜는 YYYY-MM-DD. 서버 오류 원문은 화면에 내보내지 않고 코드로만
+// 분기해 userError 문구로 바꾼다(B3).
+
+import { userFacingErrorMessage } from "./userError.ts";
 
 /** 서버(POST /api/trades)가 돌려주는 실거래 한 건. */
 export interface Trade {
@@ -21,21 +24,11 @@ export interface Trade {
   landCd?: string;
 }
 
-/** 서버가 안전하게 추려 준 업스트림 진단. 인증키는 들어 있지 않다. */
-export interface TradeDiagnostic {
-  stage?: string;
-  httpStatus?: number | null;
-  contentType?: string | null;
-  resultCode?: string | null;
-  resultMsg?: string | null;
-  returnReasonCode?: string | null;
-  errMsg?: string | null;
-  rootTag?: string | null;
-  bodyLength?: number | null;
-  lawdCd?: string;
-  dealYmd?: string;
-  pageNo?: number;
-}
+/**
+ * 서버가 추려 주는 실패 사유 분류. 원본 진단(단계·HTTP·응답 코드·원문)은
+ * 서버 로그에만 남고 응답에는 이 분류만 실린다(B3).
+ */
+export type TradeFailureReason = "auth" | "timeout" | "network" | "upstream";
 
 /** 서버가 알려주는 단지명·법정동 매칭 상태. */
 export interface TradeMatchInfo {
@@ -57,9 +50,11 @@ export interface TradesResult {
   lawdCd: string; // 조회한 시군구 코드
   months: number; // 조회한 개월 수
   match?: TradeMatchInfo;
+  /** 이전 조회 결과를 보여주는 중이면 true (전 API 공통 표기) */
+  stale?: boolean;
   warnings?: {
     failedMonths: number;
-    diagnostic?: TradeDiagnostic;
+    reason?: TradeFailureReason;
   };
 }
 
@@ -67,40 +62,35 @@ export interface TradesResult {
 export class TradesError extends Error {
   code: string;
   status: number;
-  diagnostic: TradeDiagnostic | null;
+  reason: TradeFailureReason | null;
   constructor(
     code: string,
     message: string,
     status: number,
-    diagnostic: TradeDiagnostic | null = null,
+    reason: TradeFailureReason | null = null,
   ) {
     super(message);
     this.name = "TradesError";
     this.code = code;
     this.status = status;
-    this.diagnostic = diagnostic;
+    this.reason = reason;
   }
 }
 
 /**
- * 진단 정보를 사용자 문구로 바꾼다. 단계·HTTP·응답 코드는 화면에 내보내지 않는다.
- * (원본 진단은 서버 로그와 오류 객체에만 남는다.)
+ * 실패 사유 분류를 사용자 문구로 바꾼다. 설명 해요체 한 줄 + 다음 행동.
  */
-export function formatTradeDiagnostic(
-  diagnostic: TradeDiagnostic | null | undefined,
+export function formatTradeFailure(
+  reason: TradeFailureReason | null | undefined,
 ): string {
-  if (!diagnostic) return "";
-  const code = diagnostic.returnReasonCode ?? diagnostic.resultCode;
-  if (code === "30" || diagnostic.stage === "auth") {
-    return "공공데이터 조회 권한이 아직 확인되지 않았습니다. 잠시 후 다시 시도하거나 실거래를 직접 입력해 주시기 바랍니다.";
+  if (!reason) return "";
+  if (reason === "auth") {
+    return "공공데이터 조회 권한이 아직 확인되지 않았어요. 잠시 뒤 다시 조회하거나 실거래를 직접 입력하면 계산은 그대로 돼요.";
   }
-  if (diagnostic.stage === "timeout" || diagnostic.stage === "network") {
-    return "공공데이터 응답이 늦거나 연결이 끊겼습니다. 잠시 후 다시 시도해 주시기 바랍니다.";
+  if (reason === "timeout" || reason === "network") {
+    return "공공데이터 응답이 늦거나 연결이 끊겼어요. 잠시 뒤 다시 조회하면 볼 수 있어요.";
   }
-  if (diagnostic.stage === "http") {
-    return "공공데이터 서버가 잠시 응답하지 않습니다. 잠시 후 다시 시도해 주시기 바랍니다.";
-  }
-  return "실거래 자료를 불러오지 못했습니다. 잠시 후 다시 시도하거나 실거래를 직접 입력해 주시기 바랍니다.";
+  return "공공데이터 서버가 잠시 응답하지 않아요. 잠시 뒤 다시 조회하거나 실거래를 직접 입력하면 계산은 그대로 돼요.";
 }
 
 export interface FetchTradesInput {
@@ -112,7 +102,8 @@ export interface FetchTradesInput {
 
 /**
  * POST /api/trades 호출. 게스트도 허용되므로 인증 헤더는 붙이지 않는다.
- * 실패하면 서버가 준 안내 메시지를 담은 TradesError를 던진다.
+ * 실패하면 코드로 고른 사용자 문구를 담은 TradesError를 던진다.
+ * 서버 오류 원문은 화면까지 오지 않는다.
  * (키 미등록 503이면 code가 TRADE_KEY_NOT_SET — 화면은 수동 입력을 유지한다.)
  */
 export async function fetchTrades(
@@ -129,8 +120,9 @@ export async function fetchTrades(
   } catch {
     throw new TradesError(
       "NETWORK_ERROR",
-      "실거래 조회에 연결하지 못했습니다. 수동 입력을 이용해 주시기 바랍니다.",
+      "실거래 조회에 연결하지 못했어요. 실거래를 직접 입력하면 계산은 그대로 돼요.",
       0,
+      "network",
     );
   }
   let body: unknown = null;
@@ -147,19 +139,22 @@ export async function fetchTrades(
         ? (record.error as Record<string, unknown>)
         : null;
     const code = typeof error?.code === "string" ? error.code : "TRADE_FETCH_FAILED";
-    const message =
-      typeof error?.message === "string"
-        ? error.message
-        : "실거래를 조회하지 못했습니다. 수동 입력을 이용해 주시기 바랍니다.";
+    const message = userFacingErrorMessage(
+      { code },
+      "실거래를 조회하지 못했어요. 실거래를 직접 입력하면 계산은 그대로 돼요.",
+    );
     const details =
       error && typeof error.details === "object" && error.details !== null
         ? (error.details as Record<string, unknown>)
         : null;
-    const diagnostic =
-      details && typeof details.diagnostic === "object" && details.diagnostic !== null
-        ? (details.diagnostic as TradeDiagnostic)
+    const reason =
+      details?.reason === "auth" ||
+      details?.reason === "timeout" ||
+      details?.reason === "network" ||
+      details?.reason === "upstream"
+        ? details.reason
         : null;
-    throw new TradesError(code, message, res.status, diagnostic);
+    throw new TradesError(code, message, res.status, reason);
   }
   const warnings =
     typeof record.warnings === "object" && record.warnings !== null
@@ -175,6 +170,7 @@ export async function fetchTrades(
     fetchedAt: typeof record.fetchedAt === "string" ? record.fetchedAt : "",
     lawdCd: typeof record.lawdCd === "string" ? record.lawdCd : "",
     months: typeof record.months === "number" ? record.months : 12,
+    stale: record.stale === true,
     ...(match ? { match } : {}),
     ...(warnings ? { warnings } : {}),
   };
@@ -266,24 +262,24 @@ export function tradeMatchWarnings(input: {
   const { result, name, areaSqm } = input;
   if (isNonApartmentName(name)) {
     warnings.push(
-      "아파트 실거래만 조회됩니다. 연립·빌라·다세대는 이 조회에 나오지 않을 수 있어 실거래 직접 입력이 필요합니다.",
+      "아파트 실거래만 조회돼요. 연립·빌라·다세대는 이 조회에 나오지 않을 수 있어 실거래 직접 입력이 필요해요.",
     );
   }
   const match = result.match;
   if (result.trades.length > 0 && match?.kind === "partial") {
     warnings.push(
-      `단지명이 정확히 같은 거래를 못 찾아 이름이 비슷한 단지(${match.matchedNames.join(", ")}) 거래를 표시합니다. 같은 단지인지 확인이 필요합니다.`,
+      `단지명이 정확히 같은 거래를 못 찾아 이름이 비슷한 단지(${match.matchedNames.join(", ")}) 거래를 표시해요. 같은 단지인지 확인이 필요해요.`,
     );
   }
   if (result.trades.length > 0 && match?.dongStatus === "mismatch") {
     warnings.push(
-      `주소 법정동(${match.requestedDong}) 거래가 없어 다른 동(${match.tradeDongs.join(", ")}) 거래를 표시합니다. 같은 단지인지 확인이 필요합니다.`,
+      `주소 법정동(${match.requestedDong}) 거래가 없어 다른 동(${match.tradeDongs.join(", ")}) 거래를 표시해요. 같은 단지인지 확인이 필요해요.`,
     );
   }
   const { reference, areaFallback } = referenceTradeInfo(result.trades, areaSqm);
   if (reference && areaFallback) {
     warnings.push(
-      `전용면적 ±3㎡ 거래가 없어 ${reference.areaSqm > 0 ? `${reference.areaSqm}㎡` : "면적 미상"} 거래를 기준으로 썼습니다. 괴리율은 참고용입니다.`,
+      `전용면적 ±3㎡ 거래가 없어 ${reference.areaSqm > 0 ? `${reference.areaSqm}㎡` : "면적 미상"} 거래를 기준으로 썼어요. 호가·실거래 차이는 참고용이에요.`,
     );
   }
   return warnings;

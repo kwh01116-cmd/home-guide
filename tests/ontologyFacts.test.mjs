@@ -138,8 +138,9 @@ test('⑥ 카드 자리표시자는 사실 값으로 채워지고 옛 표기와 
   assert.equal(fillFactPlaceholders('{fact:youth-dream.rate-range.newlywed:2}'), '2.40~4.15%');
   assert.equal(fillFactPlaceholders('약 {fact:closing-costs.range}'), '약 253~380만');
   assert.equal(fillFactPlaceholders('월 {persona:monthlySaving}'), '월 200만');
-  // 등록되지 않은 사실은 지어내지 않는다.
-  assert.equal(fillFactPlaceholders('{fact:nope}'), '{fact:nope}');
+  // 등록되지 않은 사실은 지어내지 않되 내부 식별자를 새지 않게 한다(B3).
+  assert.equal(fillFactPlaceholders('{fact:nope}'), '확인 필요');
+  assert.equal(fillFactPlaceholders('{persona:nope}'), '확인 필요');
   // 가이드·대출·앱 문구의 자리표시자는 모두 등록된 사실이다.
   for (const file of ['src/guide.tsx', 'src/loan.tsx', 'src/App.tsx', 'src/calc.ts', 'src/jeonse.ts', 'src/regions.ts']) {
     for (const id of factIdsInText(read(file))) {
@@ -258,7 +259,7 @@ test('step6-fix: 토허 카드 유효기간은 사실 레지스트리에서 가�
   const guide = read('src/guide.tsx');
   assert.match(guide, /"land-permit": FACTS\["fact:land-permit\.seoul\.valid-until"\]\.validUntil/);
   assert.doesNotMatch(guide, /연장 발표 대기|현재 미발표/);
-  assert.match(guide, /2027-01-01~2027-06-30 연장·재지정/);
+  assert.match(guide, /2027년 1월 1일~2027년 6월 30일 연장·재지정/);
 });
 
 test('⑧ 만료 표시는 카드 밖 판정·패널·안내 줄에도 붙는다 (시계 2027-01-02)', () => {
@@ -336,7 +337,7 @@ test('⑨ 혼인·증여 사실: 세액공제 유효기한, 공제 금액, 혼�
 
 test('step9-fix: 결혼세액공제 자동 전환, 다른 만료 사실은 재확인 유지 (시계 2027-01-02)', () => {
   const after = '2027-01-02';
-  assert.match(marriageTaxLine('2026-12-31'), /2026-12-31까지 혼인신고하면/);
+  assert.match(marriageTaxLine('2026-12-31'), /2026년 12월 31일까지 혼인신고하면/);
   assert.match(marriageTaxLine(after), /2026년 혼인신고분까지/);
   assert.match(marriageTaxLine(after), /혼인지원금.*확정으로 볼 수 없습니다/);
   // 끝난 제도라 이 사실 때문에 재확인 필요가 뜨지 않는다.

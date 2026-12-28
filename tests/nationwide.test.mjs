@@ -208,7 +208,7 @@ test("후보 필터·플랫폼 링크·붙여넣기 파서 전국 반영", () =>
   );
 
   const naver = platformSearches(busanAll)[0];
-  assert.equal(naver.label, "네이버부동산 부산 전역");
+  assert.equal(naver.label, "네이버 매물 검색 부산 전역");
   assert.match(decodeURIComponent(naver.href), /부산 아파트/);
 
   const parsed = parseListing(

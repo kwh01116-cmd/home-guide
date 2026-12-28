@@ -31,12 +31,10 @@ import {
 import { AmountField } from "./amountField";
 import { MAX_MONEY_MAN, MAX_MONEY_MESSAGE } from "./inputFx";
 import { Fold } from "./ui";
+import { formatDateKoYear, formatWonRounded } from "./format";
 
-/** 심사 전 금액이라 원 단위까지 적지 않는다: 611,325원 → "61만원" */
-const won = (value: number) =>
-  value < 10_000
-    ? `${value.toLocaleString("ko-KR")}원`
-    : `${Math.round(value / 10_000).toLocaleString("ko-KR")}만원`;
+/** 심사 전 금액이라 원 단위까지 적지 않는다: 611,325원 → "61만원" (format.ts) */
+const won = formatWonRounded;
 /** "3억 4,500만원"이 억과 만 사이에서 줄바꿈되지 않게 */
 const oneLine = (text: string) => text.replace(/(\d억) (?=\d)/g, "$1\u00a0");
 
@@ -116,6 +114,7 @@ function DateField({
       <input
         id={id}
         type="date"
+        lang="ko"
         className="jcalc-date"
         value={value}
         min={min}
@@ -162,7 +161,7 @@ const PREFERENTIAL: Preferential[] = [
     label: "한부모가구",
     explain: "한부모가족 확인서를 받은 가구예요",
     terms: "소득 5,000만원 이하 · 일반·청년 상품",
-    note: "확인서가 없어도 만 6세 이하 자녀와 6개월 이상 같이 사는 부자·모자가구는 해당됩니다.",
+    note: "확인서가 없어도 만 6세 이하 자녀와 6개월 이상 같이 사는 부자·모자가구는 해당돼요.",
   },
   {
     key: "vulnerableHousehold",
@@ -170,7 +169,7 @@ const PREFERENTIAL: Preferential[] = [
     label: "장애인·노인부양·다문화·고령자",
     explain: "넷 중 하나에 해당하는 가구예요",
     terms: "장애인증명서·가족관계증명서 등 · 일반·청년 상품",
-    note: "나이 등 세부 기준은 은행 확인이 필요합니다.",
+    note: "나이 등 세부 기준은 은행 확인이 필요해요.",
   },
   {
     key: "electronicContract",
@@ -185,7 +184,7 @@ const PREFERENTIAL: Preferential[] = [
     label: "월세대출 성실납부자",
     explain: "주택도시기금의 주거안정 월세대출을 성실하게 갚아 온 경우예요",
     terms: "일반·청년 상품",
-    note: "인정 기준은 은행 확인이 필요합니다.",
+    note: "인정 기준은 은행 확인이 필요해요.",
   },
   {
     key: "applyAtMost30Percent",
@@ -200,7 +199,7 @@ const PREFERENTIAL: Preferential[] = [
     label: "중소기업 취업·창업 청년",
     explain: "중소·중견기업에 다니거나 정책기관의 창업 지원을 받는 청년이에요",
     terms: "만 34세 이하(병역 이행 시 최대 39세) · 청년 상품 · 최대 4년",
-    note: "공무원·공기업·사행성 업종 재직은 제외됩니다.",
+    note: "공무원·공기업·사행성 업종 재직은 제외돼요.",
   },
 ];
 
@@ -272,8 +271,8 @@ function Lines({ items }: { items: string[] }) {
 function Notice({ bank = false }: { bank?: boolean }) {
   return (
     <div className="jcalc-notice">
-      <p>앱 계산 기준 · {JEONSE_CALC_AS_OF} 확인</p>
-      {bank && <p>금리는 한국은행 2026년 10월 평균입니다.</p>}
+      <p>앱 계산 기준 · {formatDateKoYear(JEONSE_CALC_AS_OF)} 확인</p>
+      {bank && <p>금리는 한국은행 2026년 10월 평균이에요.</p>}
       <p>은행 승인 한도가 아닙니다. 실제 한도와 금리는 심사에서 정해집니다.</p>
     </div>
   );
@@ -287,7 +286,7 @@ function Shrinks({ debtMan }: { debtMan: number }) {
       {debtMan > 0 && (
         <>
           <br />
-          기존 대출 {formatManWon(debtMan)}은 계산에 넣지 않았습니다.
+          기존 대출 {formatManWon(debtMan)}은 계산에 넣지 않았어요.
         </>
       )}
     </p>
@@ -537,7 +536,7 @@ function ProductRow({ p }: { p: JeonseProductResult }) {
           <a href={p.sourceInfo.url} target="_blank" rel="noreferrer">
             공식 안내 보기 ↗
           </a>{" "}
-          <span>{p.sourceInfo.source} · 2026-12-27 확인</span>
+          <span>{p.sourceInfo.source} · 2026년 12월 27일 확인</span>
         </p>
       )}
       {!failed && (
@@ -884,7 +883,7 @@ function Panel({
           (v) => patchQual({ heldCashMan: v }),
           extraMan > 0
             ? `돌려받을 돈 ${formatManWon(extraMan)}은 따로 더해서 계산해요`
-            : "지금 가진 돈이에요. 돌려받을 보증금이 있으면 포함하고, 없으면 0으로 두세요",
+            : "지금 가진 돈이에요. 돌려받을 보증금이 있으면 포함하고, 없으면 0으로 두면 돼요",
           cashNote,
         )}
         <Choice
@@ -1029,7 +1028,9 @@ function Panel({
             <>
               은행에 대출을 신청하는 날짜예요
               <br />
-              2027년부터 순자산 기준과 전자계약 우대가 달라집니다.
+              {today >= "2027-01-01"
+                ? "2027년부터 바뀐 순자산 기준과 전자계약 우대가 적용돼요."
+                : "2027년부터 순자산 기준과 전자계약 우대가 달라져요."}
             </>
           }
           value={input.applicationDate ?? ""}
@@ -1048,7 +1049,7 @@ function Panel({
         <p className="jcalc-text">우대금리는 해당하면 금리를 깎아 주는 조건이에요</p>
         {!single && (
           <p className="jcalc-text">
-            {dot("신혼부부 전용 상품에는 자녀·전자계약·30% 이하 우대만 적용됩니다.")}
+            {dot("신혼부부 전용 상품에는 자녀·전자계약·30% 이하 우대만 적용돼요.")}
           </p>
         )}
         <h4 className="jcalc-group">하나만 적용 · 자녀 우대 포함</h4>

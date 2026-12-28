@@ -7,6 +7,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { keepValue, useKeptState } from "./keptState";
+import { naverComplexSearchUrl } from "./externalLinks";
 import {
   effectiveCashMan,
   formatMan,
@@ -31,6 +32,7 @@ import {
 } from "./youthHousing";
 import { ReturnGuaranteeBadge } from "./jeonsePanel";
 import { RemndrCompareBadge, RemndrCompareDetail } from "./remndrComparePanel";
+import { isEndedNoticeStatus, remndrReceiptSplit } from "./remndrCompare";
 import { evaluateJeonseLoans, evaluateReturnGuarantee } from "./jeonse";
 import type { JeonseRegion } from "./jeonseCalc";
 import type { JeonseSeed } from "./jeonseCalcPanel";
@@ -53,6 +55,13 @@ import {
 } from "./regions";
 import { groupByComplex } from "./grouping";
 import { formatHouseType } from "./plainWords";
+import {
+  formatDateKo,
+  formatDateKoYear,
+  formatDateRangeShort,
+  formatDateShort,
+  formatDateTimeShort,
+} from "./format";
 import { classifyHousingType, housingTypeChipText } from "./housingType";
 import {
   applyhomeNoticeKey,
@@ -78,6 +87,8 @@ import {
 } from "./rents";
 import {
   APPLYHOME_AREAS,
+  APPLYHOME_HIDDEN_FIELD_LABELS,
+  kstDateTimeLabel,
   areaHeat,
   CHEONGYAK_SAVED_KEY,
   CHEONGYAK_SAVED_NOTICES_KEY,
@@ -95,6 +106,7 @@ import {
   weekStrip,
 } from "./cheongyak";
 import { safeSetItem } from "./storage";
+import { fetchedAtLabel, freshnessLabel } from "./freshness";
 import { useMediaQuery } from "./useMediaQuery";
 
 /**
@@ -180,7 +192,7 @@ function JeonseDistrictPicker({
       </div>
       <p className="section-note" style={{ marginTop: 0 }}>
         전체를 고르거나 여러 개를 함께 골라도 한 번에 합쳐 조회. 이
-        조회에만 사용합니다 — 검색 조건은 바뀌지 않습니다.
+        조회에만 사용해요 — 검색 조건은 바뀌지 않아요.
       </p>
       {entries.length > 12 && (
         <label className="find-field region-picker-search">
@@ -223,7 +235,7 @@ function JeonseDistrictPicker({
         ))}
         {visibleEntries.length === 0 && (
           <p className="section-note" role="status">
-            검색에 맞는 시군구가 없습니다.
+            검색에 맞는 시군구가 없어요.
           </p>
         )}
       </div>
@@ -454,7 +466,7 @@ export function JeonseSupplyPanel({
           message:
             err instanceof SupplyError
               ? err.message
-              : "전세 실거래를 조회하지 못했습니다. 잠시 후 다시 시도해 주시기 바랍니다.",
+              : "전세 실거래를 조회하지 못했어요. 잠시 뒤 다시 조회하면 볼 수 있어요.",
         });
       }
     } finally {
@@ -562,7 +574,7 @@ export function JeonseSupplyPanel({
         )}
         <span className="section-note" role="status">
           {state.kind === "loading" && progress
-            ? `전세 실거래 조회 중… ${progress.totalDistricts}개 시군구 중 ${progress.doneDistricts}개 완료 · ${progress.elapsedSec}초 지남. 도착한 구부터 아래에 표시합니다. 공공데이터 응답이 느리면 20초 넘게 걸릴 수 있습니다.`
+            ? `전세 실거래 조회 중… ${progress.totalDistricts}개 시군구 중 ${progress.doneDistricts}개 완료 · ${progress.elapsedSec}초 지남. 도착한 구부터 아래에 표시해요. 공공데이터 응답이 느리면 20초 넘게 걸릴 수 있어요.`
             : `${selectionLabel} · 최근 ${expectedMonths}개월${budgetMan > 0 ? ` · 보증금 중앙값 ${formatMan(budgetMan)} 이하` : " · 예산 무관"}`}
         </span>
       </div>
@@ -621,7 +633,7 @@ export function JeonseSupplyPanel({
       {result && result.status !== "ok" && (
         <p className="section-note" role="status">
           {result.note ??
-            "아파트 전월세 실거래는 공공데이터 활용신청이 필요합니다. 신청이 끝나면 이 자리에 바로 표시됩니다."}{" "}
+            "아파트 전월세 실거래는 공공데이터 활용신청이 필요해요. 신청이 끝나면 이 자리에 바로 표시돼요."}{" "}
           <a href={result.applyUrl} target="_blank" rel="noreferrer">
             아파트 전월세 실거래 활용신청
           </a>
@@ -641,17 +653,18 @@ export function JeonseSupplyPanel({
             {result.districtCount !== undefined && result.districtCount > 2
               ? ` (시군구 ${result.districtCount}개)`
               : ""}{" "}
-            · 최근 {result.months}개월 · 면적형 {result.suggestions.length}개
+            · 최근 {result.months}개월 · 면적형 {result.suggestions.length}개 ·{" "}
+            {freshnessLabel(result.fetchedAt, result.stale)}
             {result.warnings
               ? result.warnings.failedDistricts?.length
-                ? ` · ${result.districtCount ?? result.districts.length}개 시군구 중 ${result.warnings.failedDistricts.length}개 조회 실패 (${result.warnings.failedDistricts.join("·")} 빠짐 — 순위가 바뀔 수 있습니다)`
+                ? ` · ${result.districtCount ?? result.districts.length}개 시군구 중 ${result.warnings.failedDistricts.length}개 조회 실패 (${result.warnings.failedDistricts.join("·")} 빠짐 — 순위가 바뀔 수 있어요)`
                 : ` · 일부 기간 조회 실패 ${result.warnings.failedMonths}건`
               : ""}
           </p>
           {result.note && <p className="section-note">{result.note}</p>}
           {result.suggestions.length === 0 ? (
             <p className="section-note">
-              예산권 전세 계약 단지 없음. 보증금 예산을 올리거나 다른 지역으로 조회할 수 있습니다.
+              예산권 전세 계약 단지 없음. 보증금 예산을 올리거나 다른 지역으로 조회할 수 있어요.
             </p>
           ) : (
             <>
@@ -678,7 +691,7 @@ export function JeonseSupplyPanel({
                       : s.jeonseCount < 3
                         ? `최근 ${result.months}개월 전세 계약이 ${s.jeonseCount}건뿐이라 ${s.jeonseCount === 1 ? "그 계약 보증금" : `중앙값 ${formatMan(s.medianDepositMan)}`}이 흔들릴 수 있어요. 계약 범위 ${formatMan(s.minDepositMan)}~${formatMan(s.maxDepositMan)} 병기.`
                       : ratioPct !== undefined && ratioPct >= 80
-                      ? `※ 전세가율 ${ratioPct}%. 집값 하락 시 보증금 회수가 어려울 수 있습니다. 반환보증 가입 가능 여부를 먼저 확인하시기 바랍니다.`
+                      ? `※ 전세가율 ${ratioPct}%. 집값 하락 시 보증금 회수가 어려울 수 있습니다. 반환보증 가입 가능 여부 확인이 먼저 필요합니다.`
                       : budgetMan > 0 && s.medianDepositMan <= budgetMan
                         ? `예산 ${formatMan(budgetMan)} 안 · 최근 ${result.months}개월 계약 ${s.jeonseCount}건\u00a0· 거래 ${s.jeonseCount >= 5 ? "활발" : "있음"}.`
                         : `최근 ${result.months}개월 전세 계약 ${s.jeonseCount}건 · 중앙값 ${formatMan(s.medianDepositMan)}.`;
@@ -747,7 +760,7 @@ export function JeonseSupplyPanel({
                         <div>
                           <p className="stat-label">최근 계약</p>
                           <p className="stat-num">
-                            {s.latestDate.slice(5).replace("-", ".")}
+                            {formatDateShort(s.latestDate)}
                           </p>
                           <p className="stat-note">
                             {formatMan(s.latestDepositMan)} · {s.jeonseCount}건
@@ -780,9 +793,9 @@ export function JeonseSupplyPanel({
                           className="btn link-btn"
                           target="_blank"
                           rel="noreferrer"
-                          href={`https://m.land.naver.com/search/result/${encodeURIComponent(`${s.district} ${s.dong} ${s.name}`)}`}
+                          href={naverComplexSearchUrl(s.district, s.dong, s.name)}
                         >
-                          네이버부동산에서 매물 검색
+                          네이버에서 매물 검색
                         </a>
                       </div>
                     </article>
@@ -878,16 +891,6 @@ const APPLYHOME_PRICE_CAPS: { label: string; capMan: number | null }[] = [
   { label: "15억 이하", capMan: 150_000 },
 ];
 
-function fetchedAtLabel(fetchedAt: string): string {
-  const ms = Date.parse(fetchedAt);
-  if (!Number.isFinite(ms)) return "조회 시각 미확인";
-  const kst = new Date(ms + 9 * 60 * 60 * 1000);
-  const mm = String(kst.getUTCMonth() + 1).padStart(2, "0");
-  const dd = String(kst.getUTCDate()).padStart(2, "0");
-  const hh = String(kst.getUTCHours()).padStart(2, "0");
-  const min = String(kst.getUTCMinutes()).padStart(2, "0");
-  return `${mm}.${dd} ${hh}:${min} 조회`;
-}
 
 function noticePriceLabel(n: ApplyhomeNotice): string {
   if (n.minPriceMan === null || n.maxPriceMan === null) return "공고문 원문 보기";
@@ -956,7 +959,28 @@ function ApplyhomeNoticeDetail({
           <span className="signal-chip">{formatHouseType(notice.houseTypeName)}</span>
         )}
         <span className="signal-chip">{noticeDdayLabel(notice, today)}</span>
+        {(notice.hiddenFields ?? []).length > 0 && (
+          <span className="signal-chip">
+            {[
+              ...new Set(
+                (notice.hiddenFields ?? []).map(
+                  (f) => APPLYHOME_HIDDEN_FIELD_LABELS[f] ?? f,
+                ),
+              ),
+            ].join("·")}{" "}
+            변경 확인 중
+          </span>
+        )}
+        {notice.missingSince && (
+          <span className="signal-chip">청약홈 목록에서 사라진 공고</span>
+        )}
       </div>
+      {(notice.hiddenFields ?? []).length > 0 && (
+        <p className="section-note" role="status">
+          바뀐 내용이 있어 원문 확인 전까지 해당 항목을 비워 둡니다.
+          청약홈 공고 원문이 기준입니다.
+        </p>
+      )}
 
       {isRemndr && (
         <RemndrCompareDetail
@@ -973,14 +997,14 @@ function ApplyhomeNoticeDetail({
         {[
           {
             label: "모집공고",
-            date: notice.recruitDate,
+            date: notice.recruitDate ? formatDateKoYear(notice.recruitDate) : null,
             note: notice.recruitDate ? "" : "미확인",
           },
           {
             label: "청약 접수",
             date:
               notice.receiptBegin || notice.receiptEnd
-                ? `${notice.receiptBegin ?? "미확인"} ~ ${notice.receiptEnd ?? "미확인"}`
+                ? `${formatDateKoYear(notice.receiptBegin) || "미확인"} ~ ${formatDateKoYear(notice.receiptEnd) || "미확인"}`
                 : null,
             note:
               notice.receiptDays !== null
@@ -989,13 +1013,13 @@ function ApplyhomeNoticeDetail({
           },
           {
             label: "당첨자 발표",
-            date: notice.winnerDate,
+            date: notice.winnerDate ? formatDateKoYear(notice.winnerDate) : null,
             note: notice.winnerDate ? "" : "미확인",
           },
           {
             label: "계약",
             date: notice.contractBegin
-              ? `${notice.contractBegin}${notice.contractEnd ? ` ~ ${notice.contractEnd}` : ""}`
+              ? `${formatDateKoYear(notice.contractBegin)}${notice.contractEnd ? ` ~ ${formatDateKoYear(notice.contractEnd)}` : ""}`
               : null,
             note: notice.contractBegin ? "" : "미확인",
           },
@@ -1010,6 +1034,34 @@ function ApplyhomeNoticeDetail({
           </li>
         ))}
       </ol>
+      {(notice.receiptPhases ?? []).length > 0 && (
+        <>
+          <h3 className="cheongyak-widget-title" style={{ marginTop: 16 }}>
+            구분별 접수 일정
+          </h3>
+          <ul className="cheongyak-phase-list">
+            {(notice.receiptPhases ?? []).map((phase) => (
+              <li key={`${phase.label}-${phase.begin ?? ""}`}>
+                <span>{phase.label}</span>
+                <span>
+                  {phase.begin ?? "미확인"} ~ {phase.end ?? "미확인"}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {(notice.changeHistory ?? []).length > 0 && (
+        <p className="section-note" role="status">
+          변경 확인 완료:{" "}
+          {(notice.changeHistory ?? [])
+            .map(
+              (c) =>
+                `${APPLYHOME_HIDDEN_FIELD_LABELS[c.field] ?? c.field} (${kstDateTimeLabel(c.confirmedAt) ?? c.confirmedAt} 확인)`,
+            )
+            .join(" · ")}
+        </p>
+      )}
 
       <dl className="detail">
         <div>
@@ -1093,7 +1145,7 @@ function ApplyhomeNoticeDetail({
         </a>
       ) : !isRemndr ? (
         <p className="section-note" style={{ marginTop: 16 }}>
-          원문 링크 없음. 청약홈에서 단지명으로 검색해 주시기 바랍니다.
+          원문 링크 없음. 청약홈에서 단지명으로 검색하면 원문을 볼 수 있어요.
         </p>
       ) : null}
     </>
@@ -1109,7 +1161,7 @@ function ApplyhomeNoticeDetail({
  * 지역 히트와 히어로에 병기한다. 접수 종료 후 발표·계약이 남은 공고는
  * 발표·계약 대기 섹션으로 남기고, 모두 끝난 담은 공고는 스냅샷으로
  * 담은 것만 보기에서 유지한다.
- * 수집은 요청 시 조회 + 서버 30분 캐시다. 화면에는 조회 시각만 짧게
+ * 수집 저장소(D1)를 읽고, 실패·stale이면 요청 시 조회로 폴백한다. 화면에는 수집 시각만 짧게
  * 적고, 분모·구간 정의·포함 기준 같은 내부 집계 설명은 병기하지
  * 않는다(Kim 지시 2026-12-22).
  */
@@ -1182,7 +1234,7 @@ export function ApplyhomePanel({
         message:
           err instanceof SupplyError
             ? err.message
-            : "분양정보를 조회하지 못했습니다. 잠시 후 다시 시도해 주시기 바랍니다.",
+            : "분양정보를 조회하지 못했어요. 잠시 뒤 다시 조회하면 볼 수 있어요.",
       });
     }
   };
@@ -1314,6 +1366,10 @@ export function ApplyhomePanel({
     () => groupNoticesBySection(visible),
     [visible],
   );
+  // 무순위 칩 건수는 전체를 센다. 신청 가능한 건수와 접수 끝난 건수는
+  // 목록 위 안내에서 나눠 말한다(C1 — 접수 끝난 공고가 신청 가능한
+  // 것처럼 보이지 않게, 그렇다고 목록에서 빼지도 않는다).
+  const remndrSplit = useMemo(() => remndrReceiptSplit(notices), [notices]);
   const filterActive =
     statusFilter !== "all" ||
     areaFilter !== "" ||
@@ -1446,7 +1502,12 @@ export function ApplyhomePanel({
               {" · 분양가 "}
               {noticePriceLabel(n)}
             </span>
-            <RemndrCompareBadge notice={n} conditions={conditions} />
+            {/* 신청 가능한 무순위는 스크롤 없이 판정 조회 시작(C1) */}
+            <RemndrCompareBadge
+              notice={n}
+              conditions={conditions}
+              eager={n.category === "remndr" && !isEndedNoticeStatus(n.status)}
+            />
           </button>
           {starButton(n)}
         </div>
@@ -1494,7 +1555,7 @@ export function ApplyhomePanel({
             <p className="stat-label">접수</p>
             <p className="stat-num compact">{noticeReceiptRange(n)}</p>
             <p className="stat-note">
-              {n.recruitDate ? `공고 ${n.recruitDate}` : "공고일 미확인"}
+              {n.recruitDate ? `공고 ${formatDateKo(n.recruitDate)}` : "공고일 미확인"}
             </p>
           </div>
           <div>
@@ -1553,7 +1614,12 @@ export function ApplyhomePanel({
             </span>
           </span>
         )}
-        <RemndrCompareBadge notice={n} conditions={conditions} />
+        {/* 신청 가능한 무순위는 스크롤 없이 판정 조회 시작(C1) */}
+        <RemndrCompareBadge
+          notice={n}
+          conditions={conditions}
+          eager={n.category === "remndr" && !isEndedNoticeStatus(n.status)}
+        />
         <div className="card-actions">
           <button
             type="button"
@@ -1638,8 +1704,9 @@ export function ApplyhomePanel({
           <h3 style={{ marginTop: 0 }}>청약 대시보드 · {scopeLabel}</h3>
           {result && (
             <span className="cheongyak-hero-badge">
-              {result.stale ? "이전 조회 결과 · " : ""}
-              {fetchedAtLabel(result.fetchedAt)}
+              {result.collectedAt && !result.stale
+                ? `${kstDateTimeLabel(result.collectedAt) ?? ""} 수집`
+                : freshnessLabel(result.fetchedAt, result.stale)}
             </span>
           )}
         </div>
@@ -1848,7 +1915,7 @@ export function ApplyhomePanel({
         <div className="dup-box" role="alert">
           <p className="section-note" style={{ margin: 0 }}>
             {result.note ??
-              "청약홈 분양정보는 공공데이터 활용신청이 필요합니다. 신청이 끝나면 이 자리에 바로 표시됩니다."}{" "}
+              "청약홈 분양정보는 공공데이터 활용신청이 필요해요. 신청이 끝나면 이 자리에 바로 표시돼요."}{" "}
             <a href={result.applyUrl} target="_blank" rel="noreferrer">
               청약홈 분양정보 활용신청
             </a>
@@ -1870,7 +1937,7 @@ export function ApplyhomePanel({
             <div className="dup-box cheongyak-refresh-alert" role="alert">
               <p className="section-note" style={{ margin: 0 }}>
                 새로 불러오지 못해 {fetchedAtLabel(result.fetchedAt)} 결과를
-                표시합니다. ※ 접수 일정은 공고 원문 확인이 필요합니다.
+                보여줘요. ※ 접수 일정은 공고 원문 확인이 필요합니다.
               </p>
               <button
                 type="button"
@@ -1882,10 +1949,28 @@ export function ApplyhomePanel({
               </button>
             </div>
           )}
-          {result.partial && !result.stale && (
+          {result.collectDelayed && !result.stale && (
             <div className="dup-box cheongyak-refresh-alert" role="alert">
               <p className="section-note" style={{ margin: 0 }}>
-                일부 조회가 실패해 빠진 공고가 있을 수 있습니다.
+                공고 수집이 늦어지고 있습니다. 마지막 수집은{" "}
+                {kstDateTimeLabel(result.collectedAt) ?? "미확인"}이며, 최신
+                공고가 빠져 있을 수 있습니다. ※ 접수 일정은 공고 원문
+                확인이 필요합니다.
+              </p>
+              <button
+                type="button"
+                className="btn"
+                style={{ marginTop: 12 }}
+                onClick={() => void lookup(scope)}
+              >
+                다시 시도
+              </button>
+            </div>
+          )}
+          {result.partial && !result.stale && !result.collectDelayed && (
+            <div className="dup-box cheongyak-refresh-alert" role="alert">
+              <p className="section-note" style={{ margin: 0 }}>
+                일부 조회가 실패해 빠진 공고가 있을 수 있어요.
               </p>
               <button
                 type="button"
@@ -1924,7 +2009,7 @@ export function ApplyhomePanel({
             </div>
             {dayFilter && (
               <p className="section-note" role="status">
-                {dayFilter}에 접수 시작하거나 마감하는 공고만 표시합니다.{" "}
+                {dayFilter}에 접수 시작하거나 마감하는 공고만 표시해요.{" "}
                 <button
                   type="button"
                   className="text-btn"
@@ -2099,11 +2184,24 @@ export function ApplyhomePanel({
                 ))}
               </div>
               <p className="section-note">
-                가격 필터를 켜면 분양가를 확인하지 못한 공고는 빠집니다.
+                가격 필터를 켜면 분양가를 확인하지 못한 공고는 빠져요.
               </p>
             </Fold>
 
             <div ref={listRef} className="cheongyak-list-anchor">
+              {statusFilter === "remndr" && notices.length > 0 && (
+                <p className="section-note" role="status">
+                  접수 중이거나 예정인 무순위 {remndrSplit.actionable}곳
+                  {remndrSplit.unknown > 0
+                    ? ` · 일정 미확인 ${remndrSplit.unknown}곳`
+                    : ""}
+                  {remndrSplit.ended > 0
+                    ? sectioned
+                      ? ` · 접수 끝난 공고 ${remndrSplit.ended}곳은 아래 발표·계약 대기에 있어요`
+                      : ` · 접수 끝난 공고 ${remndrSplit.ended}곳도 함께 보여요`
+                    : ""}
+                </p>
+              )}
               {notices.length === 0 ? (
                 <div className="card cheongyak-empty">
                   <svg
@@ -2127,8 +2225,8 @@ export function ApplyhomePanel({
                   </p>
                   <p className="section-note">
                     {savedOnly && savedKeys.length === 0
-                      ? "공고 옆 ☆를 누르면 여기에 모아 볼 수 있습니다. 담은 목록은 이 기기에 저장되고, 로그인하면 계정 동기화에 함께 실립니다."
-                      : "필터를 풀거나 잠시 후 다시 조회해 주시기 바랍니다."}
+                      ? "공고 옆 ☆를 누르면 여기에 모아 볼 수 있어요. 담은 목록은 이 기기에 저장되고, 로그인하면 계정 동기화에 함께 실려요."
+                      : "필터를 풀거나 잠시 뒤 다시 조회하면 볼 수 있어요."}
                   </p>
                   {filterActive && (
                     <button type="button" className="btn primary" onClick={resetFilters}>
@@ -2190,8 +2288,8 @@ export function ApplyhomePanel({
             <div className="card cheongyak-protocol">
               <h4 className="cheongyak-widget-title">출처·안내</h4>
               <p className="section-note">
-                청약홈 분양·무순위·오피스텔 공고입니다. 공공임대와
-                청년안심주택은 아래에 따로 있습니다.
+                청약홈 분양·무순위·오피스텔 공고예요. 공공임대와
+                청년안심주택은 아래에 따로 있어요.
               </p>
               <p className="section-note">
                 접수기간은 특별공급·순위를 합친 기간이라 구분별 일정은 원문
@@ -2285,7 +2383,7 @@ export function PublicRentalPanel({ prefs }: { prefs: SearchPrefs }) {
         message:
           err instanceof SupplyError
             ? err.message
-            : "공공임대 공고를 조회하지 못했습니다. 잠시 후 다시 시도해 주시기 바랍니다.",
+            : "공공임대 공고를 조회하지 못했어요. 잠시 뒤 다시 조회하면 볼 수 있어요.",
       });
     }
   };
@@ -2334,7 +2432,7 @@ export function PublicRentalPanel({ prefs }: { prefs: SearchPrefs }) {
           n.complexName && n.complexName !== n.title ? n.complexName : null,
           n.supplyCount ? `${n.supplyCount.toLocaleString()}호 공급` : null,
           n.beginDate && n.endDate
-            ? `모집 ${n.beginDate.slice(5).replace("-", ".")}~${n.endDate.slice(5).replace("-", ".")}`
+            ? `모집 ${formatDateRangeShort(n.beginDate, n.endDate)}`
             : null,
         ]
           .filter(Boolean)
@@ -2373,7 +2471,7 @@ export function PublicRentalPanel({ prefs }: { prefs: SearchPrefs }) {
         </div>
       ) : (
         <p className="section-note">
-          원문 링크 없음. 마이홈·LH청약플러스에서 공고명으로 검색해 주시기 바랍니다.
+          원문 링크 없음. 마이홈·LH청약플러스에서 공고명으로 검색하면 원문을 볼 수 있어요.
         </p>
       )}
     </article>
@@ -2385,9 +2483,8 @@ export function PublicRentalPanel({ prefs }: { prefs: SearchPrefs }) {
         <div className="card-head">
           <h3 style={{ marginTop: 0 }}>공공임대 공고 {SIDO_LABEL[mySido]}</h3>
           {result && (
-            <span className={result.stale ? "verdict" : "source-badge"}>
-              {result.stale ? "이전 조회 결과 · " : ""}
-              {fetchedAtLabel(result.fetchedAt)}
+            <span className="source-badge">
+              {freshnessLabel(result.fetchedAt, result.stale)}
             </span>
           )}
         </div>
@@ -2408,7 +2505,7 @@ export function PublicRentalPanel({ prefs }: { prefs: SearchPrefs }) {
         )}
         <p className="section-note" style={{ marginTop: 0 }}>
           다음 행동: 마음에 드는 공고 원문에서 자격(소득·자산·무주택)을
-          확인하시기 바랍니다. 여기서 가능·불가를 판정하지 않습니다.
+          확인하면 돼요. 여기서 가능·불가는 판정하지 않아요.
         </p>
         <div className="chip-row chip-scroll" role="group" aria-label="공공임대 자격 유형">
           {(
@@ -2452,11 +2549,27 @@ export function PublicRentalPanel({ prefs }: { prefs: SearchPrefs }) {
         {result && result.status !== "ok" && (
           <p className="section-note" role="status">
             {result.note ??
-              "공공임대 공고는 공공데이터 활용신청이 필요합니다. 신청이 끝나면 이 자리에 바로 표시됩니다."}{" "}
+              "공공임대 공고는 공공데이터 활용신청이 필요해요. 신청이 끝나면 이 자리에 바로 표시돼요."}{" "}
             <a href={result.applyUrl} target="_blank" rel="noreferrer">
               마이홈 공공주택 모집공고 활용신청
             </a>
           </p>
+        )}
+        {result && result.status === "ok" && result.stale && (
+          <div className="dup-box cheongyak-refresh-alert" role="alert">
+            <p className="section-note" style={{ margin: 0 }}>
+              새로 불러오지 못해 {fetchedAtLabel(result.fetchedAt)} 결과를
+              보여줘요. ※ 일정·자격은 공고 원문 확인이 필요합니다.
+            </p>
+            <button
+              type="button"
+              className="btn"
+              style={{ marginTop: 12 }}
+              onClick={() => void lookup()}
+            >
+              다시 시도
+            </button>
+          </div>
         )}
         {result && result.status === "ok" && (
           <Fold
@@ -2476,7 +2589,7 @@ export function PublicRentalPanel({ prefs }: { prefs: SearchPrefs }) {
         notices.length === 0 ? (
           <p className="section-note">
             {SIDO_LABEL[mySido]}에 모집 중이거나 예정인 공공임대 공고가
-            없음. 잠시 후 다시 조회해 주시기 바랍니다.
+            없어요. 잠시 뒤 다시 조회하면 새 공고를 볼 수 있어요.
           </p>
         ) : (
           <>
@@ -2497,8 +2610,8 @@ export function PublicRentalPanel({ prefs }: { prefs: SearchPrefs }) {
 }
 
 function youthApplyLabel(isoDateTime: string): string {
-  // "2026-12-20T23:00" → "12.20 23:00"
-  return `${isoDateTime.slice(5, 7)}.${isoDateTime.slice(8, 10)} ${isoDateTime.slice(11, 16)}`;
+  // "2026-12-20T23:00" → "12.20 23:00" (format.ts 좁은 자리형)
+  return formatDateTimeShort(isoDateTime);
 }
 
 /**
@@ -2639,8 +2752,8 @@ export function YouthHousingPanel({
       >
         {!isSeoul && (
           <p className="section-note">
-            서울 전용 제도입니다. 지금 고른 지역은 {SIDO_LABEL[mySido]}이라
-            서울로 옮길 계획이 있을 때만 참고하시기 바랍니다.
+            서울 전용 제도예요. 지금 고른 지역은 {SIDO_LABEL[mySido]}이라
+            서울로 옮길 계획이 있을 때만 참고하면 돼요.
           </p>
         )}
         <p className="conclusion" style={{ margin: "0 4px 8px" }}>
@@ -2658,7 +2771,7 @@ export function YouthHousingPanel({
           <>
             <p className="section-note" role="status">
               지금 신청할 수 있는 공고가 없어요. 새 공고는 게시판에서
-              확인하시기 바랍니다.
+              확인할 수 있어요.
             </p>
             <div className="card-actions" style={{ marginTop: 0 }}>
               <a
@@ -2689,7 +2802,7 @@ export function YouthHousingPanel({
               </div>
               <div>
                 <p className="stat-label">공고 확인</p>
-                <p className="stat-num compact">{verifiedAt.slice(5).replace("-", ".")}</p>
+                <p className="stat-num compact">{formatDateShort(verifiedAt)}</p>
               </div>
             </div>
             {earliest && (
@@ -2716,7 +2829,7 @@ export function YouthHousingPanel({
             soco.seoul.go.kr). 확인한 공고만 실어요. 모집이 끝난 공고는
             숨겨요. 자격 판정은 입력값 기준 참고용이며 확정 선언이
             아니에요. 특별공급 소득 기준과 세부 자격은 공고마다 달라 원문이
-            기준입니다.{" "}
+            기준이에요.{" "}
             <a href={YOUTH_BOARD_URL} target="_blank" rel="noreferrer">
               모집공고 게시판
             </a>

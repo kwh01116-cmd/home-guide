@@ -23,6 +23,7 @@ import {
   type PathId,
 } from "./calc";
 import { PriceBar } from "./candidateCard";
+import { formatDateKo, formatDateShortYear, formatManDecimal } from "./format";
 import { candidateFitAxes, type FitAxis, type FitInput } from "./fit";
 import { AxesList } from "./fitUi";
 import type { StationTuple } from "./transport";
@@ -62,7 +63,7 @@ interface DetailExtra {
   sourceNote: string;
 }
 
-const REPORT_SOURCE = "출처: 국토교통부 신고자료 교차 확인 · 2026-12-13";
+const REPORT_SOURCE = "출처: 국토교통부 신고자료 교차 확인 · 2026년 12월 13일";
 
 const EXTRA: Record<string, DetailExtra> = {
   sindonga: {
@@ -75,7 +76,7 @@ const EXTRA: Record<string, DetailExtra> = {
     priceNotes: [
       "전용 84.30㎡ 단일 평형. 최근 3년 매매 4건 평균 4억 9,475만원.",
       "같은 단지 다른 호가: 리모델링한 5층 5억 2,000만원, 2층 5억 6,000만원. 리모델링 5층보다 후보 2층이 비싼 구조라 협상 여지가 큼.",
-      "후보가 비교 거래(5~11층)보다 저층이라 실제 괴리는 표기보다 클 수 있음 (추정).",
+      "후보가 비교 거래(5~11층)보다 저층이라 실제 호가·실거래 차이는 표기보다 클 수 있음 (추정).",
     ],
     neighborhood: [
       "관악산역 직선 630~658m. 도보 10분 표기가 있으나 같은 단지 매물 하나는 15분 표기, 리뷰는 “산꼭대기라 도보로 다니기 힘듦”, “급경사”.",
@@ -144,8 +145,8 @@ const EXTRA: Record<string, DetailExtra> = {
     ],
     priceNotes: [
       "호가 7억은 더 큰 평형(95.54㎡)의 최근 실거래가와 똑같은 가격. 가격 근거가 가장 약한 후보.",
-      "KB시세 일반가 5억 7,600만원(2026-12-04) 대비 +21.5%.",
-      "전세 실거래 2026-10-16, 같은 면적·층 전세 5억원 신규 계약 신고 — 이 매물에 전세 임차인이 들어간 갭 매물인지 확인 필요 (동일 호실 여부 미확인).",
+      "KB시세 일반가 5억 7,600만원(2026년 12월 4일) 대비 +21.5%.",
+      "전세 실거래 2026년 10월 16일, 같은 면적·층 전세 5억원 신규 계약 신고 — 이 매물에 전세 임차인이 들어간 갭 매물인지 확인 필요 (동일 호실 여부 미확인).",
     ],
     neighborhood: [
       "서울대입구역 도보 11분/700m 표기, 낙성대역 13분. 역 도보 10분 조건 이미 초과.",
@@ -161,7 +162,7 @@ const EXTRA: Record<string, DetailExtra> = {
       "3층 일조·시선 간섭(인접 건물 근접), 누수·결로는 현장 확인 필요.",
     ],
     brokerQuestions: [
-      "2026-10-16 전세 5억원 계약이 이 호실인가요? 임차인 만기와 입주 가능일은요?",
+      "2026년 10월 16일 전세 5억원 계약이 이 호실인가요? 임차인 만기와 입주 가능일은요?",
       "호가 7억 근거는요? 큰 평형(95.54㎡) 7억 거래를 알고 계신가요? 조정 폭은요?",
       "역 실제 도보 시간과 경사, 겨울 제설 주체는요?",
       "보일러·창호·누수 이력은요?",
@@ -180,10 +181,10 @@ const EXTRA: Record<string, DetailExtra> = {
       { date: "2024-10-11", floor: "4층", priceMan: 58_500, sameType: true, note: "저층 거래" },
     ],
     priceNotes: [
-      "전용 59.75㎡. 최근 매매가 2025-11-13으로 최근 1년 매매 0건. 2025년 9건 중앙값 6억원.",
-      "KB시세 일반가 6억 3,000만원, 상위 6억 5,000만원 (2026-12-11).",
+      "전용 59.75㎡. 최근 매매가 2025년 11월 13일으로 최근 1년 매매 0건. 2025년 9건 중앙값 6억원.",
+      "KB시세 일반가 6억 3,000만원, 상위 6억 5,000만원 (2026년 12월 11일).",
       "대상은 저층인데 6억 3,000만원 거래는 15층·8층이었고, 저층 거래는 5억 8,000만~5억 8,500만원. 수리 상태가 프리미엄을 정당화하는지가 핵심.",
-      "매물 만료 2026-12-18 표기 (2026-12-13 확인 기준).",
+      "매물 만료 2026년 12월 18일 표기 (2026년 12월 13일 확인 기준).",
     ],
     neighborhood: [
       "서울대입구역 직선 약 490m, 도보 표기 7~10분(후기 13분 의견도 있음). 단지 평지 후기 반복 — 후보 중 유일한 평지.",
@@ -215,14 +216,14 @@ const EXTRA: Record<string, DetailExtra> = {
       { date: "2025-06-05", floor: "5층", priceMan: 68_000, sameType: true, areaSqm: 79.4 },
     ],
     priceNotes: [
-      "실거래 3건을 eolith·집품 두 곳에서 교차 확인 (2026-12-14). 괴리 +2.2%로 후보 중 최소.",
-      "단, 2026-05-19 4층 6억 8,500만원 실거래와 후보(4층, 6억 8,500만원)가 같은 층·같은 가격이라 같은 집 재매물 여부 확인 필요.",
+      "실거래 3건을 eolith·집품 두 곳에서 교차 확인 (2026년 12월 14일). 호가·실거래 차이 +2.2%로 후보 중 최소.",
+      "단, 2026년 5월 19일 4층 6억 8,500만원 실거래와 후보(4층, 6억 8,500만원)가 같은 층·같은 가격이라 같은 집 재매물 여부 확인 필요.",
       "후보 전용 79.4㎡ 표기와 실거래 79.86㎡ 표기가 섞여 있어 면적 표기 확인 필요.",
     ],
     neighborhood: [
       "남현동 평지, 사당역 도보 3분 표기. 방3/욕실2, 주차 세대당 2대 표기.",
       "연립 12세대, 2012년 준공, 남동향 4층/7층.",
-      "실거주 후기 집계(2025-06 작성): 교통 편리 vs 식당 소음·냄새·벌레.",
+      "실거주 후기 집계(2025년 6월 작성): 교통 편리 vs 식당 소음·냄새·벌레.",
       "좌표 미확인 — 지도 위치는 검증 전.",
     ],
     risks: [
@@ -231,7 +232,7 @@ const EXTRA: Record<string, DetailExtra> = {
       "같은 층·같은 가격 실거래가 있어 재매물/단기 재거래 여부 미확인.",
     ],
     brokerQuestions: [
-      "2026-05-19 4층 6억 8,500만원 실거래와 같은 집인가요? 재매물이라면 사유는요?",
+      "2026년 5월 19일 4층 6억 8,500만원 실거래와 같은 집인가요? 재매물이라면 사유는요?",
       "세입자 퇴거·인도 일정은요? 임대차 계약 만기와 보증금 규모는요?",
       "전용면적 표기(79.4㎡ vs 79.86㎡) 중 정확한 값은요?",
       "연립이라 대출 한도·금리 조건이 어떻게 되나요?",
@@ -239,7 +240,7 @@ const EXTRA: Record<string, DetailExtra> = {
       "누수·결로 이력과 수리 내역은요?",
     ],
     sourceNote:
-      "출처: 국토교통부 신고자료 교차 확인 · 2026-12-14",
+      "출처: 국토교통부 신고자료 교차 확인 · 2026년 12월 14일",
   },
 };
 
@@ -475,7 +476,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
       {nonApartmentCaution && (
         <p style={{ ...mutedStyle, color: "var(--warn)", fontWeight: 700 }} role="note">
           주의: 비아파트({housingTypeChipText(housingCls)})라 아파트 전제 숫자와
-          다를 수 있습니다
+          다를 수 있어요
         </p>
       )}
       {hardRestrictions.map((r) => (
@@ -493,7 +494,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
         <>
           <p className="detail-shortfall-note" role="note">
             지금 현금 기준 필요현금 {formatMan(ev.shortfallMan)} 부족.
-            중개사 질문보다 {saved ? "" : "담아두고 "}가격·조건 변화를 지켜보는 편이 먼저입니다.
+            중개사 질문보다 {saved ? "" : "담아두고 "}가격·조건 변화를 지켜보는 편이 먼저예요.
           </p>
           {!saved && (
             <button
@@ -560,7 +561,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
 
       <Fold
         title="돈 · 근거 · 동네 · 진행"
-        summary={`대출 ${formatMan(ev.loanMan)} · 괴리 ${hasKnownGap(c) ? `${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : isDiscoverCandidateId(c.id) ? "미확인(호가 없음)" : "미입력"} · 계약 전 확인 ${checkItems.length}개`}
+        summary={`대출 ${formatMan(ev.loanMan)} · 호가·실거래 차이 ${hasKnownGap(c) ? `${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : isDiscoverCandidateId(c.id) ? "미확인(호가 없음)" : "미입력"} · 계약 전 확인 ${checkItems.length}개`}
       >
       <p className="card-meta">
         {[
@@ -579,7 +580,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
         <span className="cand-minus" aria-hidden="true">－</span> {c.weakness}
       </p>
       <p className="cash-line">
-        대출 {formatMan(ev.loanMan)} · 실거래 괴리{" "}
+        대출 {formatMan(ev.loanMan)} · 호가·실거래 차이{" "}
         {hasKnownGap(c) ? `${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : isDiscoverCandidateId(c.id) ? "미확인(호가 없음)" : "미입력"} ·
         세금·중개 추정 {formatMan(ev.closingCostsMan)} 포함
         {ev.requiredCashRangeMan.highMan > ev.requiredCashMan
@@ -646,7 +647,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
             </div>
             <div><dt>부족</dt><dd>{formatMan(ev.shortfallMan)} · 판정 {ev.verdictLabel}</dd></div>
             {c.maintenanceFeeMan ? (
-              <div><dt>관리비</dt><dd>{c.maintenanceFeeMan}만원</dd></div>
+              <div><dt>관리비</dt><dd>{formatManDecimal(c.maintenanceFeeMan)}</dd></div>
             ) : null}
           </dl>
           {ev.verdictReasons.length > 0 && (
@@ -686,7 +687,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
                   <th style={thStyle}>계약일</th>
                   <th style={thStyle}>층</th>
                   <th style={thStyle}>가격</th>
-                  <th style={thStyle}>호가 괴리</th>
+                  <th style={thStyle}>호가·실거래 차이</th>
                   <th style={thStyle}>비고</th>
                 </tr>
               </thead>
@@ -697,7 +698,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
                     : null;
                   return (
                     <tr key={`${t.date}-${t.floor}-${t.priceMan}`}>
-                      <td style={tdStyle}>{t.date}</td>
+                      <td style={tdStyle}>{formatDateShortYear(t.date)}</td>
                       <td style={tdStyle}>
                         {t.floor}
                         {t.areaSqm ? (
@@ -746,7 +747,7 @@ export function CandidateDetail({ candidate: c, onClose, conditions, onTradesUpd
           <p style={{ ...mutedStyle, marginTop: 16 }}>
             {candidateSourceLine(c)}
             {isCandidateStale(c) && !isCandidateExpired(c) ? " · 확인한 지 오래됨" : ""}
-            {c.addedAt ? ` · ${c.addedAt} 추가` : ""}
+            {c.addedAt ? ` · ${formatDateKo(c.addedAt)} 추가` : ""}
             {c.coordApprox ? " · 좌표 근사" : c.lat ? "" : " · 좌표 미확인"}
             {c.memo ? ` · 메모: ${c.memo}` : ""}
             {` · ${housingTypeChipText(housingCls)}`}

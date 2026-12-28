@@ -294,7 +294,7 @@ export function analyzeDraft(
 
   if (priceMan === null) pushSignal("가격 미입력 — 호가 확인 필요");
   if (areaSqm === null) pushSignal("면적 미입력 — 평당가 계산 불가");
-  if (lastTradeMan === null) pushSignal("실거래 미입력 — 괴리율 확인 불가");
+  if (lastTradeMan === null) pushSignal("실거래 미입력 — 호가·실거래 차이 확인 불가");
   if (gapPct !== null && gapPct >= GAP_WARN_PCT)
     pushSignal(`실거래보다 ${signedPct(gapPct)} 높음 — 가격 근거 확인`);
   if (gapPct !== null && gapPct <= GAP_CHEAP_PCT)
@@ -348,19 +348,19 @@ export function analyzeDraft(
       `${verdictLabel} · ${failedLabels.join("·")} 미충족` +
       (shortfallMan !== null && shortfallMan > 0
         ? `, 부족액 ${formatMan(shortfallMan)}.`
-        : "입니다.");
+        : ".");
   } else if (unknownLabels.length > 0) {
     conclusion =
       `조건 ${passCount}/${checks.length} 충족 · ${unknownLabels.join("·")} 확인 필요` +
       (shortfallMan !== null && shortfallMan > 0
         ? `, 부족액 ${formatMan(shortfallMan)}.`
-        : "합니다.");
+        : ".");
   } else if (gapPct !== null && gapPct >= GAP_WARN_PCT) {
     conclusion =
       `${verdictLabel}` +
       (shortfallMan !== null && shortfallMan > 0
-        ? ` · 부족액 ${formatMan(shortfallMan)} · 실거래 괴리 ${signedPct(gapPct)} 확인 필요.`
-        : ` · 실거래 괴리 ${signedPct(gapPct)} 확인 필요.`);
+        ? ` · 부족액 ${formatMan(shortfallMan)} · 호가·실거래 차이 ${signedPct(gapPct)} 확인 필요.`
+        : ` · 호가·실거래 차이 ${signedPct(gapPct)} 확인 필요.`);
   } else if (affordable) {
     conclusion = `${verdictLabel} · 방공제·등기비용 포함 지금 현금으로 가능.`;
   } else if (affordabilityVerdict === "borderline") {

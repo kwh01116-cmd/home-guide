@@ -302,7 +302,7 @@ export function Consult({
 
   const conclusion =
     slotChips.length === 0
-      ? "알아들은 조건 없음 — 예산·지역·방 개수를 숫자로 적어보세요"
+      ? "알아들은 조건 없음 — 예산·지역·방 개수를 숫자로 적으면 돼요"
       : missing.length === 0
         ? "조건 완성 — 후보 찾고 실거래와 비교할 단계"
         : `조건 ${slotChips.length}개 파악 · ${missing.length}개 비어 있음`;

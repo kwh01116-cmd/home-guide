@@ -4,6 +4,8 @@
 // 오류로 죽지 않고 신청 안내를 그대로 보여준다. 금액 단위는 만원.
 
 import { medianMan, type TradeMatchInfo } from "./trades.ts";
+import { userFacingErrorMessage } from "./userError.ts";
+import { formatDateKo, formatDateRangeShort } from "./format.ts";
 
 export const RENT_APPLY_URL = "https://www.data.go.kr/data/15126474/openapi.do";
 export const APPLYHOME_APPLY_URL = "https://www.data.go.kr/data/15098547/openapi.do";
@@ -82,6 +84,8 @@ export interface RentsResult {
   /** 요청한 개월 수 — 넓은 지역이면 months가 이보다 짧을 수 있다. */
   requestedMonths?: number;
   note?: string;
+  /** 이전 조회 결과를 보여주는 중이면 true (전 API 공통 표기) */
+  stale?: boolean;
   warnings?: { failedMonths: number; failedDistricts?: string[] };
 }
 
@@ -128,9 +132,11 @@ async function postJson(
       record && typeof record.error === "object" && record.error !== null
         ? (record.error as Record<string, unknown>)
         : null;
+    const code =
+      typeof error?.code === "string" ? error.code : "SUPPLY_FETCH_FAILED";
     throw new SupplyError(
-      typeof error?.code === "string" ? error.code : "SUPPLY_FETCH_FAILED",
-      typeof error?.message === "string" ? error.message : fallbackMessage,
+      code,
+      userFacingErrorMessage({ code }, fallbackMessage),
       res.status,
     );
   }
@@ -162,7 +168,7 @@ export async function fetchRents(
     "/api/rents",
     input,
     fetchFn,
-    "전월세 실거래를 조회하지 못했습니다. 잠시 후 다시 시도해 주시기 바랍니다.",
+    "전월세 실거래를 조회하지 못했어요. 잠시 뒤 다시 조회하면 볼 수 있어요.",
     signal,
   );
   const status = record.status;
@@ -182,6 +188,7 @@ export async function fetchRents(
     source: typeof record.source === "string" ? record.source : "",
     applyUrl: typeof record.applyUrl === "string" ? record.applyUrl : RENT_APPLY_URL,
     fetchedAt: typeof record.fetchedAt === "string" ? record.fetchedAt : "",
+    stale: record.stale === true,
     districts: Array.isArray(record.districts)
       ? record.districts.filter((d): d is string => typeof d === "string")
       : [],
@@ -233,7 +240,9 @@ export function mergeRentResults(
     suggestions,
     districts: [...new Set(ok.flatMap((r) => r.districts))],
     districtCount,
-    fetchedAt: ok.map((r) => r.fetchedAt).sort().at(-1) ?? first.fetchedAt,
+    // 낡은 청크가 하나라도 섞이면 전체를 이전 조회 결과로 표시한다(C3).
+    stale: ok.some((r) => r.stale),
+    fetchedAt: ok.map((r) => r.fetchedAt).sort().at(0) ?? first.fetchedAt,
     ...(failedDistricts.length > 0 || failedMonths > 0
       ? { warnings: { failedMonths, failedDistricts } }
       : { warnings: undefined }),
@@ -317,13 +326,13 @@ export function summarizeRents(
     }
   }
   if (jeonseAll.length > 0 && jeonseNew.length === 0) {
-    signals.push("전세 표본이 갱신 계약뿐이라 보증금이 현재 시세보다 낮을 수 있습니다");
+    signals.push("전세 표본이 갱신 계약뿐이라 보증금이 현재 시세보다 낮을 수 있어요");
   }
   if (areaFallback) {
     signals.push("전용면적 ±3㎡ 전세 표본 없음 · 다른 면적 계약 혼합. 전세가율은 참고용");
   }
   if (jeonseBasis.length > 0 && jeonseBasis.length < 3) {
-    signals.push(`전세 표본 ${jeonseBasis.length}건뿐이라 중앙값이 흔들릴 수 있습니다`);
+    signals.push(`전세 표본 ${jeonseBasis.length}건뿐이라 중앙값이 흔들릴 수 있어요`);
   }
 
   return {
@@ -528,6 +537,12 @@ export interface ApplyhomeResult {
   stale: boolean;
   /** 일부 오퍼레이션·페이지 조회가 실패해 빠진 공고가 있을 수 있으면 true */
   partial: boolean;
+  /** 수집 저장소를 읽은 경우 마지막 수집 성공 시각. 직접 조회면 "" */
+  collectedAt: string;
+  /** 마지막 수집 성공이 2시간을 넘겼으면 true */
+  collectDelayed: boolean;
+  /** "store"=수집 저장소, "live"=직접 조회(폴백 포함) */
+  dataSource: "store" | "live";
   note?: string;
 }
 
@@ -540,7 +555,7 @@ export async function fetchApplyhome(
     "/api/applyhome",
     scope === "nationwide" ? { scope: "nationwide" } : { sido: scope },
     fetchFn,
-    "분양정보를 조회하지 못했습니다. 잠시 후 다시 시도해 주시기 바랍니다.",
+    "분양정보를 조회하지 못했어요. 잠시 뒤 다시 조회하면 볼 수 있어요.",
   );
   const status = record.status;
   const counts =
@@ -575,6 +590,9 @@ export async function fetchApplyhome(
       typeof record.refreshMinutes === "number" ? record.refreshMinutes : 30,
     stale: record.stale === true,
     partial: record.partial === true,
+    collectedAt: typeof record.collectedAt === "string" ? record.collectedAt : "",
+    collectDelayed: record.collectDelayed === true,
+    dataSource: record.dataSource === "store" ? "store" : "live",
     ...(typeof record.note === "string" ? { note: record.note } : {}),
   };
 }
@@ -592,30 +610,25 @@ export function noticeReceiptLabel(
   if (notice.statusLabel) return notice.statusLabel;
   const { receiptBegin, receiptEnd } = notice;
   if (!receiptBegin && !receiptEnd) return "접수 일정 미확인";
-  if (receiptBegin && today < receiptBegin) return `접수 예정 ${receiptBegin}부터`;
-  if (receiptEnd && today > receiptEnd) return `접수 종료 ${receiptEnd}`;
-  return `접수 중${receiptEnd ? ` ~${receiptEnd}` : ""}`;
+  if (receiptBegin && today < receiptBegin)
+    return `접수 예정 ${formatDateKo(receiptBegin)}부터`;
+  if (receiptEnd && today > receiptEnd)
+    return `접수 종료 ${formatDateKo(receiptEnd)}`;
+  return `접수 중${receiptEnd ? ` ~${formatDateKo(receiptEnd)}` : ""}`;
 }
 
-/** 접수 기간 짧은 표기: "12.15~12.17" / "12.16 하루" / "일정 미확인". */
+/** 접수 기간 짧은 표기: "12.15~12.17" / "12.16 하루" / "일정 미확인" (format.ts 규칙). */
 export function noticeReceiptRange(
   notice: Pick<ApplyhomeNotice, "receiptBegin" | "receiptEnd" | "receiptDays">,
 ): string {
-  const short = (d: string) => `${Number(d.slice(5, 7))}.${Number(d.slice(8, 10))}`;
-  if (notice.receiptBegin && notice.receiptEnd) {
-    if (notice.receiptBegin === notice.receiptEnd) {
-      return `${short(notice.receiptBegin)} 하루`;
-    }
-    return `${short(notice.receiptBegin)}~${short(notice.receiptEnd)}`;
-  }
-  if (notice.receiptBegin) return `${short(notice.receiptBegin)}부터`;
-  if (notice.receiptEnd) return `~${short(notice.receiptEnd)}`;
-  return "일정 미확인";
+  return formatDateRangeShort(notice.receiptBegin, notice.receiptEnd);
 }
 
 /**
- * 청약 정렬 기준. 기본(recommended)은 마감 임박 → 무순위·잔여 → 접수 중 →
- * 예정 → 미확인. 정렬이 추천으로 읽히지 않게 화면이 기준 문구를 병기한다
+ * 청약 정렬 기준. 기본(recommended)은 마감 임박 → 신청 가능한 무순위·잔여
+ * → 접수 중 → 예정 → 미확인 → 발표·계약 대기 → 접수 종료. 접수 끝난
+ * 무순위를 무순위라는 이유만으로 끌어올리지 않는다(C1 — 검수 중요 4).
+ * 정렬이 추천으로 읽히지 않게 화면이 기준 문구를 병기한다
  * (운영 프로토콜 §6.1 — 유료 노출·순위 개입 없음).
  */
 export type ApplyhomeSortMode =
@@ -641,9 +654,13 @@ export function sortApplyhomeNotices(
   notices: ApplyhomeNotice[],
   mode: ApplyhomeSortMode = "recommended",
 ): ApplyhomeNotice[] {
+  // 접수 끝난 공고(waiting·closed)는 무순위여도 맨 뒤다. 신청 가능한
+  // 무순위만 접수 중 공고보다 먼저 둔다(순간 공고라 놓치면 끝이다).
+  const ended = (n: ApplyhomeNotice) =>
+    n.status === "waiting" || n.status === "closed";
   const rank = (n: ApplyhomeNotice): number => {
     if (n.status === "closing") return 0;
-    if (n.category === "remndr") return 1;
+    if (n.category === "remndr" && !ended(n)) return 1;
     if (n.status === "open") return 2;
     if (n.status === "upcoming") return 3;
     if (n.status === "waiting") return 5;
@@ -663,20 +680,20 @@ export function sortApplyhomeNotices(
     case "deadline":
       // 접수 마감 빠른 순은 아직 마감 전 공고가 먼저다. 접수 종료
       // (발표·계약 대기·담은 종료 공고)는 뒤로 보낸다.
-      return sorted.sort((a, b) => {
-        const ended = (n: ApplyhomeNotice) =>
-          n.status === "waiting" || n.status === "closed" ? 1 : 0;
-        return (
-          ended(a) - ended(b) ||
+      return sorted.sort(
+        (a, b) =>
+          Number(ended(a)) - Number(ended(b)) ||
           (a.receiptEnd ?? "9999-12-31").localeCompare(
             b.receiptEnd ?? "9999-12-31",
           ) ||
-          byName(a, b)
-        );
-      });
+          byName(a, b),
+      );
     case "start":
+      // 접수 시작 빠른 순도 접수 끝난 공고는 뒤로 보낸다. 지난 시작일이
+      // 가장 빠르다는 이유로 발표·계약 대기가 맨 위에 오면 안 된다(C1).
       return sorted.sort(
         (a, b) =>
+          Number(ended(a)) - Number(ended(b)) ||
           (a.receiptBegin ?? "9999-12-31").localeCompare(b.receiptBegin ?? "9999-12-31") ||
           byName(a, b),
       );
@@ -823,7 +840,7 @@ export async function fetchPublicRental(
     "/api/public-rental",
     { sido },
     fetchFn,
-    "공공임대 공고를 조회하지 못했습니다. 잠시 후 다시 시도해 주시기 바랍니다.",
+    "공공임대 공고를 조회하지 못했어요. 잠시 뒤 다시 조회하면 볼 수 있어요.",
   );
   const status = record.status;
   const counts =
@@ -859,14 +876,5 @@ export async function fetchPublicRental(
   };
 }
 
-/** 원 단위 금액 짧은 표기: 34700000 → "3,470만원", 149500 → "14.9만원". */
-export function formatWonShort(won: number | null): string {
-  if (won === null || !Number.isFinite(won) || won <= 0) return "공고문 원문 보기";
-  const man = won / 10_000;
-  if (man >= 10_000) {
-    const eok = man / 10_000;
-    return `${Number.isInteger(eok) ? eok : eok.toFixed(2).replace(/0$/, "")}억`;
-  }
-  const rounded = Math.round(man * 10) / 10;
-  return `${rounded.toLocaleString("ko-KR", { maximumFractionDigits: 1 })}만원`;
-}
+/** 원 단위 금액 짧은 표기 — src/format.ts 별칭(D2). */
+export { formatWonShort } from "./format.ts";

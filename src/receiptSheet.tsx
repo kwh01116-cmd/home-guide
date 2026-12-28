@@ -22,6 +22,7 @@ import {
   type Receipt,
 } from "./receipt";
 import { Sheet } from "./ui";
+import { formatManCompact } from "./format";
 import "./receipt.css";
 
 const LINE_INTERVAL_MS = 120;
@@ -39,10 +40,8 @@ function prefersReducedMotion(): boolean {
   );
 }
 
-/** 5,000 → "5,000만", 25,000 → "2.5억" (기준 줄 한 줄 유지용) */
-function shortMan(man: number): string {
-  return man >= 10_000 ? formatMan(man) : `${man.toLocaleString("ko-KR")}만`;
-}
+/** 5,000 → "5,000만", 25,000 → "2.5억" (format.ts 생략형, 기준 줄 한 줄 유지용) */
+const shortMan = formatManCompact;
 
 function vibrate(pattern: number) {
   try {
@@ -290,7 +289,7 @@ export function ReceiptSheet(p: ReceiptSheetProps) {
         await nav.share({
           files: [file],
           title: "우리살집 영수증",
-          text: `${formatReceiptMan(receipt.priceMan)} 집이면 필요한 현금 ${formatReceiptMan(receipt.requiredCashMan)}, 매달 ${receipt.monthlyMan.toLocaleString("ko-KR")}만원`,
+          text: `${formatReceiptMan(receipt.priceMan)} 집이면 필요한 현금 ${formatReceiptMan(receipt.requiredCashMan)}, 매달 ${formatMan(receipt.monthlyMan)}`,
         });
         setShareStatus("공유했어요.");
       } else {
@@ -348,6 +347,7 @@ export function ReceiptSheet(p: ReceiptSheetProps) {
       </div>
       <div className="receipt-sheet">
 
+        <div className="receipt-controls">
         <p className="receipt-question">얼마짜리 집 보고 있어요?</p>
 
         <div>
@@ -391,6 +391,7 @@ export function ReceiptSheet(p: ReceiptSheetProps) {
             </p>
           )}
         </div>
+        </div>
 
         <div className="receipt-basis">
           <p className="receipt-basis-text">
@@ -408,7 +409,7 @@ export function ReceiptSheet(p: ReceiptSheetProps) {
         </div>
 
         <p className="receipt-sr-only" role="status">
-          {`${formatReceiptMan(receipt.priceMan)} 집, 필요한 현금 ${formatReceiptMan(receipt.requiredCashMan)}, 매달 ${receipt.monthlyMan.toLocaleString("ko-KR")}만원. ${receipt.stampText}`}
+          {`${formatReceiptMan(receipt.priceMan)} 집, 필요한 현금 ${formatReceiptMan(receipt.requiredCashMan)}, 매달 ${formatMan(receipt.monthlyMan)}. ${receipt.stampText}`}
         </p>
 
         <div
@@ -429,7 +430,6 @@ export function ReceiptSheet(p: ReceiptSheetProps) {
           }
         >
           <div className="receipt-slot" aria-hidden="true">
-            <span className="receipt-slot-brand">우리살집</span>
             <span className="receipt-slot-slit" />
             <span className="receipt-slot-led" />
           </div>
@@ -463,7 +463,7 @@ export function ReceiptSheet(p: ReceiptSheetProps) {
                   <span className="receipt-line-dots" aria-hidden="true" />
                   <span className="receipt-line-amount">
                     {line.minus ? "−" : ""}
-                    {line.amountMan.toLocaleString("ko-KR")}만원
+                    {formatReceiptMan(line.amountMan)}
                   </span>
                 </div>
               ))}
@@ -479,7 +479,7 @@ export function ReceiptSheet(p: ReceiptSheetProps) {
               <div className="receipt-big-row">
                 <span className="receipt-big-label">매달 갚을 돈</span>
                 <span className="receipt-big-value is-monthly">
-                  {displayMonthly.toLocaleString("ko-KR")}만원
+                  {formatMan(displayMonthly)}
                 </span>
               </div>
               {receipt.requiredCashRangeMan.highMan >
@@ -720,7 +720,7 @@ export async function renderReceiptImage(
     ctx.textAlign = "right";
     ctx.font = "700 36px sans-serif";
     ctx.fillText(
-      `${line.minus ? "−" : ""}${line.amountMan.toLocaleString("ko-KR")}만원`,
+      `${line.minus ? "−" : ""}${formatReceiptMan(line.amountMan)}`,
       right,
       y,
     );
@@ -747,7 +747,7 @@ export async function renderReceiptImage(
   ctx.fillStyle = ink;
   ctx.font = "800 60px NanumSquareRound, sans-serif";
   ctx.fillText(
-    `${receipt.monthlyMan.toLocaleString("ko-KR")}만원`,
+    formatMan(receipt.monthlyMan),
     right,
     y + 12,
   );

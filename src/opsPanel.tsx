@@ -4,6 +4,7 @@
 
 import { useState } from "react";
 import { kstDateTimeLabel } from "./cheongyak";
+import { formatMan } from "./format";
 
 interface OpsChange {
   id: number;
@@ -65,7 +66,7 @@ function formatValue(value: unknown): string {
                 : "세대 미확인";
             const amount =
               typeof record.topAmountMan === "number"
-                ? `${record.topAmountMan.toLocaleString()}만원`
+                ? formatMan(record.topAmountMan)
                 : "금액 미확인";
             return `${String(record.type)} ${households} ${amount}`;
           }
@@ -93,16 +94,16 @@ export function OpsPanel() {
       const body: unknown = await res.json().catch(() => null);
       if (res.status === 401) {
         setData(null);
-        setMessage("토큰이 맞지 않습니다. 운영자 토큰 확인이 필요합니다.");
+        setMessage("토큰이 맞지 않아요. 운영자 토큰 확인이 필요해요.");
         return;
       }
       if (!res.ok || !body || typeof body !== "object") {
-        setMessage("불러오지 못했습니다. 잠시 후 다시 시도해 주시기 바랍니다.");
+        setMessage("불러오지 못했어요. 잠시 뒤 다시 조회하면 볼 수 있어요.");
         return;
       }
       setData(body as OpsData);
     } catch {
-      setMessage("불러오지 못했습니다. 연결 확인이 필요합니다.");
+      setMessage("불러오지 못했어요. 연결 확인이 필요해요.");
     } finally {
       setBusy(false);
     }
@@ -123,14 +124,14 @@ export function OpsPanel() {
       if (!res.ok) {
         setMessage(
           res.status === 401
-            ? "토큰이 맞지 않습니다."
-            : "확인 처리에 실패했습니다. 다시 시도해 주시기 바랍니다.",
+            ? "토큰이 맞지 않아요."
+            : "확인 처리에 실패했어요. 다시 시도하면 처리할 수 있어요.",
         );
         return;
       }
       await load(token);
     } catch {
-      setMessage("확인 처리에 실패했습니다. 연결 확인이 필요합니다.");
+      setMessage("확인 처리에 실패했어요. 연결 확인이 필요해요.");
     } finally {
       setBusy(false);
     }
@@ -149,12 +150,12 @@ export function OpsPanel() {
         body: JSON.stringify({ action: "confirm-empty-fill" }),
       });
       if (!res.ok) {
-        setMessage("일괄 확인에 실패했습니다. 다시 시도해 주시기 바랍니다.");
+        setMessage("일괄 확인에 실패했어요. 다시 시도하면 처리할 수 있어요.");
         return;
       }
       await load(token);
     } catch {
-      setMessage("일괄 확인에 실패했습니다. 연결 확인이 필요합니다.");
+      setMessage("일괄 확인에 실패했어요. 연결 확인이 필요해요.");
     } finally {
       setBusy(false);
     }
@@ -222,7 +223,7 @@ export function OpsPanel() {
               <h3 style={{ marginTop: 0 }}>빈값 채움 {data.emptyFillCount}건</h3>
               <p className="section-note">
                 처음 수집에서 비어 있던 분양가·주택형이 다음 수집에서
-                채워진 기록입니다. 바뀐 숫자가 아니라 보강이라 한 번에 확인해도 됩니다.
+                채워진 기록이에요. 바뀐 숫자가 아니라 보강이라 한 번에 확인해도 돼요.
               </p>
               <div className="card-actions">
                 <button
@@ -240,7 +241,7 @@ export function OpsPanel() {
             미확인 변경 {data.changes.length}건
           </h3>
           {data.changes.length === 0 ? (
-            <p className="section-note">확인할 변경이 없습니다.</p>
+            <p className="section-note">확인할 변경이 없어요.</p>
           ) : (
             <div className="card-list">
               {data.changes.map((change) => (
@@ -293,7 +294,7 @@ export function OpsPanel() {
             격리된 공고 {data.quarantined.length}건
           </h3>
           {data.quarantined.length === 0 ? (
-            <p className="section-note">격리된 공고가 없습니다.</p>
+            <p className="section-note">격리된 공고가 없어요.</p>
           ) : (
             <div className="card-list">
               {data.quarantined.map((item) => (

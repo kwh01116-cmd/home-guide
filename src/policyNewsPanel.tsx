@@ -52,6 +52,8 @@ import {
 import { fetchApplyhome, type ApplyhomeNotice } from "./rents";
 import { safeSetItem } from "./storage";
 import { PrivacySheet } from "./privacy";
+import { freshnessLabel } from "./freshness";
+import { formatDateKo } from "./format";
 
 const FIELDS: Array<PolicyNewsField | "전체"> = [
   "전체", "정책", "청약·공급", "대출·금리", "세금", "규제지역", "전월세",
@@ -145,13 +147,6 @@ export function usePolicyNewsFeed(): PolicyNewsFeed {
   };
 }
 
-function fetchedAtLabel(iso: string | null): string {
-  if (!iso) return "갱신 시각 미확인";
-  const kst = new Date(Date.parse(iso) + 9 * 60 * 60 * 1000);
-  const hh = String(kst.getUTCHours()).padStart(2, "0");
-  const mm = String(kst.getUTCMinutes()).padStart(2, "0");
-  return `마지막 갱신 ${kst.getUTCMonth() + 1}월 ${kst.getUTCDate()}일 ${hh}:${mm}`;
-}
 
 function kstToday(): string {
   return new Date(Date.now() + 9 * 60 * 60 * 1000)
@@ -300,10 +295,9 @@ function FieldIcon(p: { field: PolicyNewsField | undefined; size?: number }) {
   );
 }
 
+// 본문 날짜는 format.ts 규칙 하나로 통일(D2).
 function dateLabel(iso: string | null): string {
-  if (!iso) return "날짜 미확인";
-  const [, m, d] = iso.split("-");
-  return `${Number(m)}월 ${Number(d)}일`;
+  return formatDateKo(iso) || "날짜 미확인";
 }
 
 /** 등급 레일 색. 세이지·토프는 글자 금지 토큰이라 레일·점에만 쓴다. */
@@ -384,7 +378,7 @@ export function NewsHomeCorner(p: {
     const line = !result && !failed
       ? "부동산 소식을 불러오는 중…"
       : failed || (result && !result.ok)
-        ? "부동산 소식을 불러오지 못했습니다"
+        ? "부동산 소식을 불러오지 못했어요"
         : "새 핵심 발표는 없어요";
     return (
       <button
@@ -916,34 +910,33 @@ function NewsSourceFooter() {
             고용노동부·성평등가족부·국무조정실)·금융위원회·재정경제부·
             서울시·한국부동산원·한국은행·한국주택금융공사·SH공사의
             보도자료·공고 목록을 조회 시점에 읽어 제목·출처·날짜·원문
-            링크를 보여줍니다. 공공누리 제1유형(출처표시) 표시가 건별로
+            링크를 보여줘요. 공공누리 제1유형(출처표시) 표시가 건별로
             확인된 정책브리핑 자료만 자체 문장으로 요약해 함께 보여드리며,
-            사진·이미지는 사용하지 않습니다. 표시가 없는 자료는 제목과
-            원문 링크만 보여줍니다.
+            사진·이미지는 쓰지 않아요. 표시가 없는 자료는 제목과
+            원문 링크만 보여줘요.
           </p>
           <p>
-            <b>공고</b> 청약홈 분양정보를 조회 시점에 읽어 보여줍니다.
-            자격과 일정은 공고 원문에서 확인하시기 바랍니다.
+            <b>공고</b> 청약홈 분양정보를 조회 시점에 읽어 보여줘요.
+            자격과 일정은 공고 원문 확인이 필요해요.
           </p>
           <p>
             <b>혜택</b> 정부24 공공서비스에서 신혼·주거 관련 혜택을
-            골라 보여줍니다. 신청 조건과 기한은 자세히 보기에서
-            확인하시기 바랍니다.
+            골라 보여줘요. 신청 조건과 기한은 자세히 보기에서
+            확인이 필요해요.
           </p>
           <p>
             <b>가격 지표</b> 한국부동산원 전국주택가격동향조사를
-            통계청 KOSIS에서 조회해 보여줍니다. 지수는 기준시점을
-            100으로 본 값입니다.
+            통계청 KOSIS에서 조회해 보여줘요. 지수는 기준시점을
+            100으로 본 값이에요.
           </p>
           <p>
             <b>영상</b> 유튜브 공식 채널의 최신 영상 제목·채널·게시일·
-            링크만 보여줍니다.
+            링크만 보여줘요.
           </p>
           <p>
-            소식의 제목과 날짜는 공식 출처 원문을 기준으로 합니다.
+            소식의 제목과 날짜는 공식 출처 원문을 기준으로 해요.
             요약은 공공누리 제1유형 자료를 자체 요약한 것이며, 목록
-            반영이 늦어질 수 있어 확정 내용은 원문에서 확인하시기
-            바랍니다.
+            반영이 늦어질 수 있어 확정 내용은 원문 확인이 필요해요.
           </p>
         </div>
       </div>
@@ -1149,8 +1142,7 @@ export function PolicyNewsScreen(p: {
         <h2 className="news-date-title">{dateLabel(today)} 소식</h2>
         {result && (
           <p className="card-meta news-date-meta">
-            {fetchedAtLabel(result.fetchedAt)}
-            {result.stale ? " · 이전 조회 결과" : ""}
+            {freshnessLabel(result.fetchedAt, result.stale)}
           </p>
         )}
         {result?.note && <p className="section-note">{result.note}</p>}
@@ -1163,7 +1155,7 @@ export function PolicyNewsScreen(p: {
         <div className="dup-box">
           <p className="card-meta">
             {result?.note ??
-              "소식을 불러오지 못했습니다. 다른 탭은 그대로 볼 수 있습니다."}
+              "소식을 불러오지 못했어요. 다른 탭은 그대로 볼 수 있어요."}
           </p>
           <button type="button" className="btn" onClick={reload}>
             다시 조회하기
@@ -1268,8 +1260,8 @@ export function PolicyNewsScreen(p: {
             {mineOnly && (
               <p className="section-note">
                 {myAudiences.length > 0
-                  ? `제목에 ${myAudiences.join("·")} 대상이 드러난 발표만 표시합니다. 규제·금리처럼 모두에게 중요한 발표도 제목에 대상이 없으면 빠질 수 있습니다.`
-                  : "내 정보에서 상황을 먼저 고르면, 제목에 그 대상이 드러난 발표만 골라 표시합니다."}
+                  ? `제목에 ${myAudiences.join("·")} 대상이 드러난 발표만 표시해요. 규제·금리처럼 모두에게 중요한 발표도 제목에 대상이 없으면 빠질 수 있어요.`
+                  : "내 정보에서 상황을 먼저 고르면, 제목에 그 대상이 드러난 발표만 골라 표시해요."}
               </p>
             )}
           </div>
@@ -1280,7 +1272,7 @@ export function PolicyNewsScreen(p: {
                 {filtered.length > 0
                   ? "이 조건에 맞는 소식은 위 요약 카드에 나온 1건뿐이에요."
                   : mineOnly
-                    ? "이 조건에 맞는 공식 발표가 아직 없어요. 내 상황 필터는 제목에 대상이 드러난 발표만 남겨서 비는 날이 많습니다."
+                    ? "이 조건에 맞는 공식 발표가 아직 없어요. 내 상황 필터는 제목에 대상이 드러난 발표만 남겨서 비는 날이 많아요."
                     : "이 조건에 맞는 공식 발표가 아직 없어요. 등급 범위 확대 필요."}
               </p>
               <button type="button" className="btn" onClick={resetFilters}>
@@ -1306,7 +1298,7 @@ export function PolicyNewsScreen(p: {
       <YoutubeSection items={extras.videos} />
 
       {/* 출처 설명·고지 문구는 출처 안내 토글 한 군데에만 둔다
-          (Kim 지시 2026-12-24). 기본 접힘, 제목 줄을 누르면 펼쳐진다. */}
+          (Kim 지시 2026년 12월 24일). 기본 접힘, 제목 줄을 누르면 펼쳐진다. */}
       <NewsSourceFooter />
     </section>
   );

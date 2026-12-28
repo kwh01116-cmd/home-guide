@@ -1,6 +1,8 @@
 // 무순위 분양가 비교 화면 — 목록 카드(알약+가로 막대) + 상세 맨 위 비교.
-// 카드가 화면에 보일 때만 조회한다(IntersectionObserver). 목록 전체를
-// 한꺼번에 부르지 않는다. 상세는 열릴 때 조회한다.
+// 신청 가능한 무순위 카드는 목록에 오르는 즉시 조회를 시작한다(eager,
+// 스크롤 없이 판정 시작 — C1). 접수 끝난 공고 카드는 화면에 보일 때
+// 조회한다(IntersectionObserver). 동시 조회 상한은 remndrCompare.ts가
+// 묶는다. 상세는 열릴 때 조회한다.
 // 판정: 분양가 최저값 vs 같은 단지 시세, ±5% 이내 비슷해요. 인근 단지만
 // 있으면 판정하지 않고 실거래 범위만 보여준다. 거래 3건 미만 아직 몰라요.
 // 색만으로 구분하지 않는다: ▲▼와 글자를 함께 쓴다. --blue 토큰은
@@ -8,6 +10,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { formatMan, type Conditions } from "./calc";
+import { formatDateKo, formatDateKoYear } from "./format";
 import type { ApplyhomeNotice } from "./rents";
 import { Fold } from "./ui";
 import {
@@ -52,7 +55,7 @@ function useRemndrCompare(notice: ApplyhomeNotice, active: boolean): LoadState {
             message:
               err instanceof Error
                 ? err.message
-                : "실거래 비교를 불러오지 못했습니다.",
+                : "실거래 비교를 불러오지 못했어요. 잠시 뒤 다시 조회하면 볼 수 있어요.",
           });
         }
       });
@@ -90,20 +93,23 @@ function cashLine(
 
 /**
  * 목록 카드 비교 블록: 오른쪽 위 알약 + 가운데가 시세인 가로 막대
- * (-50%~+50%) + 분양가·필요한 현금 한 줄. 보이는 카드만 조회한다.
+ * (-50%~+50%) + 분양가·필요한 현금 한 줄. eager(신청 가능한 무순위)면
+ * 스크롤 없이 바로 조회하고, 아니면 카드가 보일 때 조회한다.
  */
 export function RemndrCompareBadge({
   notice,
   conditions,
+  eager = false,
 }: {
   notice: ApplyhomeNotice;
   conditions: Conditions;
+  eager?: boolean;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
     const el = ref.current;
-    if (!el || visible) return;
+    if (!el || visible || eager) return;
     if (typeof IntersectionObserver === "undefined") {
       setVisible(true);
       return;
@@ -119,8 +125,8 @@ export function RemndrCompareBadge({
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [visible]);
-  const state = useRemndrCompare(notice, visible);
+  }, [visible, eager]);
+  const state = useRemndrCompare(notice, eager || visible);
   if (!canCompareRemndr(notice)) return null;
 
   const cashConditions = conditionsForNoticeAddress(notice.address, conditions);
@@ -153,7 +159,7 @@ export function RemndrCompareBadge({
           <span className="remndr-hbar-center" />
         </span>
         <span className="remndr-card-line">
-          실거래를 불러오지 못했습니다{fallbackLine ? ` · ${fallbackLine}` : ""}
+          실거래를 불러오지 못했어요{fallbackLine ? ` · ${fallbackLine}` : ""}
         </span>
       </span>
     );
@@ -237,7 +243,7 @@ function Checklist() {
       </ul>
       <p className="remndr-check-note">
         공고마다 조건이 달라요. 신청 자격은 이 화면에서 판정하지 않으니 공고
-        원문을 꼭 확인해 주시기 바랍니다.
+        원문 확인이 꼭 필요해요.
       </p>
     </Fold>
   );
@@ -285,7 +291,7 @@ function OriginalLink({ notice }: { notice: ApplyhomeNotice }) {
     </a>
   ) : (
     <p className="section-note" style={{ marginTop: 12 }}>
-      원문 링크 없음. 청약홈에서 단지명으로 검색해 주시기 바랍니다.
+      원문 링크 없음. 청약홈에서 단지명으로 검색하면 원문을 볼 수 있어요.
     </p>
   );
 }
@@ -454,7 +460,7 @@ function Hero({
         같은 단지 최근 {basis.months}개월 실거래 {basis.count}건의
         가운데값이에요. {basis.name}
         {basis.dong ? `(${basis.dong})` : ""} · 전용{" "}
-        {Math.round(compare.areaSqm)}㎡ 안팎 · 가장 최근 거래 {basis.latestDate}.
+        {Math.round(compare.areaSqm)}㎡ 안팎 · 가장 최근 거래 {formatDateKoYear(basis.latestDate)}.
         {compare.priceMaxMan > compare.priceMinMan
           ? ` 분양가는 ${priceRangeLabel(compare)}이고, 낮은 값으로 견줬어요.`
           : ""}{" "}
@@ -487,7 +493,7 @@ function BasisBlock({
       <p className="remndr-basis-meta">{basisLine(basis, compare.areaSqm)}</p>
       <p className="remndr-basis-meta">
         거래 범위 {formatMan(basis.minMan)}~{formatMan(basis.maxMan)} · 가장 최근
-        거래 {basis.latestDate}
+        거래 {formatDateKoYear(basis.latestDate)}
       </p>
       {note && <p className="remndr-basis-meta">{note}</p>}
     </div>
@@ -534,7 +540,7 @@ function MoreBases({
             <p key={`${item.name}-${item.priceMan}`} className="remndr-basis-meta">
               {item.name} · 전용 {Math.round(item.areaSqm)}㎡ 안팎 분양가{" "}
               {formatMan(item.priceMan)}
-              {item.recruitDate ? ` · 공고 ${item.recruitDate}` : ""}
+              {item.recruitDate ? ` · 공고 ${formatDateKo(item.recruitDate)}` : ""}
             </p>
           ))}
           <p className="remndr-basis-meta">
@@ -601,7 +607,7 @@ export function RemndrCompareDetail({
           <p className="remndr-hero-eyebrow">시세와 견주면</p>
           <p className="remndr-hero-big">? 아직 몰라요</p>
           <p className="remndr-hero-note">
-            실거래를 불러오지 못했습니다. 잠시 후 다시 시도해 주시기 바랍니다.
+            실거래를 불러오지 못했어요. 잠시 뒤 다시 조회하면 볼 수 있어요.
           </p>
         </div>
       ) : !compare ? (

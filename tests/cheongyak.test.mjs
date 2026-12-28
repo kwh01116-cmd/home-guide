@@ -347,3 +347,22 @@ test("청약 탭 내부 분류 언어 금지: 분모·구간·포함 기준 설�
     }
   }
 });
+
+test("C1 정렬: 접수 끝난 무순위는 하위, 신청 가능한 무순위는 먼저", () => {
+  const notices = [
+    notice({ houseManageNo: "1", name: "대기무순위", category: "remndr", status: "waiting", receiptBegin: "2026-12-07", receiptEnd: "2026-12-07", winnerDate: "2026-12-30" }),
+    notice({ houseManageNo: "2", name: "예정일반", status: "upcoming", receiptBegin: "2026-12-28", receiptEnd: "2026-12-30" }),
+    notice({ houseManageNo: "3", name: "접수중일반", status: "open", receiptBegin: "2026-12-18", receiptEnd: "2026-12-27" }),
+    notice({ houseManageNo: "4", name: "예정무순위", category: "remndr", status: "upcoming", receiptBegin: "2026-12-29", receiptEnd: "2026-12-29" }),
+    notice({ houseManageNo: "5", name: "종료무순위", category: "remndr", status: "closed", receiptBegin: "2026-12-01", receiptEnd: "2026-12-01" }),
+    notice({ houseManageNo: "6", name: "임박일반", status: "closing", receiptBegin: "2026-12-19", receiptEnd: "2026-12-21" }),
+  ];
+  assert.deepEqual(
+    sortApplyhomeNotices(notices, "recommended").map((n) => n.name),
+    ["임박일반", "예정무순위", "접수중일반", "예정일반", "대기무순위", "종료무순위"],
+  );
+  // 접수 시작 빠른 순에서도 지난 시작일의 대기·종료가 맨 위로 오지 않는다.
+  const byStart = sortApplyhomeNotices(notices, "start").map((n) => n.name);
+  assert.deepEqual(byStart.slice(-2), ["종료무순위", "대기무순위"]);
+  assert.equal(byStart[0], "접수중일반");
+});

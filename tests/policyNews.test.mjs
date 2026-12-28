@@ -557,7 +557,7 @@ test("출처 안내 푸터 토글: 기본 접힘·버튼 시맨틱·문구 유�
   // 제목·설명문 내용 유지.
   assert.ok(panel.includes("출처 안내 · 공식 13곳"));
   assert.ok(panel.includes("공공누리 제1유형(출처표시) 표시가 건별로"));
-  assert.ok(panel.includes("원문에서 확인하시기 바랍니다."));
+  assert.ok(panel.includes("자격과 일정은 공고 원문 확인이 필요해요."));
   // 접힌 본문은 화면·보조기기에서 숨고, reduced-motion에서는 모션 없음.
   assert.match(css, /\.news-source-footer-body \{[^}]*grid-template-rows: 0fr;[^}]*visibility: hidden;/);
   assert.match(css, /\.news-source-footer-body\.open \{[^}]*grid-template-rows: 1fr;[^}]*visibility: visible;/);

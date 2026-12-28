@@ -31,6 +31,7 @@ import {
   SEOUL_INTEREST,
   seoulInterestSupport,
 } from "./jeonseCalc.ts";
+import { formatMan } from "./format.ts";
 
 export const JEONSE_AS_OF = "2026-12-26";
 /**
@@ -141,13 +142,8 @@ const valid = (v: number | undefined): v is number =>
   typeof v === "number" && Number.isFinite(v) && v >= 0;
 const positive = (v: number | undefined): v is number => valid(v) && v > 0;
 
-function fmtMan(man: number): string {
-  if (man >= 10_000) {
-    const eok = man / 10_000;
-    return `${Number.isInteger(eok) ? eok : eok.toFixed(2).replace(/0$/, "")}억`;
-  }
-  return `${Math.round(man).toLocaleString("ko-KR")}만원`;
-}
+// 금액 표기는 src/format.ts 기본형 하나로 통일(D2).
+const fmtMan = formatMan;
 
 interface ProductSpec {
   id: JeonseProductId;
@@ -582,7 +578,7 @@ export function evaluateReturnGuarantee(input: {
       debtRatioPct: null,
       maxDepositMan: null,
       riskLabel: null,
-      message: "주택가격·선순위채권을 입력하면 90% 이내인지 확정됩니다.",
+      message: "주택가격·선순위채권을 입력하면 90% 이내인지 확정돼요.",
     };
   }
   const limitMan = Math.floor(homePriceMan * 0.9);
@@ -604,7 +600,7 @@ export function evaluateReturnGuarantee(input: {
       debtRatioPct: null,
       maxDepositMan: null,
       riskLabel: null,
-      message: `보증금은 주택가격의 ${Math.round((depositMan / homePriceMan) * 1000) / 10}% — 선순위채권을 입력하면 확정됩니다.`,
+      message: `보증금은 주택가격의 ${Math.round((depositMan / homePriceMan) * 1000) / 10}% — 선순위채권을 입력하면 확정돼요.`,
     };
   }
   const total = depositMan + seniorDebtMan;
@@ -627,7 +623,7 @@ export function evaluateReturnGuarantee(input: {
     debtRatioPct: ratio,
     maxDepositMan: limitMan - seniorDebtMan,
     riskLabel,
-    message: `보증금+선순위가 주택가격의 ${ratio}%로 90% 규칙 안입니다.`,
+    message: `보증금+선순위가 주택가격의 ${ratio}%로 90% 규칙 안이에요.`,
   };
 }
 

@@ -13,6 +13,7 @@ import {
 } from "./data";
 import { safeSetItem } from "./storage";
 import { Fold } from "./ui";
+import { formatDateKoYear } from "./format";
 import {
   DEFAULT_CONDITIONS,
   evaluateCandidate,
@@ -98,11 +99,11 @@ export function CompareTable({ candidates, conditions }: CompareTableProps) {
   const bestShortfall = minBy((c) => evOf(c).shortfallMan);
   const conclusion =
     active.length === 0
-      ? `전부 만료돼 비교 계산에서 제외했습니다 (만료 ${expiredCount}곳)`
+      ? `전부 만료돼 비교 계산에서 제외했어요 (만료 ${expiredCount}곳)`
       : bestGap && bestShortfall && bestGap.id === bestShortfall.id
-        ? `괴리·부족 모두 최소: ${bestGap.name}`
+        ? `호가·실거래 차이와 부족 모두 최소: ${bestGap.name}`
         : [
-            bestGap && `괴리 최소 ${bestGap.name}`,
+            bestGap && `호가·실거래 차이 최소 ${bestGap.name}`,
             bestShortfall && `부족 최소 ${bestShortfall.name}`,
           ]
             .filter(Boolean)
@@ -123,7 +124,7 @@ export function CompareTable({ candidates, conditions }: CompareTableProps) {
       ),
     },
     {
-      label: "실거래 괴리",
+      label: "호가·실거래 차이",
       bestId: bestGap?.id,
       cell: (c) => (
         <>
@@ -164,7 +165,7 @@ export function CompareTable({ candidates, conditions }: CompareTableProps) {
         <>
           {c.lastTradeMan > 0 ? formatMan(c.lastTradeMan) : "미입력"}
           <span className="compare-sub">
-            {c.lastTradeDate}
+            {formatDateKoYear(c.lastTradeDate)}
           </span>
         </>
       ),
@@ -244,9 +245,9 @@ export function CompareTable({ candidates, conditions }: CompareTableProps) {
       </p>
       {renderTable(coreRows, `후보 ${candidates.length}곳`)}
       <p className="section-note" style={{ margin: "8px 4px 12px" }}>
-        열 순서는 목록 순서. 실거래 괴리는 호가가 최근 실거래가보다
+        열 순서는 목록 순서. 호가·실거래 차이는 호가가 최근 실거래가보다
         얼마나 비싼지이고, 아래 작은 값은 그 사이 집값 상승률을 적용해
-        다시 계산한 괴리. 초록 = 행별 최선 · {isExample ? "예시" : "내"} 조건 기준 · 필요현금 세금·중개 포함
+        다시 계산한 차이. 초록 = 행별 최선 · {isExample ? "예시" : "내"} 조건 기준 · 필요현금 세금·중개 포함
         {expiredCount > 0 ? ` · 만료 ${expiredCount}곳은 최선 계산에서 제외` : ""}
       </p>
       <Fold title="집·계약 상세" summary={`${candidates.length}곳 면적·강점·리스크`}>
@@ -400,7 +401,7 @@ export const JOURNEY_STAGES = [
     id: "reviewing",
     label: "검토",
     items: [
-      "실거래 괴리 확인",
+      "호가·실거래 차이 확인",
       "필요현금·부족액 확인",
       "조건 위반 여부 확인 (역 도보·언덕 등)",
       "중개사 질문 준비",
@@ -636,7 +637,7 @@ export function buildJudgmentReport(
   const sorted = [...candidates].sort((a, b) => (hasKnownGap(a) ? a.gapPct : 999) - (hasKnownGap(b) ? b.gapPct : 999));
   // 헤더 2줄: 출처·순서 / 금액 기준. 숫자는 후보마다 한 번씩만.
   const lines: string[] = [
-    "[후보 판단 리포트] 실거래 2026-12-13~14 확인(국토교통부 신고자료 재게시 교차) · 괴리 작은 순",
+    "[후보 판단 리포트] 실거래 2026년 12월 13~14일 확인(국토교통부 신고자료 재게시 교차) · 호가·실거래 차이 작은 순",
     isExample
       ? `예시 프로필(현금 ${formatMan(conditions.cashMan)}·소득 ${formatMan(conditions.incomeMan)}) · LTV ${Math.round(ltvFor(conditions) * 100)}%·DSR 상한 · 필요현금에 세금·중개 추정 포함(등기·채권 제외)`
       : `입력 조건 기준 · LTV ${Math.round(ltvFor(conditions) * 100)}%·DSR 상한 · 필요현금에 세금·중개 추정 포함(등기·채권 제외)`,
@@ -649,7 +650,7 @@ export function buildJudgmentReport(
     lines.push(
       `${i + 1}. ${c.name} — ${formatMan(c.priceMan)}${c.areaSqm > 0 ? ` · 전용 ${c.areaSqm}㎡` : ""}${c.floor ? ` · ${c.floor}` : ""}${c.orientation ? ` · ${c.orientation}` : ""}`,
       `   결론: ${c.detail.verdict}`,
-      `   가격: ${hasKnownGap(c) ? `실거래 ${formatMan(c.lastTradeMan)}(${c.lastTradeDate}) 대비 ${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : isDiscoverCandidateId(c.id) ? `실거래 기준 ${formatMan(c.lastTradeMan)}(${c.lastTradeDate}) · 호가 미확인이라 괴리 미확인` : "실거래 미입력"}${c.gapNote && !isDiscoverCandidateId(c.id) ? ` (${c.gapNote})` : ""} · 필요현금 ${formatMan(ev.requiredCashMan)} · 부족 ${formatMan(ev.shortfallMan)} · 대출 ${formatMan(ev.loanMan)}`,
+      `   가격: ${hasKnownGap(c) ? `실거래 ${formatMan(c.lastTradeMan)}(${formatDateKoYear(c.lastTradeDate)}) 대비 ${c.gapPct >= 0 ? "+" : ""}${c.gapPct}%` : isDiscoverCandidateId(c.id) ? `실거래 기준 ${formatMan(c.lastTradeMan)}(${formatDateKoYear(c.lastTradeDate)}) · 호가 미확인이라 차이 미확인` : "실거래 미입력"}${c.gapNote && !isDiscoverCandidateId(c.id) ? ` (${c.gapNote})` : ""} · 필요현금 ${formatMan(ev.requiredCashMan)} · 부족 ${formatMan(ev.shortfallMan)} · 대출 ${formatMan(ev.loanMan)}`,
       `   집: ${c.stationWalkMin > 0 ? `${c.stationName ?? "역"} 도보 ${c.stationWalkMin}분` : "역 도보 미입력"}${c.builtYear > 0 ? ` · ${c.builtYear}년` : ""}${c.households ? ` · ${c.households}세대` : ""} · 강점 ${c.strength} / 약점 ${c.weakness}`,
       `   리스크: ${c.detail.risk}`,
       `   다음: ${c.detail.nextAction}`,

@@ -40,6 +40,7 @@
 //   고시 후 재확인이 필요하다.
 
 import { FACTS, fillFactPlaceholders } from "./ontology/facts.ts";
+import { formatMan } from "./format.ts";
 
 // 지역별 방공제(최우선변제금)는 사실 레지스트리 값을 쓴다. 숫자 사본 금지.
 const BANG_OVERCROWDED = FACTS["fact:bang-gongje.overcrowded"].value;
@@ -658,7 +659,7 @@ function premiseFromEntries(
         ? "규제지역"
         : "비규제지역",
     bangGongjeMan !== null
-      ? `방공제 ${bangGongjeMan.toLocaleString("ko-KR")}만원` +
+      ? `방공제 ${formatMan(bangGongjeMan)}` +
         (bangNote ? ` (${bangNote})` : "")
       : wholeSido
         ? "방공제는 시군구마다 달라 시군구 선택 시 확정"
@@ -688,4 +689,4 @@ export function premiseForSelection(sido: Sido, districts: string[]): RegionPrem
 
 /** 전제 출처·기준일 (코드 provenance용, 화면에는 표시하지 않는다). */
 export const REGION_PREMISE_SOURCE =
-  "국토교통부·금융위원회·주택임대차보호법 시행령 · 2026-12-15 확인";
+  "국토교통부·금융위원회·주택임대차보호법 시행령 · 2026년 12월 15일 확인";

@@ -440,3 +440,30 @@
 }
 
 .receipt-big.is-pending { visibility: hidden; }
+
+/* D3 사소 14·15: 320px에서 종이 금액이 오른쪽으로 삐져나오고(그리드
+   자식 min-content가 시트를 밀어냄) 따라가기 스크롤이 슬라이더를
+   화면 밖으로 밀던 것. 자식은 줄어들 수 있게, 라벨은 줄바꿈,
+   큰 숫자는 좁은 화면에서 한 단계 작게. 슬라이더 블록은 시트
+   헤더 아래에 고정해 찍히는 동안에도 집값을 바꿀 수 있게 한다. */
+.receipt-sheet > * { min-width: 0; }
+.receipt-controls {
+  position: sticky;
+  top: 64px;
+  z-index: 4;
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-2) 0;
+  background: var(--bg);
+}
+.receipt-line-label { flex: 0 1 auto; min-width: 0; word-break: keep-all; }
+.receipt-line-amount { white-space: nowrap; }
+.receipt-big-row { min-width: 0; }
+.receipt-big-value { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 360px) {
+  .receipt-paper { padding: var(--space-5) var(--space-4) var(--space-5); }
+  .receipt-big-row { flex-direction: column; align-items: stretch; gap: 0; }
+  .receipt-big-value { font-size: var(--text-2xl); white-space: nowrap; }
+  .receipt-big-value.is-monthly { font-size: var(--text-xl, 20px); }
+  .receipt-line { font-size: var(--text-s2); }
+}

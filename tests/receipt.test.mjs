@@ -23,7 +23,7 @@ test("릴스 숫자 대조: 6억·현금 2.5억·연소득 1억·생애최초", 
   assert.equal(r.brokerageMan, 264, "중개보수 264만");
   assert.equal(r.requiredCashMan, 18_724, "필요 현금 1억 8,724만");
   assert.equal(r.monthlyMan, 213, "매달 213만");
-  assert.equal(formatReceiptMan(r.requiredCashMan), "1억 8,724만원");
+  assert.equal(formatReceiptMan(r.requiredCashMan), "1억\u00a08,724만원");
 });
 
 test("예시값(현금 5,000만·연소득 6,000만) 6억이면 전세 먼저 도장", () => {

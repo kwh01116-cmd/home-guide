@@ -15,6 +15,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { formatMan, type Conditions } from "./calc";
+import { formatDateKoYear } from "./format";
 import {
   candidateSourceLine,
   hasKnownGap,
@@ -431,7 +432,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
     enteringRef.current = { id: undoId, from: undone };
     setToast(null);
     const entry = p.entries.find((e) => e.candidate.id === undoId);
-    if (entry) setAnnounce(`${entry.candidate.name} 판정을 되돌렸습니다.`);
+    if (entry) setAnnounce(`${entry.candidate.name} 판정을 되돌렸어요.`);
   };
 
   const restart = () => {
@@ -883,8 +884,8 @@ export function SwipeDeck(p: SwipeDeckProps) {
           </div>
           <p className="card-meta">
             이번에 {sessionDecisionsRef.current}곳을 골랐고 아직{" "}
-            {p.entries.length - decidedCount}장이 남았습니다. 고른 판정은 이
-            기기에 저장돼 있습니다.
+            {p.entries.length - decidedCount}장이 남았어요. 고른 판정은 이
+            기기에 저장돼 있어요.
           </p>
           <div className="empty-actions">
             <button
@@ -923,7 +924,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
         <div className="deck-card deck-message" role="status" aria-busy="true">
           <h2>조건에 맞는 실거래 단지 조회 중</h2>
           <p className="card-meta">
-            지금 조건으로 닿는 단지를 최근 실거래에서 찾고 있습니다.
+            지금 조건으로 닿는 단지를 최근 실거래에서 찾고 있어요.
             실거래 제안은 지금 매물이 있다는 뜻이 아닙니다.
           </p>
         </div>
@@ -931,10 +932,10 @@ export function SwipeDeck(p: SwipeDeckProps) {
     } else if (p.status === "error") {
       body = (
         <div className="deck-card deck-message" role="alert">
-          <h2>실거래 제안을 불러오지 못했습니다</h2>
+          <h2>실거래 제안을 불러오지 못했어요</h2>
           <p className="card-meta">
             {p.errorMessage ??
-              "단지 제안을 불러오지 못했습니다. 잠시 후 다시 시도해 주시기 바랍니다."}
+              "단지 제안을 불러오지 못했어요. 잠시 뒤 다시 조회하면 볼 수 있어요."}
           </p>
           <div className="empty-actions">
             {p.onRetry && (
@@ -973,7 +974,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
           <h2>한 장씩 볼 후보가 없어요</h2>
           <p className="card-meta">
             {p.emptyNote ??
-              "검색 조건에 맞는 후보 없음. 목록에서 조건을 넓히거나 후보를 먼저 추가할 수 있습니다."}
+              "검색 조건에 맞는 후보 없음. 목록에서 조건을 넓히거나 후보를 먼저 추가할 수 있어요."}
           </p>
           <div className="empty-actions">
             <button type="button" className="btn primary" onClick={p.onGoList}>
@@ -1071,10 +1072,10 @@ export function SwipeDeck(p: SwipeDeckProps) {
                           </button>{" "}
                           <span className="deck-visit-why">
                             {hasKnownGap(e.candidate)
-                              ? `괴리 ${gapText(e.candidate.gapPct)}`
+                              ? `호가·실거래 차이 ${gapText(e.candidate.gapPct)}`
                               : isDiscoverCandidateId(e.candidate.id)
-                                ? "괴리 미확인(호가 없음)"
-                                : "괴리 미입력"}
+                                ? "호가·실거래 차이 미확인(호가 없음)"
+                                : "호가·실거래 차이 미입력"}
                             {" · "}
                             {e.eval.shortfallMan > 0
                               ? `부족 ${formatMan(e.eval.shortfallMan)}`
@@ -1089,7 +1090,7 @@ export function SwipeDeck(p: SwipeDeckProps) {
                       ))}
                     </ol>
                     <p>
-                      순서 기준: 보정 전 괴리 기준으로 가격 괴리가 낮고,
+                      순서 기준: 보정 전 차이 기준으로 호가·실거래 차이가 낮고,
                       부족액·역 거리 순. 실제 동선은
                       지도에서 가까운 집끼리 다시 묶기.
                     </p>
@@ -1291,10 +1292,10 @@ function DeckCard(props: {
             </span>
           ) : isDiscover ? (
             <span className="deck-chip outline">
-              호가 미확인 · 괴리 계산 안 함
+              호가 미확인 · 차이 계산 안 함
             </span>
           ) : (
-            <span className="deck-chip outline">괴리 미입력</span>
+            <span className="deck-chip outline">호가·실거래 차이 미입력</span>
           )}
           {small && <span className="deck-chip warn">소형 {c.areaSqm}㎡</span>}
         </div>
@@ -1304,7 +1305,7 @@ function DeckCard(props: {
           <p className="deck-shortfall-basis">
             부족액은 집값−상한이 아니라 필요현금 {formatMan(ev.requiredCashMan)}에서
             보유 현금 차감 후 값
-            {isDiscover ? " · 실거래 기준이라 실제 호가면 더 커질 수 있습니다" : ""}
+            {isDiscover ? " · 실거래 기준이라 실제 호가면 더 커질 수 있어요" : ""}
           </p>
         )}
 
@@ -1366,10 +1367,10 @@ function DeckDetailExtras({ entry }: { entry: DeckEntry }) {
   const gapKnown = hasKnownGap(c);
   const risks = deckRiskItems(entry);
   return (
-    <section className="deck-detail-extras" aria-label="가격 괴리와 리스크 근거">
+    <section className="deck-detail-extras" aria-label="호가·실거래 차이와 리스크 근거">
       <div className="deck-gap">
         <div className="deck-gap-head">
-          <span>가격 괴리 · 호가 vs 최근 실거래</span>
+          <span>호가·실거래 차이 · 호가 vs 최근 실거래</span>
           <strong className={gapKnown ? gapTone(c.gapPct) : undefined}>
             {gapKnown ? gapText(c.gapPct) : isDiscover ? "미확인" : "미입력"}
           </strong>
@@ -1381,19 +1382,19 @@ function DeckDetailExtras({ entry }: { entry: DeckEntry }) {
             </div>
             <p>
               최근 실거래 {formatMan(c.lastTradeMan)}
-              {c.lastTradeDate ? ` · ${c.lastTradeDate}` : ""}
+              {c.lastTradeDate ? ` · ${formatDateKoYear(c.lastTradeDate)}` : ""}
               {c.gapNote ? ` · ${c.gapNote}` : ""}
             </p>
           </>
         ) : isDiscover ? (
           <p>
-            실거래 기준 · 호가 미확인이라 괴리를 계산하지 않습니다. 기준가는
+            실거래 기준 · 호가 미확인이라 차이를 계산하지 않아요. 기준가는
             최근 실거래 {formatMan(c.lastTradeMan)}
-            {c.lastTradeDate ? ` (${c.lastTradeDate})` : ""}입니다. 실제 매물
-            호가 확인이 필요합니다.
+            {c.lastTradeDate ? ` (${formatDateKoYear(c.lastTradeDate)})` : ""}이에요. 실제 매물
+            호가 확인이 필요해요.
           </p>
         ) : (
-          <p>최근 실거래가 없어 괴리를 계산할 수 없습니다.</p>
+          <p>최근 실거래가 없어 차이를 계산할 수 없어요.</p>
         )}
       </div>
       {risks.length > 0 && (

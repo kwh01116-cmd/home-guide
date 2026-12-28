@@ -755,12 +755,14 @@ img, svg { max-width: 100%; }
 
 /* 후보·청약·계정 카드 제목 행: 제목 쪽이 남은 폭 안에서 줄바꿈하고
    배지는 오른쪽에 남는다. 배지 자체가 카드보다 길면 위 공통 규칙으로
-   배지 안에서 줄바꿈된다. */
+   배지 안에서 줄바꿈된다. stale 배지처럼 긴 배지가 제목을 세 줄로
+   누르지 않게 제목 최소 폭을 두고 배지가 아래 줄로 내려간다(B3). */
 .card-head, .account-head { flex-wrap: wrap; row-gap: 8px; }
 .card-head > :first-child, .account-head > :first-child {
-  flex: 1 1 0;
+  flex: 1 1 160px;
   min-width: 0;
 }
+.cheongyak-hero-badge { flex: none; }
 
 /* 접힌 헤더: 긴 제목(예: 금리 유형별 한도…)이 요약·열기 버튼을
    화면 밖으로 밀어내던 것 수정. 제목이 줄바꿈하고 요약은 말줄임 유지. */
@@ -3539,3 +3541,20 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
 .ops-token-form .btn { min-height: 48px; }
 .ops-panel .card-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 .ops-panel .card-actions .btn { flex: 1 1 140px; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; box-sizing: border-box; }
+
+/* D3 사소 14: 스크롤 행 칩은 max-width:100%에 걸리면 긴 칩 글자가
+   잘린다(청약 유형 칩). 스크롤로 보는 행이라 폭 제한을 푼다. */
+.chip-scroll .chip { max-width: none; }
+/* D3 사소 14: 월세 통계 3열 숫자 nowrap이 320·360에서 칸을 넘겼다. */
+.stat-3col .stat-num { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 360px) {
+  .stat-3col .stat-num { font-size: 17px; }
+  /* 후보 배지가 길면 이름 칸을 눌러 겹쳐 보였다. 배지 폭을 묶어
+     배지 안에서 줄바꿈하게 한다. */
+  .cand-badges { max-width: 132px; min-width: 0; }
+}
+/* 구분별 접수 일정(E블록) */
+.cheongyak-phase-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.cheongyak-phase-list li { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 14px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+.cheongyak-phase-list li span:first-child { font-weight: 700; }
+.cheongyak-phase-list li span:last-child { color: var(--muted); font-variant-numeric: tabular-nums; }

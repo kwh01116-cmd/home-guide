@@ -32,6 +32,8 @@
 // - 이 값은 법정 전월세전환율 상한(기준금리+대통령령 이율)과 다르다.
 //   실거래에서 역산한 시장 추정치일 뿐이다.
 
+import { userFacingErrorMessage } from "./userError.ts";
+
 export interface WolseRentInput {
   /** 보증금(만원). 전세면 전세가 */
   depositMan: number;
@@ -315,6 +317,8 @@ export interface WolseStatsResult {
   /** 요청한 개월 수. months와 다르면 호출량 제한으로 줄인 것이다 */
   requestedMonths: number;
   note?: string;
+  /** 이전 조회 결과를 보여주는 중이면 true (전 API 공통 표기) */
+  stale?: boolean;
   warnings?: { failedMonths: number };
 }
 
@@ -343,7 +347,7 @@ export async function fetchWolseStats(
   fetchFn: typeof fetch = fetch,
 ): Promise<WolseStatsResult> {
   const fallbackMessage =
-    "월세 실거래 집계를 조회하지 못했습니다. 잠시 후 다시 시도해 주시기 바랍니다.";
+    "월세 실거래 집계를 조회하지 못했어요. 잠시 뒤 다시 조회하면 볼 수 있어요.";
   let res: Response;
   try {
     res = await fetchFn("/api/wolse", {
@@ -369,9 +373,11 @@ export async function fetchWolseStats(
       record && typeof record.error === "object" && record.error !== null
         ? (record.error as Record<string, unknown>)
         : null;
+    const code =
+      typeof error?.code === "string" ? error.code : "WOLSE_FETCH_FAILED";
     throw new WolseError(
-      typeof error?.code === "string" ? error.code : "WOLSE_FETCH_FAILED",
-      typeof error?.message === "string" ? error.message : fallbackMessage,
+      code,
+      userFacingErrorMessage({ code }, fallbackMessage),
       res.status,
     );
   }
@@ -391,6 +397,7 @@ export async function fetchWolseStats(
     applyUrl:
       typeof record.applyUrl === "string" ? record.applyUrl : WOLSE_APPLY_URL,
     fetchedAt: typeof record.fetchedAt === "string" ? record.fetchedAt : "",
+    stale: record.stale === true,
     districts,
     districtCount:
       typeof record.districtCount === "number"

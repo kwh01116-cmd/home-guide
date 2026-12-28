@@ -1,7 +1,10 @@
 // 단지 정보(건축물대장 총괄표제부 + 공동주택 기본정보 K-apt) 클라이언트 헬퍼.
 // 서버(POST /api/complex-info)가 공공데이터를 조회해 정규화한 값만 받는다.
 // 활용신청 전이면 status="not_registered"가 오고, 화면은 신청 안내를 보여준다.
-// import 없는 순수 모듈이라 tests/complex.test.mjs가 그대로 import해 검증한다.
+// tests/complex.test.mjs가 그대로 import해 검증한다. 서버 오류 원문은
+// 화면에 내보내지 않고 코드로만 분기한다(B3).
+
+import { userFacingErrorMessage } from "./userError.ts";
 
 export type ComplexSourceStatus =
   | "ok"
@@ -99,7 +102,7 @@ export async function fetchComplexInfo(
   } catch {
     throw new ComplexInfoError(
       "NETWORK_ERROR",
-      "단지 정보 조회에 연결하지 못했습니다. 잠시 후 다시 시도해 주시기 바랍니다.",
+      "단지 정보 조회에 연결하지 못했어요. 잠시 뒤 다시 조회하면 볼 수 있어요.",
       0,
     );
   }
@@ -109,9 +112,13 @@ export async function fetchComplexInfo(
     | null;
   if (!res.ok || !body || !("status" in body)) {
     const error = body && "error" in body ? body.error : undefined;
+    const code = error?.code ?? "COMPLEX_INFO_FAILED";
     throw new ComplexInfoError(
-      error?.code ?? "COMPLEX_INFO_FAILED",
-      error?.message ?? "단지 정보를 조회하지 못했습니다. 잠시 후 다시 시도해 주시기 바랍니다.",
+      code,
+      userFacingErrorMessage(
+        { code },
+        "단지 정보를 조회하지 못했어요. 잠시 뒤 다시 조회하면 볼 수 있어요.",
+      ),
       res.status,
     );
   }
@@ -172,5 +179,5 @@ export function complexPartialNote(result: ComplexInfoResult): string | null {
   if (kapt === "not_registered") missing.push("공동주택 기본정보(난방·복도·시공사)");
   else if (kapt === "error") missing.push("공동주택 기본정보");
   if (missing.length === 0) return null;
-  return `${missing.join("·")}은 아직 불러오지 못해 일부만 표시합니다.`;
+  return `${missing.join("·")}은 아직 불러오지 못해 일부만 표시해요.`;
 }

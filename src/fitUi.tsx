@@ -133,7 +133,7 @@ function WorkStationPicker({
           {query.trim() && (
             <div className="chip-row" role="group" aria-label={`${label} 검색 결과`}>
               {hits.length === 0 ? (
-                <span className="field-hint">검색 결과 없음. 이름을 줄여 다시 조회할 수 있습니다.</span>
+                <span className="field-hint">검색 결과 없음. 이름을 줄여 다시 조회할 수 있어요.</span>
               ) : (
                 hits.map((hit) => (
                   <button
@@ -173,7 +173,7 @@ export function FitInputsEditor({
       <p className="field-label" style={{ marginTop: 0 }}>
         두 직장 · 시기
         <span className="field-hint">
-          입력하면 가이드·후보·지도에서 두 출퇴근과 시기를 판정합니다. 바로 저장됩니다
+          입력하면 가이드·후보·지도에서 두 출퇴근과 시기를 판정해요. 바로 저장돼요
         </span>
       </p>
       <WorkStationPicker
@@ -221,6 +221,7 @@ export function FitInputsEditor({
         <span className="field-input">
           <input
             type="month"
+            lang="ko"
             value={value.jeonseExpiry ?? ""}
             aria-label="전세 만기 달"
             onChange={(e) =>
@@ -277,7 +278,7 @@ export function RegionCompareView({ compare }: { compare: RegionCompare }) {
         </div>
       ))}
       <p className="section-note" style={{ margin: "12px 0 0" }}>
-        직선거리 기준입니다. 실제 소요시간은 노선·환승·배차로 달라져 단정하지 않습니다.
+        직선거리 기준이에요. 실제 소요시간은 노선·환승·배차로 달라져 단정하지 않아요.
       </p>
       <p className="fit-cmp-conclusion">{compare.conclusion}</p>
     </div>

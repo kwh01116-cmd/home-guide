@@ -66,7 +66,11 @@ export function PriceBar(p: { priceMan: number; ceilingMan: number }) {
         <span className="price-bar-tick" style={{ left: `${tickPct}%` }} />
       </span>
       <span className="price-bar-labels" aria-hidden="true">
-        <span>상한의 {pct}%</span>
+        <span>
+          {pct > 150
+            ? `상한보다 ${formatMan(p.priceMan - p.ceilingMan)} 비쌈`
+            : `상한의 ${pct}%`}
+        </span>
         <span>상한 {formatMan(p.ceilingMan)}</span>
       </span>
     </span>
@@ -164,8 +168,7 @@ export function CandidateCard(p: CandidateCardProps) {
         )}
         {p.shortfallMan > 0 && p.verdict !== "affordable" && (
           <span className="cand-shortfall-basis">
-            부족액은 가격−상한이 아니라 필요현금 {formatMan(p.requiredCashMan)}에서
-            보유 현금 차감 후 값
+            부족액 = 필요현금 {formatMan(p.requiredCashMan)} − 보유 현금
           </span>
         )}
         {p.matchFailures && p.matchFailures.length > 0 && (

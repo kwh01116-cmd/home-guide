@@ -61,7 +61,7 @@ test("리스크 2개: 현금 부족과 큰 괴리가 먼저 온다", () => {
   );
   assert.equal(risks.length, 2);
   assert.match(risks[0], /현금 부족/);
-  assert.match(risks[1], /가격 괴리 \+13\.6%/);
+  assert.match(risks[1], /호가·실거래 차이 \+13\.6%/);
 });
 
 test("리스크: 약점·상세 리스크가 같은 말이면 한 번만, 채움 문구 없음", () => {
@@ -94,7 +94,7 @@ test("리스크: 가격 괴리에 gapNote 보정 내용을 붙인다", () => {
     entry({ gapPct: 13.6, gapNote: "상승률 적용 시 +1.1%" }),
     NOW,
   );
-  assert.match(risks[0], /가격 괴리 \+13\.6%/);
+  assert.match(risks[0], /호가·실거래 차이 \+13\.6%/);
   assert.match(risks[0], /보정: 상승률 적용 시 \+1\.1%/);
 });
 
@@ -167,7 +167,7 @@ test("덱 화면: 보내기는 홈의 둘이 같이 보기로 안내, 가짜 배
   assert.match(src, /key=\{current\.candidate\.id\}/);
   // 리스크 0개면 목록 숨김, 임장 순서는 보정 전 괴리 기준 명시
   assert.match(src, /frontRisks\.length > 0/);
-  assert.match(src, /보정 전 괴리 기준/);
+  assert.match(src, /보정 전 차이 기준/);
   // 키보드: 입력창 포커스 제외, ←/→/Enter/Esc
   assert.match(src, /ArrowLeft/);
   assert.match(src, /ArrowRight/);
@@ -183,7 +183,7 @@ test("실거래 제안 카드: 괴리 0%를 리스크·임장 순서에서 앞�
     weakness: "현재 매물·호가 미확인",
   });
   const risks = deckRisks(discover, NOW);
-  assert.ok(!risks.some((r) => /가격 괴리/.test(r)), "괴리 숫자를 만들면 안 됨");
+  assert.ok(!risks.some((r) => /호가·실거래 차이/.test(r)), "차이 숫자를 만들면 안 됨");
   assert.ok(risks.some((r) => /호가 미확인/.test(r)));
   // 괴리를 아는 후보가 실거래 제안(미확인)보다 임장 순서 앞에 온다
   const known = entry({ id: "known", gapPct: 5 });
@@ -208,7 +208,7 @@ test("덱 재료: 담은 후보 없으면 실거래 제안 자동 조회, 라벨
   // 괴리 +0% 오해 방지 라벨, 예시 태그와 구분
   assert.match(deck, /실거래 기준 · 호가 미확인/);
   assert.match(deck, /discover-tag">실거래 제안/);
-  assert.match(deck, /호가 미확인 · 괴리 계산 안 함/);
+  assert.match(deck, /호가 미확인 · 차이 계산 안 함/);
   assert.match(deck, /example-tag">예시 후보/);
   assert.match(discover, /gapNote: "실거래 기준 · 호가 미확인"/);
   // 로딩·실패·빈 상태가 빈 화면으로 끝나지 않는다
@@ -261,9 +261,9 @@ test("리스크 종류: 현재 매물·호가 미확인은 listingUnknown으로 
 test("괴리 칩: 보정 수치가 있으면 함께, 없으면 괴리만", () => {
   assert.equal(
     gapChipText({ gapPct: 13.6, gapNote: "상승률 적용 시 +1.1%" }),
-    "괴리 +13.6% (보정 +1.1%)",
+    "호가·실거래 차이 +13.6% (보정 +1.1%)",
   );
-  assert.equal(gapChipText({ gapPct: 2.2 }), "괴리 +2.2%");
+  assert.equal(gapChipText({ gapPct: 2.2 }), "호가·실거래 차이 +2.2%");
 });
 
 test("목적격 조사: 마지막 한글 음절 받침으로 을/를을 고른다", () => {
@@ -332,8 +332,8 @@ test("상세에서 집을 빼면 시트가 닫히고, 목록 위 상세를 닫�
 });
 
 test("다 본 뒤 안내는 비교표가 이미 보이는지, 되돌리기를 누를 수 있는지에 맞는다", () => {
-  assert.equal(deckEndHint(4, false), "아래에서 비교표와 임장 순서를 볼 수 있습니다.");
-  assert.match(deckEndHint(1, true), /2곳 이상 담으면 .*되돌리기로 다시 볼 수 있습니다/);
+  assert.equal(deckEndHint(4, false), "아래에서 비교표와 임장 순서를 볼 수 있어요.");
+  assert.match(deckEndHint(1, true), /2곳 이상 담으면 .*되돌리기로 다시 볼 수 있어요/);
   // 누를 수 없는 되돌리기를 권하지 않는다
   assert.doesNotMatch(deckEndHint(1, false), /되돌리기/);
   assert.doesNotMatch(deckEndHint(0, false), /되돌리기/);

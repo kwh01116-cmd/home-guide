@@ -4,6 +4,7 @@
 
 import { formatMan, type CandidateEval } from "./calc.ts";
 import { hasKnownGap, isDiscoverCandidateId, type Candidate } from "./data.ts";
+import { formatYearMonthShort } from "./format.ts";
 
 export type DeckDecision = "save" | "pass";
 
@@ -89,7 +90,7 @@ export function deckRiskItems(
   if (hasKnownGap(c) && c.gapPct >= 8) {
     push(
       "gap",
-      `가격 괴리 ${gapText(c.gapPct)} — 호가가 최근 실거래 ${formatMan(c.lastTradeMan)}보다 높습니다${
+      `호가·실거래 차이 ${gapText(c.gapPct)} — 호가가 최근 실거래 ${formatMan(c.lastTradeMan)}보다 높아요${
         c.gapNote?.trim() ? ` (보정: ${c.gapNote.trim()})` : ""
       }`,
     );
@@ -112,7 +113,7 @@ export function deckRiskItems(
     );
   }
   if (c.lastTradeMan <= 0) {
-    push("noTrade", "최근 실거래 미입력 — 가격 괴리 계산 불가");
+    push("noTrade", "최근 실거래 미입력 — 호가·실거래 차이 계산 불가");
   }
   return items;
 }
@@ -145,18 +146,15 @@ export function gapChipText(candidate: {
   gapPct: number;
   gapNote?: string;
 }): string {
-  const base = `괴리 ${gapText(candidate.gapPct)}`;
+  const base = `호가·실거래 차이 ${gapText(candidate.gapPct)}`;
   const note = candidate.gapNote?.trim();
   if (!note) return base;
   const m = /([+-]?\d+(?:\.\d+)?%)/.exec(note);
   return m ? `${base} (보정 ${m[1]})` : base;
 }
 
-/** 실거래일 "2026-11-20" → "26.11". 읽을 수 없으면 빈 문자열. */
-export function tradeYearMonth(lastTradeDate: string): string {
-  const m = /^(\d{4})-(\d{2})-\d{2}$/.exec(lastTradeDate.trim());
-  return m ? `${m[1].slice(2)}.${m[2]}` : "";
-}
+/** 실거래일 "2026-11-20" → "26.11" (format.ts 연·월 좁은형). */
+export const tradeYearMonth = formatYearMonthShort;
 
 /**
  * 임장 순서 제안: 고른 집을 보정 전 괴리 기준 가격 괴리 낮은 순 → 부족액 적은 순 →
@@ -239,9 +237,9 @@ export function deckUndoId(
  * 되돌리기는 누를 수 있을 때만 권한다.
  */
 export function deckEndHint(savedCount: number, canUndo: boolean): string {
-  if (savedCount >= 2) return "아래에서 비교표와 임장 순서를 볼 수 있습니다.";
-  const more = "2곳 이상 담으면 비교표와 임장 순서가 열립니다.";
-  return canUndo ? `${more} 되돌리기로 다시 볼 수 있습니다.` : more;
+  if (savedCount >= 2) return "아래에서 비교표와 임장 순서를 볼 수 있어요.";
+  const more = "2곳 이상 담으면 비교표와 임장 순서가 열려요.";
+  return canUndo ? `${more} 되돌리기로 다시 볼 수 있어요.` : more;
 }
 
 export function deckIndex(

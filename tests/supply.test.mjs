@@ -600,7 +600,7 @@ test("청약 공고 정규화·필터: 접수 일정 합산, 지난 공고 제�
   });
   assert.equal(
     noticeReceiptLabel({ receiptBegin: "2026-12-22", receiptEnd: "2026-12-24" }, "2026-12-15"),
-    "접수 예정 2026-12-22부터",
+    "접수 예정 12월 22일부터",
   );
   assert.equal(
     noticeReceiptLabel({ receiptBegin: null, receiptEnd: null }, "2026-12-15"),
@@ -612,7 +612,7 @@ test("청약 API: 미신청이면 not_registered, 성공하면 분양가까지 �
   await withFetchStub(
     async () => new Response(JSON.stringify({ code: -4, msg: "등록되지 않은 인증키" }), { status: 403 }),
     async () => {
-      const res = await handleApiRequest(apiRequest("/api/applyhome", {}), {
+      const res = await handleApiRequest(apiRequest("/api/applyhome", { sido: "seoul" }), {
         MOLIT_SERVICE_KEY: "test-secret-key",
       });
       const text = await res.text();
@@ -636,7 +636,7 @@ test("청약 API: 미신청이면 not_registered, 성공하면 분양가까지 �
       return Response.json({ data: [NOTICE_ITEM], totalCount: 1 });
     },
     async () => {
-      const res = await handleApiRequest(apiRequest("/api/applyhome", {}), {
+      const res = await handleApiRequest(apiRequest("/api/applyhome", { sido: "seoul" }), {
         MOLIT_SERVICE_KEY: "test-key",
       });
       const body = await res.json();
@@ -765,14 +765,16 @@ test("플랫폼 문구: 구별 네이버 링크와 지역·유형·예산·방·
     housingTypes: ["apartment"],
   };
   const searches = platformSearches(prefs);
-  const naver = searches.filter((s) => s.platform === "네이버부동산");
+  const naver = searches.filter((s) => s.platform === "네이버 검색");
   assert.equal(naver.length, 2);
-  assert.ok(naver[0].href.includes(encodeURIComponent("동작구 아파트")));
+  assert.ok(naver[0].href.includes(encodeURIComponent("동작구 아파트 네이버부동산 매물")));
   assert.equal(naver[0].phrase, "동작구 방3개 7억 이하 역 도보 10분 이내 아파트 매매 (언덕 제외)");
-  // 검색어 전달이 확인 안 된 플랫폼은 홈/목록 + 복사 문구로만 연결한다.
-  const zigbang = searches.find((s) => s.platform === "직방");
-  assert.equal(zigbang.href, "https://www.zigbang.com/home/apt/item-catalog");
-  assert.match(zigbang.note, /복사 후 붙여넣기/);
+  // 직방은 모바일에서 앱스토어 유도로 가서 링크를 두지 않는다(C2).
+  assert.ok(!searches.some((s) => s.platform === "직방"));
+  // 검색어 전달이 확인 안 된 플랫폼은 홈 + 복사 문구로만 연결한다.
+  const hogang = searches.find((s) => s.platform === "호갱노노");
+  assert.equal(hogang.href, "https://hogangnono.com/");
+  assert.match(hogang.note, /복사 후 붙여넣기/);
 
   assert.equal(
     jeonseSearchPhrase({ ...prefs, districts: ["관악구"], housingTypes: [] }, 33_000),
@@ -1063,9 +1065,9 @@ test("청약 areaName 화이트리스트: 임의 문자열은 전국 캐시를 �
     {},
   );
   const body = await res.json();
-  // 키 없음 상태에서도 서울 기본값으로 떨어져야 한다.
-  assert.equal(body.areaName, "서울");
-  assert.equal(body.scope, "seoul");
+  // 임의 areaName은 조용히 서울로 보지 않고 검증 오류로 끊는다(B3).
+  assert.equal(res.status, 400);
+  assert.equal(body.error.code, "VALIDATION_ERROR");
 });
 
 // ── 청약 0건 자가 복구 (2026-12-22 라이브 전국 0건) ─────────────────────────
@@ -1120,14 +1122,8 @@ test("청약 0건 복구: cond 조회가 비면 무조건 조회 마지막 페�
       assert.equal(body.status, "ok");
       assert.deepEqual(body.notices.map((n) => n.name), ["복구공고"]);
       assert.equal(body.counts.total, 1);
-      // 진단 메타: 업스트림 원본 건수를 키 없이 확인할 수 있어야 한다.
-      assert.ok(body.diagnostics);
-      assert.equal(body.diagnostics.fallback, "odcloud-unconditioned");
-      assert.ok(
-        body.diagnostics.upstream.some(
-          (u) => u.category === "apt" && u.totalCount === 0,
-        ),
-      );
+      // 진단 정보는 응답에 싣지 않는다(B3). 서버 로그에만 남는다.
+      assert.equal(body.diagnostics, undefined);
     },
   );
 });
@@ -1171,7 +1167,7 @@ test("청약 0건 복구: odcloud가 정말 비면 청약홈 원문 목록으로
       assert.equal(body.notices[0].minPriceMan, 65_000);
       assert.equal(body.notices[0].maxPriceMan, 90_000);
       assert.match(body.notices[0].url, /applyhome\.co\.kr/);
-      assert.equal(body.diagnostics.fallback, "applyhome-html");
+      assert.equal(body.diagnostics, undefined);
       assert.match(body.source, /청약홈/);
     },
   );
