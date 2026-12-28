@@ -36,6 +36,7 @@ import { SheetHead } from "./listUi";
 import {
   contractTermLabel,
   fetchRents,
+  isRenewalOnly,
   jeonseMonthlyTrend,
   sameAreaRents,
   summarizeRents,
@@ -257,15 +258,20 @@ export function JeonseDetailSheet({
   const loading = rentsLoad.kind === "loading" || tradesLoad.kind === "loading";
   const budgetOk = budgetMan > 0 && s.medianDepositMan <= budgetMan;
 
+  const renewalOnly = isRenewalOnly(s);
   const conclusion = loading
     ? "계약 근거 조회 중."
+    : s.rentalLikely
+      ? `공공임대 단지로 보여요. 갱신 보증금 중앙값 ${formatMan(s.medianDepositMan)}은 일반 전세 시세가 아니에요.`
+      : renewalOnly
+        ? `갱신 계약 ${s.jeonseCount}건만 있어요. 보증금 중앙값 ${formatMan(s.medianDepositMan)}은 현재 시세보다 낮을 수 있어요.`
     : ratioPct !== null && ratioPct >= 80
       ? `※ 전세가율 ${ratioPct}%. 집값 하락 시 보증금 회수가 어려울 수 있습니다. 반환보증 가입 가능 여부를 먼저 확인하시기 바랍니다.`
       : ratioPct !== null
         ? `${budgetOk ? `예산 ${formatMan(budgetMan)} 안에서 ` : ""}전세가율 ${ratioPct}%로 ${ratioPct >= 70 ? "높은 편" : "무난한 편"}. ※ 반환보증 가입 가능액은 계약 전 확인이 필요합니다.`
-        : `전세 중앙값 ${formatMan(s.medianDepositMan)} · 최근 ${aggregateMonths}개월 계약 ${s.jeonseCount}건. 같은 면적 매매 표본 부족으로 전세가율 미산출.`;
+        : `${s.jeonseCount <= 1 ? "전세 계약 1건" : `전세 중앙값 · 계약 ${s.jeonseCount}건`} ${formatMan(s.medianDepositMan)} · 최근 ${aggregateMonths}개월. 같은 면적 매매 표본 부족으로 전세가율 미산출.`;
   const conclusionTone =
-    ratioPct !== null && ratioPct >= 80
+    s.rentalLikely || renewalOnly || (ratioPct !== null && ratioPct >= 80)
       ? "warn"
       : ratioPct !== null && ratioPct < 70
         ? "ok"
@@ -684,7 +690,13 @@ export function JeonseDetailSheet({
         <h3 className="jeonse-block-title">내 돈 계획</h3>
         <dl className="jeonse-rows">
           <div>
-            <dt>보증금 (중앙값 기준)</dt>
+            <dt>
+              {summary.jeonseCount > 0 && summary.jeonseNewCount === 0
+                ? "보증금 (갱신 계약 중앙값)"
+                : jeonseBasisCount <= 1
+                  ? "보증금 (계약 1건 기준)"
+                  : `보증금 (중앙값 · 계약 ${jeonseBasisCount}건)`}
+            </dt>
             <dd>{formatMan(depositMan)}</dd>
           </div>
           <div>

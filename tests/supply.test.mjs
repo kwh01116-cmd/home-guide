@@ -22,6 +22,8 @@ import {
   contractTermLabel,
   fetchApplyhome,
   fetchRents,
+  isRenewalOnly,
+  jeonseMedianLabel,
   jeonseMonthlyTrend,
   noticeReceiptLabel,
   sameAreaRents,
@@ -165,6 +167,54 @@ test("전세 구 집계: 신규 계약 우선 중앙값, 예산 초과 제외", 
   assert.equal(suggestions[0].jeonseCount, 2);
   assert.equal(suggestions[0].wolseCount, 1);
   assert.equal(suggestions[0].medianMonthlyRentMan, 80);
+});
+
+test("전세 구 집계: 임대 이름 제외, 갱신만·공공임대 추정 표시와 후순위", () => {
+  const renewal = (aptNm, deposit, dealDay) =>
+    rentItemXml({ aptNm, deposit, dealDay, contractType: "갱신" });
+  const rows = [
+    {
+      district: "마포구",
+      rents: parseMolitRentsXml(
+        rentXml([
+          // 상암월드컵파크12단지 패턴: 갱신만 + 같은 보증금 반복
+          renewal("상암월드컵파크12단지", "16,901", 1),
+          renewal("상암월드컵파크12단지", "16,901", 2),
+          renewal("상암월드컵파크12단지", "16,901", 3),
+          renewal("상암월드컵파크12단지", "16,901", 4),
+          renewal("상암월드컵파크12단지", "16,901", 5),
+          renewal("상암월드컵파크12단지", "20,281", 6),
+          // 이름에 임대 표기 — 제외
+          rentItemXml({ aptNm: "관악드림타운(임대)", deposit: "3,949", dealDay: 7 }),
+          // 일반 단지 신규 1건
+          rentItemXml({ aptNm: "일반단지", deposit: "40,000", dealDay: 8 }),
+          // 갱신만이지만 보증금이 제각각 — 임대 추정 아님
+          renewal("갱신단지", "30,000", 9),
+          renewal("갱신단지", "32,000", 10),
+        ]),
+      ).trades,
+    },
+  ];
+  const suggestions = aggregateRentSuggestions(rows, 0);
+  assert.equal(suggestions.some((s) => s.name.includes("임대")), false);
+  // 신규 계약 단지가 먼저, 갱신만, 공공임대 추정 순
+  assert.deepEqual(
+    suggestions.map((s) => s.name),
+    ["일반단지", "갱신단지", "상암월드컵파크12단지"],
+  );
+  const sangam = suggestions[2];
+  assert.equal(sangam.medianBasis, "renewal-only");
+  assert.equal(sangam.jeonseNewCount, 0);
+  assert.equal(sangam.jeonseRenewalCount, 6);
+  assert.equal(sangam.rentalLikely, true);
+  assert.equal(isRenewalOnly(sangam), true);
+  const renewalOnly = suggestions[1];
+  assert.equal(renewalOnly.medianBasis, "renewal-only");
+  assert.equal(renewalOnly.rentalLikely, false);
+  const single = suggestions[0];
+  assert.equal(single.medianBasis, "new");
+  assert.equal(jeonseMedianLabel(single), "전세 계약 1건");
+  assert.equal(jeonseMedianLabel({ ...single, jeonseCount: 5 }), "전세 중앙값 · 5건");
 });
 
 test("전월세 파싱: 갱신요구권·종전 보증금/월세를 읽고, 없으면 비운다", () => {
