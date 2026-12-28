@@ -3528,3 +3528,14 @@ section[aria-label="실거래 단지 제안"] .list-group { margin-top: 0; }
   background: var(--surface); color: var(--ink);
   font-size: var(--text-m2); word-break: break-all; resize: none;
 }
+
+/* 청약 운영자 확인(#/ops) — 앱 탭 밖 화면이라 본문 폭만 잡는다. */
+.ops-main { max-width: 720px; margin: 0 auto; padding: 16px 16px 48px; box-sizing: border-box; }
+.ops-panel .card-list { display: flex; flex-direction: column; gap: 12px; }
+.ops-panel .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.ops-panel .card-head h3 { margin: 0; word-break: keep-all; }
+.ops-panel .detail dd { overflow-wrap: anywhere; }
+.ops-token-form { display: flex; flex-direction: column; gap: 4px; }
+.ops-token-form .btn { min-height: 48px; }
+.ops-panel .card-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.ops-panel .card-actions .btn { flex: 1 1 140px; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; box-sizing: border-box; }

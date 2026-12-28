@@ -165,6 +165,15 @@ export function isTogetherHash(hash: string): boolean {
   return /^#\/?together(\/|$)/.test(hash);
 }
 
+/**
+ * 청약 운영자 확인 화면 주소(#/ops)인가. 앱 탭이 아니라 따로 그리는
+ * 화면이라(main.tsx) parseRoute가 다루지 않는다. 토큰이 없으면
+ * 서버가 전부 401로 막으므로 주소 자체는 비밀이 아니다.
+ */
+export function isOpsHash(hash: string): boolean {
+  return /^#\/?ops\/?$/.test(hash);
+}
+
 /** 홈 결론 화면 주소인가. 빈 주소도 홈이고, 영수증처럼 홈 위에 뜨는 주소는 아니다. */
 export function isHomeHash(hash: string): boolean {
   const route = parseRoute(hash);

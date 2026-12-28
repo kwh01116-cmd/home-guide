@@ -1,7 +1,8 @@
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
-import { isTogetherHash } from "./route";
+import { isOpsHash, isTogetherHash } from "./route";
+import { OpsPanel } from "./opsPanel";
 import { TogetherPage } from "./together";
 import { ErrorBoundary } from "./ui";
 import "./brand.css";
@@ -16,11 +17,23 @@ function Root() {
   const receivedHash = () =>
     isTogetherHash(window.location.hash) ? window.location.hash : null;
   const [received, setReceived] = useState(receivedHash);
+  const [ops, setOps] = useState(() => isOpsHash(window.location.hash));
   useEffect(() => {
-    const onHash = () => setReceived(receivedHash());
+    const onHash = () => {
+      setReceived(receivedHash());
+      setOps(isOpsHash(window.location.hash));
+    };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
+  // 운영자 확인 화면은 앱 탭·첫 진입 게이트 없이 따로 연다.
+  if (ops) {
+    return (
+      <main className="main ops-main">
+        <OpsPanel />
+      </main>
+    );
+  }
   if (received === null) return <App />;
   return (
     <TogetherPage
