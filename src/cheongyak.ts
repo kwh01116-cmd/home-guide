@@ -24,6 +24,45 @@ export const APPLYHOME_AREAS = [
 /** 마감 임박 기준(일). 프로토콜 §3.2 — 서버 분류와 같은 값이어야 한다. */
 export const CLOSING_SOON_DAYS = 3;
 
+/** 갱신 지연 경고 기준(시간). 마지막 수집 성공이 이보다 오래면 크게 알린다. */
+export const COLLECT_DELAYED_HOURS = 2;
+/** 목록을 내리고 청약홈 링크만 보여주는 기준(시간). */
+export const COLLECT_STALE_HOURS = 24;
+
+/** ISO 시각 → KST "MM.DD HH:mm". 깨진 값이면 null. */
+export function kstDateTimeLabel(iso: string | null): string | null {
+  if (!iso) return null;
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return null;
+  const kst = new Date(ms + 9 * 60 * 60 * 1000);
+  const mm = String(kst.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(kst.getUTCDate()).padStart(2, "0");
+  const hh = String(kst.getUTCHours()).padStart(2, "0");
+  const min = String(kst.getUTCMinutes()).padStart(2, "0");
+  return `${mm}.${dd} ${hh}:${min}`;
+}
+
+export type CollectFreshness = "fresh" | "delayed" | "stale" | "never";
+
+/**
+ * 수집 신선도 판정(PR #52 선별 이식 A블록). collectedAt은 마지막 수집
+ * 성공 시각(ISO). 2시간 이내 fresh, 2시간 초과 delayed(경고 크게),
+ * 24시간 초과 stale(목록 대신 청약홈 링크만), 기록 없음 never.
+ * 아직 화면에 연결하지 않았다 — 읽기 경로 전환(E블록)에서 쓴다.
+ */
+export function collectFreshness(
+  collectedAt: string | null,
+  nowMs: number = Date.now(),
+): CollectFreshness {
+  if (!collectedAt) return "never";
+  const ms = Date.parse(collectedAt);
+  if (!Number.isFinite(ms)) return "never";
+  const ageMs = nowMs - ms;
+  if (ageMs > COLLECT_STALE_HOURS * 60 * 60 * 1000) return "stale";
+  if (ageMs > COLLECT_DELAYED_HOURS * 60 * 60 * 1000) return "delayed";
+  return "fresh";
+}
+
 export function dayDiffISO(from: string, to: string): number {
   return Math.round(
     (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) /
