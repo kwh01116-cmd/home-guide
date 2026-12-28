@@ -732,6 +732,69 @@ export async function confirmApplyhomeChange(
   return true;
 }
 
+
+/** 추적 필드의 빈값인가. 빈값이 채워지는 것은 변경이 아니라 보강이다. */
+export function isEmptyTrackedValue(value: unknown): boolean {
+  return (
+    value === null ||
+    value === undefined ||
+    value === "" ||
+    (Array.isArray(value) && value.length === 0)
+  );
+}
+
+/**
+ * 빈값에서 채워진 미확인 변경을 일괄 확인한다. 첫 수집에서 주택형
+ * 조회를 미룬 공고는 분양가가 빈값으로 저장됐다가 다음 수집에서
+ * 채워지는데, 이를 변경으로 숨기면 분양가가 전부 비어 보인다
+ * (2026-12-29 실측: 미확인 589건 전부 빈값 채움). 옛 값이 있던
+ * 진짜 변경은 건드리지 않는다. 확인한 건수를 돌려준다.
+ */
+export async function confirmEmptyFillChanges(
+  db: D1DatabaseLike,
+  confirmedAt: string,
+): Promise<number> {
+  const unconfirmed = await readUnconfirmedChanges(db);
+  const targets = unconfirmed.filter((c) => isEmptyTrackedValue(c.oldValue));
+  if (targets.length === 0) return 0;
+  const statements = targets.map((c) =>
+    db
+      .prepare("UPDATE applyhome_changes SET confirmed_at = ? WHERE id = ?")
+      .bind(confirmedAt, c.id),
+  );
+  await runApplyhomeStatements(db, statements);
+  // 숨김 해제: 같은 공고·필드에 남은 미확인(진짜 변경)이 없을 때만.
+  const remaining = new Set(
+    unconfirmed
+      .filter((c) => !isEmptyTrackedValue(c.oldValue))
+      .map((c) => `${c.noticeKey}\u0000${c.field}`),
+  );
+  const clearByKey = new Map<string, Set<string>>();
+  for (const c of targets) {
+    if (remaining.has(`${c.noticeKey}\u0000${c.field}`)) continue;
+    const fields = clearByKey.get(c.noticeKey) ?? new Set<string>();
+    fields.add(c.field);
+    clearByKey.set(c.noticeKey, fields);
+  }
+  const rows = await readApplyhomeStore(db);
+  const updates: D1PreparedStatementLike[] = [];
+  for (const row of rows) {
+    const clear = clearByKey.get(row.noticeKey);
+    if (!clear) continue;
+    const next = row.hiddenFields.filter((f) => !clear.has(f));
+    if (next.length === row.hiddenFields.length) continue;
+    updates.push(
+      db
+        .prepare(
+          "UPDATE applyhome_notices SET hidden_fields_json = ? WHERE notice_key = ?",
+        )
+        .bind(JSON.stringify(next), row.noticeKey),
+    );
+  }
+  await runApplyhomeStatements(db, updates);
+  return targets.length;
+}
+
 /**
  * 공개 응답용 공고로 바꾼다. 숨긴 필드는 null로 비우고 hiddenFields에
  * 이름을 남긴다. 접수 일정이 숨겨지면 합친 기간·일수도 함께 비운다

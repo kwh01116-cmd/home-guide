@@ -69,9 +69,15 @@ import { handleYoutubeNews } from "./youtubeNews.ts";
 import { handleKosisIndicators } from "./kosisNews.ts";
 import {
   APPLYHOME_COLLECT_BUDGET,
+  APPLYHOME_FIELD_LABELS,
   applyhomeStoreKey,
+  confirmApplyhomeChange,
+  confirmEmptyFillChanges,
   finishApplyhomeRun,
+  isEmptyTrackedValue,
+  readApplyhomeRuns,
   readApplyhomeStore,
+  readUnconfirmedChanges,
   startApplyhomeRun,
   syncApplyhomeStore,
   trackedFieldHashes,
@@ -106,6 +112,12 @@ export interface Env {
   YOUTUBE_API_KEY?: string;
   /** KOSIS OpenAPI 인증키 (secret). 없으면 주택가격지수 카드만 숨는다. */
   KOSIS_API_KEY?: string;
+  /**
+   * 청약 운영자 화면(#/ops) 토큰 (secret, Pages 환경변수).
+   * 없으면 운영자 API는 전부 401이다. 값은 코드·문서·로그에 남기지
+   * 않고, 등록은 운영자가 Cloudflare 대시보드에서 직접 한다.
+   */
+  ADMIN_TOKEN?: string;
 }
 
 // ── 상수 ────────────────────────────────────────────────────────────────────
@@ -6943,6 +6955,123 @@ async function handleCommerce(request: Request, env: Env): Promise<Response> {
   return jsonResponse(200, payload);
 }
 
+
+// ── 청약 운영자 확인 (D블록) ────────────────────────────────────────────────
+// 미확인 변경·격리 공고를 보고 원문 확인 후 숨김을 푼다. ADMIN_TOKEN이
+// 설정된 경우에만 동작하고, 없거나 틀리면 전부 401이다(설정 여부 자체를
+// 드러내지 않는다). 토큰은 Authorization: Bearer 헤더로만 받는다.
+
+async function isAdminRequest(request: Request, env: Env): Promise<boolean> {
+  const expected = env.ADMIN_TOKEN?.trim();
+  if (!expected) return false;
+  const header = request.headers.get("Authorization") ?? "";
+  const presented = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  if (!presented) return false;
+  // 길이 차이로 새지 않게 해시끼리 상수 시간 비교한다.
+  const [a, b] = await Promise.all([
+    sha256Base64Url(presented),
+    sha256Base64Url(expected),
+  ]);
+  return timingSafeEqual(
+    new TextEncoder().encode(a),
+    new TextEncoder().encode(b),
+  );
+}
+
+const adminUnauthorized = (): Response =>
+  errorResponse(401, "UNAUTHORIZED", "운영자 토큰이 맞지 않습니다.");
+
+async function handleAdminApplyhomeChanges(
+  request: Request,
+  env: Env,
+): Promise<Response> {
+  if (!(await isAdminRequest(request, env))) return adminUnauthorized();
+  if (!env.DB) return dbNotBound();
+  const [rows, unconfirmed, runs] = await Promise.all([
+    readApplyhomeStore(env.DB),
+    readUnconfirmedChanges(env.DB),
+    readApplyhomeRuns(env.DB),
+  ]);
+  const byKey = new Map(rows.map((row) => [row.noticeKey, row]));
+  // 빈값 채움(주택형 보강)은 건수가 많아 목록에서 빼고 수만 알린다.
+  // 일괄 확인 버튼으로 한 번에 정리한다.
+  const emptyFill = unconfirmed.filter((c) => isEmptyTrackedValue(c.oldValue));
+  const changes = unconfirmed
+    .filter((c) => !isEmptyTrackedValue(c.oldValue))
+    .map((c) => {
+      const row = byKey.get(c.noticeKey);
+      return {
+        id: c.id,
+        noticeKey: c.noticeKey,
+        noticeName: row?.notice.name ?? "",
+        areaName: row?.notice.areaName ?? "",
+        url: row?.notice.url ?? null,
+        field: c.field,
+        fieldLabel: APPLYHOME_FIELD_LABELS[c.field] ?? c.field,
+        oldValue: c.oldValue,
+        newValue: c.newValue,
+        detectedAt: c.detectedAt,
+      };
+    });
+  const quarantined = rows
+    .filter((row) => row.quarantineReason)
+    .map((row) => ({
+      noticeKey: row.noticeKey,
+      noticeName: row.notice.name,
+      areaName: row.notice.areaName,
+      url: row.notice.url,
+      reason: row.quarantineReason as string,
+      quarantinedAt: row.quarantinedAt,
+      lastSeenAt: row.lastSeenAt,
+      missingSince: row.missingSince,
+    }));
+  return jsonResponse(200, {
+    ok: true,
+    changes,
+    emptyFillCount: emptyFill.length,
+    quarantined,
+    counts: {
+      stored: rows.length,
+      missing: rows.filter((row) => row.missingSince).length,
+      hiddenNotices: rows.filter((row) => row.hiddenFields.length > 0).length,
+    },
+    latestRun: runs.latest
+      ? {
+          startedAt: runs.latest.startedAt,
+          finishedAt: runs.latest.finishedAt,
+          status: runs.latest.status,
+          apiCalls: runs.latest.apiCalls,
+          failedOps: runs.latest.failedOps,
+        }
+      : null,
+    lastSuccessAt: runs.lastSuccess?.finishedAt ?? null,
+  });
+}
+
+async function handleAdminApplyhomeConfirm(
+  request: Request,
+  env: Env,
+): Promise<Response> {
+  if (!(await isAdminRequest(request, env))) return adminUnauthorized();
+  if (!env.DB) return dbNotBound();
+  const body = await readJsonObjectBody(request, AUTH_BODY_MAX_BYTES);
+  if (!body.ok) return body.response;
+  const nowIso = new Date().toISOString();
+  if (body.value.action === "confirm-empty-fill") {
+    const confirmed = await confirmEmptyFillChanges(env.DB, nowIso);
+    return jsonResponse(200, { ok: true, confirmed });
+  }
+  const changeId = body.value.changeId;
+  if (typeof changeId !== "number" || !Number.isInteger(changeId) || changeId <= 0) {
+    return errorResponse(400, "VALIDATION_ERROR", "확인할 변경 번호가 올바르지 않습니다.");
+  }
+  const done = await confirmApplyhomeChange(env.DB, changeId, nowIso);
+  if (!done) {
+    return errorResponse(404, "NOT_FOUND", "없는 변경입니다.");
+  }
+  return jsonResponse(200, { ok: true, confirmed: 1 });
+}
+
 // ── 라우터 ──────────────────────────────────────────────────────────────────
 
 type Handler = (request: Request, env: Env) => Promise<Response>;
@@ -6971,6 +7100,11 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   "/api/youtube-news": { POST: handleYoutubeNews },
   "/api/kosis-indicators": { POST: handleKosisIndicators },
   "/api/commerce": { POST: handleCommerce },
+  // 운영자 전용. ADMIN_TOKEN 없으면 전부 401이다.
+  "/api/admin/applyhome/changes": {
+    GET: handleAdminApplyhomeChanges,
+    POST: handleAdminApplyhomeConfirm,
+  },
 };
 
 export async function handleApiRequest(request: Request, env: Env): Promise<Response> {
