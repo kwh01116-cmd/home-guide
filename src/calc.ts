@@ -121,7 +121,7 @@ export const ASSUMPTIONS = {
   firstHomeTaxReliefMan: 200,
   firstHomeTaxReliefPriceCapMan: 120_000,
   /** 기준일 */
-  asOf: "2026-12-22",
+  asOf: "2026-12-29",
 } as const;
 
 /**
@@ -2623,7 +2623,7 @@ export function evaluatePolicyLoans(conditions: Conditions): PolicyLoanVerdict[]
           "신혼은 합산 초과해도 신청인 1인 {fact:didimdol.income-cap.single-exception} 이하면 가능(최고금리 0.3%p 가산)",
       ),
       source: "주택도시기금 디딤돌대출 안내(신혼 1인 소득특례 포함)",
-      asOf: "2026-12-22",
+      asOf: "2026-12-29",
       spec: {
         baseLimitMan: didimdolBase,
         confirmedLimitMan: didimdolConfirmed,
@@ -2646,7 +2646,7 @@ export function evaluatePolicyLoans(conditions: Conditions): PolicyLoanVerdict[]
         "합산 {fact:newborn.income-cap.base} 이하(맞벌이 {fact:newborn.income-cap.dual-income}), 접수일 2년 내 출산 요건은 미입력이라 판정 안 함",
       ),
       source: "마이홈포털·주택도시기금 신생아 특례 안내",
-      asOf: "2026-12-22",
+      asOf: "2026-12-29",
       spec: {
         baseLimitMan: FACTS["fact:newborn.income-cap.base"].value,
         confirmedLimitMan:
@@ -2674,7 +2674,7 @@ export function evaluatePolicyLoans(conditions: Conditions): PolicyLoanVerdict[]
         "미혼 {fact:youth-dream.income-cap.single} 이하 / 신혼 합산 {fact:youth-dream.income-cap.newlywed} 이하, 청약 당첨 전제, 연령·통장 요건은 미입력이라 판정 안 함",
       ),
       source: "주택도시기금 청년 주택드림 안내",
-      asOf: "2026-12-22",
+      asOf: "2026-12-29",
       spec: {
         baseLimitMan: FACTS["fact:youth-dream.income-cap.single"].value,
         confirmedLimitMan:

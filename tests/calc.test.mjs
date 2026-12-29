@@ -349,13 +349,13 @@ test('H2 전제 문구는 한 줄 요약으로 실제 조건을 반영한다', (
   assert.match(regulatedNotFirst, /방공제 면제 미확인/);
   const example = assumptionText(EXAMPLE);
   assert.match(example, /서울·규제지역·생애최초/);
-  assert.match(example, /2026년 12월 22일 기준/);
+  assert.match(example, /2026년 12월 29일 기준/);
   // 공식·모델값·출처 줄글은 화면 문구에 넣지 않는다.
   for (const t of [text, regulatedNotFirst, example]) {
     assert.ok(t.length < 80, `전제 문구가 한 줄을 넘음: ${t.length}자`);
     assert.doesNotMatch(t, /min\(|88\.7%|모델값|출처|공식 산정/);
   }
-  assert.equal(ASSUMPTIONS.asOf, '2026-12-22');
+  assert.equal(ASSUMPTIONS.asOf, '2026-12-29');
 });
 
 test('H3 금리 유형별 한도는 가격별 상한과 min이다', () => {

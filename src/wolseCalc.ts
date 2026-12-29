@@ -19,7 +19,7 @@ import { FACTS, expiredFactNotice } from "./ontology/facts.ts";
 import { JEONSE_BANK } from "./jeonseCalc.ts";
 import { formatMan, formatManDecimal } from "./format.ts";
 
-export const WOLSE_AS_OF = "2026-12-22";
+export const WOLSE_AS_OF = "2026-12-29";
 export const WOLSE_SOURCE =
   "국토교통부 청년월세 지원사업(정책브리핑 2026년 3월 18일)·복지로 공지 2026년 3월 20일 · 서울주거포털 청년월세지원(2026년 공고)";
 

@@ -45,52 +45,114 @@ export const YOUTH_BOARD_URL =
   "https://soco.seoul.go.kr/youth/bbs/BMSR00015/list.do?menuNo=400008";
 
 /**
- * 2026-12-22 검수 기준 살아있는 공고(soco 2026-12-17 게시 묶음
- * boardId 6937~6945 전수 대조). 미아 헤리츠타워(6941, 12-23 17:00 마감)는
- * 예비자 모집이라 금회 세대수가 공고에 없어 입력하지 않았다(세대수
- * 미표기를 담을 타입이 없음). 금액은 첨부 공고문 PDF 안에 있어 미검수 —
- * null 유지, 화면은 "금액은 공고문 확인"으로 표시한다.
+ * 2026-12-29 검수 기준 살아있는 공고(soco 2026-12-24 게시 묶음
+ * boardId 6947~6954 전수 대조). 화랑대역 에이트플레이스(6953,
+ * 12-30 23:00 마감)는 예비자 모집이라 금회 세대수가 공고에 없어
+ * 입력하지 않았다(세대수 미표기를 담을 타입이 없음). 노량진역
+ * 더써밋타워(6950)·회기역 휘경제이스카이시티(6949)는 12-28 마감.
+ * 금액은 첨부 공고문 PDF 안에 있어 미검수 — null 유지, 화면은
+ * "금액은 공고문 확인"으로 표시한다.
  */
 export const YOUTH_NOTICES: YouthNotice[] = [
   {
-    id: "luce-station-6942",
-    name: "연신내역 루체스테이션 추가모집",
+    id: "sangbong-life-6954",
+    name: "상봉역 상봉생활 추가모집",
     kind: "민간임대",
     supplyLabel: "공공지원민간임대 추가공급",
-    address: "서울 은평구 통일로 838-21",
-    station: "연신내역 3번 출구",
-    totalUnits: 6,
-    specialUnits: 2,
-    generalUnits: 4,
-    applyBegin: "2026-12-21T10:00",
-    applyEnd: "2026-12-22T23:00",
-    applyUrl: "https://naver.me/FQurRkGs",
+    address: "서울 중랑구 상봉동 116-49",
+    station: "상봉역 6번 출구",
+    totalUnits: 22,
+    specialUnits: 0,
+    generalUnits: 22,
+    applyBegin: "2026-12-28T09:00",
+    applyEnd: "2026-12-29T18:00",
+    applyUrl: "https://naver.me/FDcgkPiy",
     sourceUrl:
-      "https://soco.seoul.go.kr/youth/bbs/BMSR00015/view.do?boardId=6942&menuNo=400008",
-    operator: "주식회사 위드웰에셋",
+      "https://soco.seoul.go.kr/youth/bbs/BMSR00015/view.do?boardId=6954&menuNo=400008",
+    operator: "(주)상봉대한제42호위탁관리부동산투자회사",
     depositMan: null,
     monthlyMan: null,
-    verifiedAt: "2026-12-22",
+    verifiedAt: "2026-12-29",
   },
   {
-    id: "seongbuk-felix-6944",
-    name: "숭곡초교역(예정) 성북펠릭스 추가모집",
+    id: "gajwa-startower-6951",
+    name: "가좌역 스타타워 추가모집",
     kind: "민간임대",
     supplyLabel: "공공지원민간임대 추가공급",
-    address: "서울 성북구 하월곡동 88-222",
-    station: "미아사거리역 3번 출구",
-    totalUnits: 1,
+    address: "서울 서대문구 남가좌동 269-1",
+    station: "가좌역 3번 출구",
+    totalUnits: 3,
     specialUnits: 0,
-    generalUnits: 1,
-    applyBegin: "2026-12-21T00:00",
-    applyEnd: "2026-12-22T23:00",
-    applyUrl: "https://naver.me/FqIA6dOe",
+    generalUnits: 3,
+    applyBegin: "2026-12-28T09:00",
+    applyEnd: "2026-12-29T18:00",
+    applyUrl: "http://www.stkaja.co.kr",
     sourceUrl:
-      "https://soco.seoul.go.kr/youth/bbs/BMSR00015/view.do?boardId=6944&menuNo=400008",
-    operator: "꿈꾸는 이상 주식회사",
+      "https://soco.seoul.go.kr/youth/bbs/BMSR00015/view.do?boardId=6951&menuNo=400008",
+    operator: "최병덕 외 10인(가자자산)",
     depositMan: null,
     monthlyMan: null,
-    verifiedAt: "2026-12-22",
+    verifiedAt: "2026-12-29",
+  },
+  {
+    id: "unit125-6948",
+    name: "장한평역 유니트125 추가모집",
+    kind: "민간임대",
+    supplyLabel: "공공지원민간임대 추가공급",
+    address: "서울 동대문구 장안동 418-1",
+    station: "장한평역 1번 출구",
+    totalUnits: 2,
+    specialUnits: 1,
+    generalUnits: 1,
+    applyBegin: "2026-12-28T09:00",
+    applyEnd: "2026-12-29T24:00",
+    applyUrl: "https://unit125.shineui.kr/",
+    sourceUrl:
+      "https://soco.seoul.go.kr/youth/bbs/BMSR00015/view.do?boardId=6948&menuNo=400008",
+    operator: "김수미",
+    depositMan: null,
+    monthlyMan: null,
+    verifiedAt: "2026-12-29",
+  },
+  {
+    id: "cheonho-hangang-6947",
+    name: "천호역 천호한강청년주택 추가모집",
+    kind: "민간임대",
+    supplyLabel: "공공지원민간임대 추가공급",
+    address: "서울 강동구 천호대로 989",
+    station: "천호역 1번 출구",
+    totalUnits: 5,
+    specialUnits: 2,
+    generalUnits: 3,
+    applyBegin: "2026-12-28T09:00",
+    applyEnd: "2026-12-30T23:00",
+    applyUrl: "https://naver.me/GkISjzrb",
+    sourceUrl:
+      "https://soco.seoul.go.kr/youth/bbs/BMSR00015/view.do?boardId=6947&menuNo=400008",
+    operator: "㈜알이비에셋",
+    depositMan: null,
+    monthlyMan: null,
+    verifiedAt: "2026-12-29",
+  },
+  {
+    id: "urbanhub-seoulstation-6952",
+    name: "서울역 어반허브 서울스테이션 추가모집",
+    kind: "민간임대",
+    supplyLabel: "공공지원민간임대 추가공급",
+    address: "서울 용산구 서계동 100-1",
+    station: "서울역 15번 출구",
+    totalUnits: 3,
+    specialUnits: 2,
+    generalUnits: 1,
+    applyBegin: "2027-01-06T09:00",
+    applyEnd: "2027-01-08T17:00",
+    applyUrl: "https://www.urbanhub25.com",
+    sourceUrl:
+      "https://soco.seoul.go.kr/youth/bbs/BMSR00015/view.do?boardId=6952&menuNo=400008",
+    operator: "(주)에버그린플라자",
+    depositMan: null,
+    monthlyMan: null,
+    verifiedAt: "2026-12-29",
   },
 ];
 
