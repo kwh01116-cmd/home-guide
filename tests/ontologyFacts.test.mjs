@@ -196,19 +196,20 @@ test('step6-fix: 출처는 기관 첫 화면이 아니라 원문 주소이고, �
     }
   }
   // 보금자리론 출처는 HF 상품 페이지 본문 열람 실패로 2026-12-19 유지,
-  // 나머지 8개는 2026-12-22 원문 재대조(월세는 국토부·서울시 분리).
+  // 서울시 이자지원 공고 PDF는 이번 회차에 열지 않아 2026-12-22 유지,
+  // 나머지 7개는 2026-12-29 원문 재대조(월세는 국토부·서울시 분리).
   assert.equal(FACT_SOURCES['source:hf.bogeumjari-guide'].checkedAt, '2026-12-19');
+  assert.equal(FACT_SOURCES['source:seoul.newlywed-interest'].checkedAt, '2026-12-22');
   for (const id of [
     'source:nhuf.didimdol',
     'source:nhuf.newborn',
     'source:nhuf.youth-dream',
-    'source:seoul.newlywed-interest',
     'source:nhuf.beotimmok',
     'source:wolse-support.2026',
     'source:wolse-support.seoul-2026',
     'source:molit.land-permit',
   ]) {
-    assert.equal(FACT_SOURCES[id].checkedAt, '2026-12-22', id);
+    assert.equal(FACT_SOURCES[id].checkedAt, '2026-12-29', id);
     assert.ok(!homepages.has(FACT_SOURCES[id].url), id);
   }
   assert.equal(factNeedsOriginalLink(FACTS['fact:bang-gongje.seoul']), false);
